@@ -1,7 +1,7 @@
 // The emitter's module-level mutable state and index plumbing (fidx, rt, u32LebLength), moved verbatim from wasm/emit.ts. The trailing setters exist because ESM imports are read-only and the one writer, emitWasm, lives in module.ts; every other successor imports the variables directly.
 
 import { DEFAULT_STACK_BUDGET } from "./layout.js";
-import { DebugFrameInfo } from "../../ir.js";
+import { DebugFrameInfo, IrInstr } from "../../ir.js";
 
 /**
  * The stack-budget configuration of the module currently being emitted, read
@@ -233,6 +233,21 @@ export let threadsEmit = false;
  */
 export let sharedRegionEmit = -1;
 
+/**
+ * The static-closures build's immortal closure pool (`EmitOptions.staticClosures`):
+ * each NON-CAPTURING `allocClosure` instruction mapped to its pool block's
+ * linear-memory address (one block per distinct capture-layout tag and
+ * remapped funcref-table slot, laid out in deterministic kept-function
+ * order). The instruction emitter folds such a site to `i32.const <address>`
+ * — no allocation, no slot store, and the RC twins range-check the address
+ * out (it sits below `heapStart`, the string-literal pool's immortal law).
+ * Undefined on every other build, whose `allocClosure` sites emit unchanged.
+ * `emitWasm` sets it after the table compaction assigned the final slot
+ * numbers, before any body is emitted; it runs to completion before another
+ * emit starts.
+ */
+export let closurePoolEmit: Map<IrInstr, number> | undefined;
+
 // The state writers. Only emitWasm reassigns these variables (the state
 // cells, import indices and build flags above); ESM imports are read-only,
 // so each reassignment goes through one setter in the variable's own module.
@@ -262,3 +277,4 @@ export function setGlobalGcWorkTop(v: number): void { globalGcWorkTop = v; }
 export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
 export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
 export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
+export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }

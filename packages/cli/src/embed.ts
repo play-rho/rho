@@ -108,6 +108,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(allocLog ? { allocLog: true } : {}),
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(build.heapReset === true ? { heapReset: true } : {}),
+    ...(build.staticClosures === true ? { staticClosures: true } : {}),
   };
 }
 

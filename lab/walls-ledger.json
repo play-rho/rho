@@ -1,911 +1,933 @@
 {
-  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes — date, machine, method, gate, kernels.<name>.best_ms — with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) — the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
-  "rows": [
-    {
-      "record": "baseline.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8 (cargo build --release --offline), wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/baseline.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the site's four-kernel baseline; the quiet re-take records beside the original (lab/run.mjs --out leaves baseline.json, bench-<date>.json and rust/prebuilt alone); promoting the refreshed walls into the baseline is the quiet run's operator decision, recorded in the skeleton note"
-    },
-    {
-      "record": "bench-2026-12-17.json",
-      "kind": "dated-copy",
-      "harness": "lab/run.mjs",
-      "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
-      "note": "row exists so the coverage law sees the file; no independent re-take"
-    },
-    {
-      "record": "bench-2026-12-19.json",
-      "kind": "dated-copy",
-      "harness": "lab/run.mjs",
-      "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
-      "note": "row exists so the coverage law sees the file; no independent re-take"
-    },
-    {
-      "record": "walls-retake.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8 (cargo build --release --offline), wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/walls-retake.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the 2026-12-19 walls re-take (load 4.52, the least-loaded committed run); refreshed on master the same way it was made"
-    },
-    {
-      "record": "walls-nodevirt-off.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "reason": "the Node/V8 flag the record's name stands for ('nodevirt off') is not written in the record or anywhere in the tree; a flag-less refresh would fabricate a different experiment",
-      "note": "TODO at the quiet run: re-derive the flag from the 2026-12-19 session or retire the record deliberately"
-    },
-    {
-      "record": "compute-baseline.json",
-      "kind": "absolute",
-      "harness": "lab/compute-run.mjs",
-      "engines": "rho on V8, js on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/compute-run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/compute-baseline.json",
-        "headlines": [
-          "kernels.fft.rho_ms",
-          "kernels.resize.rho_ms",
-          "kernels.json.rho_ms"
-        ]
-      },
-      "note": "the compute-kernel lane's baseline (fft, resize, json); the site feeds on it beside the four-kernel baseline"
-    },
-    {
-      "record": "strhash.json",
-      "kind": "ab-eras",
-      "harness": "lab/strhash/run.mjs",
-      "engines": "rho on V8 (both sides in one interleaved run)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/strhash/run.mjs",
-          "--before",
-          "{era:strhash-before}/src/index.js",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "eras": [
-          {
-            "name": "strhash-before",
-            "commit": "f27ab864"
-          }
-        ],
-        "out": "results/walls-retake/strhash.json",
-        "headlines": [
-          "programs.before.bestMs",
-          "programs.after.bestMs"
-        ]
-      },
-      "note": "the slot-hash A/B; BEFORE_COMMIT f27ab864 is the script's own committed constant, so the era side is exact; the after side is the current master dist"
-    },
-    {
-      "record": "rcvlen-dup-temp.json",
-      "kind": "ab-eras",
-      "harness": "lab/rcvlen-ab.mjs",
-      "engines": "rho on V8 (interleaved), wasmtime spawns best-of-5 with the null-kernel floor, compile-time medians",
-      "retake": {
-        "command": [
-          "node",
-          "lab/rcvlen-ab.mjs",
-          "--base",
-          "{era:rcvlen-base}",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "eras": [
-          {
-            "name": "rcvlen-base",
-            "commit": "34872411"
-          }
-        ],
-        "out": "results/walls-retake/rcvlen-dup-temp.json",
-        "headlines": [
-          "walls.v8ReferenceKernels[0].ratio",
-          "walls.v8DupShapeWorkloads[0].ratio",
-          "walls.wasmtime.engines[0].netRatio",
-          "walls.compileTime.rounds[0].ratio"
-        ]
-      },
-      "note": "the dup-fed receiver-temp resolution A/B; the record's own base field names master 34872411 as the era tree, so the era side is exact; --base takes the era worktree's packages/compiler/dist"
-    },
-    {
-      "record": "nocap-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/nocap-survey.mjs",
-      "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/nocap-survey.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:nocap-before",
-        "eras": [
-          {
-            "name": "nocap-before",
-            "commit": "bfb2398c^",
-            "overlay": [
-              "lab/nocap-survey.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/nocap-before.json",
-        "headlines": [
-          "walls.sortNocap.min_ms",
-          "walls.loopNocap.min_ms",
-          "walls.argNocap.min_ms"
-        ]
-      },
-      "note": "the consumed-env era side of the borrowed-env A/B; the script was added with the lever's landing (bfb2398c), so the era run happens inside the era worktree with the current tree's script overlaid — its relative dist import then resolves to the era compiler"
-    },
-    {
-      "record": "nocap-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/nocap-survey.mjs",
-      "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/nocap-survey.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/nocap-after.json",
-        "headlines": [
-          "walls.sortNocap.min_ms",
-          "walls.loopNocap.min_ms",
-          "walls.argNocap.min_ms"
-        ]
-      },
-      "note": "the borrowed-env era is master itself now (the lever landed at bfb2398c); this side rides the repo dist directly; the original pair was recorded under load 104/86 — the quiet pair is the honest re-take of both sides"
-    },
-    {
-      "record": "strascii.json",
-      "kind": "ab-eras",
-      "harness": "lab/strascii-ab.mjs",
-      "engines": "rho on V8 (interleaved) + wasmtime spawns with the null-kernel floor, on both era compilers; charAt twins ride the repo dist",
-      "retake": {
-        "command": [
-          "node",
-          "lab/strascii-ab.mjs",
-          "--base",
-          "{era:strascii-base}",
-          "--post",
-          "{era:strascii-post}",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "eras": [
-          {
-            "name": "strascii-base",
-            "commit": "bfecaa51^"
-          },
-          {
-            "name": "strascii-post",
-            "commit": "bfecaa51"
-          }
-        ],
-        "out": "results/walls-retake/strascii.json",
-        "headlines": [
-          "pairWalls[1].ratio",
-          "charat.v8.ratio"
-        ]
-      },
-      "note": "the ASCII-flag pair A/B; the era commits are the harness's own committed defaults (the flag's landing and its parent), so the era sides are exact; {era:<name>} resolves to the era worktree's packages/compiler/dist"
-    },
-    {
-      "record": "access-hoist.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/access-hoist.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the 2026-12-13 access-hoist era snapshot (hoist.ts landed d05bd32f); the refreshed row states what master measures now — the lever-era claim stays in the original record"
-    },
-    {
-      "record": "bounds-elision-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:bounds-before",
-        "eras": [
-          {
-            "name": "bounds-before",
-            "commit": "207f22e5^",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/bounds-elision-before.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the pre-bounds-elision era side; bounds.ts landed at 207f22e5 (2026-12-12) and the record carries no era metadata, so the anchor is the pass's introduction and the retake verifies era fidelity against the record's per-kernel module bytes before trusting the walls"
-    },
-    {
-      "record": "bounds-elision-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:bounds-after",
-        "eras": [
-          {
-            "name": "bounds-after",
-            "commit": "207f22e5",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/bounds-elision-after.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the lever's own landing era; same verification law as the before side"
-    },
-    {
-      "record": "unroll-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:unroll-before",
-        "eras": [
-          {
-            "name": "unroll-before",
-            "commit": "98a29d16^",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/unroll-before.json",
-        "headlines": [
-          "kernels.fir.rho_ms",
-          "kernels.mandel.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the full constant-trip unroll landed at 98a29d16, whose message names this quiet re-take as owed (fir 27.76 -> 12.6 measured under load 7.2-9.1); era fidelity verified against the record's fir module bytes (4953 before, 6787 after per the landing)"
-    },
-    {
-      "record": "unroll-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:unroll-after",
-        "eras": [
-          {
-            "name": "unroll-after",
-            "commit": "98a29d16",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/unroll-after.json",
-        "headlines": [
-          "kernels.fir.rho_ms",
-          "kernels.mandel.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the lever's own landing era; the landing's fir bytes (6787) must reproduce before the walls are trusted"
-    },
-    {
-      "record": "const-use-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:constuse-before",
-        "eras": [
-          {
-            "name": "constuse-before",
-            "commit": "0c3e1a26^",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/const-use-before.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the pre-constprop era side; constprop.ts landed at 0c3e1a26 (2026-12-18); era fidelity verified against the record's per-kernel bytes"
-    },
-    {
-      "record": "const-use-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "era:constuse-after",
-        "eras": [
-          {
-            "name": "constuse-after",
-            "commit": "0c3e1a26",
-            "overlay": [
-              "lab/run.mjs",
-              "lab/common.mjs"
-            ]
-          }
-        ],
-        "out": "results/walls-retake/const-use-after.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms"
-        ],
-        "verifyBytes": true
-      },
-      "note": "the lever's own landing era; same verification law"
-    },
-    {
-      "record": "chain-ride-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "reason": "era anchor not identified: the record carries no era metadata and the original chain-walk landing commit is not pinned in any tracked file; the widening (694b0992) post-dates the pair",
-      "note": "TODO at the quiet run: identify the anchor commit (verify candidates against the record's per-kernel module bytes), then re-take as a run.mjs era side like bounds/unroll/const-use"
-    },
-    {
-      "record": "chain-ride-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/run.mjs",
-      "reason": "era anchor not identified (the before side's reason applies); the widening record chain-ride-widened-ops.json names baseline.json's era run for its walls",
-      "note": "TODO at the quiet run: same anchor identification as the before side"
-    },
-    {
-      "record": "byte-pack-before.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/byte-pack-before.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the byte-pack lever was refused on this measurement (no after record exists), so the before shape IS the standing shape; the refresh restates it on master"
-    },
-    {
-      "record": "strength-reduction.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/strength-reduction.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the 2026-12-13 strength-reduction era snapshot (strength.ts landed d3fb4e90, a day after the record); the refresh states what master measures now"
-    },
-    {
-      "record": "devirt-kernels.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/devirt-kernels.json",
-        "headlines": [
-          "kernels.mandel.rho_ms",
-          "kernels.fir.rho_ms",
-          "kernels.luma.rho_ms",
-          "kernels.fnv.rho_ms"
-        ]
-      },
-      "note": "the 2026-12-19 devirt-era snapshot (devirt.ts landed f3998e8a the same day); refreshed on master"
-    },
-    {
-      "record": "perf14-lcg-coalesce.json",
-      "kind": "absolute",
-      "harness": "lab/run.mjs",
-      "engines": "rho on V8, rust on V8, wasmtime when on PATH",
-      "retake": {
-        "command": [
-          "node",
-          "lab/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/perf14-lcg-coalesce.json",
-        "headlines": [
-          "kernels.luma.rho_ms",
-          "kernels.fir.rho_ms"
-        ]
-      },
-      "note": "the perf14 LCG-fill coalescing era snapshot; refreshed on master (the lever landed stacked with the chain-ride work)"
-    },
-    {
-      "record": "compspeed-before.json",
-      "kind": "ab-eras",
-      "harness": "lab/compspeed-ab.mjs",
-      "engines": "compile-time only (no wasm run): the coalesce pass over the stack-safety generator's IR, alternating sides",
-      "retake": {
-        "command": [
-          "node",
-          "lab/compspeed-ab.mjs"
-        ],
-        "cwd": "repo",
-        "captureStdout": true,
-        "out": "results/walls-retake/compspeed-run.txt",
-        "eras": [
-          {
-            "name": "coalesce-old",
-            "commit": "773407a3^"
-          }
-        ],
-        "prep": [
-          {
-            "fromEra": "coalesce-old",
-            "from": "packages/compiler/dist/src/coalesce.js",
-            "to": "/tmp/coalesce.js.orig"
-          }
-        ],
-        "headlines": []
-      },
-      "note": "the coalesce veto-query rewrite's compile-speed A/B (the 696x hot-input fix landed at 773407a3); the harness prints to stdout and the committed records were hand-assembled from it, so the quiet re-take captures the run and the record reassembly is the operator's step; the old-side dist file is copied beside the current dist exactly as the original run did"
-    },
-    {
-      "record": "compspeed-after.json",
-      "kind": "ab-eras",
-      "harness": "lab/compspeed-ab.mjs",
-      "reason": "one run serves both sides (old/new print together); refreshed by the compspeed-before row's captured run",
-      "note": "row exists so the coverage law sees the file"
-    },
-    {
-      "record": "iter-lazy-trio.json",
-      "kind": "absolute",
-      "harness": "lab/iterlazy/run.mjs",
-      "engines": "rho on V8 (8 interleaved passes over the three spellings)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/iterlazy/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/iter-lazy-trio.json",
-        "headlines": [
-          "programs.eager.bestMs",
-          "programs.lazy.bestMs",
-          "programs.loop.bestMs"
-        ]
-      },
-      "note": "the std/iter lazy-view trio (eager vs lazy vs hand-rolled loop); refreshed on master"
-    },
-    {
-      "record": "escape-proto.json",
-      "kind": "ab-eras",
-      "harness": null,
-      "reason": "the prototype's A/B harness was session-local and never committed (the lever's merge 387816c5 carried only the record, the note and the pass); the borrow-sandwich lever itself landed, so the prototype's with/without pair is not reconstructible by spawn",
-      "note": "TODO for a future lane: if the escape A/B magnitude is still quoted, commit a lab/escape-ab.mjs harness (rcvlen-ab.mjs's shape) against 387816c5^ vs master and re-take then — the landed lever's switch A/B now rides lab/results/rcborrow.json with its harness committed (lab/rcborrow-ab.mjs), though that pair is switch-off/on, not the prototype's era pair"
-    },
-    {
-      "record": "len-read-collapse.json",
-      "kind": "ab-eras",
-      "harness": null,
-      "reason": "the len-read collapse A/B was session tooling never committed anywhere (the receiver-length-tracking note verifies the same session's scripts are gone); only the record survives",
-      "note": "TODO for a future lane: re-take rides a committed harness that does not exist yet; the collapse itself is banked in hoist.ts"
-    },
-    {
-      "record": "devirt-trio.json",
-      "kind": "ab-eras",
-      "harness": null,
-      "reason": "the two-compilers x three-spellings runner is not committed and is not on the archive branch (verified against backup/lab-scratch-2026-12); only the record survives",
-      "note": "TODO for a future lane: the trio's spellings live in lab/iterlazy/*.rho and the harness would be iterlazy/run.mjs with a --dist pair; build it if the record is still quoted"
-    },
-    {
-      "record": "bulk-copy-fill-before.json",
-      "kind": "ab-eras",
-      "harness": null,
-      "reason": "the mem lane's interleaved A/B script lives on the archive branch backup/lab-scratch-2026-12 (lab/scratch tree), not in the working tree",
-      "note": "the bulk-copy/fill levers landed (bulkcopy.ts 4f24057b, bulkfill.ts d3fb4e90); TODO at the quiet run: fetch the script from the archive branch, run it against the pre-lever era, or retire the records deliberately"
-    },
-    {
-      "record": "bulk-copy-fill-after.json",
-      "kind": "ab-eras",
-      "harness": null,
-      "reason": "same as the before side: the producing script is archived on backup/lab-scratch-2026-12",
-      "note": "row exists so the coverage law sees the file; the TODO is shared with the before side"
-    },
-    {
-      "record": "perf-attribution.json",
-      "kind": "absolute",
-      "harness": "lab/probes-archive/perf-attribution.mjs",
-      "reason": "an archived attribution probe (the fir/luma gap split of 2026-12-14, pre many later levers); re-running archived probes on master would measure a different compiler than the record's era",
-      "note": "the harness is committed but the record is era-bound analysis, not a standing wall claim; the quiet re-take skips it deliberately"
-    },
-    {
-      "record": "memsurvey-pow2.json",
-      "kind": "absolute",
-      "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
-      "reason": "the memsurvey harness lives on the archive branch, and the record's single soak wall is a footprint survey side-number, not a standing wall claim",
-      "note": "TODO at the quiet run: only if the soak wall is still quoted"
-    },
-    {
-      "record": "memsurvey-fineband-refused.json",
-      "kind": "absolute",
-      "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
-      "reason": "same as memsurvey-pow2.json: archived harness, footprint survey walls under an explicitly refused fine-band experiment",
-      "note": "row exists so the coverage law sees the file"
-    },
-    {
-      "record": "receiver-length-ops.json",
-      "kind": "census",
-      "harness": "count-ops.mjs (session tooling, never committed)",
-      "reason": "instruction-count census (wasm2wat loop bodies) — load-independent by construction; there is no wall to re-take",
-      "note": "the record's wall claims ride lab/results/rcvlen-dup-temp.json, which carries the re-take row"
-    },
-    {
-      "record": "chain-ride-ops.json",
-      "kind": "census",
-      "harness": "count-ops.mjs (session tooling, never committed)",
-      "reason": "instruction-count census — load-independent by construction",
-      "note": "no walls in the file"
-    },
-    {
-      "record": "chain-ride-widened-ops.json",
-      "kind": "quotation",
-      "harness": "count-ops.mjs (session tooling, never committed)",
-      "reason": "the census is load-independent; the walls inside it (walls_retake.old_vs_new_ms) quote lab/results/baseline.json's era run verbatim (its recorded_in field names it), so they are refreshed by the baseline row, not re-taken here",
-      "note": "the classifier excludes the walls_retake namespace for exactly this reason"
-    },
-    {
-      "record": "memsurvey-fineband.json",
-      "kind": "census",
-      "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
-      "reason": "footprint record (module bytes, pages, live objects) with no wall numbers",
-      "note": "no walls in the file"
-    },
-    {
-      "record": "funcref-node.json",
-      "kind": "absolute",
-      "harness": "lab/funcref-ab.mjs",
-      "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded) plus the dispatch-isolated microbench",
-      "retake": {
-        "command": [
-          "node",
-          "lab/funcref-ab.mjs",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "walls.sortNocap.base",
-          "walls.sortNocap.ref",
-          "walls.argNocap.base",
-          "walls.argNocap.ref",
-          "microbench.ns_per_dispatch"
-        ]
-      },
-      "note": "the typed-funcrefs verdict's record (call_ref flavor vs call_indirect); the flavor A/B rewrites the emitted bytes itself, so both sides re-run on the current tree — no era worktree; the wasmtime side rides the same run (funcref-wasmtime.json) and needs wasmtime with -W function-references, recorded per row end"
-    },
-    {
-      "record": "funcref-wasmtime.json",
-      "kind": "absolute",
-      "harness": "lab/funcref-ab.mjs",
-      "engines": "wasmtime 40.0.0 with -W function-references (min-of-15 whole-process) — the flagged engine the ABI's plain-wasmtime contract forbids, so the row records the proposal's ceiling, not a shippable number",
-      "retake": {
-        "command": [
-          "node",
-          "lab/funcref-ab.mjs",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "walls.sortNocap.base",
-          "walls.sortNocap.ref",
-          "walls.argNocap.base",
-          "walls.argNocap.ref"
-        ]
-      },
-      "note": "one run of lab/funcref-ab.mjs serves both sides — this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
-    },
-    {
-      "record": "unswitch.json",
-      "kind": "absolute",
-      "harness": "lab/unswitch-ab.mjs",
-      "engines": "rho on V8 (min-of-25 interleaved, churn-guarded) and wasmtime 40.0.0 (min-of-25 spawns, stdout/exit/stderr equality per round)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/unswitch-ab.mjs",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "v8",
-          "wasmtime"
-        ]
-      },
-      "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants — era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
-    },
-    {
-      "record": "stdalg.json",
-      "kind": "absolute",
-      "harness": "lab/stdalg/run.mjs",
-      "engines": "rho on V8 (8 interleaved passes, best-of per program); the A/B side compiles the same kernels against the pre-fix std/json snapshot (lab/stdalg/before-json.rho) and the current tree",
-      "retake": {
-        "command": [
-          "node",
-          "lab/stdalg/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "out": "results/walls-retake/stdalg.json",
-        "headlines": [
-          "jsort.sizes.5.beforeMs",
-          "jsort.sizes.5.afterMs",
-          "wide.sizes.3.perCharMs",
-          "wide.sizes.3.onceMs",
-          "inisec.sizes.4.parseMs"
-        ]
-      },
-      "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge — checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
-    },
-    {
-      "record": "rcborrow.json",
-      "kind": "absolute",
-      "harness": "lab/rcborrow-ab.mjs",
-      "engines": "rho on V8 (per round: 3 warm-ups, min-of-9 timed, 5-run churn re-check within 1.5x; rounds interleave the off/on flavors; one compiler, the pass's own borrowSandwichOpt switch makes both sides)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/rcborrow-ab.mjs",
-          "--out",
-          "{out}"
-        ],
-        "cwd": "repo",
-        "out": "results/walls-retake/rcborrow.json",
-        "headlines": [
-          "walls.particles@2M.ratio",
-          "walls.structChurn@2M.ratio",
-          "walls.json@8MiB.ratio"
-        ]
-      },
-      "note": "the borrow-sandwich lever's landed record (lane-rcelide20b): particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read — carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
-    },
-    {
-      "record": "escape-stack.json",
-      "kind": "absolute",
-      "harness": "lab/escape-stack.mjs",
-      "engines": "rho on V8 (min-of-12 interleaved, churn-guarded) and wasmtime (min-of-5 spawns, stdout/exit equality per round); the counters leg reads separate instrumented builds, the compile-speed leg interleaves 2000 six-line functions whole-compile A/B/A/B",
-      "retake": {
-        "command": [
-          "node",
-          "lab/escape-stack.mjs",
-          "--base",
-          "{era:escape-base}/packages/compiler/dist",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "v8",
-          "wasmtime",
-          "compile_speed"
-        ],
-        "eras": [
-          {
-            "name": "escape-base",
-            "commit": "9de5d4ad"
-          }
-        ]
-      },
-      "note": "the escape-promotion lever's record (the lever landed with it); the v8/wasmtime blocks carry the per-kernel churn/vec3/named ratios, the three refusal controls (boxed-enum churn, array-stored structs, the no-struct control) are byte-identical across the compilers and read as the parity band, the traffic block carries the per-run allocation/dup/drop counts each side's module moves, and the compile_speed block the many-instances whole-compile ratio"
-    },
-    {
-      "record": "vec-prize.json",
-      "kind": "absolute",
-      "harness": "lab/vec-ab.mjs (default --mode=hand)",
-      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
-      "retake": {
-        "command": [
-          "node",
-          "lab/vec-ab.mjs",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "v8",
-          "wasmtime"
-        ]
-      },
-      "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes — the churn_ok flags are the validity instrument, load_note carries the load"
-    },
-    {
-      "record": "vec-autovec.json",
-      "kind": "absolute",
-      "harness": "lab/vec-ab.mjs --mode=autovec",
-      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
-      "retake": {
-        "command": [
-          "node",
-          "lab/vec-ab.mjs",
-          "--mode=autovec",
-          "--out-dir",
-          "{out}"
-        ],
-        "out": "results/walls-retake/",
-        "headlines": [
-          "v8",
-          "wasmtime"
-        ]
-      },
-      "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler — the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) — so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
-    },
-    {
-      "record": "threads2-parallel.json",
-      "kind": "absolute",
-      "harness": "lab/threads2/run.mjs",
-      "engines": "rho on V8 (the CLI's worker pool: Node worker_threads, one `rho run` process spawn per timed run on a prebuilt module)",
-      "retake": {
-        "command": [
-          "node",
-          "lab/threads2/run.mjs",
-          "--out",
-          "{out}"
-        ],
-        "out": "results/walls-retake/threads2-parallel.json",
-        "headlines": [
-          "kernels.map:serial:niter1.best_ms",
-          "kernels.map:w2:niter1.ratio_vs_serial",
-          "kernels.map:w2:niter128.ratio_vs_serial",
-          "kernels.map:w4:niter128.ratio_vs_serial",
-          "kernels.reduce:w2.ratio_vs_serial"
-        ]
-      },
-      "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
-    }
-  ]
+ "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
+ "rows": [
+  {
+   "record": "baseline.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8 (cargo build --release --offline), wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/baseline.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the site's four-kernel baseline; the quiet re-take records beside the original (lab/run.mjs --out leaves baseline.json, bench-<date>.json and rust/prebuilt alone); promoting the refreshed walls into the baseline is the quiet run's operator decision, recorded in the skeleton note"
+  },
+  {
+   "record": "bench-2026-12-17.json",
+   "kind": "dated-copy",
+   "harness": "lab/run.mjs",
+   "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
+   "note": "row exists so the coverage law sees the file; no independent re-take"
+  },
+  {
+   "record": "bench-2026-12-19.json",
+   "kind": "dated-copy",
+   "harness": "lab/run.mjs",
+   "reason": "a dated copy of baseline.json's run (identical numbers); it is refreshed by the baseline row's next default run, not re-taken on its own",
+   "note": "row exists so the coverage law sees the file; no independent re-take"
+  },
+  {
+   "record": "walls-retake.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8 (cargo build --release --offline), wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/walls-retake.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the 2026-12-19 walls re-take (load 4.52, the least-loaded committed run); refreshed on master the same way it was made"
+  },
+  {
+   "record": "walls-nodevirt-off.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "reason": "the Node/V8 flag the record's name stands for ('nodevirt off') is not written in the record or anywhere in the tree; a flag-less refresh would fabricate a different experiment",
+   "note": "TODO at the quiet run: re-derive the flag from the 2026-12-19 session or retire the record deliberately"
+  },
+  {
+   "record": "compute-baseline.json",
+   "kind": "absolute",
+   "harness": "lab/compute-run.mjs",
+   "engines": "rho on V8, js on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/compute-run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/compute-baseline.json",
+    "headlines": [
+     "kernels.fft.rho_ms",
+     "kernels.resize.rho_ms",
+     "kernels.json.rho_ms"
+    ]
+   },
+   "note": "the compute-kernel lane's baseline (fft, resize, json); the site feeds on it beside the four-kernel baseline"
+  },
+  {
+   "record": "strhash.json",
+   "kind": "ab-eras",
+   "harness": "lab/strhash/run.mjs",
+   "engines": "rho on V8 (both sides in one interleaved run)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/strhash/run.mjs",
+     "--before",
+     "{era:strhash-before}/src/index.js",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "eras": [
+     {
+      "name": "strhash-before",
+      "commit": "f27ab864"
+     }
+    ],
+    "out": "results/walls-retake/strhash.json",
+    "headlines": [
+     "programs.before.bestMs",
+     "programs.after.bestMs"
+    ]
+   },
+   "note": "the slot-hash A/B; BEFORE_COMMIT f27ab864 is the script's own committed constant, so the era side is exact; the after side is the current master dist"
+  },
+  {
+   "record": "rcvlen-dup-temp.json",
+   "kind": "ab-eras",
+   "harness": "lab/rcvlen-ab.mjs",
+   "engines": "rho on V8 (interleaved), wasmtime spawns best-of-5 with the null-kernel floor, compile-time medians",
+   "retake": {
+    "command": [
+     "node",
+     "lab/rcvlen-ab.mjs",
+     "--base",
+     "{era:rcvlen-base}",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "eras": [
+     {
+      "name": "rcvlen-base",
+      "commit": "34872411"
+     }
+    ],
+    "out": "results/walls-retake/rcvlen-dup-temp.json",
+    "headlines": [
+     "walls.v8ReferenceKernels[0].ratio",
+     "walls.v8DupShapeWorkloads[0].ratio",
+     "walls.wasmtime.engines[0].netRatio",
+     "walls.compileTime.rounds[0].ratio"
+    ]
+   },
+   "note": "the dup-fed receiver-temp resolution A/B; the record's own base field names master 34872411 as the era tree, so the era side is exact; --base takes the era worktree's packages/compiler/dist"
+  },
+  {
+   "record": "nocap-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/nocap-survey.mjs",
+   "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/nocap-survey.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:nocap-before",
+    "eras": [
+     {
+      "name": "nocap-before",
+      "commit": "bfb2398c^",
+      "overlay": [
+       "lab/nocap-survey.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/nocap-before.json",
+    "headlines": [
+     "walls.sortNocap.min_ms",
+     "walls.loopNocap.min_ms",
+     "walls.argNocap.min_ms"
+    ]
+   },
+   "note": "the consumed-env era side of the borrowed-env A/B; the script was added with the lever's landing (bfb2398c), so the era run happens inside the era worktree with the current tree's script overlaid \u2014 its relative dist import then resolves to the era compiler"
+  },
+  {
+   "record": "nocap-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/nocap-survey.mjs",
+   "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/nocap-survey.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/nocap-after.json",
+    "headlines": [
+     "walls.sortNocap.min_ms",
+     "walls.loopNocap.min_ms",
+     "walls.argNocap.min_ms"
+    ]
+   },
+   "note": "the borrowed-env era is master itself now (the lever landed at bfb2398c); this side rides the repo dist directly; the original pair was recorded under load 104/86 \u2014 the quiet pair is the honest re-take of both sides"
+  },
+  {
+   "record": "strascii.json",
+   "kind": "ab-eras",
+   "harness": "lab/strascii-ab.mjs",
+   "engines": "rho on V8 (interleaved) + wasmtime spawns with the null-kernel floor, on both era compilers; charAt twins ride the repo dist",
+   "retake": {
+    "command": [
+     "node",
+     "lab/strascii-ab.mjs",
+     "--base",
+     "{era:strascii-base}",
+     "--post",
+     "{era:strascii-post}",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "eras": [
+     {
+      "name": "strascii-base",
+      "commit": "bfecaa51^"
+     },
+     {
+      "name": "strascii-post",
+      "commit": "bfecaa51"
+     }
+    ],
+    "out": "results/walls-retake/strascii.json",
+    "headlines": [
+     "pairWalls[1].ratio",
+     "charat.v8.ratio"
+    ]
+   },
+   "note": "the ASCII-flag pair A/B; the era commits are the harness's own committed defaults (the flag's landing and its parent), so the era sides are exact; {era:<name>} resolves to the era worktree's packages/compiler/dist"
+  },
+  {
+   "record": "access-hoist.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/access-hoist.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the 2026-12-13 access-hoist era snapshot (hoist.ts landed d05bd32f); the refreshed row states what master measures now \u2014 the lever-era claim stays in the original record"
+  },
+  {
+   "record": "bounds-elision-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:bounds-before",
+    "eras": [
+     {
+      "name": "bounds-before",
+      "commit": "207f22e5^",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/bounds-elision-before.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the pre-bounds-elision era side; bounds.ts landed at 207f22e5 (2026-12-12) and the record carries no era metadata, so the anchor is the pass's introduction and the retake verifies era fidelity against the record's per-kernel module bytes before trusting the walls"
+  },
+  {
+   "record": "bounds-elision-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:bounds-after",
+    "eras": [
+     {
+      "name": "bounds-after",
+      "commit": "207f22e5",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/bounds-elision-after.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the lever's own landing era; same verification law as the before side"
+  },
+  {
+   "record": "unroll-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:unroll-before",
+    "eras": [
+     {
+      "name": "unroll-before",
+      "commit": "98a29d16^",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/unroll-before.json",
+    "headlines": [
+     "kernels.fir.rho_ms",
+     "kernels.mandel.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the full constant-trip unroll landed at 98a29d16, whose message names this quiet re-take as owed (fir 27.76 -> 12.6 measured under load 7.2-9.1); era fidelity verified against the record's fir module bytes (4953 before, 6787 after per the landing)"
+  },
+  {
+   "record": "unroll-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:unroll-after",
+    "eras": [
+     {
+      "name": "unroll-after",
+      "commit": "98a29d16",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/unroll-after.json",
+    "headlines": [
+     "kernels.fir.rho_ms",
+     "kernels.mandel.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the lever's own landing era; the landing's fir bytes (6787) must reproduce before the walls are trusted"
+  },
+  {
+   "record": "const-use-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:constuse-before",
+    "eras": [
+     {
+      "name": "constuse-before",
+      "commit": "0c3e1a26^",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/const-use-before.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the pre-constprop era side; constprop.ts landed at 0c3e1a26 (2026-12-18); era fidelity verified against the record's per-kernel bytes"
+  },
+  {
+   "record": "const-use-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "era:constuse-after",
+    "eras": [
+     {
+      "name": "constuse-after",
+      "commit": "0c3e1a26",
+      "overlay": [
+       "lab/run.mjs",
+       "lab/common.mjs"
+      ]
+     }
+    ],
+    "out": "results/walls-retake/const-use-after.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms"
+    ],
+    "verifyBytes": true
+   },
+   "note": "the lever's own landing era; same verification law"
+  },
+  {
+   "record": "chain-ride-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "reason": "era anchor not identified: the record carries no era metadata and the original chain-walk landing commit is not pinned in any tracked file; the widening (694b0992) post-dates the pair",
+   "note": "TODO at the quiet run: identify the anchor commit (verify candidates against the record's per-kernel module bytes), then re-take as a run.mjs era side like bounds/unroll/const-use"
+  },
+  {
+   "record": "chain-ride-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/run.mjs",
+   "reason": "era anchor not identified (the before side's reason applies); the widening record chain-ride-widened-ops.json names baseline.json's era run for its walls",
+   "note": "TODO at the quiet run: same anchor identification as the before side"
+  },
+  {
+   "record": "byte-pack-before.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/byte-pack-before.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the byte-pack lever was refused on this measurement (no after record exists), so the before shape IS the standing shape; the refresh restates it on master"
+  },
+  {
+   "record": "strength-reduction.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/strength-reduction.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the 2026-12-13 strength-reduction era snapshot (strength.ts landed d3fb4e90, a day after the record); the refresh states what master measures now"
+  },
+  {
+   "record": "devirt-kernels.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/devirt-kernels.json",
+    "headlines": [
+     "kernels.mandel.rho_ms",
+     "kernels.fir.rho_ms",
+     "kernels.luma.rho_ms",
+     "kernels.fnv.rho_ms"
+    ]
+   },
+   "note": "the 2026-12-19 devirt-era snapshot (devirt.ts landed f3998e8a the same day); refreshed on master"
+  },
+  {
+   "record": "perf14-lcg-coalesce.json",
+   "kind": "absolute",
+   "harness": "lab/run.mjs",
+   "engines": "rho on V8, rust on V8, wasmtime when on PATH",
+   "retake": {
+    "command": [
+     "node",
+     "lab/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/perf14-lcg-coalesce.json",
+    "headlines": [
+     "kernels.luma.rho_ms",
+     "kernels.fir.rho_ms"
+    ]
+   },
+   "note": "the perf14 LCG-fill coalescing era snapshot; refreshed on master (the lever landed stacked with the chain-ride work)"
+  },
+  {
+   "record": "compspeed-before.json",
+   "kind": "ab-eras",
+   "harness": "lab/compspeed-ab.mjs",
+   "engines": "compile-time only (no wasm run): the coalesce pass over the stack-safety generator's IR, alternating sides",
+   "retake": {
+    "command": [
+     "node",
+     "lab/compspeed-ab.mjs"
+    ],
+    "cwd": "repo",
+    "captureStdout": true,
+    "out": "results/walls-retake/compspeed-run.txt",
+    "eras": [
+     {
+      "name": "coalesce-old",
+      "commit": "773407a3^"
+     }
+    ],
+    "prep": [
+     {
+      "fromEra": "coalesce-old",
+      "from": "packages/compiler/dist/src/coalesce.js",
+      "to": "/tmp/coalesce.js.orig"
+     }
+    ],
+    "headlines": []
+   },
+   "note": "the coalesce veto-query rewrite's compile-speed A/B (the 696x hot-input fix landed at 773407a3); the harness prints to stdout and the committed records were hand-assembled from it, so the quiet re-take captures the run and the record reassembly is the operator's step; the old-side dist file is copied beside the current dist exactly as the original run did"
+  },
+  {
+   "record": "compspeed-after.json",
+   "kind": "ab-eras",
+   "harness": "lab/compspeed-ab.mjs",
+   "reason": "one run serves both sides (old/new print together); refreshed by the compspeed-before row's captured run",
+   "note": "row exists so the coverage law sees the file"
+  },
+  {
+   "record": "iter-lazy-trio.json",
+   "kind": "absolute",
+   "harness": "lab/iterlazy/run.mjs",
+   "engines": "rho on V8 (8 interleaved passes over the three spellings)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/iterlazy/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/iter-lazy-trio.json",
+    "headlines": [
+     "programs.eager.bestMs",
+     "programs.lazy.bestMs",
+     "programs.loop.bestMs"
+    ]
+   },
+   "note": "the std/iter lazy-view trio (eager vs lazy vs hand-rolled loop); refreshed on master"
+  },
+  {
+   "record": "escape-proto.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "the prototype's A/B harness was session-local and never committed (the lever's merge 387816c5 carried only the record, the note and the pass); the borrow-sandwich lever itself landed, so the prototype's with/without pair is not reconstructible by spawn",
+   "note": "TODO for a future lane: if the escape A/B magnitude is still quoted, commit a lab/escape-ab.mjs harness (rcvlen-ab.mjs's shape) against 387816c5^ vs master and re-take then \u2014 the landed lever's switch A/B now rides lab/results/rcborrow.json with its harness committed (lab/rcborrow-ab.mjs), though that pair is switch-off/on, not the prototype's era pair"
+  },
+  {
+   "record": "len-read-collapse.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "the len-read collapse A/B was session tooling never committed anywhere (the receiver-length-tracking note verifies the same session's scripts are gone); only the record survives",
+   "note": "TODO for a future lane: re-take rides a committed harness that does not exist yet; the collapse itself is banked in hoist.ts"
+  },
+  {
+   "record": "devirt-trio.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "the two-compilers x three-spellings runner is not committed and is not on the archive branch (verified against backup/lab-scratch-2026-12); only the record survives",
+   "note": "TODO for a future lane: the trio's spellings live in lab/iterlazy/*.rho and the harness would be iterlazy/run.mjs with a --dist pair; build it if the record is still quoted"
+  },
+  {
+   "record": "bulk-copy-fill-before.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "the mem lane's interleaved A/B script lives on the archive branch backup/lab-scratch-2026-12 (lab/scratch tree), not in the working tree",
+   "note": "the bulk-copy/fill levers landed (bulkcopy.ts 4f24057b, bulkfill.ts d3fb4e90); TODO at the quiet run: fetch the script from the archive branch, run it against the pre-lever era, or retire the records deliberately"
+  },
+  {
+   "record": "bulk-copy-fill-after.json",
+   "kind": "ab-eras",
+   "harness": null,
+   "reason": "same as the before side: the producing script is archived on backup/lab-scratch-2026-12",
+   "note": "row exists so the coverage law sees the file; the TODO is shared with the before side"
+  },
+  {
+   "record": "perf-attribution.json",
+   "kind": "absolute",
+   "harness": "lab/probes-archive/perf-attribution.mjs",
+   "reason": "an archived attribution probe (the fir/luma gap split of 2026-12-14, pre many later levers); re-running archived probes on master would measure a different compiler than the record's era",
+   "note": "the harness is committed but the record is era-bound analysis, not a standing wall claim; the quiet re-take skips it deliberately"
+  },
+  {
+   "record": "memsurvey-pow2.json",
+   "kind": "absolute",
+   "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
+   "reason": "the memsurvey harness lives on the archive branch, and the record's single soak wall is a footprint survey side-number, not a standing wall claim",
+   "note": "TODO at the quiet run: only if the soak wall is still quoted"
+  },
+  {
+   "record": "memsurvey-fineband-refused.json",
+   "kind": "absolute",
+   "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
+   "reason": "same as memsurvey-pow2.json: archived harness, footprint survey walls under an explicitly refused fine-band experiment",
+   "note": "row exists so the coverage law sees the file"
+  },
+  {
+   "record": "receiver-length-ops.json",
+   "kind": "census",
+   "harness": "count-ops.mjs (session tooling, never committed)",
+   "reason": "instruction-count census (wasm2wat loop bodies) \u2014 load-independent by construction; there is no wall to re-take",
+   "note": "the record's wall claims ride lab/results/rcvlen-dup-temp.json, which carries the re-take row"
+  },
+  {
+   "record": "chain-ride-ops.json",
+   "kind": "census",
+   "harness": "count-ops.mjs (session tooling, never committed)",
+   "reason": "instruction-count census \u2014 load-independent by construction",
+   "note": "no walls in the file"
+  },
+  {
+   "record": "chain-ride-widened-ops.json",
+   "kind": "quotation",
+   "harness": "count-ops.mjs (session tooling, never committed)",
+   "reason": "the census is load-independent; the walls inside it (walls_retake.old_vs_new_ms) quote lab/results/baseline.json's era run verbatim (its recorded_in field names it), so they are refreshed by the baseline row, not re-taken here",
+   "note": "the classifier excludes the walls_retake namespace for exactly this reason"
+  },
+  {
+   "record": "memsurvey-fineband.json",
+   "kind": "census",
+   "harness": "memsurvey.mjs (backup/lab-scratch-2026-12)",
+   "reason": "footprint record (module bytes, pages, live objects) with no wall numbers",
+   "note": "no walls in the file"
+  },
+  {
+   "record": "funcref-node.json",
+   "kind": "absolute",
+   "harness": "lab/funcref-ab.mjs",
+   "engines": "rho on V8 (min-of-25 interleaved rounds, churn-guarded) plus the dispatch-isolated microbench",
+   "retake": {
+    "command": [
+     "node",
+     "lab/funcref-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "walls.sortNocap.base",
+     "walls.sortNocap.ref",
+     "walls.argNocap.base",
+     "walls.argNocap.ref",
+     "microbench.ns_per_dispatch"
+    ]
+   },
+   "note": "the typed-funcrefs verdict's record (call_ref flavor vs call_indirect); the flavor A/B rewrites the emitted bytes itself, so both sides re-run on the current tree \u2014 no era worktree; the wasmtime side rides the same run (funcref-wasmtime.json) and needs wasmtime with -W function-references, recorded per row end"
+  },
+  {
+   "record": "funcref-wasmtime.json",
+   "kind": "absolute",
+   "harness": "lab/funcref-ab.mjs",
+   "engines": "wasmtime 40.0.0 with -W function-references (min-of-15 whole-process) \u2014 the flagged engine the ABI's plain-wasmtime contract forbids, so the row records the proposal's ceiling, not a shippable number",
+   "retake": {
+    "command": [
+     "node",
+     "lab/funcref-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "walls.sortNocap.base",
+     "walls.sortNocap.ref",
+     "walls.argNocap.base",
+     "walls.argNocap.ref"
+    ]
+   },
+   "note": "one run of lab/funcref-ab.mjs serves both sides \u2014 this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
+  },
+  {
+   "record": "unswitch.json",
+   "kind": "absolute",
+   "harness": "lab/unswitch-ab.mjs",
+   "engines": "rho on V8 (min-of-25 interleaved, churn-guarded) and wasmtime 40.0.0 (min-of-25 spawns, stdout/exit/stderr equality per round)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/unswitch-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "v8",
+     "wasmtime"
+    ]
+   },
+   "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants \u2014 era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
+  },
+  {
+   "record": "stdalg.json",
+   "kind": "absolute",
+   "harness": "lab/stdalg/run.mjs",
+   "engines": "rho on V8 (8 interleaved passes, best-of per program); the A/B side compiles the same kernels against the pre-fix std/json snapshot (lab/stdalg/before-json.rho) and the current tree",
+   "retake": {
+    "command": [
+     "node",
+     "lab/stdalg/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "out": "results/walls-retake/stdalg.json",
+    "headlines": [
+     "jsort.sizes.5.beforeMs",
+     "jsort.sizes.5.afterMs",
+     "wide.sizes.3.perCharMs",
+     "wide.sizes.3.onceMs",
+     "inisec.sizes.4.parseMs"
+    ]
+   },
+   "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
+  },
+  {
+   "record": "rcborrow.json",
+   "kind": "absolute",
+   "harness": "lab/rcborrow-ab.mjs",
+   "engines": "rho on V8 (per round: 3 warm-ups, min-of-9 timed, 5-run churn re-check within 1.5x; rounds interleave the off/on flavors; one compiler, the pass's own borrowSandwichOpt switch makes both sides)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/rcborrow-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/rcborrow.json",
+    "headlines": [
+     "walls.particles@2M.ratio",
+     "walls.structChurn@2M.ratio",
+     "walls.json@8MiB.ratio"
+    ]
+   },
+   "note": "the borrow-sandwich lever's landed record (lane-rcelide20b): particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read \u2014 carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
+  },
+  {
+   "record": "escape-stack.json",
+   "kind": "absolute",
+   "harness": "lab/escape-stack.mjs",
+   "engines": "rho on V8 (min-of-12 interleaved, churn-guarded) and wasmtime (min-of-5 spawns, stdout/exit equality per round); the counters leg reads separate instrumented builds, the compile-speed leg interleaves 2000 six-line functions whole-compile A/B/A/B",
+   "retake": {
+    "command": [
+     "node",
+     "lab/escape-stack.mjs",
+     "--base",
+     "{era:escape-base}/packages/compiler/dist",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "v8",
+     "wasmtime",
+     "compile_speed"
+    ],
+    "eras": [
+     {
+      "name": "escape-base",
+      "commit": "9de5d4ad"
+     }
+    ]
+   },
+   "note": "the escape-promotion lever's record (the lever landed with it); the v8/wasmtime blocks carry the per-kernel churn/vec3/named ratios, the three refusal controls (boxed-enum churn, array-stored structs, the no-struct control) are byte-identical across the compilers and read as the parity band, the traffic block carries the per-run allocation/dup/drop counts each side's module moves, and the compile_speed block the many-instances whole-compile ratio"
+  },
+  {
+   "record": "vec-prize.json",
+   "kind": "absolute",
+   "harness": "lab/vec-ab.mjs (default --mode=hand)",
+   "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vec-ab.mjs",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "v8",
+     "wasmtime"
+    ]
+   },
+   "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes \u2014 the churn_ok flags are the validity instrument, load_note carries the load"
+  },
+  {
+   "record": "vec-autovec.json",
+   "kind": "absolute",
+   "harness": "lab/vec-ab.mjs --mode=autovec",
+   "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vec-ab.mjs",
+     "--mode=autovec",
+     "--out-dir",
+     "{out}"
+    ],
+    "out": "results/walls-retake/",
+    "headlines": [
+     "v8",
+     "wasmtime"
+    ]
+   },
+   "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler \u2014 the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) \u2014 so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
+  },
+  {
+   "record": "threads2-parallel.json",
+   "kind": "absolute",
+   "harness": "lab/threads2/run.mjs",
+   "engines": "rho on V8 (the CLI's worker pool: Node worker_threads, one `rho run` process spawn per timed run on a prebuilt module)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/threads2/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "out": "results/walls-retake/threads2-parallel.json",
+    "headlines": [
+     "kernels.map:serial:niter1.best_ms",
+     "kernels.map:w2:niter1.ratio_vs_serial",
+     "kernels.map:w2:niter128.ratio_vs_serial",
+     "kernels.map:w4:niter128.ratio_vs_serial",
+     "kernels.reduce:w2.ratio_vs_serial"
+    ]
+   },
+   "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+  },
+  {
+   "record": "static-closures-ab.json",
+   "kind": "relative",
+   "harness": "lab/static-closures-ab.mjs",
+   "engines": "rho on V8 (min-of-25 interleaved rounds across four legs \u2014 lane off/on, master-era off/on \u2014 with an 8-round churn re-check, identical checksum and live-objects==0 per run); the counters leg reads the allocation words off separate counters builds; the two eras' off builds are byte-identical per kernel",
+   "retake": {
+    "command": [
+     "node",
+     "lab/static-closures-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "out": "results/static-closures-ab.json",
+    "headlines": [
+     "kernels.argNocap.checksum",
+     "walls.argNocap.lane.on.min_ms",
+     "walls.argNocap.lane.off.min_ms",
+     "allocations.argNocap.delta"
+    ]
+   },
+   "note": "item 20's static-closures lever: the off columns are the era-neutral yardstick (byte-identical to master), the on columns isolate the immortal-pool fold; ARG is the churn prize (2M creations+calls through a barrier), SORT and LOOP name the dispatch-dominated shapes the lever does not touch"
+  }
+ ]
 }

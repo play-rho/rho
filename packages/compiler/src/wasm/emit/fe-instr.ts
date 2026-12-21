@@ -8,7 +8,7 @@ import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
-import { covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, traceEmit } from "./state.js";
+import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, traceEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
@@ -1237,6 +1237,19 @@ return class extends Base {
       case "allocClosure": {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
+        // The static-closures fold: a NON-CAPTURING site's value is its
+        // immortal pool block's address — one `i32.const`, no allocation, no
+        // slot store (the block carries the remapped slot at +12) and no RC
+        // traffic (`rho_dup`/`rho_drop`/the weak twins range-check the
+        // address out below the heap start, the string-literal pool's law).
+        // The map exists only on a `staticClosures` build; capturing sites
+        // and every off-build site fall through to the heap shape.
+        const poolAddr = closurePoolEmit?.get(instr);
+        if (poolAddr !== undefined) {
+          w.byte(OP_I32_CONST).s32(poolAddr);
+          w.byte(OP_LOCAL_SET).u32(dst);
+          return;
+        }
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
         emitAllocSiteArg(w, instr.site ?? 0);

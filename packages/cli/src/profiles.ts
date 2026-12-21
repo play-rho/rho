@@ -4,7 +4,7 @@
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
- * fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, coverage),
+ * fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage),
  * layered over `[build]` when a command selects it with `--profile <name>`. The
  * precedence law is one chain, each layer overriding the previous:
  *

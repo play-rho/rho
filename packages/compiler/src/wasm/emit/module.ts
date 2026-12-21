@@ -19,7 +19,7 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
@@ -28,6 +28,7 @@ import { emitStartBody } from "./io.js";
 import { isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
 import { recordedCapabilities } from "../../capabilities.js";
+import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
 
 const FuncEmitterFull = WithAccess(WithInstr(FuncEmitter));
 
@@ -153,6 +154,25 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   } else {
     setThreadsEmit(false);
     setSharedRegionEmit(-1);
+  }
+  setClosurePoolEmit(undefined);
+  // The static-closures build's immortal closure pool
+  // (`EmitOptions.staticClosures`): reserved here as an UPPER BOUND over
+  // every lowered function's non-capturing sites, because the kept sites and
+  // their final slot numbers only exist after the table compaction below.
+  // The kept subset can only be smaller; its unused tail stays below the
+  // heap start like the counter region's does. The blocks themselves (with
+  // their addresses) are assigned after `slotRemap` and the data segment
+  // rides at the end of assembly; a build without the flag reserves nothing
+  // — byte-identical to the plain shape.
+  const staticClosuresOn = opts?.staticClosures === true;
+  let closurePoolBase = -1;
+  if (staticClosuresOn) {
+    const poolBytes = reserveClosurePool(module);
+    if (poolBytes > 0) {
+      closurePoolBase = (heapStart + 7) & -8;
+      heapStart = closurePoolBase + poolBytes;
+    }
   }
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
@@ -522,6 +542,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
+  // The static-closures build's pool blocks: assigned over the KEPT sites
+  // now that `slotRemap` fixed the final slot numbers (the reservation above
+  // already sized the pool from every lowered function's pairs — the same
+  // pairs at the same strides — so the kept subset always fits). The fold
+  // itself reads `closurePoolEmit` in the instruction emitter; the data
+  // segment rides at the end of assembly.
+  let closurePoolBytes: number[] | undefined;
+  if (staticClosuresOn && closurePoolBase >= 0) {
+    const pool = assignClosurePool(keptFuncs, slotRemap, closurePoolBase);
+    setClosurePoolEmit(pool.addrs);
+    closurePoolBytes = pool.bytes;
+  }
+
   const called = new Set<string>();
   for (const fn of keptFuncs) {
     collectCalled(fn.body, called, plans.get(fn)?.elementInline);
@@ -540,9 +573,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         switch (instr.k) {
           case "allocStruct":
           case "allocEnum":
-          case "allocClosure":
           case "allocDyn":
             called.add("rho_alloc");
+            break;
+          case "allocClosure":
+            // A static-closures build folds a non-capturing site to its pool
+            // address (no rho_alloc call in the emitted body), so the helper
+            // is only seeded when this site still allocates.
+            if (!(staticClosuresOn && instr.captures.length === 0)) called.add("rho_alloc");
             break;
           case "dup":
             called.add(isWeak(fn.locals[instr.src!]!.type) ? "rho_weak_dup" : "rho_dup");
@@ -1682,6 +1720,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       bytes.push(word & 0xff, (word >>> 8) & 0xff, (word >>> 16) & 0xff, (word >>> 24) & 0xff);
     }
     dataSegments.push({ addr: gcShapesBase, bytes });
+  }
+  // The static-closures build's immortal closure pool: one segment holding
+  // every block the assignment pass laid out (absent when the build is off
+  // or the program had no non-capturing site).
+  if (closurePoolBytes !== undefined) {
+    dataSegments.push({ addr: closurePoolBase, bytes: closurePoolBytes });
   }
   if (dataSegments.length > 0) {
     const dataPayload = new ByteWriter();
