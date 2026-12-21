@@ -725,7 +725,9 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/iter";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        return iter.map(xs, fn(x) => array_new().len() + x).sum();
+        // The deprecated bare spelling rides the expression body: Bytes is
+        // not generic, so the call needs no type information from its site.
+        return iter.map(xs, fn(x) => bytes_new().len() + x).sum();
       }
       `,
       {

@@ -21,7 +21,7 @@ async function runMain(source: string, expected: number | bigint, wantOutput?: s
 describe("stage3: default Show printers for containers", () => {
   it("prints an Array of scalars in literal shape", async () => {
     await runMain(
-      `fn main() -> i32 { println([1, 2, 3]); println([ ]); println(""); return 0; }`,
+      `fn main() -> i32 { println([1, 2, 3]); println(Array.new[i32]()); println(""); return 0; }`,
       0, "[1, 2, 3]\n[]\n\n");
   });
   it("quotes strings nested in an array", async () => {

@@ -81,19 +81,26 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("[] under no annotation defaults to Array[i32]", async () => {
-    // The i32 default the bare builtins fall back to: the push must take an
-    // i32 and reject a string.
+  it("[] under no annotation refuses with the type-information error (E0232)", async () => {
+    // Nothing defaults silently to i32: the empty literal needs the
+    // annotation (or the constructor spellings' type arguments) to build.
+    const diag = reject(
+      `fn main() -> i32 { let mut a = []; return 0; }`,
+      "an empty array literal has no element type",
+    );
+    assert.equal(diag.code, "E0232", JSON.stringify(diag));
+    // The annotation names it, and the push then takes an i32 and refuses a
+    // string — the spelled type is the law, not a fallback.
     await runMain(
       `fn main() -> i32 {
-        let mut a = [];
+        let mut a: Array[i32] = [];
         a.push(7);
         return a.len() * 10 + a[0];
       }`,
       17,
     );
     reject(
-      `fn main() -> i32 { let mut a = []; a.push("x"); return 0; }`,
+      `fn main() -> i32 { let mut a: Array[i32] = []; a.push("x"); return 0; }`,
       "expected 'i32', found 'string'",
     );
   });
@@ -131,17 +138,24 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("{} under no annotation defaults to Map[i32, i32]", async () => {
+  it("{} under no annotation refuses with the type-information error (E0232)", async () => {
+    // The empty braces are the empty map once an annotation types it — and
+    // nothing is chosen for the author without one.
+    const diag = reject(
+      `fn main() -> i32 { let mut m = {}; return 0; }`,
+      "an empty map literal has no key or value type",
+    );
+    assert.equal(diag.code, "E0232", JSON.stringify(diag));
     await runMain(
       `fn main() -> i32 {
-        let mut m = {};
+        let mut m: Map[i32, i32] = {};
         m.set(1, 2);
         return m.len() * 10 + match m.get(1) { Some(v) => v, None => 0 };
       }`,
       12,
     );
     reject(
-      `fn main() -> i32 { let mut m = {}; m.set("k", 1); return 0; }`,
+      `fn main() -> i32 { let mut m: Map[i32, i32] = {}; m.set("k", 1); return 0; }`,
       "Map.set key: expected 'i32', found 'string'",
     );
   });

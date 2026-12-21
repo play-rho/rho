@@ -1303,7 +1303,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
     // call keeps reaching the builtin while lib's own qualified call runs
     // lib's body.
     const project = compileProject(
-      'import "lib";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib";\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -1327,7 +1327,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let mut a = Array.new();
+        let mut a: Array[i32] = Array.new();
         return u.array_new() * 10 + probe(0) + a.len();
       }
     `);

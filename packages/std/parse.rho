@@ -559,12 +559,12 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   let mut digits: Array[i64] = Array.new();
   let mut k = intStart;
   while k < intStart + intLen {
-    digits.push(digitVal(cs[k], 10) as i64);
+    digits.push(digitVal(cs[k], 10));
     k += 1;
   }
   let mut k2 = intStart + intLen + 1;
   while k2 < intStart + intLen + 1 + fracLen {
-    digits.push(digitVal(cs[k2], 10) as i64);
+    digits.push(digitVal(cs[k2], 10));
     k2 += 1;
   }
   Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen })

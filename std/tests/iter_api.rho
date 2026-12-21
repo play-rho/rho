@@ -117,7 +117,7 @@ fn main() -> i32 {
 
   // map/filter/take/drop: order preserved, exact element answers.
   line("map", show(iter.map(xs, double)));
-  line("map-empty", "${iter.map(Array.new(), double).len()}");
+  line("map-empty", "${iter.map(Array.new[i32](), double).len()}");
   line("filter", show(iter.filter(xs, isEven)));
   line("filter-count", "${iter.filter(xs, isEven).len()}");
   line("take", show(iter.take(xs, 3)));
@@ -180,7 +180,7 @@ fn main() -> i32 {
   line("minc-empty", optI32(iter.min(empties)));
   line("maxc64", optI64(iter.maxI64(wide)));
   line("minc64", optI64(iter.minI64(wide)));
-  line("maxc64-empty", optI64(iter.maxI64(Array.new())));
+  line("maxc64-empty", optI64(iter.maxI64(Array.new[i64]())));
   let fs2: Array[f64] = [0.5, 2.25, -1.0];
   line("maxf", optF64(iter.maxF64(fs2)));
   line("minf", optF64(iter.minF64(fs2)));
@@ -347,7 +347,7 @@ fn main() -> i32 {
     Some(_) => line("lazyfirst-miss", "some"),
     None => line("lazyfirst-miss", "none"),
   }
-  match iter.lazy(Array.new()).first() {
+  match iter.lazy(Array.new[i32]()).first() {
     Some(_) => line("lazyfirst-empty", "some"),
     None => line("lazyfirst-empty", "none"),
   }

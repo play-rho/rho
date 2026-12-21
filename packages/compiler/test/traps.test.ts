@@ -1297,24 +1297,26 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
     assert.equal(MAP_MUTATED_TRAP_MESSAGE, "map changed during iteration");
   });
 
-  it("an overwrite (same key, same value) is a counted mutation too", async () => {
+  it("an overwrite (existing key) is not a counted mutation: the loop completes, the visit count and the untouched entry stay put, the new value reads back", async () => {
     const source = `fn main() -> i32 {
   let mut m: Map[i32, i32] = Map.new();
   m.set(1, 10);
   m.set(2, 20);
-  let mut n = 0;
+  let mut count = 0;
+  let mut seen2 = 0;
   for (k, v) in m {
-    n += v;
-    m.set(1, 10);
+    count += 1;
+    if k == 2 { seen2 = v; }
+    m.set(1, 100);
   }
-  n
+  count * 100 + seen2 + m.get(1).unwrapOr(0)
 }`;
-    const rec = await trapRecord(source);
-    assert.equal(rec.kind, TRAP_KIND_MAP_MUTATED);
-    assert.equal(rec.index, 2);
-    assert.equal(rec.length, 3);
-    const loc = offsetToLineCol(source, rec.offset);
-    assert.equal(loc.line, 6, "the loop's own site — where the check ran");
+    // The visit order is the table's slot order and deliberately unspecified,
+    // so the answer reads only the order-free facts: exactly two visits (200),
+    // the entry the overwrite never touched read 20, and the overwritten
+    // value reads back 100 — no trap in between.
+    const value = await runMain(source);
+    assert.equal(value, 320);
   });
 
   it("a remove() inside the loop traps at the loop's check", async () => {
