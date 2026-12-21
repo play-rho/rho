@@ -565,38 +565,6 @@ parameter) is unchanged.
 both; the cascade is gone (pinned as "exactly one diagnostic"); the LSP
 hover shows the inferred type.
 
-### 71. Diagnostics quality
-
-**Why.** E0207 is one code for four different problems (inference, explicit
-type arguments, generic methods, closure inference — `generics.md:9-11`);
-E0200 is the catch-all that says `Array.push value: expected 'i32', found
-'C'` and not why; a trait default body, a `ref mut` pattern and other
-syntax the language lacks produce three parser cascades of E0100 with no
-"the language has no X"; `did you mean` lives inside the message text and
-the VS Code extension parses it with a regular expression; and a
-`Diagnostic` carries one message and one span — no secondary label
-("expected `i32` because of this binding"), no `help` section, no
-`relatedInformation`, no `data` for the code action to match on (it
-matches on line/column/message today and the comments say that nearly
-broke E0206).
-
-**Change.** (1) Split E0207 into named codes per family; (2) E0200 gains a
-root-cause note where the checker knows it (item 72's collection rule
-removes the worst case); (3) the parser recognizes the shapes of
-not-yet-language and answers one diagnostic each ("a trait method cannot
-carry a default body yet", "there is no `ref` pattern"); (4) `Diagnostic`
-gains `notes: {span, message}[]`, `help?: string`, `suggestion?: string`
-(structured `did you mean`) and `data?`; the LSP maps notes to
-`relatedInformation`, help to a footer, and matches code actions on `data`;
-the CLI prints notes and help in the rustc shape. (5) `rho --explain` and
-the errors page carry the notes' examples.
-
-**Acceptance.** Every split code has its reproducible census row and its
-errors page; the three cascade cases answer exactly one diagnostic; the
-LSP tests pin `relatedInformation` and a quick fix matched through `data`;
-the VS Code extension's regular expression is deleted; the README's
-diagnostics section shows a note.
-
 ### 72. The ergonomics batch
 
 **Why.** Eight small walls a user hits in the first week: `Array.new()`,
@@ -2057,7 +2025,7 @@ the pointer is here only until item 123 has verified every one of them is
 In flight (lanes)
   72 ergonomics (ergo72) · 111 the LSP floor
   (lspfloor111) · 78 the runtime package (runtime78) · 86 --set and
-  --build-id (setbuild86) · 71 diagnostics quality (diag71b)
+  --build-id (setbuild86)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
