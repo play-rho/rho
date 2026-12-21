@@ -22,8 +22,9 @@
  *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
  *   over the recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
- *   program's arguments and environment) and `rho_debug` (the
- *   instrumented build's step hook). A module
+ *   program's arguments and environment), `rho_process` (the process
+ *   surface — the cancellation poll and the interrupt registration) and
+ *   `rho_debug` (the instrumented build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
  *   declarations — a module whose kept externs name `rho_clock` needs the
@@ -73,6 +74,7 @@ export const HOST_GROUP_NAMES = [
   "rho_log",
   "rho_stream",
   "rho_env",
+  "rho_process",
   "rho_debug",
 ] as const;
 
@@ -129,6 +131,8 @@ export function hostGroupLabel(name: string): string {
       return "stream";
     case "rho_env":
       return "env";
+    case "rho_process":
+      return "process";
     case "rho_debug":
       return "debug";
     default:

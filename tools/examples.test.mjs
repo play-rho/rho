@@ -11,6 +11,7 @@ import {
   instantiateRho,
   rhoClockGroupFor,
   rhoEnvGroupFor,
+  rhoProcessGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import {
   entryPath,
@@ -66,6 +67,10 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
       args: [file ?? "program.rho", "Ada"],
       vars: ENV_SNAPSHOT_VARS,
     }) ?? {}),
+    // The process surface: the cancellation poll answers false (a host
+    // that never sets it — the law the std/process examples state), exit
+    // ends the run, the interrupt registration refuses by name.
+    ...(rhoProcessGroupFor(wasm) ?? {}),
   };
   for (const ns of externs ?? []) {
     const table = HOST_EXTERN_TABLES[ns];

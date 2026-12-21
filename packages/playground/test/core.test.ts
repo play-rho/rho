@@ -192,7 +192,10 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
   };
 
   it("names exactly the groups a page-side run binds", () => {
-    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_env", "rho_webaudio"]);
+    assert.deepEqual(
+      [...BOUND_HOST_GROUPS].sort(),
+      ["rho_canvas", "rho_clock", "rho_env", "rho_process", "rho_webaudio"],
+    );
   });
 
   it("a clock unit's run goes through: the group is bound", async () => {

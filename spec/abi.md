@@ -577,7 +577,9 @@ order the capability list records them:
 `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
 `rho_serial` (serial ports), `rho_securerandom` (crypto), `rho_log`
 (console), `rho_stream` (stream input), `rho_env` (the program's
-arguments and environment), `rho_debug` (the instrumented
+arguments and environment), `rho_process` (the process surface — the
+exit handoff, the cancellation poll and the interrupt registration) and
+`rho_debug` (the instrumented
 build's step hook).
 
 A user-chosen namespace (`extern "env" fn ...`) is a raw import the section's

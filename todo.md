@@ -315,38 +315,6 @@ dropping from x12 to the class's own overshoot with no regression on
 `strjoin`, `fmt` and the JSON encode kernels; the escape and rcborrow
 records are unchanged.
 
-### 127. `std/process`: exit, interruption, cancellation
-
-**Why.** A rho program cannot end itself with a code, cannot learn that
-its host wants it to stop, and has no module for either: item 65's panic
-hook names `std/process.exit`, which does not exist. What `exit` means
-belongs to the host — a process host owns its exit status, and a library
-must never end its embedder's process — and in a browser no host can
-interrupt a running kernel, so a long loop runs to its end after the page
-has moved on.
-
-**Change.** `std/process`, each function stating its behaviour per host.
-`exit(code: i32)` ends the current rho call at once and hands `code` to
-the host: `rho run` and wasmtime exit the process with it; a Node embedder
-(the register hook, a library) and the browser throw `RhoExit(code)` — the
-shape the generated glue's `proc_exit` already throws — for the caller to
-catch. It is not a trap: no trap record is written, the instance stays
-usable, and whether defers and drops run follows item 129's panic mode.
-`onInterrupt(fn)` exists on process hosts only: the host shim listens for
-SIGINT and SIGTERM and calls the handler when the module is blocked in a
-host call or between two export calls (under item 80's re-entrancy law,
-the frame budget saved and restored); the browser refuses it by name.
-`cancelled() -> bool` is the browser's interruption: the host sets the
-flag through a specification export and a long loop polls it at a stated
-cadence. `std/env` keeps the arguments and the environment.
-
-**Acceptance.** Under `rho run` the process exits with `code`; in the
-browser and under a Node embedder the caller catches `RhoExit` with
-`.code`, the trap record is empty and the next export call runs;
-`onInterrupt` is refused by name in a browser build; a host-cancelled
-long loop stops at its next poll with zero live objects; the capability
-page carries the rows; the reference states the per-host table.
-
 ### 128. The trap law: a trapped instance stays safe, and its leak is counted
 
 **Why.** A trap writes its record and stops — no `Drop`, no `defer`, no
@@ -2339,7 +2307,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   carries the item)
 
 Wave 1 — the production floor
-  90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
+  90 slice 1 · 93 overflow · 94 memory statistics ·
   128 the trap law · 113 prettier ·
   114 bundler plugins with the ABI check · 86 --set and --build-id ·
   78 runtime pkg
