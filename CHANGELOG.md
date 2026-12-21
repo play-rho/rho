@@ -8,6 +8,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **spec/abi.md amends to the v7 section — the exported-type table and the
+  `#[export]` law stated (todo 52 phase 1's seam with todo 51 phase b)** —
+  the spec's chapter 1 now states the module format version as 7 and the
+  law the counter's move rode: every version 4-7 append was additive (each
+  existing field kept its place and meaning; a v6 payload is a v7 payload
+  without the final count byte) yet each still renumbered, because the
+  append moves the payload's end and the reading law has an old reader
+  refuse rather than step over — a v6 reader meeting a v7 section reads
+  trailing bytes, which its own no-trailing-bytes law calls malformation;
+  the counter only stays put when an old reader genuinely passes the
+  extension over (a new name riding a count-driven list, a new entry a
+  table's own count carries). Chapter 2's grammar gains the exported-type
+  table's field spec (`types = u32:n typeValue^n`, kind 4 struct / 5 enum
+  records only — a type the closure law refused never reaches the table),
+  the deterministic definition order (structs in declaration order, then
+  enums in declaration order), the export-free module's single zero-count
+  byte, the reader's `types` name, and the payload-end law moving to the
+  last type row. Chapter 7's `#[export]` in-flight note flips into law,
+  read off the landing: the three export classes (specification names —
+  with the allocators' presence law extended to the table: any row exports
+  `rho_abi_alloc_obj`, a rich annotated member the plain pair; entry
+  exports — `#[export]` under the rho name verbatim, `#[export("jsName")]`
+  renaming the wasm export section, the section's export table and the
+  generated declarations while the rho-side name stays callable; source
+  names — the default entry-file rule unchanged); the mode (one root mark
+  is explicit mode and only annotated items cross; no mark keeps the
+  default rule; an imported module's mark never re-exports); the export
+  closure (every type a signature reaches is pub and boundary-crossable,
+  member by member, the path spelled — E0227 privacy, E0228 boundary,
+  E0214 inline groups; an annotated type runs the walk on its own
+  members); placement (E0225: non-pub, no-slot kinds, generic types,
+  illegal renames) and the one-name-per-export collision (E0226). The
+  `$`-prefixed dynamic link exports and name-section stripping stay in
+  flight (phases 4–5). Chapter 5's declarations note updates to what
+  phase b shipped: an annotated type joins the signature composites'
+  declaration walk (interface / discriminated union, one interning table),
+  the class-per-type surface still phase 4's law. The conformance section's
+  leg (a) states what the aligned test now parses: the v7 table under the
+  reader's `types` name, the fixture a default-mode module whose table is
+  the empty count. spec/versions.md's ABI-format section carries the same
+  growth list through v7 and the same append law (its skip-safely examples
+  corrected to what this reader actually passes over). The site's
+  /docs/spec/abi page regenerates through the same strict-subset renderer.
+  Gates: pnpm build exit 0; pnpm test exit 0 (the conformance leg rides
+  v7-aligned); node tools/claimcheck.mjs unfiltered GREEN=815 RED=0;
+  rho fmt --check std 140 formatted; rho lint std 27 keeps.
 - **spec/abi.md — the ABI as a specification, `rho-abi-1` (todo 52 phase 1)** —
   the compiled module's contract written down against today's artifacts, in
   eight chapters: the `rho_abi` section's grammar byte by byte (format

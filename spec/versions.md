@@ -189,17 +189,23 @@ The `rho_abi` custom section is the module-and-glue contract, and its
 format version is a **separate counter from the package version** — a
 package minor may ship an additive ABI change (a new VALUE kind appended),
 while an incompatible layout change must bump `RHO_ABI_VERSION`. The law,
-now that v3 exists (v2 added the parameter source names; v3 recorded the
+now that v7 exists (v2 added the parameter source names; v3 recorded the
 Option/Result slot offsets — the packed enum variant makes a payload
 slot's offset width-dependent, so the offsets are recorded in the
-descriptors and never recomputed; v1 carried kinds
+descriptors and never recomputed; v4 added the export parameters' trailing
+defaults; v5 added the module's wasm feature set; v6 added its capability
+set; v7 appended the exported-type table after the import table — the
+`#[export]` law's shape records; v1 carried kinds
 only):
 
 - The version bumps when the section's layout or the meaning of anything
   in it changes incompatibly: a VALUE encoding, an export-kind semantic, a
-  field's offset rule, the section header. Additive extensions that an old
-  reader can skip safely (new kinds at the end of an enumeration, new
-  optional entries) may ride a package minor instead.
+  field's offset rule, the section header, and — the law the v7 append rode
+  — any extension that moves the payload's end, which an old reader reads
+  as trailing bytes and refuses (spec/abi.md's reading law). Additive
+  extensions an old reader genuinely passes over — a new name riding a
+  count-driven list (the feature set, the capability list), a new entry a
+  table's own count carries — may ride a package minor instead.
 - The reader refuses loudly rather than guesses: a module whose section
   names a version this reader does not implement, or a malformed one, is
   rejected (`RhoAbiMismatch` from the glue, a refusal from the compiler's

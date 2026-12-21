@@ -17,7 +17,7 @@ delta in a short *in flight* note.
 edition, and they are not the same number.
 
 - The **module format version** is the leading `u32` of the `rho_abi`
-  section (`RHO_ABI_VERSION` in the compiler, `6` today). It is a separate
+  section (`RHO_ABI_VERSION` in the compiler, `7` today). It is a separate
   counter from the package version, governed by spec/versions.md: it bumps
   when the section's layout or the meaning of anything in it changes
   incompatibly — a VALUE encoding, an export-kind semantic, a field's offset
@@ -27,7 +27,18 @@ edition, and they are not the same number.
   and grew in place: v2 added the parameters' source names, v3 recorded the
   Option/Result slot offsets, v4 added the export parameters' trailing
   defaults, v5 added the module's wasm feature set, v6 added the module's
-  capability set.
+  capability set, v7 appended the exported-type table after the import
+  table (the `#[export]` law's shape records, chapter 7). Each of those
+  moves was additive — every existing field kept its place and meaning,
+  and a v6 payload is a v7 payload without the final count byte — yet each
+  still moved the counter, because the append moves the payload's end and
+  the reading law (chapter 2) has an old reader refuse rather than step
+  over: a v6 reader meeting a v7 section reads trailing bytes, which its
+  own law calls malformation. The honest move is the renumber, never a
+  skip; the counter only stays put when the extension is one an old reader
+  genuinely passes over — a new name riding a count-driven list (the
+  capability list, the feature set), a new entry the table's own count
+  already carries.
 - The **document edition** is this document, `rho-abi-1`. Its major tracks
   the compiler's major: the ABI contract is part of the compiler's published
   contract (spec/versions.md names "a change to the emitted module's
@@ -64,8 +75,8 @@ LEB128 (sign-extended); an **f32**/**f64** is four/eight IEEE-754 bytes; a
 is one byte; a **bool** is one byte, 0 or 1.
 
 ```text
-section    = version compilerVersion features capabilities exports imports
-version    = u32                        ; the module format version (6)
+section    = version compilerVersion features capabilities exports imports types
+version    = u32                        ; the module format version (7)
 compilerVersion = name                  ; "" when the producer recorded none
 features   = u32:n name^n               ; the wasm feature tiers, canonical order
 capabilities = u32:n name^n             ; tiers first, then host groups
@@ -77,14 +88,28 @@ default    = defaultRow                 ; see below
 import     = name name paramCount param^n hasResultByte result?
              ; the two names are the (module, field) pair the wasm
              ; import section carries — no defaults on an import
+types      = u32:n typeValue^n         ; the #[export]-annotated types (v7)
+typeValue  = structVALUE | enumVALUE   ; only the two composite kinds
 ```
 
 The export list mirrors the wasm export section's order; the import list is
 the module's reachable `extern` declarations in declaration order — the
 compiler's own plumbing imports (the WASI shims, `rho.oom`) are never
-recorded: they are the runtime's, not the source program's surface. The
-payload ends at the last import; trailing bytes mean the section is not the
-one this grammar defines, and a conforming reader refuses it.
+recorded: they are the runtime's, not the source program's surface.
+
+**The exported-type table** (v7) closes the payload: one u32 count, then
+that many VALUE records — each kind 4 (struct) or 5 (enum), the same record
+payload a signature's composite value spells, with the same recorded
+offsets. The rows are the module's `#[export]`-annotated types in the
+deterministic definition order — the structs in declaration order, then the
+enums in declaration order — so a host constructs an annotated type through
+`rho_abi_alloc_obj` even when no export's signature mentions it (chapter 7's
+law). A type the closure law refused never reaches the table, so only the
+two composite kinds can appear and a reader that meets any other kind there
+refuses the section. A module that annotates no type writes the zero count
+alone — one byte. The payload ends at the last type row; trailing bytes mean
+the section is not the one this grammar defines, and a conforming reader
+refuses it.
 
 **A VALUE** is one kind byte plus the kind's own payload. The kind byte is
 the same number chapter 7's allocator takes as its `kind` argument.
@@ -342,9 +367,14 @@ functions the generated declarations spell (every exported type a JS class
 constructible through `Type.new(...)`, fields as accessors — views under
 `[web.views]` for contiguous fields — composites as the plain objects and
 tagged objects of the table above), and the guide teaches only those.
-*In flight:* the class-per-type surface is item 52 phase 4's generated-file
-law; today's `--web` glue exposes one method per exported `pub fn` plus
-`liveObjects()`, `release(view)` and `reset()` where the build carries them.
+*In flight:* the class-per-type surface (every exported type a JS class
+constructed through `Type.new`) is item 52 phase 4's generated-file law.
+Today the generated declarations spell the shapes: a `#[export]`-annotated
+type joins the same declaration walk a signature's composite uses (a struct
+as an interface, an enum as a discriminated union, interned through one
+table so a type both annotated and signature-reached declares once), and
+the `--web` glue exposes one method per export plus `liveObjects()`,
+`release(view)` and `reset()` where the build carries them.
 
 ## 6 · Cross-module calls {#cross-module}
 
@@ -374,31 +404,78 @@ instance, and this chapter's table is the whole import surface.
 
 ## 7 · Export naming {#naming}
 
-The export surface has two classes today, and the law separates the
-specification's fixed names from the source's own:
+The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened:
   `memory` (chapter 3), `__rho_live_objects` (every module), `main` and its
   WASI-command `_start` wrapper (program builds), and the boundary
   allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
-  `rho_abi_alloc_obj(size, tag)` (present exactly when a signature needs
-  them — a scalar-only module carries neither), `rho_abi_reset()`
-  (heap-reset builds).
-- **Source names** — every root-module `pub fn` exports under its own name,
-  verbatim. `main` is the program entry: a unit `main` returns to the
-  engine through `_start` without a status; a status-returning `main`
-  (`-> i32`) has its result relayed through `proc_exit` truncated to the
-  low byte — the status a POSIX process exposes, and the one `rho run`
-  exits with.
+  `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
+  them: a signature carrying a rich or composite value, or the exported-type
+  table below (a table with any row exports `rho_abi_alloc_obj`; an
+  annotated type with a rich member — a string, Bytes or buffer field or
+  payload — exports the plain pair too) — and `rho_abi_reset()` (heap-reset
+  builds). A scalar-only module in default mode carries none of them.
+- **Entry exports** — the names the `#[export]` law puts on the boundary.
+  `#[export]` on a root-module `pub fn` exports it under its rho name,
+  verbatim; `#[export("jsName")]` renames it — the wasm export section, the
+  section's export table and the generated declarations all carry the
+  JS-facing name, while the rho-side name never changes: call sites and
+  every rho reference keep the declared identifier, and the exported
+  function is callable under both names from its two sides. `#[export]` on
+  a root-module `pub struct` or `pub enum` exports the TYPE: its shape
+  record joins the exported-type table (chapter 2), so a host constructs it
+  through `rho_abi_alloc_obj` even when no export's signature mentions it,
+  and the annotation roots reachability — an annotated type is kept,
+  recorded and disposed by the module's ordinary laws even when the
+  module's own code never names it (its Drop hook, when it declares one,
+  rides along).
+- **Source names** — the default mode's exports: a module that carries no
+  `#[export]` keeps the entry-file rule — every root-module `pub fn` exports
+  under its own name, verbatim. `main` is the program entry: a unit `main`
+  returns to the engine through `_start` without a status; a
+  status-returning `main` (`-> i32`) has its result relayed through
+  `proc_exit` truncated to the low byte — the status a POSIX process
+  exposes, and the one `rho run` exits with.
+
+**The mode.** The mark decides the surface: a module with at least one
+`#[export]` on a root item is explicit mode, and ONLY the annotated items
+cross — a plain `pub fn` in such a module stays module-private. A module
+without the mark keeps the default rule unchanged, so existing projects
+move nothing. An imported module's `#[export]` names that module's own
+surface; a program build never re-exports it.
+
+**The closure.** Everything an export reaches crosses with it: every TYPE
+an exported signature touches — a parameter, a result, a field, an enum
+payload, an Option/Result inner, a generic argument, transitively — must be
+`pub` (the private-in-public law: every type the ABI names and shapes is
+the module's declared surface) and must carry only boundary members, the
+table of chapter 5. An annotated type runs the same walk on its own
+members. The refusals spell the path that reaches the trouble —
+`decode → Image.pixels → Slice[byte]`, one segment per container crossing,
+the offending member last: E0227 for a reached type that is not pub, E0228
+for a member outside the boundary set (a closure or fn value, a trait
+object, a slice view, a Map/Set, a weak reference, an array over heap
+values, a nested Result, an Option inside an Option, a recursive shape),
+E0214 for the inline groups (a value struct, a fixed array, an inline enum
+— groups of wasm locals with no heap object to record).
+
+**Placement.** The mark refuses wherever the boundary cannot exist (E0225):
+on a non-pub item, on an item kind with no export slot (a trait, a
+constant, an extern, an impl or trait method), on a generic type (no
+concrete shape exists to record), and on a rename that no declaration file
+could spell — a reserved word or a non-identifier. Two exports resolving to
+one JavaScript name refuse (E0226): the wasm export section, the generated
+declarations and the glue each carry one entry per name, so a rename
+landing on a name another export already carries — its rho name or another
+rename — is refused naming both sides.
 
 The module also carries the standard `name` custom section (module and
-function names, imports included) for profilers. *In flight:* the
-`#[export]` attribute (item 51, landing separately) adds the third class —
-entry exports named verbatim as written — and the dynamic link exports of
-phase 5 (`$a`, `$b`, ... rule-generated, the `$` prefix cannot collide with
-any rho identifier) with release builds stripping the name section
-(`--names` keeps it); today every `pub fn` exports verbatim, the name
-section is always present, and no `$`-prefixed export exists.
+function names, imports included) for profilers. *In flight:* the dynamic
+link exports of phase 5 (`$a`, `$b`, ... rule-generated, the `$` prefix
+cannot collide with any rho identifier) with release builds stripping the
+name section (`--names` keeps it); today the name section is always present
+and no `$`-prefixed export exists.
 
 ## 8 · The host extern protocol {#externs}
 
@@ -537,9 +614,14 @@ phases 4–5 owe this document.
   `proc_exit`, no rho package in the import object — call the entry per
   chapter 9's law, and assert the output and `__rho_live_objects() === 0`.
   The same leg parses the `rho_abi` custom section per chapter 2's grammar
-  and asserts every documented field of the fixture's section against the
-  compile — the test is the grammar's proof: if the parser and the emitter
-  disagree, the spec is fixed to the artifact and the drift reported.
+  — the v7 exported-type table included, read under the reader's `types`
+  name — and asserts every documented field of the fixture's section
+  against the compile, whole-section deep-equal against the compiler's own
+  reader — the test is the grammar's proof: if the parser and the emitter
+  disagree, the spec is fixed to the artifact and the drift reported. The
+  fixture is a default-mode module (it carries no `#[export]`), so its
+  table is the empty count and its entry-file `pub fn`s cross verbatim —
+  the default rule chapter 7 states.
 - **(b) The dynamic module loads against a core instance from plain
   JavaScript** *(pending, phase 4)*: load a `--lib` artifact with
   `{ "rho.core": coreExports, wasi_snapshot_preview1 }` and no rho package
