@@ -24,18 +24,19 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateApiDoc } from "../packages/cli/dist/doc.js";
+import { STD_ROOT, stdUnits, unitComposite } from "./package-catalog.mjs";
 import { docInlineCodeSpans, docRefOf } from "../packages/compiler/dist/src/doc-text.js";
 import { buildDocLinkTable, resolveDocRefHref } from "../packages/site/src/assets/doc-links.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD = join(ROOT, "std");
-const STD_UNITS = readdirSync(STD).filter((f) => f.endsWith(".rho")).sort().map((f) => f.replace(/\.rho$/, ""));
+const STD_UNITS = stdUnits();
 
 /** Every unit through the real generator, the API documents the site builds from. */
 function stdDocs() {
   const docs = new Map();
   for (const unit of STD_UNITS) {
-    const doc = generateApiDoc(readFileSync(join(STD, `${unit}.rho`), "utf8"), { name: unit, path: `std/${unit}.rho` });
+    const doc = generateApiDoc(unitComposite(STD, unit), { name: unit, path: `std/${unit}.rho` });
     assert.deepEqual(
       doc.diagnostics,
       [],

@@ -1,0 +1,388 @@
+// The bezier curves: the evaluators, the bounding boxes, the adaptive
+// flattening and its tolerance guard.
+
+import "std/math";
+
+// ------------------------------------------------------------- curves --
+
+/// The quadratic bezier at parameter t: the Bernstein weights (1-t)^2,
+/// 2(1-t)t, t^2 over p0, p1, p2. Pure arithmetic; t outside 0..1
+/// extrapolates. t = 0 and t = 1 return p0 and p2 bit-exactly.
+pub fn quadAt(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), t: f64) -> (f64, f64) {
+  let u = 1.0 - t;
+  let w0 = u * u;
+  let w1 = 2.0 * u * t;
+  let w2 = t * t;
+  (w0 * p0.0 + w1 * p1.0 + w2 * p2.0, w0 * p0.1 + w1 * p1.1 + w2 * p2.1)
+}
+
+/// The cubic bezier at parameter t: the Bernstein weights (1-t)^3,
+/// 3(1-t)^2 t, 3(1-t) t^2, t^3 over p0..p3. Pure arithmetic; t outside
+/// 0..1 extrapolates. t = 0 and t = 1 return p0 and p3 bit-exactly.
+pub fn cubicAt(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  p3: (f64, f64),
+  t: f64,
+) -> (f64, f64) {
+  let u = 1.0 - t;
+  let w0 = u * u * u;
+  let w1 = 3.0 * u * u * t;
+  let w2 = 3.0 * u * t * t;
+  let w3 = t * t * t;
+  (w0 * p0.0 + w1 * p1.0 + w2 * p2.0 + w3 * p3.0, w0 * p0.1 + w1 * p1.1 + w2 * p2.1 + w3 * p3.1)
+}
+
+// The distance from point (px, py) to the LINE through (x0, y0) and
+// (x1, y1): |cross(p1 - p0, p - p0)| / |p1 - p0|, falling back to the
+// plain point distance when the line's ends coincide (THE FLATTENING's
+// degenerate-chord law).
+fn chordDist(px: f64, py: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
+  let vx = x1 - x0;
+  let vy = y1 - y0;
+  let len2 = vx * vx + vy * vy;
+  if len2 == 0.0 {
+    let dx = px - x0;
+    let dy = py - y0;
+    return (dx * dx + dy * dy).sqrt();
+  }
+  let cross = vx * (py - y0) - vy * (px - x0);
+  let a = if cross < 0.0 {
+    -cross
+  } else {
+    cross
+  };
+  a / len2.sqrt()
+}
+
+// The flatness measure of a cubic segment: the larger of its two interior
+// control points' distances to the chord line (the hull-convexity bound is
+// what makes tol mean something — THE FLATTENING law).
+fn flatC(x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> f64 {
+  let d1 = chordDist(x1, y1, x0, y0, x3, y3);
+  let d2 = chordDist(x2, y2, x0, y0, x3, y3);
+  if d1 > d2 {
+    d1
+  } else {
+    d2
+  }
+}
+
+/// The box of an interleaved point list (exact for a flattened polyline;
+/// for curve control points it is the hull box). An odd length carries a
+/// dangling x: the complete pairs still bound a box and the dangling
+/// number is ignored, documented rather than hidden (THE POINTS law). An
+/// empty list answers the empty box (minX > maxX — THE CURVES law).
+pub fn polyBbox(pts: Array[f64]) -> Bbox {
+  let mut out = Bbox { minX: 0.0, minY: 0.0, maxX: -1.0, maxY: -1.0 };
+  let n = pts.len() / 2 * 2;
+  let mut i = 0;
+  while i < n {
+    let x = pts[i];
+    let y = pts[i + 1];
+    if i == 0 || x < out.minX {
+      out.minX = x;
+    }
+    if i == 0 || y < out.minY {
+      out.minY = y;
+    }
+    if i == 0 || x > out.maxX {
+      out.maxX = x;
+    }
+    if i == 0 || y > out.maxY {
+      out.maxY = y;
+    }
+    i += 2;
+  }
+  out
+}
+
+/// The bounding box of a quad's CONTROL HULL: it contains the whole arc
+/// and is tight only when the hull is (THE CURVES law — exact extremes are
+/// not claimed).
+pub fn quadBbox(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64)) -> Bbox {
+  let pts: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
+  polyBbox(pts)
+}
+
+/// The bounding box of a cubic's CONTROL HULL: contains the whole arc,
+/// tight only when the hull is (THE CURVES law).
+pub fn cubicBbox(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), p3: (f64, f64)) -> Bbox {
+  let pts: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
+  polyBbox(pts)
+}
+
+/// The box containing both arguments (a box unioned with the empty one is
+/// the other one unchanged).
+pub fn bboxUnion(a: Bbox, b: Bbox) -> Bbox {
+  if bboxIsEmpty(a) {
+    return b;
+  }
+  if bboxIsEmpty(b) {
+    return a;
+  }
+  Bbox { minX: if a.minX < b.minX {
+    a.minX
+  } else {
+    b.minX
+  }, minY: if a.minY < b.minY {
+    a.minY
+  } else {
+    b.minY
+  }, maxX: if a.maxX > b.maxX {
+    a.maxX
+  } else {
+    b.maxX
+  }, maxY: if a.maxY > b.maxY {
+    a.maxY
+  } else {
+    b.maxY
+  } }
+}
+
+/// True when (x, y) sits inside or on `b`'s edges. An empty box contains
+/// nothing.
+pub fn bboxContains(b: Bbox, x: f64, y: f64) -> bool {
+  if bboxIsEmpty(b) {
+    return false;
+  }
+  x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY
+}
+
+/// True when `b` is the empty box (minX > maxX or minY > maxY — an
+/// inverted box, never an infinity).
+pub fn bboxIsEmpty(b: Bbox) -> bool {
+  b.minX > b.maxX || b.minY > b.maxY
+}
+
+// The flattened point output's pre-size estimate: the control polygon's
+// length L bounds the arc, and n chords of length ~sqrt(8*tol*L) walk it
+// within tol — n = sqrt(L / (8 tol)) + 4 covers every ordinary curve to
+// within a growth step or two (a hint, never a promise).
+fn flattenHint(
+  x0: f64,
+  y0: f64,
+  x1: f64,
+  y1: f64,
+  x2: f64,
+  y2: f64,
+  x3: f64,
+  y3: f64,
+  cubic: bool,
+  tol: f64,
+) -> i32 {
+  let mut lx = x1 - x0;
+  let mut ly = y1 - y0;
+  let mut l = (lx * lx + ly * ly).sqrt();
+  lx = x2 - x1;
+  ly = y2 - y1;
+  l += (lx * lx + ly * ly).sqrt();
+  if cubic {
+    lx = x3 - x2;
+    ly = y3 - y2;
+    l += (lx * lx + ly * ly).sqrt();
+  }
+  let n = (l / (8.0 * tol)).sqrt() + 4.0;
+  if n < 4.0 {
+    4
+  } else {
+    if n > 2147483647.0 {
+      2147483647
+    } else {
+      n as i32
+    }
+  }
+}
+
+// The shared refusal both flatteners open with: every control coordinate
+// finite, the tolerance positive and finite (THE REFUSAL LAW). Success
+// hands the validated tolerance back.
+fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
+  if !allFinite(nums) {
+    return Result.Err(GeomErr.BadArgs("non-finite control point"));
+  }
+  if !(tol > 0.0) || !math.isFin(tol) {
+    return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
+  }
+  Result.Ok(tol)
+}
+
+/// The quadratic bezier as an interleaved point list whose every chord
+/// keeps its whole arc within `tol` (THE FLATTENING law), first point p0
+/// and last p2. `BadArgs` on a non-finite control point or a non-positive
+/// or non-finite tolerance.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/geom";
+///
+/// fn main() -> Result[i32, string] {
+///   // The curve (0,0) -> control (0,1) -> (1,1) flattened coarse: the
+///   // endpoints come back exactly (t = 0 and t = 1 are bit-exact), the
+///   // chords keep the arc within tol, and the list is the flat x,y
+///   // interleaved layout the fills and graphics/svg consume.
+///   let pts = geom.flattenQuad((0.0, 0.0), (0.0, 1.0), (1.0, 1.0), 0.5)
+///     .mapErr(fn(e) => geom.errMsg(e))?;
+///   println(pts.len());
+///   let mut line = "";
+///   let mut i = 0;
+///   while i < pts.len() {
+///     if i > 0 {
+///       line += " ";
+///     }
+///     line += "${pts[i]}";
+///     i += 1;
+///   }
+///   println(line);
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `6`, then `0 0 0.25 0.75 1 1` — endpoints exact, chords within tol.
+pub fn flattenQuad(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  tol: f64,
+) -> Result[Array[f64], GeomErr] {
+  let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
+  match flattenGuard(nums, tol) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  let mut out: Array[f64] = Array.new(
+    2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, 0.0, 0.0, false, tol),
+  );
+  out.push(p0.0);
+  out.push(p0.1);
+  // The pending-segment stack: six f64s per entry (the segment's three
+  // control points), right half pushed first so the left half walks first
+  // and the points come out in curve order. No recursion, no heap objects
+  // per segment.
+  let mut stack: Array[f64] = Array.new(48);
+  stack.push(p0.0);
+  stack.push(p0.1);
+  stack.push(p1.0);
+  stack.push(p1.1);
+  stack.push(p2.0);
+  stack.push(p2.1);
+  while stack.len() >= 6 {
+    // Pops run in reverse push order; the guard above holds six entries.
+    let y2 = stack.pop();
+    let x2 = stack.pop();
+    let y1 = stack.pop();
+    let x1 = stack.pop();
+    let y0 = stack.pop();
+    let x0 = stack.pop();
+    if chordDist(x1, y1, x0, y0, x2, y2) <= tol {
+      out.push(x2);
+      out.push(y2);
+    } else {
+      let x01 = (x0 + x1) / 2.0;
+      let y01 = (y0 + y1) / 2.0;
+      let x12 = (x1 + x2) / 2.0;
+      let y12 = (y1 + y2) / 2.0;
+      let xm = (x01 + x12) / 2.0;
+      let ym = (y01 + y12) / 2.0;
+      // Right half first (it waits on the stack), left second (it walks).
+      stack.push(xm);
+      stack.push(ym);
+      stack.push(x12);
+      stack.push(y12);
+      stack.push(x2);
+      stack.push(y2);
+      stack.push(x0);
+      stack.push(y0);
+      stack.push(x01);
+      stack.push(y01);
+      stack.push(xm);
+      stack.push(ym);
+    }
+  }
+  Result.Ok(out)
+}
+
+/// The cubic bezier as an interleaved point list whose every chord keeps
+/// its whole arc within `tol` (THE FLATTENING law), first point p0 and
+/// last p3. `BadArgs` on a non-finite control point or a non-positive or
+/// non-finite tolerance.
+pub fn flattenCubic(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  p3: (f64, f64),
+  tol: f64,
+) -> Result[Array[f64], GeomErr] {
+  let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
+  match flattenGuard(nums, tol) {
+    Result.Err(e) => {
+      return Result.Err(e);
+    },
+    Result.Ok(_) => {},
+  }
+  let mut out: Array[f64] = Array.new(
+    2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1, true, tol),
+  );
+  out.push(p0.0);
+  out.push(p0.1);
+  // Eight f64s per pending segment (the four control points), the same
+  // right-first stack law as flattenQuad.
+  let mut stack: Array[f64] = Array.new(64);
+  stack.push(p0.0);
+  stack.push(p0.1);
+  stack.push(p1.0);
+  stack.push(p1.1);
+  stack.push(p2.0);
+  stack.push(p2.1);
+  stack.push(p3.0);
+  stack.push(p3.1);
+  while stack.len() >= 8 {
+    // Pops run in reverse push order; the guard above holds eight entries.
+    let y3 = stack.pop();
+    let x3 = stack.pop();
+    let y2 = stack.pop();
+    let x2 = stack.pop();
+    let y1 = stack.pop();
+    let x1 = stack.pop();
+    let y0 = stack.pop();
+    let x0 = stack.pop();
+    if flatC(x0, y0, x1, y1, x2, y2, x3, y3) <= tol {
+      out.push(x3);
+      out.push(y3);
+    } else {
+      let x01 = (x0 + x1) / 2.0;
+      let y01 = (y0 + y1) / 2.0;
+      let x12 = (x1 + x2) / 2.0;
+      let y12 = (y1 + y2) / 2.0;
+      let x23 = (x2 + x3) / 2.0;
+      let y23 = (y2 + y3) / 2.0;
+      let x012 = (x01 + x12) / 2.0;
+      let y012 = (y01 + y12) / 2.0;
+      let x123 = (x12 + x23) / 2.0;
+      let y123 = (y12 + y23) / 2.0;
+      let xm = (x012 + x123) / 2.0;
+      let ym = (y012 + y123) / 2.0;
+      stack.push(xm);
+      stack.push(ym);
+      stack.push(x123);
+      stack.push(y123);
+      stack.push(x23);
+      stack.push(y23);
+      stack.push(x3);
+      stack.push(y3);
+      stack.push(x0);
+      stack.push(y0);
+      stack.push(x01);
+      stack.push(y01);
+      stack.push(x012);
+      stack.push(y012);
+      stack.push(xm);
+      stack.push(ym);
+    }
+  }
+  Result.Ok(out)
+}

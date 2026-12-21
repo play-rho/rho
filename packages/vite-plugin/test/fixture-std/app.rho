@@ -1,10 +1,16 @@
 import "lib";
 import "std/json";
+import "std/text";
 
 // The program body runs under main(): it parses a JSON document through the
 // std dependency every host registers — vite included, via this plugin —
-// sums its numbers and prints the total.
+// sums its numbers and prints the total. The std/text line pins the
+// directory-module law through the host: text is a directory unit, and its
+// split walks indexOf, a sibling file's function — a resolver answering the
+// entry file alone would drop the sibling from the namespace and this
+// program would not compile.
 fn main() -> i32 {
+  println(text.split("a,b,c", ",").len());
   match json.parse("[3, 14, 159]".intoBytes()) {
     Result.Ok(v) => {
       let mut total = 0;

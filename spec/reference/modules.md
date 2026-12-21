@@ -65,7 +65,20 @@ write 'vector'"). The candidates for `vector` are, at each searched location, th
 module `vector.rho` and the directory module `vector/mod.rho`, and the file's stem —
 which must be a usable identifier — becomes the module's name. A directory without a
 `mod.rho` entry is no module: it is a plain folder of file modules
-(`src/geom/vec.rho` stays `import "geom/vec"`). The self segment never spells:
+(`src/geom/vec.rho` stays `import "geom/vec"`). A directory module's sibling
+units include its **sub-modules** — the `s/` directories holding their own
+`mod.rho` — and their files join the parent's one namespace, so a module
+splits into sub-modules exactly as it splits into files: cut and paste, no
+import edits, call sites unchanged (`graphics/linalg` keeps its whole surface
+while its source lives across `linalg/vec/`, `linalg/mat/`, `linalg/quat/`
+and `linalg/transform/`). A sub-module also imports as its own module —
+`import "graphics/linalg/vec";` — over the enclosing module's namespace minus
+the enclosing entries: the cut-and-paste names its files spell resolve the
+same way they do through the parent, and the entry's own items stay the
+parent's. A path that names a plain file of a directory module
+(`import "json/parser";` beside `json/mod.rho`) is still refused — the files
+of a module are not modules; the sub-module (a directory with its own entry)
+is the one nested shape that imports. The self segment never spells:
 `import "./json";` is refused with the fix `import "json";` — the file's own directory
 is where unqualified names resolve, so `.` carries no information. `import "std/json"
 as j;` names the module in this file: the
@@ -169,7 +182,10 @@ The law:
   file's stem (`vec`) is the module name as always. A bare `import "vec";` never
   reaches into a dependency.
 - The candidates are, in law order: the importing file's directory first (then the
-  enclosing package's root, when one is in play), then the named dependency's root; at
+  enclosing package's root, when one is in play), then the root of the package the
+  importing file itself lives in (the dependency whose root prefixes its path — a
+  package's own nested files reach their siblings by bare name), then the named
+  dependency's root; at
   each location the file module `x.rho` answers before the directory module
   `x/mod.rho`. An import **more than one** candidate could answer is a compile error
   naming them all — an import must resolve to exactly one module.

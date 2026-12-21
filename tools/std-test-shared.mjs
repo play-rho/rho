@@ -10,7 +10,7 @@
 // several groups (rhoFloat backs f32str and the font/parse/scale pins,
 // the alpha twins back both image and design).
 
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -38,13 +38,7 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
   const project = compileProject(source, {
     path: entryPath,
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,

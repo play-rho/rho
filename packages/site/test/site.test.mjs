@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
 import { listExamples } from "../../../tools/examples.mjs";
+import { resolveCandidate } from "../../../tools/import-resolver.mjs";
 // The lab's kernel registry: the live bench's sizes come from it, so the
 // tests hold the generated data to the same source prepare.mjs reads.
 import { KERNELS as LAB_KERNELS, applySmallSizes } from "../../../lab/common.mjs";
@@ -1111,7 +1112,10 @@ describe("built website", () => {
     // `/// <unit> — ...` first line (a `// version:` line carries no
     // em-dash and never matches).
     const taglineOf = (unit) => {
-      const lines = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8").split("\n");
+      // The unit's composite (a file module's own text, a directory
+      // module's files joined entry first): the embedded std sources
+      // carry it under the bare stem, the same text prepare.mjs parses.
+      const lines = STD_SOURCES[unit].split("\n");
       let at = -1;
       let opener = "//";
       for (let i = 0; i < Math.min(lines.length, 8); i++) {
@@ -1197,7 +1201,13 @@ describe("built website", () => {
     const manifest = JSON.parse(readFileSync(join(SITE, "app/data/generated/std-units.json"), "utf8")).units;
     assert.deepEqual([...STD_UNITS], manifest, "std-units.ts's list drifted from the build manifest");
     for (const unit of STD_UNITS) {
-      assert.ok(existsSync(join(SITE, "../../std", `${unit}.rho`)), `repo std/${unit}.rho is missing`);
+      // The repo answers the module law's both shapes: the file module
+      // `std/<unit>.rho` or the directory module `std/<unit>/mod.rho`.
+      assert.ok(
+        existsSync(join(SITE, "../../std", `${unit}.rho`)) ||
+          existsSync(join(SITE, "../../std", unit, "mod.rho")),
+        `repo std/${unit} is missing (neither file nor directory module)`,
+      );
       assert.ok(
         existsSync(join(DIST, "assets/std", `${unit}.rho`)),
         `the build did not ship assets/std/${unit}.rho`,
@@ -1260,7 +1270,9 @@ describe("built website", () => {
       assert.ok(entry.t.includes(unit), `the std/${unit} entry's title lost the unit's name`);
       assert.equal(entry.p, "Std", `the std/${unit} entry carries the wrong page label`);
       // One entry per documented item: every pub fn's anchor is searchable.
-      const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
+      // The unit's composite (the embedded std sources carry it) — a
+      // directory module's pub fns come from every file of the tree.
+      const source = STD_SOURCES[unit];
       for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)) {
         const fnEntry = byUrl.get(`std/${unit}/#fn-${name}`);
         assert.ok(fnEntry !== undefined, `no search entry for std/${unit}'s fn ${name}`);
@@ -1970,7 +1982,7 @@ describe("built website", () => {
     // units actually export.
     let fnCount = 0;
     for (const unit of units) {
-      const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
+      const source = STD_SOURCES[unit];
       for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=\()/gm)) {
         fnCount += 1;
         assert.ok(
@@ -2257,14 +2269,10 @@ describe("built website", () => {
           ],
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(importingFile, "..", p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      // The module law's shared disk answer: a directory unit's entry probe
+      // must answer the whole tree, not the entry file alone — the bare
+      // string read dropped the split units' siblings from the namespace.
+      resolve: resolveCandidate,
     });
     assert.equal(project.result.ok, true, "the mathpaper site driver compiles");
     const out = { text: "" };

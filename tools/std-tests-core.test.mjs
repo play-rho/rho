@@ -15,7 +15,7 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { LIBRARIES, libRoot, repoDependencyTable } from "./package-catalog.mjs";
 import { root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
 
@@ -1027,13 +1027,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
   // loader's own law): the root's "std/<name>" probes and a unit's sibling
   // imports both land on the real files, and a shape that answers nothing
   // is a null, not an error.
-  const readStd = (p, from) => {
-    try {
-      return readFileSync(resolverTarget(p, from), "utf8");
-    } catch {
-      return null;
-    }
-  };
+  const readStd = diskResolver();
 
   for (const [name, call, maxUnused, minUsed] of CASES) {
     it(`${name}: import-without-call adds nothing, calling pulls it in`, () => {
@@ -1384,13 +1378,7 @@ fn main() -> i32 {
     const project = compileProject(src, {
       path: join(testsDir, "log_host_gen.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true, "compile failed");
     assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
@@ -1436,13 +1424,7 @@ fn main() -> i32 {
     const project = compileProject(readFileSync(join(testsDir, "log_api.rho"), "utf8"), {
       path: join(testsDir, "log_api.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true);
     const mod = await WebAssembly.compile(project.result.wasm);

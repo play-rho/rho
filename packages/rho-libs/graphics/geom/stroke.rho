@@ -1,0 +1,614 @@
+// The polyline stroker: caps, joins and the arc discretization the
+// round shapes share.
+
+import "image";
+import "std/math";
+
+// -------------------------------------------------------------- stroke --
+
+/// The line cap a stroke puts on an open path's two ends: `Butt` cuts
+/// straight across (SVG's default), `Round` carries a half-disc of the
+/// stroke's radius, `Square` a half-square that extends the segment by
+/// half the width. The zero-length-subpath law (THE STROKE in the module
+/// header) reuses the same three forms for a path with no segments.
+pub enum LineCap {
+  Butt,
+  Round,
+  Square,
+}
+
+/// The join a stroke puts on a corner: `Miter` extends the outer offset
+/// lines to their intersection, subject to the miter limit (THE STROKE's
+/// law — past the limit the join bevels, an exact reversal always
+/// bevels), `Round` arcs the corner within the tolerance, `Bevel` chords
+/// the two offset points directly.
+pub enum LineJoin {
+  Miter,
+  Round,
+  Bevel,
+}
+
+// The dot of two unit directions clamped into [-1, 1]: the round-up laws
+// below square and add it, and one rounding step past the ends must not
+// reach them.
+fn clampUnit(v: f64) -> f64 {
+  if v > 1.0 {
+    1.0
+  } else {
+    if v < -1.0 {
+      -1.0
+    } else {
+      v
+    }
+  }
+}
+
+// The chord angle for radius `r` under the tolerance (THE STROKE's
+// sagitta law — the flattener's size-hint formula solved for the angle:
+// a chord of angle d misses the arc by r * (1 - cos(d/2)), so
+// d = 2 acos(1 - tol/r) keeps every chord within tol), clamped into
+// (0, pi/2] so a coarse tolerance cannot degenerate the polygon and the
+// ratio's domain edge cannot reach acos's argument.
+fn arcStep(r: f64, tol: f64) -> f64 {
+  let piHalf = 1.5707963267948966;
+  let ratio = tol / r;
+  if ratio >= 1.0 {
+    return piHalf;
+  }
+  let d = 2.0 * math.acos(1.0 - ratio);
+  if d > piHalf {
+    piHalf
+  } else {
+    d
+  }
+}
+
+// The count of INTERIOR sample points an arc of angle `sweep` carries
+// under the chord law (k full steps means k - 1 interior points), clamped
+// into 1 .. 2^24 — the flattener's own hint-clamp pattern: a tolerance
+// that would demand more points is below f64's answer to the sagitta law
+// anyway, and the cap keeps a pathological ratio from walking the cast.
+fn roundCount(sweep: f64, dstep: f64) -> i32 {
+  let a = if sweep < 0.0 {
+    -sweep
+  } else {
+    sweep
+  };
+  let kf = if dstep > 0.0 {
+    a / dstep
+  } else {
+    16777216.0
+  };
+  let mut k = if kf > 16777216.0 {
+    16777216
+  } else {
+    let t = kf as i32;
+    if t as f64 < kf {
+      t + 1
+    } else {
+      t
+    }
+  };
+  if k < 1 {
+    k = 1;
+  }
+  k - 1
+}
+
+// The number of outline points the join between two segments adds between
+// their two offset end points: the join's own pieces (the miter tip or
+// the round arc's interior), plus the next segment's offset start unless
+// the two directions are exactly equal (a straight continuation — the two
+// offset points coincide and the edge is one line). The counting twin of
+// `joinEmit`: the two walk the same decisions in the same order, so the
+// exact pre-size is exact.
+fn joinCount(
+  inx: f64,
+  iny: f64,
+  outx: f64,
+  outy: f64,
+  join: LineJoin,
+  miterLimit: f64,
+  dstep: f64,
+) -> i32 {
+  if inx == outx && iny == outy {
+    return 0;
+  }
+  let mut n = match join {
+    LineJoin.Bevel => 0,
+    LineJoin.Miter => {
+      let op = 1.0 + clampUnit(inx * outx + iny * outy);
+      if op > 0.0 {
+        let ratio2 = 2.0 / op;
+        if ratio2 > miterLimit * miterLimit {
+          0
+        } else {
+          1
+        }
+      } else {
+        0
+      }
+    },
+    LineJoin.Round => {
+      let sweep = math.atan2(inx * outy - iny * outx, clampUnit(inx * outx + iny * outy));
+      roundCount(sweep, dstep)
+    },
+  };
+  n += 1;
+  n
+}
+
+// The join itself: appends exactly `joinCount` points between the two
+// segments' offset end points — the pieces, then the next segment's
+// offset start (`side` is folded into the directions the callers pass, so
+// the same code walks both outline sides and both windings).
+fn joinEmit(
+  mut out: Array[f64],
+  vx: f64,
+  vy: f64,
+  inx: f64,
+  iny: f64,
+  outx: f64,
+  outy: f64,
+  h: f64,
+  join: LineJoin,
+  miterLimit: f64,
+  dstep: f64,
+) -> i32 {
+  if inx == outx && iny == outy {
+    return 0;
+  }
+  let nix = -iny;
+  let niy = inx;
+  let nox = -outy;
+  let noy = outx;
+  let mut n = 0;
+  match join {
+    LineJoin.Bevel => {},
+    LineJoin.Miter => {
+      let op = 1.0 + clampUnit(inx * outx + iny * outy);
+      // THE MITER LIMIT: past the limit the join bevels (and an exact
+      // reversal — op <= 0 — has parallel offset lines, no tip at all).
+      if op > 0.0 {
+        let ratio2 = 2.0 / op;
+        if ratio2 <= miterLimit * miterLimit {
+          let bx = nix + nox;
+          let by = niy + noy;
+          let bl = (bx * bx + by * by).sqrt();
+          let td = h * ratio2.sqrt();
+          out.push(vx + bx / bl * td);
+          out.push(vy + by / bl * td);
+          n += 1;
+        }
+      }
+    },
+    LineJoin.Round => {
+      let dot = clampUnit(inx * outx + iny * outy);
+      let sweep = math.atan2(inx * outy - iny * outx, dot);
+      let k = roundCount(sweep, dstep) + 1;
+      let a0 = math.atan2(niy, nix);
+      let mut t = 1;
+      while t < k {
+        let a = a0 + sweep * t as f64 / k as f64;
+        out.push(vx + h * math.cos(a));
+        out.push(vy + h * math.sin(a));
+        t += 1;
+      }
+      n += k - 1;
+    },
+  }
+  out.push(vx + h * nox);
+  out.push(vy + h * noy);
+  n += 1;
+  n
+}
+
+// The number of points one end cap adds (the counting twin of `capEmit`).
+fn capCount(cap: LineCap, dstep: f64) -> i32 {
+  match cap {
+    LineCap.Butt => 0,
+    LineCap.Square => 2,
+    LineCap.Round => roundCount(math.pi(), dstep),
+  }
+}
+
+// One end cap: the traversal arrives at (ex, ey) moving in direction
+// (dx, dy), whose traversal-left normal is (-dy, dx); the left-side point
+// is already on the run and the right-side point follows it, so the cap
+// fills between them — butt nothing, square the two far corners, round
+// the half-disc's interior sampled under the chord law.
+fn capEmit(
+  mut out: Array[f64],
+  ex: f64,
+  ey: f64,
+  dx: f64,
+  dy: f64,
+  h: f64,
+  cap: LineCap,
+  dstep: f64,
+) -> i32 {
+  let nx = -dy;
+  let ny = dx;
+  let mut n = 0;
+  match cap {
+    LineCap.Butt => {},
+    LineCap.Square => {
+      out.push(ex + h * (dx + nx));
+      out.push(ey + h * (dy + ny));
+      out.push(ex + h * (dx - nx));
+      out.push(ey + h * (dy - ny));
+      n = 2;
+    },
+    LineCap.Round => {
+      // The half-disc bulges in the direction of travel: the arc runs
+      // from the traversal-left offset point to the traversal-right one
+      // THROUGH the segment's forward direction, i.e. the angle DECREASES
+      // from a0 by pi (a0 is the left normal's angle; a0 - pi/2 is the
+      // forward direction). Sweeping the other way once drew the arc
+      // through the REVERSED direction and bit the cap into the stroke —
+      // found by the imgkit showcase's band probe (a round-capped line
+      // painted fewer pixels than its own butt twin).
+      let k = roundCount(math.pi(), dstep) + 1;
+      let a0 = math.atan2(ny, nx);
+      let pi = math.pi();
+      let mut t = 1;
+      while t < k {
+        let a = a0 - pi * t as f64 / k as f64;
+        out.push(ex + h * math.cos(a));
+        out.push(ey + h * math.sin(a));
+        t += 1;
+      }
+      n = k - 1;
+    },
+  }
+  n
+}
+
+// The stroke of a path with no segments: SVG's zero-length-subpath law —
+// butt nothing, round a disc of the stroke's radius, square a square of
+// its width (THE STROKE in the module header carries the orientation
+// note: with no tangent, this unit's own law is axis-aligned).
+fn dotPoly(xy: Array[f64], h: f64, cap: LineCap, dstep: f64) -> Poly {
+  let mut out: Array[f64] = Array.new(8);
+  let mut ends: Array[i32] = Array.new(1);
+  // The empty run has no point for a dot to sit on (and indexing one
+  // would trap — THE NUMBERS' no-trap law): an empty polyline strokes
+  // nothing, under every cap.
+  if xy.len() == 0 {
+    return Poly { xy: out, ringEnds: ends };
+  }
+  match cap {
+    LineCap.Butt => {},
+    LineCap.Square => {
+      let x = xy[0];
+      let y = xy[1];
+      out.push(x - h);
+      out.push(y - h);
+      out.push(x + h);
+      out.push(y - h);
+      out.push(x + h);
+      out.push(y + h);
+      out.push(x - h);
+      out.push(y + h);
+      ends.push(4);
+    },
+    LineCap.Round => {
+      let x = xy[0];
+      let y = xy[1];
+      let k = roundCount(2.0 * math.pi(), dstep) + 1;
+      let mut t = 0;
+      while t < k {
+        let a = 2.0 * math.pi() * t as f64 / k as f64;
+        out.push(x + h * math.cos(a));
+        out.push(y + h * math.sin(a));
+        t += 1;
+      }
+      ends.push(k);
+    },
+  }
+  Poly { xy: out, ringEnds: ends }
+}
+
+// One segment's unit direction and both endpoints, pushed when it has a
+// direction (THE STROKE's zero-length law — exactly-equal endpoints have
+// none and drop out of the walk).
+fn pushSeg(mut segs: Array[f64], xy: Array[f64], a: i32, b: i32) {
+  let dx = xy[b * 2] - xy[a * 2];
+  let dy = xy[b * 2 + 1] - xy[a * 2 + 1];
+  let l2 = dx * dx + dy * dy;
+  if l2 > 0.0 {
+    let l = l2.sqrt();
+    segs.push(dx / l);
+    segs.push(dy / l);
+    segs.push(xy[a * 2]);
+    segs.push(xy[a * 2 + 1]);
+    segs.push(xy[b * 2]);
+    segs.push(xy[b * 2 + 1]);
+  }
+}
+
+/// The outline a stroke of `width` covers over one polyline, as a
+/// fillable `Poly`: an open path answers ONE ring (the left offsets, the
+/// end cap, the right offsets walked back, the start cap), a closed ring
+/// TWO (the two offset loops, each closed through its own wrap join — the
+/// fills' ring law paints the band between them). THE STROKE in the
+/// module header carries the construction and every law. `BadArgs` on a
+/// non-finite point, a non-positive or non-finite width, a negative or
+/// non-finite miter limit, or a non-positive or non-finite tolerance.
+pub fn strokeOutline(
+  xy: Array[f64],
+  closed: bool,
+  width: f64,
+  cap: LineCap,
+  join: LineJoin,
+  miterLimit: f64,
+  tol: f64,
+) -> Result[Poly, GeomErr] {
+  if !allFinite(xy) {
+    return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
+  }
+  if !(width > 0.0) || !math.isFin(width) {
+    return Result.Err(GeomErr.BadArgs("width must be positive and finite"));
+  }
+  if !math.isFin(miterLimit) || miterLimit < 0.0 {
+    return Result.Err(GeomErr.BadArgs("miter limit must be non-negative and finite"));
+  }
+  if !(tol > 0.0) || !math.isFin(tol) {
+    return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
+  }
+  let h = width / 2.0;
+  let dstep = arcStep(h, tol);
+  let nP = xy.len() / 2;
+  let segs: Array[f64] = Array.new(6 * nP);
+  let mut i = 0;
+  while i + 1 < nP {
+    pushSeg(segs, xy, i, i + 1);
+    i += 1;
+  }
+  if closed && nP > 1 {
+    pushSeg(segs, xy, nP - 1, 0);
+  }
+  let nS = segs.len() / 6;
+  if nS == 0 {
+    // THE STROKE's zero-length law: no segment survives — the whole path
+    // sits on one point (or is empty) and the cap decides the dot.
+    return Result.Ok(dotPoly(xy, h, cap, dstep));
+  }
+  // The exact pre-size (THE STROKE's known-size law): the counting pass
+  // walks the same join and cap decisions the emit pass walks, so the
+  // output array never grows.
+  let mut joins = 0;
+  let mut j = 0;
+  if closed {
+    while j < nS {
+      let b = if j + 1 == nS {
+        0
+      } else {
+        j + 1
+      };
+      joins += joinCount(
+        segs[6 * j],
+        segs[6 * j + 1],
+        segs[6 * b],
+        segs[6 * b + 1],
+        join,
+        miterLimit,
+        dstep,
+      );
+      j += 1;
+    }
+    let total = 2 * (joins + 1 + nS);
+    let mut out: Array[f64] = Array.new(2 * total);
+    let mut ends: Array[i32] = Array.new(2);
+    // RING A: the traversal-left offsets, closed through the wrap join.
+    let v0x = segs[2];
+    let v0y = segs[3];
+    out.push(v0x - h * segs[1]);
+    out.push(v0y + h * segs[0]);
+    let mut cnt = 1;
+    let mut i2 = 0;
+    while i2 < nS {
+      let inx = segs[6 * i2];
+      let iny = segs[6 * i2 + 1];
+      let ex = segs[6 * i2 + 4];
+      let ey = segs[6 * i2 + 5];
+      out.push(ex - h * iny);
+      out.push(ey + h * inx);
+      cnt += 1;
+      if i2 + 1 < nS {
+        cnt += joinEmit(
+          out,
+          ex,
+          ey,
+          inx,
+          iny,
+          segs[6 * (i2 + 1)],
+          segs[6 * (i2 + 1) + 1],
+          h,
+          join,
+          miterLimit,
+          dstep,
+        );
+      }
+      i2 += 1;
+    }
+    cnt += joinEmit(
+      out,
+      v0x,
+      v0y,
+      segs[6 * (nS - 1)],
+      segs[6 * (nS - 1) + 1],
+      segs[0],
+      segs[1],
+      h,
+      join,
+      miterLimit,
+      dstep,
+    );
+    ends.push(cnt);
+    // RING B: the traversal-right loop, walked against the traversal (the
+    // directions enter negated, so the same join code walks it and the
+    // ring's winding comes out opposite ring A's — the fills' ring law
+    // cuts the middle out).
+    let lbx = segs[6 * (nS - 1)];
+    let lby = segs[6 * (nS - 1) + 1];
+    out.push(v0x + h * lby);
+    out.push(v0y - h * lbx);
+    let mut cnt2 = 1;
+    let mut j2 = nS - 1;
+    while j2 >= 0 {
+      let jx = segs[6 * j2];
+      let jy = segs[6 * j2 + 1];
+      let sx = segs[6 * j2 + 2];
+      let sy = segs[6 * j2 + 3];
+      out.push(sx + h * jy);
+      out.push(sy - h * jx);
+      cnt2 += 1;
+      if j2 > 0 {
+        cnt2 += joinEmit(
+          out,
+          sx,
+          sy,
+          -jx,
+          -jy,
+          -segs[6 * (j2 - 1)],
+          -segs[6 * (j2 - 1) + 1],
+          h,
+          join,
+          miterLimit,
+          dstep,
+        );
+      }
+      j2 -= 1;
+    }
+    cnt2 += joinEmit(out, v0x, v0y, -segs[0], -segs[1], -lbx, -lby, h, join, miterLimit, dstep);
+    ends.push(cnt + cnt2);
+    Result.Ok(Poly { xy: out, ringEnds: ends })
+  } else {
+    while j + 1 < nS {
+      joins += joinCount(
+        segs[6 * j],
+        segs[6 * j + 1],
+        segs[6 * (j + 1)],
+        segs[6 * (j + 1) + 1],
+        join,
+        miterLimit,
+        dstep,
+      );
+      j += 1;
+    }
+    let total = 2 * (joins + 1 + nS) + 2 * capCount(cap, dstep);
+    let mut out: Array[f64] = Array.new(2 * total);
+    let mut ends: Array[i32] = Array.new(1);
+    // LEFT: the head point, then every segment's offset end with the
+    // joins between.
+    let s0x = segs[2];
+    let s0y = segs[3];
+    out.push(s0x - h * segs[1]);
+    out.push(s0y + h * segs[0]);
+    let mut cnt = 1;
+    let mut i2 = 0;
+    while i2 < nS {
+      let inx = segs[6 * i2];
+      let iny = segs[6 * i2 + 1];
+      let ex = segs[6 * i2 + 4];
+      let ey = segs[6 * i2 + 5];
+      out.push(ex - h * iny);
+      out.push(ey + h * inx);
+      cnt += 1;
+      if i2 + 1 < nS {
+        cnt += joinEmit(
+          out,
+          ex,
+          ey,
+          inx,
+          iny,
+          segs[6 * (i2 + 1)],
+          segs[6 * (i2 + 1) + 1],
+          h,
+          join,
+          miterLimit,
+          dstep,
+        );
+      }
+      i2 += 1;
+    }
+    // END CAP: the traversal arrives at the last segment's end moving in
+    // its own direction.
+    cnt += capEmit(
+      out,
+      segs[6 * (nS - 1) + 4],
+      segs[6 * (nS - 1) + 5],
+      segs[6 * (nS - 1)],
+      segs[6 * (nS - 1) + 1],
+      h,
+      cap,
+      dstep,
+    );
+    // RIGHT: walked against the traversal — the last segment's offset
+    // start, then every segment's offset end with the joins between.
+    let lbx = segs[6 * (nS - 1)];
+    let lby = segs[6 * (nS - 1) + 1];
+    out.push(segs[6 * (nS - 1) + 4] + h * lby);
+    out.push(segs[6 * (nS - 1) + 5] - h * lbx);
+    cnt += 1;
+    let mut i3 = nS - 1;
+    while i3 >= 1 {
+      let jx = segs[6 * i3];
+      let jy = segs[6 * i3 + 1];
+      let sx = segs[6 * i3 + 2];
+      let sy = segs[6 * i3 + 3];
+      out.push(sx + h * jy);
+      out.push(sy - h * jx);
+      cnt += 1;
+      cnt += joinEmit(
+        out,
+        sx,
+        sy,
+        -jx,
+        -jy,
+        -segs[6 * (i3 - 1)],
+        -segs[6 * (i3 - 1) + 1],
+        h,
+        join,
+        miterLimit,
+        dstep,
+      );
+      i3 -= 1;
+    }
+    out.push(s0x + h * segs[1]);
+    out.push(s0y - h * segs[0]);
+    cnt += 1;
+    // START CAP: the traversal arrives at the first segment's start
+    // moving backwards along it.
+    cnt += capEmit(out, s0x, s0y, -segs[0], -segs[1], h, cap, dstep);
+    ends.push(cnt);
+    Result.Ok(Poly { xy: out, ringEnds: ends })
+  }
+}
+
+/// Paint one polyline's stroke onto `img` in place — `strokeOutline`'s
+/// rings through `fillRings` with the nonzero rule (THE STROKE's
+/// self-intersection law is why the rule is nonzero and enough) — and
+/// answer the number of pixels written. The zero-sided image and
+/// odd-length run refusals are the fill's own; every other argument law
+/// is `strokeOutline`'s.
+pub fn strokePath(
+  img: image.Image,
+  xy: Array[f64],
+  closed: bool,
+  width: f64,
+  cap: LineCap,
+  join: LineJoin,
+  miterLimit: f64,
+  tol: f64,
+  r: i32,
+  g: i32,
+  b: i32,
+) -> Result[i32, GeomErr] {
+  if img.width < 1 || img.height < 1 {
+    return Result.Err(GeomErr.BadArgs("stroke needs a non-empty image"));
+  }
+  let poly = strokeOutline(xy, closed, width, cap, join, miterLimit, tol)?;
+  fillRings(img, poly, FillRule.Nonzero, r, g, b)
+}

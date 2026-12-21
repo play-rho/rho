@@ -1,0 +1,348 @@
+// The convolution and pooling: the valid and same convolutions with
+// their simd arms, and the 2x2 maxpool.
+
+// The unit's capability, selected: under a build whose features list omits
+// `simd` the import never loads (the unit compiles pure — every accelerated
+// kernel below carries its baseline arm), and under the default it binds
+// std/simd for the accelerated arms. Identical results under both arms are
+// pinned in tools/capabilities.test.mjs.
+#[cfg(simd)]
+import "std/simd";
+
+// ------------------------------------------------------------- layers --
+
+/// The dense (fully connected) layer: input rows n x in times weights
+/// in x out, then the bias added row-wise, into a fresh n x out matrix.
+/// the weights' `rows` must equal the input's `cols` and `bias` must hold
+/// exactly the weights' `cols` values — anything else is a `ShapeMismatch`. The bias is
+/// added after the full f32 product sum, so a naive reference that sums k
+/// ascending and then adds the bias reproduces every element bit for bit.
+pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix, NnErr] {
+  if weights.rows != input.cols {
+    return shapeM("inner dimensions do not match");
+  }
+  if bias.len() != weights.cols {
+    return shapeM("bias length does not match the output width");
+  }
+  let mut out = matmul(input, weights)?;
+  let mut i = 0;
+  while i < out.rows {
+    let base = i * out.cols;
+    let mut j = 0;
+    while j < out.cols {
+      out.data[base + j] += bias[j];
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------------------ conv/pool --
+
+// The square-kernel checks conv2dValid and conv2dSame share, answered
+// before any weight is read: a square kernel, and one that fits its input.
+fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
+  if kernel.rows != kernel.cols {
+    return Result.Err(NnErr.BadKernel("kernel must be square"));
+  }
+  if kernel.rows > input.rows || kernel.cols > input.cols {
+    return Result.Err(NnErr.BadKernel("kernel larger than the input"));
+  }
+  Result.Ok(kernel.rows)
+}
+
+/// The k x k convolution over a single-channel f32 matrix, VALID padding:
+/// a fresh (H-k+1) x (W-k+1) output whose cell (y, x) sums the input
+/// window at (y, x) weighted by the kernel — WITHOUT flipping the kernel
+/// (the machine-learning convention; a DSP convolution flips). The kernel
+/// must be square and fit the input (`BadKernel`); each cell's f32
+/// accumulation runs ky then kx ascending, so a naive double loop
+/// reproduces it bit for bit.
+///
+/// The x loop walks FOUR output cells per step: lane t of the register
+/// accumulator sums cell (y, x + t) over the same ky-then-kx ascending
+/// taps, one f32 multiply and one f32 add per tap, so every lane lands the
+/// scalar order and the answer is bit-identical to the plain loop. The
+/// last w % 4 cells of each row stay scalar. The Unchecked window
+/// spellings carry the walk: x + 4 <= w keeps every tap's window inside
+/// its input row (x + kx + 3 <= cols - 1) and every accumulator window
+/// inside out.data, so the width checks the stride-4 loop keeps are dead.
+/// The body is one call into the private `conv2dValidImpl` pair: the
+/// build's features list picks the arm, the baseline the plain scalar
+/// double loop for every cell.
+pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dValidImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dValid` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x + 4 <= w {
+      let mut acc = simd.f32x4Splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
+          acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data.storeF32x4Unchecked(oBase + x, acc);
+      x += 4;
+    }
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `conv2dValid` pair: under a build whose features
+// list omits `simd` this is the `conv2dValid` the unit offers — the plain
+// scalar double loop for every cell, the same ky-then-kx ascending
+// multiply-add chain the accelerated arm's lanes take.
+#[cfg(not(simd))]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The k x k convolution with SAME padding: the input reads (k-1)/2 zeros
+/// on every side the window overhangs, and the output keeps the input's
+/// H x W shape. The kernel must be square, odd (so a center exists) and
+/// fit the input (`BadKernel`); the accumulation order matches
+/// conv2dValid's, bit for bit against a naive zero-padding loop.
+///
+/// The rows whose every window sits inside the input and the columns left
+/// of w - k + 1 walk FOUR output cells per step (every lane of every tap
+/// reads in bounds there, so each lane lands exactly the scalar tap set in
+/// exactly the scalar order). The padded rim — the zero-padding decisions
+/// that differ per lane — stays scalar: a masked add would cost more than
+/// the rim's cells. The walk uses the Unchecked window spellings: x + 4
+/// <= w - k + 1 keeps every lane's column below w and every accumulator
+/// window inside out.data, so the width checks the stride-4 loop keeps
+/// are dead. The body is one call into the private `conv2dSameImpl` pair
+/// — the build's features list picks the arm, the baseline `sameCell` for
+/// every cell.
+pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dSameImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dSame` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let mut out = built(h, w);
+  // A window wholly inside: rows pad..h-k+pad, columns ..w-k (each lane of
+  // every tap then reads in bounds and the tap set per lane is the full
+  // kernel — no skipped tap, no per-lane zero decision).
+  let vecY1 = h - k + pad + 1;
+  let vecX1 = w - k + 1;
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let vecRow = y >= pad && y < vecY1;
+    let vecStart = if vecRow {
+      pad
+    } else {
+      w
+    };
+    let mut x = 0;
+    while x < vecStart {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    if vecRow {
+      while x + 4 <= vecX1 {
+        let mut acc = simd.f32x4Splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          // The lanes' columns are x - pad + kx .. x - pad + kx + 3: the
+          // tap's window starts pad columns left of the output column,
+          // and x - pad >= 0 with x + kx + 3 <= w - 1 keeps it inside the
+          // row (the row sy = y + ky - pad sits in 0..h on a vecRow).
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
+            acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.data.storeF32x4Unchecked(oBase + x, acc);
+        x += 4;
+      }
+    }
+    while x < w {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `conv2dSame` pair: under a build whose features
+// list omits `simd` this is the `conv2dSame` the unit offers — `sameCell`
+// for every cell, the same ky-then-kx ascending multiply-add chain (the
+// zero-padding skips included) the accelerated arm's lanes take on the
+// interior cells.
+#[cfg(not(simd))]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// One same-padding cell the scalar way — the padded rim and the rows whose
+// windows overhang vertically. The bounds checks are the zero-padding law.
+fn sameCell(input: Matrix, kernel: Matrix, k: i32, pad: i32, y: i32, x: i32) -> f32 {
+  let h = input.rows;
+  let w = input.cols;
+  let mut acc: f32 = 0.0;
+  let mut ky = 0;
+  while ky < k {
+    let sy = y + ky - pad;
+    if sy >= 0 && sy < h {
+      let iBase = sy * w;
+      let kBase = ky * k;
+      let mut kx = 0;
+      while kx < k {
+        let sx = x + kx - pad;
+        if sx >= 0 && sx < w {
+          acc += kernel.data[kBase + kx] * input.data[iBase + sx];
+        }
+        kx += 1;
+      }
+    }
+    ky += 1;
+  }
+  acc
+}
+
+/// The 2x2 max pool at stride 2: a fresh (H/2) x (W/2) matrix whose cell
+/// (y, x) is the largest weight of the input's window at rows 2y..2y+2,
+/// cols 2x..2x+2. Both input dimensions must be even (`ShapeMismatch`) —
+/// a remainder row or column would be silently dropped otherwise.
+pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  let mut out = built(input.rows / 2, input.cols / 2);
+  let mut y = 0;
+  while y < out.rows {
+    let mut x = 0;
+    while x < out.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let w = input.cols;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let top = if a > b {
+        a
+      } else {
+        b
+      };
+      let bottom = if cc > d {
+        cc
+      } else {
+        d
+      };
+      out.data[y * out.cols + x] = if top > bottom {
+        top
+      } else {
+        bottom
+      };
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}

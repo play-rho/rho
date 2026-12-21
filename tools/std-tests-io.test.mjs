@@ -13,7 +13,7 @@ import {
   compileProject,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.mjs";
 
@@ -762,13 +762,7 @@ fn main() -> i32 {
     const project = compileProject(src, {
       path: join(testsDir, "io_host_gen.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true, "compile failed");
     assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
@@ -808,13 +802,7 @@ fn main() -> i32 {
     const plain = compileProject(readFileSync(join(testsDir, "io_api.rho"), "utf8"), {
       path: join(testsDir, "io_api.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     const imports = WebAssembly.Module.imports(await WebAssembly.compile(plain.result.wasm))
       .map((imp) => `${imp.module}.${imp.name}`)

@@ -9,7 +9,7 @@ import { webglProbeTranscripts } from "./claims/std-webgl.mjs";
 import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -360,9 +360,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
       scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
-      },
+      resolve: diskResolver(),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -422,10 +420,7 @@ for (const [name, src, wantOut, wantRet] of P) {
           { name: depName, root: join(claimDir, "..", "showcase", module) },
         ],
       }],
-      resolve: (p2, importingFile) => {
-        const target = p2.startsWith("/") ? p2 : join(dirname(importingFile), p2);
-        try { return readFileSync(target, "utf8"); } catch { return null; }
-      },
+      resolve: diskResolver(),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -475,10 +470,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   if (src === "STDDEP" || src.startsWith("STDDEP ")) {
     const pc = compileProject(src === "STDDEP" ? stdImportSrc : src.slice("STDDEP ".length), {
       path: join(claimDir, "std-import.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try { return readFileSync(target, "utf8"); } catch { return null; }
-      },
+      resolve: diskResolver(),
       scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
     });
     // "STDDEP <source>" with "COMPILE-REJECT <needle>": the probe must fail
@@ -2548,9 +2540,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const pc = compileProject(src, {
     path: join(claimDir, "probe-math.rho"),
     scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
-    resolve: (imp, importingFile) => {
-      try { return readFileSync(resolverTarget(imp, importingFile), "utf8"); } catch { return null; }
-    },
+    resolve: diskResolver(),
   });
   const why = [];
   if (!pc.result.ok) {
@@ -3436,13 +3426,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const pc = compileProject(src.join("\n"), {
     path: join(claimDir, "stdmut-probe.rho"),
     scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   const why = [];
   if (!pc.result.ok) {

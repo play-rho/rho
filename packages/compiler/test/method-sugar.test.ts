@@ -22,7 +22,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -34,9 +34,30 @@ import {
 // dist/test/ → dist → the compiler package → packages → the repo root
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..");
 
-/** The toolchain's own std units: the sugar works over TODAY's std. */
-const STD_TEXT = readFileSync(join(REPO_ROOT, "std", "text.rho"), "utf8");
-const STD_ITER = readFileSync(join(REPO_ROOT, "std", "iter.rho"), "utf8");
+/**
+ * The toolchain's own std units: the sugar works over TODAY's std. A
+ * directory unit reads as its composite — the entry first, then its sibling
+ * units sorted, the `*.test.rho` drivers excluded — the one text carrying
+ * the module's whole merged namespace.
+ */
+function unitComposite(root: string, unit: string): string {
+  const dir = join(root, unit);
+  const entry = join(dir, "mod.rho");
+  if (existsSync(entry)) {
+    const parts = [readFileSync(entry, "utf8")];
+    for (const name of readdirSync(dir).sort()) {
+      if (name.endsWith(".rho") && name !== "mod.rho" && !name.endsWith(".test.rho")) {
+        parts.push(readFileSync(join(dir, name), "utf8"));
+      }
+    }
+    return parts.join("\n");
+  }
+  return readFileSync(join(root, `${unit}.rho`), "utf8");
+}
+
+const STD_SRC = join(REPO_ROOT, "std");
+const STD_TEXT = unitComposite(STD_SRC, "text");
+const STD_ITER = unitComposite(STD_SRC, "iter");
 
 /** An in-memory resolver over a map of file name -> source. */
 function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {

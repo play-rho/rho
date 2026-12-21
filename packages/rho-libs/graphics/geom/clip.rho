@@ -1,0 +1,131 @@
+// The point and clip tests: the winding test and the Cohen-Sutherland
+// line clip.
+
+// ------------------------------------------------ point and clip tests --
+
+/// The even-odd point test against one closed ring (the flat interleaved
+/// list; the last point implicitly joins the first): the ray to the right
+/// of (px, py) counts boundary crossings with the same half-open vertex
+/// law the fill uses, so the two agree on every ring. A point exactly ON
+/// an edge answers either way — the test is a sampling test,
+/// deterministically for a given input; a caller needing edge-exact
+/// answers clips lines instead. Fewer than three points answers false.
+pub fn pointInPolygon(px: f64, py: f64, ring: Array[f64]) -> bool {
+  let n = ring.len() / 2;
+  if n < 3 {
+    return false;
+  }
+  let mut inside = false;
+  let mut i = 0;
+  let mut j = n - 1;
+  while i < n {
+    let yi = ring[i * 2 + 1];
+    let yj = ring[j * 2 + 1];
+    // The half-open law: an edge crosses the ray when exactly one of its
+    // ends sits at or above the ray's height.
+    if yi > py != yj > py {
+      let xi = ring[i * 2];
+      let xj = ring[j * 2];
+      let t = (py - yi) / (yj - yi);
+      let xCross = xi + t * (xj - xi);
+      if px < xCross {
+        inside = !inside;
+      }
+    }
+    j = i;
+    i += 1;
+  }
+  inside
+}
+
+/// A line clip answer: `hit = true` carries the clipped segment from
+/// (x0, y0) to (x1, y1) in its original direction — unchanged endpoints
+/// when the clip cut nothing; `hit = false` means the line and the frame
+/// do not meet (fully outside, or an empty frame). The untouched fields
+/// are 0.0 when hit is false.
+pub struct LineHit {
+  hit: bool,
+  x0: f64,
+  y0: f64,
+  x1: f64,
+  y1: f64,
+}
+
+// The no-meeting answer, fresh per call.
+fn noHit() -> LineHit {
+  LineHit { hit: false, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }
+}
+
+/// Liang-Barsky clipping of the segment (x0, y0)-(x1, y1) against `frame`:
+/// the four parametric slabs prune the window; a surviving window [t0, t1]
+/// maps back to the segment's own parameter space, so the answer keeps the
+/// input direction. `BadArgs` on any non-finite input coordinate or frame
+/// field.
+pub fn clipLine(x0: f64, y0: f64, x1: f64, y1: f64, frame: Bbox) -> Result[LineHit, GeomErr] {
+  let nums: Array[f64] = [x0, y0, x1, y1, frame.minX, frame.minY, frame.maxX, frame.maxY];
+  if !allFinite(nums) {
+    return Result.Err(GeomErr.BadArgs("non-finite clip input"));
+  }
+  if bboxIsEmpty(frame) {
+    return Result.Ok(noHit());
+  }
+  let dx = x1 - x0;
+  let dy = y1 - y0;
+  // The four slabs — left, right, bottom, top — one (p, q) pair each: p
+  // the parameter direction, q the signed distance inside the slab. Each
+  // answers (keep, newT0, newT1); a false keep is the no-meeting answer.
+  let s1 = slab(-dx, x0 - frame.minX, 0.0, 1.0);
+  if !s1.0 {
+    return Result.Ok(noHit());
+  }
+  let s2 = slab(dx, frame.maxX - x0, s1.1, s1.2);
+  if !s2.0 {
+    return Result.Ok(noHit());
+  }
+  let s3 = slab(-dy, y0 - frame.minY, s2.1, s2.2);
+  if !s3.0 {
+    return Result.Ok(noHit());
+  }
+  let s4 = slab(dy, frame.maxY - y0, s3.1, s3.2);
+  if !s4.0 {
+    return Result.Ok(noHit());
+  }
+  Result.Ok(
+    LineHit {
+      hit: true,
+      x0: x0 + s4.1 * dx,
+      y0: y0 + s4.1 * dy,
+      x1: x0 + s4.2 * dx,
+      y1: y0 + s4.2 * dy,
+    },
+  )
+}
+
+// One Liang-Barsky slab: narrow the window [t0, t1] by the parametric
+// intersection with the slab, answering (keep, t0, t1) — keep false when
+// the window empties (the segment misses the frame). p == 0 means the
+// segment runs parallel to this slab pair — it survives exactly when it
+// already sits inside (q >= 0).
+fn slab(p: f64, q: f64, t0: f64, t1: f64) -> (bool, f64, f64) {
+  if p == 0.0 {
+    return (q >= 0.0, t0, t1);
+  }
+  let t = q / p;
+  if p < 0.0 {
+    if t > t1 {
+      return (false, t0, t1);
+    }
+    if t > t0 {
+      return (true, t, t1);
+    }
+  } else {
+    if t < t0 {
+      return (false, t0, t1);
+    }
+    if t < t1 {
+      return (true, t0, t);
+    }
+  }
+  let keep = (true, t0, t1);
+  keep
+}

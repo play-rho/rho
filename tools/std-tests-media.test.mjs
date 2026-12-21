@@ -19,7 +19,7 @@ import {
   run,
   webaudioWorkletProcessorSource,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
 
@@ -61,13 +61,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -148,13 +142,7 @@ describe("web/canvas", () => {
         scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
-        resolve: (p, from) => {
-          try {
-            return readFileSync(resolverTarget(p, from), "utf8");
-          } catch {
-            return null;
-          }
-        },
+        resolve: diskResolver(),
       },
     );
     assert.equal(compiled.result.ok, true);
@@ -317,13 +305,7 @@ describe("web/webaudio", () => {
         scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
-        resolve: (p, from) => {
-          try {
-            return readFileSync(resolverTarget(p, from), "utf8");
-          } catch {
-            return null;
-          }
-        },
+        resolve: diskResolver(),
       },
     );
     assert.equal(compiled.result.ok, true);
@@ -1326,13 +1308,7 @@ describe("std/clock + std/bench", () => {
     const project = compileProject(src, {
       path: join(testsDir, "clock_imports.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true);
     const mod = new WebAssembly.Module(project.result.wasm);

@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   compileProject,
   instantiateRho,
@@ -20,7 +20,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { generateFixtures } from "./generators/webgpu-fixtures.mjs";
 
 const FIXTURES = join(root, "std", "tests", "fixtures", "webgpu");
@@ -42,13 +42,10 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The disk resolver: an entry probe answers the whole directory module
+    // — a bare string read would take a split unit's `mod.rho` as the
+    // whole module and drop its siblings from the namespace.
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -259,14 +256,8 @@ describe("std/webgpu", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webgpu_empty.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      // The disk resolver: the entry-probe law the other harnesses spell.
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,

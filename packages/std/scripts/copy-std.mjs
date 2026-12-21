@@ -9,7 +9,7 @@
  * units. A directory module (a `x/` folder holding `mod.rho`) copies as
  * the whole folder, preserving the relative layout.
  */
-import { mkdirSync, readdirSync, copyFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,6 +48,19 @@ try {
 }
 if (units.length === 0) {
   throw new Error(`copy-std: no std units found under ${repoStd}`);
+}
+// The package mirrors the source tree exactly: a top-level entry the source
+// no longer holds (a unit the splits moved into a directory module) is
+// stale — a file left behind would answer an import beside its replacement
+// and make every sibling import ambiguous.
+const sourceTop = new Set(readdirSync(repoStd).filter((name) => !name.startsWith(".") && name !== "tests" && name !== "target"));
+for (const entry of readdirSync(outDir, { withFileTypes: true })) {
+  if (sourceTop.has(entry.name)) continue;
+  if (entry.isFile() && entry.name.endsWith(".rho")) {
+    rmSync(join(outDir, entry.name));
+  } else if (entry.isDirectory() && existsSync(join(outDir, entry.name, "mod.rho"))) {
+    rmSync(join(outDir, entry.name), { recursive: true });
+  }
 }
 for (const [dir, name] of units) {
   const rel = dir.slice(repoStd.length);

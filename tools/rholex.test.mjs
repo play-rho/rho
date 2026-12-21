@@ -194,7 +194,7 @@ describe("rholex programs", () => {
   });
 
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
-    // json.rho moved to std/json.rho; the std suite formatter-checks it.
+    // json.rho moved to std/json/; the std suite formatter-checks it.
     // formatResult, not format: a plain `format(x) === x` holds also when
     // the printer REFUSED the file (unplaced comments), which is the
     // drift this leg exists to catch.

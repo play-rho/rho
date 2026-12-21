@@ -206,17 +206,42 @@ await build({
    `<pkg>/<module>`; both fetch under assets/std/). */
 if (STD_UNITS.length > 0) {
   const STD = join(SITE, "..", "..", "std");
+  // A unit ships as ONE flat asset file carrying its composite — a file
+  // module's own text, a directory module's files joined entry first the way
+  // the compiler joins them (the fetch law keys assets by the unit name,
+  // whatever shape the repo tree holds the module in).
+  const compositeOf = (root, name) => {
+    const file = join(root, `${name}.rho`);
+    if (existsSync(file)) return readFileSync(file, "utf8");
+    const entry = join(root, name, "mod.rho");
+    if (!existsSync(entry)) return undefined;
+    const parts = [readFileSync(entry, "utf8")];
+    const walk = (base, prefix) => {
+      for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+          if (item.name === "mod.rho" && prefix === "") continue;
+          parts.push(readFileSync(join(base, item.name), "utf8"));
+        } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+          walk(join(base, item.name), `${prefix}${item.name}/`);
+        }
+      }
+    };
+    walk(join(root, name), "");
+    return parts.join("\n");
+  };
   mkdirSync(join(DIST, "assets", "std"), { recursive: true });
   for (const unit of STD_UNITS) {
-    cpSync(join(STD, `${unit}.rho`), join(DIST, "assets", "std", `${unit}.rho`));
+    const text = compositeOf(STD, unit);
+    if (text === undefined) throw new Error(`assets/std: no module answers for '${unit}' under ${STD}`);
+    writeFileSync(join(DIST, "assets", "std", `${unit}.rho`), text);
   }
   const LIBS = join(SITE, "..", "..", "packages", "rho-libs");
   for (const [pkg, mods] of LIB_PKG) {
     for (const mod of mods) {
-      const src = join(LIBS, pkg, `${mod}.rho`);
-      if (!existsSync(src)) continue;
+      const text = compositeOf(join(LIBS, pkg), mod);
+      if (text === undefined) continue;
       mkdirSync(join(DIST, "assets", "std", pkg), { recursive: true });
-      cpSync(src, join(DIST, "assets", "std", pkg, `${mod}.rho`));
+      writeFileSync(join(DIST, "assets", "std", pkg, `${mod}.rho`), text);
     }
   }
 }
@@ -336,7 +361,7 @@ for (const page of [...pages, join(DIST, "404.html")]) {
     // under its pre-signature size, inside the untouched budget pin.
     if (route.startsWith("std/") && route !== "std") {
       for (const match of html.matchAll(
-        /<article class="api-item" id="((?:fn|type|impl)-[^"]+)">([\s\S]*?)<\/article>/g,
+        /<article class="api-item" id="((?:fn|type|impl|submod)-[^"]+)">([\s\S]*?)<\/article>/g,
       )) {
         const [, id, body] = match;
         const sign = /<pre class="api-sign"><code>([\s\S]*?)<\/code><\/pre>/.exec(body)?.[1] ?? id;
