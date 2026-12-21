@@ -917,6 +917,29 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
     );
   });
 
+  it("a mut call whose root was moved into a closure keeps its one diagnostic: the read's E0208 names the move", () => {
+    // The place walk meets a moved root and stands aside (`local.moved`
+    // returns undefined there) — the receiver read has already fired the
+    // move law's own refusal with its own fix. The site must NOT add a
+    // second diagnostic on top: one write, one refusal.
+    const errs = errorsOf(`struct C { n: i32 }
+       impl C { fn bump(mut self) { self.n = self.n + 1; } }
+       fn main() -> i32 {
+         let a = C { n: 1 };
+         let f = fn() -> C { return a; };
+         a.bump();
+         return f().n;
+       }`);
+    assert.ok(
+      errs.length === 1 && errs[0]!.code === "E0208",
+      `expected exactly one E0208 at the receiver read, got: ${JSON.stringify(errs)}`,
+    );
+    assert.match(
+      errs[0]!.message,
+      /cannot use 'a': it was moved into a closure and is no longer usable here/,
+    );
+  });
+
   /** Compile both switch states of the read-only call's rewrite. */
   function lowerAfterRc(source: string, readOnlyOn: boolean): void {
     const compiled = compile(source, { ...(readOnlyOn ? {} : { readOnlyCallOpt: false }) });

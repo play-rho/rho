@@ -353,43 +353,6 @@ passes as `fn(i32) -> i32`; the LSP's hover shows the method's own
 parameters; the `.d.ts` of an exported generic function names the
 instantiation.
 
-### 59. The borrowed-receiver surface
-
-**Why.** `mut self` works only when the receiver is a plain binding.
-`arr[0].bump()`, `items.get(i).bump()`, `s.inner.bump()` are E0218; a
-value struct cannot declare `mut self` (it is copied in); an enum cannot
-(payload mutation "is its own design"); a generic `T` with a trait bound
-cannot; a mut method has no method value; and inside a `mut self` body a
-read-only user call like `self.report()` consumes and restores the
-reference count where a known builtin would not (`rcborrow.ts` knows the
-builtin shapes only). The user writes three lines — `let mut x = arr[0];
-x.bump(); arr[0] = x;` — where Rust writes one, and state machines, trees
-and graphs hit it all day.
-
-**Change.** The borrowed-receiver law generalizes to a *place*: a mut
-method's receiver may be a binding, a field path, an index expression or a
-call's result on a binding, provided the chain's writes can be routed
-back to the one heap slot it names (the checker resolves the place to a
-root binding and a path; a place with no root is E0218 with the "bind the
-step first" fix it names today). On top: `mut self` on a value struct
-(field-wise in and out through the place); `mut self` on an enum, where
-`self` may be reassigned to a new variant of the same enum within the
-body; `mut self` through a trait bound (static dispatch) and on `dyn`; a
-method value of a mut method (a closure over the place, the same
-rooting law); and the borrow-sandwich pass learns read-only *user* calls
-whose parameter the callee never stores (the escape analysis proves it),
-so `self.report()` costs no retain/release. The trap-parity and
-RC-balance verifiers stay the judges.
-
-**Acceptance.** `tests/syntax` pins every place shape through index,
-field, `get` and chains of them, each leak-free and RC-balanced, and the
-refusals (a place through a function's fresh result, through a slice,
-into a moved value) with their fixes; a value struct's `mut self` writes
-back through the place; an enum's `mut self` switches variants; `dyn
-Writer` from item 90 compiles; `self.report()` in a mut body compiles to
-no retain/release pair in the IR pin and the rcborrow A/B record gains the
-row.
-
 ### 60. Synthesized `Eq` and `Cmp`, and `derive` as a reserved word
 
 **Why.** `P { x: 1 } == P { x: 1 }` is E0206 ("write `impl Eq for P`") while
@@ -2125,10 +2088,10 @@ the pointer is here only until item 123 has verified every one of them is
 ```
 In flight (lanes)
   55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
-  (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
-  (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
-  guard (loadguard) · the site's Chrome pins (sitepins)
+  (ergo72) · 92 OOM site (oomsrc92) · 111 the LSP floor (lspfloor111) ·
+  78 the runtime package (runtime78) · 86 --set and --build-id
+  (setbuild86) · the wall-pin load guard (loadguard) · the site's Chrome
+  pins (sitepins)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·

@@ -423,7 +423,7 @@ registry disagree, so the page cannot drift from the probes.
 - `drop/enum-refused`
 - `drop/plain-self-refused`
 - `drop/redeclare-refused`
-- `drop/dyn-drop-refused`
+- `drop/dyn-drop-borrowed-dispatch`
 
 ## range
 

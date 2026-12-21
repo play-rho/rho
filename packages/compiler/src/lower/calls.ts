@@ -535,7 +535,8 @@ return class extends Base {
   }
 
   /**
-   * The fn-value call's callee object under the borrowed-env convention:   * ALWAYS a "borrowed"-state temp — the reference belongs to the callee
+   * The fn-value call's callee object under the borrowed-env convention:
+   * ALWAYS a "borrowed"-state temp — the reference belongs to the callee
    * expression's own holder, and the site neither dups nor releases. The
    * emitter zeroes an indirect call's callee slot when it takes the operand
    * (the consumed law's move), so the temp the call names must be one no
