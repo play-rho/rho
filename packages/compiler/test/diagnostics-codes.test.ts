@@ -90,6 +90,15 @@ describe("diagnostics code census", () => {
       assert.ok(row.cause.length > 0, `${row.code} needs a cause`);
       assert.ok(row.fix.length > 0, `${row.code} needs a fix`);
       assert.ok(row.example.length > 0, `${row.code} needs an example message`);
+      if (row.exampleNotes !== undefined) {
+        assert.ok(
+          Array.isArray(row.exampleNotes) && row.exampleNotes.length > 0,
+          `${row.code}'s exampleNotes, when present, must list at least one note`,
+        );
+        for (const note of row.exampleNotes) {
+          assert.ok(note.length > 0, `${row.code} carries an empty example note`);
+        }
+      }
     }
     // Ascending order within each prefix block (errors, then warnings — the
     // warning block is listed after the error blocks, not interleaved).
@@ -233,22 +242,27 @@ describe("diagnostics code census", () => {
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0228: one code per family, no
+    // The checker block is contiguous E0200..E0231: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
-    // rejection), E0214 the value-type placements family, E0215 the
+    // rejection), E0214 the value-type placements family (value structs and
+    // the SIMD vector, the inline-group law), E0215 the
     // fixed-array indexing family (the compile-time index law), E0216 the
     // slice laws family (the view's placement and outlives refusals), E0217
     // the top-level-constant family (the scalar-literal initializer law),
     // E0218 the mut-self family (the mut-self refusal set), E0219 the From
     // conversion impls family (the '?' operator's cross-error-type
     // conversion surface), E0220 the explicit-type-arguments family (the
-    // call-site `f[T](...)` valve's refusals), E0221 the drop hook's impl
+    // `f[T](...)` valve's refusals and every type-expression arity law),
+    // E0221 the drop hook's impl
     // law family, E0222 the trait impl membership family (an impl carries
     // exactly its trait's requirements), E0223 the inline-enum placements
     // family (the carriers that would box an inline enum), E0224 the import
-    // file spellings family, and E0225-E0228 the #[export] attribute and
-    // export-closure families; the next new family takes E0229.
-    for (let n = 200; n <= 228; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // file spellings family, E0225-E0228 the #[export] attribute and
+    // export-closure families, E0229 the generic-declaration family (the
+    // declaration and instantiation laws), E0230 closure inference (the
+    // light `=>` closure's wall), and E0231 the Map/Set key-type law; the
+    // next new family takes E0232.
+    for (let n = 200; n <= 231; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the

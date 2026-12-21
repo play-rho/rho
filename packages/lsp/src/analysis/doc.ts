@@ -32,7 +32,7 @@ import {
   type BuiltinTypeInfo,
   type ResolvedBuiltinConstructor,
 } from "@play-rho/compiler/builtins-doc";
-import type { AnalysisCompiler, CallExpr, CheckResult, CommentToken, Diagnostic, EnumDecl, EnumDef, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, IdentExpr, Module, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TypeExpr, TypeParamBound } from "./compiler-types.js";
+import type { AnalysisCompiler, CallExpr, CheckResult, CommentToken, Diagnostic, DiagnosticData, EnumDecl, EnumDef, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, IdentExpr, Module, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TypeExpr, TypeParamBound } from "./compiler-types.js";
 import { lintWarnings } from "./lints.js";
 
 /** Multi-file tables the server attaches when the document's imports resolved from disk. */
@@ -208,6 +208,27 @@ export interface LspDiagnostic {
    */
   codeDescription?: { href: string };
   source?: string;
+  message: string;
+  /**
+   * The compiler diagnostic's secondary labels, mapped to LSP
+   * `relatedInformation`: one entry per note, over this document's URI and
+   * the note's own range. Present only where the raise site knows the root
+   * cause's second place (the annotation a mismatch came from, the pattern
+   * whose dropped bindings a use reads through).
+   */
+  relatedInformation?: DiagnosticRelatedInformation[];
+  /**
+   * The structured payload the quick-fix layer matches on (the compiler's
+   * `Diagnostic.data`, passed through verbatim): `fix` names the mechanical
+   * family, the other keys carry the family's values. A code action never
+   * parses message text — it reads this.
+   */
+  data?: DiagnosticData;
+}
+
+/** LSP `DiagnosticRelatedInformation` — one secondary label's location and text. */
+export interface DiagnosticRelatedInformation {
+  location: { uri: string; range: LspRange };
   message: string;
 }
 
@@ -644,7 +665,11 @@ export function ensureSelectionInsideRange(
   return { start, end };
 }
 
-export function diagnosticToLsp(source: string, diag: Diagnostic): LspDiagnostic {
+export function diagnosticToLsp(
+  source: string,
+  diag: Diagnostic,
+  uri?: string,
+): LspDiagnostic {
   const lspDiag: LspDiagnostic = {
     range: spanToRange(source, { start: diag.start, end: diag.end }),
     severity:
@@ -661,6 +686,30 @@ export function diagnosticToLsp(source: string, diag: Diagnostic): LspDiagnostic
     if (registryEntry(diag.code) !== undefined) {
       lspDiag.codeDescription = { href: errorsUrl(diag.code) };
     }
+  }
+  // The structured did-you-mean travels beside the human clause, and the
+  // quick-fix family travels as data — the code actions read the fields,
+  // never the message text.
+  if (diag.data !== undefined) {
+    lspDiag.data = diag.data;
+  }
+  if (diag.suggestion !== undefined) {
+    lspDiag.data = { ...(lspDiag.data ?? {}), suggested: diag.suggestion };
+  }
+  // A note maps to LSP relatedInformation over the diagnostic's own file;
+  // a help footer joins the message the way rustc prints it, under the
+  // main text.
+  if (diag.notes !== undefined && diag.notes.length > 0) {
+    lspDiag.relatedInformation = diag.notes.map((note) => ({
+      location: {
+        uri: uri ?? "",
+        range: spanToRange(source, { start: note.start, end: note.end }),
+      },
+      message: note.message,
+    }));
+  }
+  if (diag.help !== undefined) {
+    lspDiag.message = `${diag.message}\n\nhelp: ${diag.help}`;
   }
   return lspDiag;
 }

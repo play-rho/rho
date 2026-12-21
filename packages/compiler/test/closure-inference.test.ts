@@ -6,11 +6,13 @@
  * `iter.map`'s `(T) -> U` reads `(i32) -> ?`, and the closure's body is what
  * binds U). Before this the expected type reached light closures only from an
  * annotated let, a return position or a concrete fn-typed parameter, and all
- * of these refused with E0207.
+ * of these refused with the inference-family wall (then E0207, now the
+ * closure-inference family's own E0230).
  *
  * The honest walls stay exactly where inference genuinely cannot decide: a
  * parameter type no argument binds, a nested light closure behind an open
- * return, and every place with no fn type at all keep the pointed E0207.
+ * return, and every place with no fn type at all keep the pointed wall,
+ * E0230.
  *
  * The std programs run against the toolchain's real std units (parse, iter,
  * sort) through the project driver, so a run-pin is the shipped library's
@@ -491,7 +493,7 @@ describe("light closures: the honest walls stay pointed", () => {
     );
   });
 
-  it("a parameter type nothing binds stays the honest E0207 wall", () => {
+  it("a parameter type nothing binds keeps the honest closure-inference wall, E0230", () => {
     const result = check(`
       fn both[T](f: (T) -> i32, g: (T) -> i32) -> i32 {
         f(g(0))
@@ -547,7 +549,7 @@ describe("light closures: the honest walls stay pointed", () => {
       }
       `,
       "a '=>' closure takes its parameter types from the expected fn type",
-      "E0207",
+      "E0230",
     );
   });
 

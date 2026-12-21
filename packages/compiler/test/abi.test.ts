@@ -143,6 +143,8 @@ function abiPayload(parts: {
   imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
   /** The v7 type table's composite records; the hand-built sections default to none. */
   types?: RhoAbiValueType[];
+  /** The v8 core version pair; the hand-built sections default to the toolchain's own. */
+  coreVersion?: { major: number; minor: number };
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -204,6 +206,10 @@ function abiPayload(parts: {
   const types = parts.types ?? [];
   u32(types.length);
   for (const t of types) out.push(...valueBytes(t));
+  // ABI v8: the core version pair closes the payload.
+  const coreVersion = parts.coreVersion ?? { major: 0, minor: 1 };
+  u32(coreVersion.major);
+  u32(coreVersion.minor);
   return out;
 }
 
@@ -452,6 +458,7 @@ describe("abi: absent and synthetic sections", () => {
       ],
       imports: [],
       types: [],
+      coreVersion: { major: 0, minor: 1 },
     });
   });
 
@@ -597,8 +604,10 @@ describe("abi: absent and synthetic sections", () => {
   });
 
   it("returns undefined for unknown kind bytes, value kinds and bad has-result bytes", () => {
+    // (ABI v8 widened the kind byte with 3 = global, so the unknown-kind
+    // probe moved to 0x04 — still outside the reader's alphabet.)
     const badKind = module(customSection("rho_abi", abiPayload({
-      exports: [{ name: "f", kind: 0x03, params: [] }],
+      exports: [{ name: "f", kind: 0x04, params: [] }],
     })));
     assert.equal(readRhoAbi(badKind), undefined);
     // An unknown value kind (8 is past the value-kind alphabet): the payload

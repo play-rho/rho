@@ -15,6 +15,49 @@ export interface LineCol {
 
 export type Severity = "error" | "warning";
 
+/**
+ * One secondary label under a diagnostic: a span of the same file plus the
+ * one-line reason that span matters ("expected 'i32' because of this
+ * annotation"). Notes never replace the primary message — they point at the
+ * second place the reader needs. The CLI renders each note as its own
+ * labeled snippet under the main one, and the language server maps them to
+ * LSP `relatedInformation`.
+ */
+export interface DiagnosticNote {
+  start: number;
+  end: number;
+  message: string;
+}
+
+/**
+ * The structured payload a quick-fix layer matches on, instead of parsing
+ * message text. `fix` names the mechanical-fix family ("rename",
+ * "remove-type-args", "make-pub", ...); the remaining keys carry the values
+ * that family needs (the offending name, the suggested spelling, the
+ * qualified callee). Open by design — a family declares the keys it reads —
+ * but every value stays a JSON scalar so `--diagnostics json` and the LSP's
+ * `data` field carry it verbatim.
+ */
+export interface DiagnosticData {
+  fix?: string;
+  name?: string;
+  suggested?: string;
+  kind?: string;
+  callee?: string;
+  [key: string]: string | number | boolean | undefined;
+}
+
+/**
+ * The structured fields a raise site can attach to one diagnostic, beyond
+ * message and span — the optional voice of `Diagnostic`.
+ */
+export interface DiagnosticExtra {
+  notes?: DiagnosticNote[];
+  help?: string;
+  suggestion?: string;
+  data?: DiagnosticData;
+}
+
 export interface Diagnostic {
   severity: Severity;
   message: string;
@@ -38,6 +81,37 @@ export interface Diagnostic {
    * way — nothing is hidden from tooling.
    */
   downstream?: boolean;
+  /**
+   * Secondary labels under this diagnostic, each a same-file span plus the
+   * reason that span matters — the annotation a mismatch came from, the
+   * pattern whose dropped bindings a use reads through, the declaration a
+   * law points back at. Present only where the raise site knows the second
+   * place; a diagnostic without notes carries one message and one span as
+   * before. The CLI renders each note as a labeled snippet under the main
+   * one; the language server maps them to `relatedInformation`.
+   */
+  notes?: DiagnosticNote[];
+  /**
+   * The footer line printed under the diagnostic when the raise site can say
+   * the cure in one sentence beyond the message — rustc's `help:` section.
+   * The CLI prints `help: <text>` after the notes; the language server
+   * appends it to the published message's footer.
+   */
+  help?: string;
+  /**
+   * The structured did-you-mean: the one name a mistyped identifier most
+   * plausibly meant, when the raise site found it. The message keeps its
+   * human clause; this field is the machine-readable twin a fix layer
+   * consumes without parsing text (the quick fix renames to it directly).
+   */
+  suggestion?: string;
+  /**
+   * The structured payload a quick-fix layer matches on (`data.fix` names
+   * the family; the other keys carry the family's values) — so code actions
+   * never parse message text. Present only on diagnostics whose fix family
+   * the tooling offers; absent means "no known mechanical shape".
+   */
+  data?: DiagnosticData;
   /**
    * The mechanical edit the lint voice offers for this diagnostic, when the
    * shape has one proven safe: `rho lint --fix` applies the edits in place
@@ -217,6 +291,13 @@ export function offsetToLineCol(source: string, offset: number): LineCol {
 
 /**
  * Format a diagnostic with file location and a single-line source snippet.
+ * A diagnostic's notes render as rustc-shaped labeled snippets under the
+ * main one (`note: <message>` over its own caret line), the structured
+ * did-you-mean prints as a `help: did you mean 'x'?` line, and `help` prints
+ * as the footer `help: <text>`. Only the main header carries the
+ * `file:line:col: severity[code]:` shape — the note and help lines never
+ * restate it, so a problem matcher keyed on that shape cannot misread them
+ * as separate diagnostics.
  */
 export function formatDiagnostic(
   source: string,
@@ -229,12 +310,40 @@ export function formatDiagnostic(
   const header = `${headerPrefix}${diag.severity}${codeSuffix}: ${diag.message}`;
 
   const lines = source.split("\n");
+  const out: string[] = [header];
+  const main = renderSnippet(lines, source, diag.start, diag.end);
+  if (main !== undefined) out.push(main);
+
+  for (const note of diag.notes ?? []) {
+    out.push("");
+    out.push(`note: ${note.message}`);
+    const noteSnippet = renderSnippet(lines, source, note.start, note.end);
+    if (noteSnippet !== undefined) out.push(noteSnippet);
+  }
+  if (diag.suggestion !== undefined) {
+    out.push("");
+    out.push(`help: did you mean '${diag.suggestion}'?`);
+  }
+  if (diag.help !== undefined) {
+    out.push("");
+    out.push(`help: ${diag.help}`);
+  }
+  return out.join("\n");
+}
+
+/**
+ * One labeled snippet in the rustc gutter shape: a blank ` |` line, the
+ * numbered source line, and a caret run under the span's columns (spanning
+ * to end-of-line for a span that crosses lines). Undefined when the span
+ * points outside the source.
+ */
+function renderSnippet(lines: string[], source: string, start: number, end: number): string | undefined {
+  const loc = offsetToLineCol(source, start);
   const lineText = lines[loc.line - 1];
   if (lineText === undefined) {
-    return header;
+    return undefined;
   }
-
-  const endLoc = offsetToLineCol(source, Math.max(diag.end, diag.start));
+  const endLoc = offsetToLineCol(source, Math.max(end, start));
   const caretCount =
     endLoc.line === loc.line
       ? Math.max(1, endLoc.col - loc.col)
@@ -243,6 +352,5 @@ export function formatDiagnostic(
   const gutterPad = " ".repeat(lineNumStr.length);
   const caretPad = " ".repeat(Math.max(0, loc.col - 1));
   const carets = "^".repeat(caretCount);
-
-  return `${header}\n${gutterPad} |\n${lineNumStr} | ${lineText}\n${gutterPad} | ${caretPad}${carets}`;
+  return `${gutterPad} |\n${lineNumStr} | ${lineText}\n${gutterPad} | ${caretPad}${carets}`;
 }

@@ -98,6 +98,7 @@ const FLAGS = [
   "--serial-transcripts",
   "--webcodecs-transcripts",
   "--webgl-transcripts",
+  "--webgpu-transcripts",
   "--leak-report",
   "--workers",
   "--run",

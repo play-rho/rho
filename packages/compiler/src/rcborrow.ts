@@ -74,6 +74,26 @@
  * verifier, which re-checks the module — the elision's output is ordinary
  * post-insert IR with fewer `dup` / `drop` instructions, so the verifier
  * needs no new rule.
+ *
+ * The indexed-element read's retained window is the same shape over a slot
+ * the sandwich's walk cannot open, because the element reference is
+ * materialized by a call, not a local read: `ps[j].f` lowers to
+ *
+ *   call rho_array_get*_b [ps, j, flag] -> t   (borrowRecv on the array)
+ *   ...borrow-only reads of t...
+ *   drop t
+ *
+ * where the element's strong bump happens inside the get — the emitter's
+ * inline expansion emits one `rho_dup` for a heap element, the array keeping
+ * its own reference — and the read's temp is released by the drop. That is
+ * the read's whole extra cost: one retain and one release per indexed read,
+ * on top of the load itself, paid again on every field of the same element
+ * read in the same expression. `elideIndexedElementRetains` (bottom of this
+ * file) applies the sandwich's shape to this window: where the law can prove
+ * the array's slot pins the element for the whole window, the call is marked
+ * `borrowResult` (the emitter then skips the `rho_dup`, exactly as it already
+ * does for the indexed-place writes the lowerer emits directly) and the drop
+ * is deleted — zero RC operations per read, the count never rising.
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
@@ -408,5 +428,126 @@ export function elideBorrowSandwiches(module: IrModule): void {
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     elideFunc(fn);
+  }
+}
+
+/**
+ * The heap-word element gets whose result arrives RETAINED: the callee (or
+ * the inline expansion) bumps the element's strong count before returning
+ * it, and the caller's drop releases the copy. Only the four word-slot
+ * spellings qualify — the `8`/`8f`/`1` widths carry scalar elements (no bump
+ * exists to save) and a non-word result never rides this window. The
+ * bounds-elided names are the same sites: the range analysis renames them
+ * before rc-insert runs, and the borrowed-receiver suffix composes with both
+ * base names, so all four spellings are listed.
+ */
+const RETAINING_ELEMENT_GETS: ReadonlySet<string> = new Set([
+  "rho_array_get",
+  "rho_array_get_b",
+  "rho_array_get_unchecked",
+  "rho_array_get_unchecked_b",
+]);
+
+/**
+ * The indexed-element read's retained-window elision — the sandwich's shape
+ * applied to the element slot a `dup`-opened window cannot reach (the
+ * element reference is materialized by a call, not a local read).
+ *
+ * The window opens at a retained element get whose receiver is BORROWED:
+ * `borrowRecv` is load-bearing twice. It proves the receiver is a kept local
+ * (an owned get consumes the array reference it was handed — `mk()[j].f` —
+ * and the callee's receiver drop can free the whole array, elements and all,
+ * so a borrowed result would dangle inside the get itself), and it is the
+ * local the window's receiver law pins below. The result temp must be a
+ * heap local without `borrowResult` — the indexed-place writes the lowerer
+ * emits directly (`items[0].n = v`) already carry the flag and have no drop
+ * to delete — and the element must be heap (a scalar element has no bump).
+ *
+ * The window closes at the first `drop t`; between the ends the same
+ * mention law as the sandwich holds for `t` (field/payload/tag reads,
+ * `storeField`/`dropField` bases — the reads a field-access chain lowers
+ * to), plus two laws the `dup`-opened window does not need:
+ *
+ * - NO call of any kind inside the window. The array's element slot is
+ *   released only by the array's own runtime operations (pop/set/remove/
+ *   clear) and by the disposal walk — all calls — and a call can reach the
+ *   array through any alias a static walk cannot name (a global, a second
+ *   binding of the same object): `ps[j].f = g()` where `g` pops the array
+ *   would land the borrowed view on a freed element. The retained window
+ *   survives exactly that — the bump IS the element's life support — so the
+ *   refusal is what keeps the rewrite behavior-identical, and it prices the
+ *   argument-evaluation calls (`ps[j].x = compute()`) out of the rewrite
+ *   with it. (The indexed-place path carries the same exposure by its own
+ *   lowering law, which is not this walk's to widen.)
+ * - The receiver local is never written or consumed inside the window (the
+ *   sandwich's source law): a move, an overwrite or a drop of `ps` frees
+ *   the array and every element slot with it. Together with the no-call law
+ *   this pins the slot: the array is alive (the receiver holds its
+ *   reference) and unmutated (nothing that can touch a slot ran), so the
+ *   element's count never reaches 0 while the window's reads borrow it —
+ *   the weak-timing observer sees the same answers as under the retained
+ *   window, whose extra count only ever moved the number further from zero.
+ *
+ * The rewrite marks the call `borrowResult` and deletes the drop; the
+ * borrow reads keep naming the temp (it stays the slot word's only home).
+ * The balance verifier needs no new rule: a `borrowResult` heap destination
+ * is its existing borrowed-destination law (the indexed-place shape), and
+ * the module it re-checks is ordinary post-insert IR with one fewer drop.
+ * Windows never nest (a qualifying window contains no calls, so it cannot
+ * contain another window's opening get), and a refused window only leaves
+ * the retained pair behind — conservatism costs traffic, never soundness.
+ */
+function elideFuncElementWindows(fn: IrFunc): void {
+  for (const list of allLists(fn)) {
+    for (let i = 0; i < list.length; i++) {
+      const open = list[i]!;
+      if (open.k !== "call") continue;
+      if (open.borrowRecv !== true || open.borrowResult === true) continue;
+      if (!RETAINING_ELEMENT_GETS.has(open.func)) continue;
+      if (open.dst === undefined || open.args.length !== 3) continue;
+      const t = open.dst;
+      const recv = open.args[0]!;
+      const tl = fn.locals[t];
+      const rl = fn.locals[recv];
+      if (tl === undefined || rl === undefined) continue;
+      if (!tl.heap || !rl.heap) continue;
+      // Scan forward for the window's terminator under the element law: the
+      // slot word stays pinned because the array is alive and unmutated for
+      // the whole stretch, and every mention of the temp is a borrow read.
+      let j = -1;
+      for (let k = i + 1; k < list.length; k++) {
+        const instr = list[k]!;
+        if (instr.k === "drop" && instr.local === t) {
+          j = k;
+          break;
+        }
+        if (isControl(instr)) break;
+        // The no-call law (see above): any call — argument evaluation
+        // included — could pop, overwrite or clear the array's slot through
+        // an alias; the retained window keeps the element alive under it.
+        if (instr.k === "call" || instr.k === "callIndirect") break;
+        if (mentionsLocal(instr, t) && !allMentionsAreBorrow(instr, t)) break;
+        if (writesLocal(instr, recv) || consumesLocal(instr, recv)) break;
+      }
+      if (j === -1) continue;
+      list[i] = { ...open, borrowResult: true };
+      list.splice(j, 1);
+    }
+  }
+}
+
+/**
+ * Elide every retained indexed-element read in the module: mark the provably
+ * pinned element gets `borrowResult` (the emitter then skips the element's
+ * `rho_dup`) and delete the read temp's release. Mutates function bodies in
+ * place. Runs right after `elideBorrowSandwiches` under its own compile
+ * switch (index.ts's `elementGetBorrowOpt`, the lab A/B harness's off
+ * switch) — the two walks' windows are disjoint (one opens at a `dup`, the
+ * other at a call), so neither can consume the other's rewrite.
+ */
+export function elideIndexedElementRetains(module: IrModule): void {
+  for (const fn of module.funcs) {
+    if (fn.extern !== undefined) continue; // no body to walk
+    elideFuncElementWindows(fn);
   }
 }

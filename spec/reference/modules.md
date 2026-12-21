@@ -446,12 +446,29 @@ its hook, and the leak report (below) marks a stranded row's type `[Drop]` when
 that type carries a hook. A Drop-free program's release build is byte-identical
 to the pre-hook shape — every law above costs nothing where no `impl Drop` exists.
 
-### The leak report and the cycle lint
+### The leak report, the exit check and the cycle lint
 
 Reference counting frees an object exactly when its strong count reaches zero, so
 objects that reference one another in a cycle never die — the exit-time leak check
 (`__rho_live_objects`) says how many objects are stranded but nothing about which.
-The tooling half of the answer is two-fold.
+The tooling half of the answer is three-fold.
+
+**Leaks fail by default.** `rho run` and `rho test` read the live counter after a
+`main` that returned: a non-zero count fails the run — `rho test` marks the file
+failed (its verdict names the report's first allocation site as
+`at file:line:col`, the shape the editor's problem matcher turns into a
+diagnostic on the allocating line), `rho run` exits 1 — and the report below
+prints under the failing line. The check is the detector a silent leak needs: in
+an RC language without a collector, a run that exits 0 over stranded objects is
+the one failure a production team cannot afford to miss. The builds that leak on
+purpose — a daemon that never drops its state, a fixture that exercises a
+leaking shape — opt out with `allow-leaks = true` in `[build]`; the setting is
+recorded in the module's `rho_abi` section (the `allow-leaks` name in the
+capability list), so a prebuilt module keeps its opt-out wherever it runs. The
+external wasmtime engine exposes no counter, so its runs skip the check; the
+opt-out changes no emitted byte beyond the recorded name. `weak` is the
+documented way to break a cycle — store `Weak.new(x)`, read it back with
+`.upgrade()` — and the report's fix note names it.
 
 The **leak report** names the stranded objects. Under a build with the allocation
 log on — `alloc-log = true` in `[build]`, or `debug = true`, which implies it —
@@ -459,14 +476,17 @@ every heap allocation records `(type tag, allocation-site offset)` in a side tab
 keyed by the block's address, and the disposal walk removes the entry when the
 block dies, so the table holds exactly the objects the leak counter counts. The
 table costs nothing when off: a build without it is byte-identical to the plain
-shape. `rho run --leak-report` (which also turns the log on for the runs it
-compiles itself) walks the table after `main` returns and prints one line per
-leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` — the sites
-resolved against the composite source the same way a trap record's location is.
-A run that ends clean prints nothing; allocations inside shared runtime helpers
-record no site and report as `runtime helpers`; a prebuilt module without the log
-reports the live count and names the build flags. Types resolve by name for the
-modules the run compiled; `--wasmtime` cannot read the table, so the pair refuses.
+shape. The exit check and `rho run --leak-report` turn the log on for the runs
+they compile themselves, so the failing report names sites without a manifest
+key; `--leak-report` on an opted-out build keeps its report-and-pass shape. The
+report prints one line per leaked type — `2 × Node (allocated at main.rho:6,
+main.rho:7)` — the sites resolved against the composite source the same way a
+trap record's location is, and closes with the fix note (the `weak` spelling,
+the `[build] allow-leaks = true` opt-out). A run that ends clean prints nothing;
+allocations inside shared runtime helpers record no site and report as `runtime
+helpers`; a prebuilt module without the log reports the live count and names the
+build flags. Types resolve by name for the modules the run compiled;
+`--wasmtime` cannot read the table, so the pair refuses.
 
 The **cycle lint** (W0207) catches the shape at the declaration. The checker
 builds the struct field-type graph — an edge from struct `S` to struct `T` when
@@ -527,17 +547,42 @@ a rendered dead link.
 
 `const NAME: T = EXPR;` names one compile-time value at module scope. The annotation
 is part of the grammar — a constant has no inference, and the type is the contract
-every use site sees — and the initializer must be a scalar literal: an integer, float,
-bool, char or string literal, or a number with a leading `-` (anything computed is
-E0217; the same compile-time-value notion the fixed-array index law evaluates). The
-initializer must also honor the annotation: `const X: i32 = 1.5;` is a type error.
+every use site sees — and the initializer must honor it: `const X: i32 = 1.5;` is a
+type error.
 
-A constant is **inlined at every use site**, exactly like the literal it names: the
-compiled module carries no export, no data-section entry (a string constant rides the
-same static string pool a written string literal uses), and nothing for
-`rho build --dts` to declare. Each use produces what the written literal would have —
-a string constant is a fresh string at every read, the same as writing the literal
-there.
+The initializer is a **literal of the declared type**, or a **constant expression**
+over constants of scalar type. Three families, one compile-time-value law (anything
+else is E0217):
+
+- A scalar literal — an integer, float, bool, char or string, or a number with a
+  leading `-`. Scalars keep the source-inlining law: every use site produces exactly
+  what the written literal would have, and a string constant rides the same static
+  string pool a written literal uses.
+- An aggregate constant — an array, struct, enum or tuple literal, nested to any
+  depth: `const NAME: T = [ ... ]`, a struct literal with constant fields, a
+  variant constructor with constant payloads, a tuple. The checker evaluates the
+  literal once; the lowering emits it as one static data segment below the heap
+  start — the string pool's immortal shape (nothing frees it, the allocator never
+  hands its bytes out) — and every mention reads from the segment. Heap-typed
+  elements live in the string pool; a const array of structs is a flat record. An
+  aggregate constant no code mentions emits nothing, the tree-shaking law the
+  functions follow.
+- A constant expression — the arithmetic and bitwise operators, a leading `-`, and
+  a numeric `as` cast over constants of scalar type declared before it (`const M:
+  i32 = N * 2`). The checker folds it once; the mention reads the folded value.
+  Division or remainder by a folded zero refuses at compile time — there is no
+  runtime to trap in.
+
+The families share the immutable law: a constant is a value, not a place. An index
+write, a field write or a mutator call through a constant's name refuses (bind the
+value to a `let mut` first). The bound alias is then an ordinary binding over the
+shared static object — heap-shaped constants alias like any heap value, so writes
+through the alias land in the one object (a grow through it copies to a fresh heap
+block, the static bytes stay), and value-shaped constants copy, so the writes are
+the alias's own.
+
+The compiled module carries no export and nothing for `rho build --dts` to declare:
+a constant is never an ABI surface.
 
 `pub const` marks the module's public surface the inert way `pub` on types does: a
 constant is never an export, because it has no runtime existence to export. Imports
@@ -547,5 +592,5 @@ re-exported), and the module's own code uses the bare name. Names follow the val
 namespace: a constant collides with a function of the same name (every use must
 resolve to one value), and a constant cannot be called — `SCALE()` reports
 "'SCALE' is a constant, not a function". A constant is never captured by a closure
-(its value inlines into the body), and a local `let` shadows a same-named constant
+(its value rides into the body), and a local `let` shadows a same-named constant
 exactly as it shadows a function.

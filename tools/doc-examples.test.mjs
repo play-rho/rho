@@ -35,8 +35,10 @@ import {
   parseSerialTranscript,
   parseWebcodecsTranscript,
   parseWebglTranscript,
+  parseWebgpuTranscript,
   replayContextMaker,
   replayDeviceMaker,
+  replayDeviceMakerForWebgpu,
   replayEncoderMaker,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
@@ -44,6 +46,7 @@ import {
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
   rhoWebglGroupFor,
+  rhoWebgpuGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 import { unitComposite, unitNames } from "./package-catalog.mjs";
@@ -57,6 +60,7 @@ const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
 /** The recorded serial ports, webcodecs encoders and WebGL contexts the doc examples (and the std-docs pins) run against. */
 const SERIAL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "serial");
 const WEBGL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgl");
+const WEBGPU_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgpu");
 
 /** The recorded webcodecs encoders the doc examples (and the std-docs pins) run against. */
 const WEBCODECS_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webcodecs");
@@ -100,6 +104,17 @@ function loadWebglTranscripts() {
  */
 const resolveImport = diskResolver();
 
+/** The fixture directory's WebGPU transcripts, parsed — the farm the webgpu group binds. */
+function loadWebgpuTranscripts() {
+  return readdirSync(WEBGPU_FIXTURES)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const parsed = parseWebgpuTranscript(readFileSync(join(WEBGPU_FIXTURES, name), "utf8"));
+      if (!parsed.ok) throw new Error(`fixture ${name}: ${parsed.error}`);
+      return parsed.transcript;
+    });
+}
+
 /** The std units the reference pages document (top-level units only; std/tests are drivers, not docs). */
 const STD_UNITS = unitNames(STD_DIR);
 
@@ -139,6 +154,7 @@ async function runDocBlock(file, block) {
   const serialBinding = rhoSerialGroupFor(compiled.wasm, replayDeviceMaker(loadSerialTranscripts()));
   const webcodecsBinding = rhoWebcodecsGroupFor(compiled.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
   const webglBinding = rhoWebglGroupFor(compiled.wasm, replayContextMaker(loadWebglTranscripts()));
+  const webgpuBinding = rhoWebgpuGroupFor(compiled.wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts()));
   // The host stream shim, for the std/io fences: every stream answers
   // end-of-stream immediately (an empty chunk is the clean end), so the
   // composed cursor's read answers Ok(None) — deterministic on any host.
@@ -169,6 +185,7 @@ async function runDocBlock(file, block) {
     ...(serialBinding?.imports ?? {}),
     ...(webcodecsBinding?.imports ?? {}),
     ...(webglBinding?.imports ?? {}),
+    ...(webgpuBinding?.imports ?? {}),
     ...(streamBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
@@ -183,6 +200,7 @@ async function runDocBlock(file, block) {
   serialBinding?.attach(instance);
   webcodecsBinding?.attach(instance);
   webglBinding?.attach(instance);
+  webgpuBinding?.attach(instance);
   streamBinding?.attach(instance);
   let trapped = null;
   try {
@@ -290,6 +308,8 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         WEBCODECS_FIXTURES,
         "--webgl-transcripts",
         WEBGL_FIXTURES,
+        "--webgpu-transcripts",
+        WEBGPU_FIXTURES,
         "tests/std-docs",
       ],
       {
@@ -310,7 +330,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial",
         "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
         "✔ std docs: crypto — crypto, securerandom",
-        "✔ std docs: graphics — color, font, geom, pdf, tex, webgl",
+        "✔ std docs: graphics — color, font, geom, pdf, tex, webgl, webgpu",
         "✔ std docs: harnesses — props, test",
         "✔ std docs: media — audio, design, dsp, image, svg, video, wav, webcodecs",
         "✔ std docs: numeric — bigint, bits, checked, decimal, linalg, math, nn, random, simd",
@@ -337,16 +357,18 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         true,
         `${name} failed to compile:\n${project.result.diagnostics.map((d) => d.message).join("\n")}`,
       );
-      // The serial, webcodecs and webgl groups bind the recorded fixtures,
-      // the farms the std-docs pins' serial, webcodecs and webgl examples
-      // run against.
+      // The serial, webcodecs, webgl and webgpu groups bind the recorded
+      // fixtures, the farms the std-docs pins' serial, webcodecs, webgl
+      // and webgpu examples run against.
       const serialBinding = rhoSerialGroupFor(project.result.wasm, replayDeviceMaker(loadSerialTranscripts()));
       const webcodecsBinding = rhoWebcodecsGroupFor(project.result.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
       const webglBinding = rhoWebglGroupFor(project.result.wasm, replayContextMaker(loadWebglTranscripts()));
+      const webgpuBinding = rhoWebgpuGroupFor(project.result.wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts()));
       const groups = {
         ...(serialBinding?.imports ?? {}),
         ...(webcodecsBinding?.imports ?? {}),
         ...(webglBinding?.imports ?? {}),
+        ...(webgpuBinding?.imports ?? {}),
       };
       const instance = await instantiateRho(
         project.result.wasm.slice(),
@@ -357,6 +379,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       serialBinding?.attach(instance);
       webcodecsBinding?.attach(instance);
       webglBinding?.attach(instance);
+      webgpuBinding?.attach(instance);
       const value = instance.exports.main();
       assert.equal(value, 0, `${name}'s main() must return the green exit status`);
       assert.equal(instance.exports.__rho_live_objects(), 0, `${name} must end leak-free`);
@@ -388,6 +411,8 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
           WEBCODECS_FIXTURES,
           "--webgl-transcripts",
           WEBGL_FIXTURES,
+          "--webgpu-transcripts",
+          WEBGPU_FIXTURES,
           copyPath,
         ],
         {

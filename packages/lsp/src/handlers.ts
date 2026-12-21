@@ -1172,11 +1172,11 @@ export class LspServer {
           const uri = filePathToUri(module.path);
           const group = importedByUri.get(uri);
           if (group !== undefined) {
-            group.diagnostics.push(diagnosticToLsp(module.source, local));
+            group.diagnostics.push(diagnosticToLsp(module.source, local, uri));
           } else {
             importedByUri.set(uri, {
               source: module.source,
-              diagnostics: [diagnosticToLsp(module.source, local)],
+              diagnostics: [diagnosticToLsp(module.source, local, uri)],
             });
           }
         }
@@ -1283,7 +1283,7 @@ export class LspServer {
     if (this.analysisGenerations.get(uri) !== generation) return;
     const params: PublishDiagnosticsParams = {
       uri,
-      diagnostics: published.map((d) => diagnosticToLsp(text, d)),
+      diagnostics: published.map((d) => diagnosticToLsp(text, d, uri)),
     };
     this.sendNotification("textDocument/publishDiagnostics", params);
     // The imported files' own diagnostics, under their own URIs. A file that
@@ -3540,10 +3540,14 @@ export class LspServer {
       seen.add(key);
       collected.push(diagnostic);
     };
-    for (const diagnostic of params.context?.diagnostics ?? []) consider(diagnostic);
+    // The document's own analysis is authoritative, so it is considered
+    // FIRST: the client echoes the published diagnostics and an echo may
+    // lack the structured fields (data, relatedInformation) — the doc's own
+    // entry, which carries them, must be the one the fix layer sees.
     for (const diagnostic of doc.diagnostics) {
-      consider(diagnosticToLsp(doc.text, diagnostic));
+      consider(diagnosticToLsp(doc.text, diagnostic, params.textDocument.uri));
     }
+    for (const diagnostic of params.context?.diagnostics ?? []) consider(diagnostic);
 
     const actions: CodeAction[] = [];
     const fix = implementMissingMethodsFix(doc, params.range);
@@ -3654,11 +3658,24 @@ export class LspServer {
     filePath: string,
     diagnostic: LspDiagnostic,
   ): QuickFix | null {
-    const match = /^undefined (?:variable|function) '([^']+)'$/.exec(diagnostic.message);
-    if (match === null) {
+    // The bare-value shape only: an undefined name used alone, with no
+    // did-you-mean tail (a named suggestion is a rename, not a missing
+    // import) and no module qualifier after it (`sort.` is the module path's
+    // own fix below). The structured fields carry all three facts.
+    if (diagnostic.data?.fix !== "rename" || diagnostic.data.suggested !== undefined) {
       return this.moduleImportFix(doc, filePath, diagnostic);
     }
-    const name = match[1]!;
+    const name = diagnostic.data.name;
+    if (name === undefined) return null;
+    const qualifierProbe = positionToOffset(doc.text, diagnostic.range.start);
+    const probeToken = findTokenAtOffset(doc.tokens, doc.text, qualifierProbe);
+    if (probeToken === undefined || probeToken.kind !== "Ident" || probeToken.text !== name) {
+      return this.moduleImportFix(doc, filePath, diagnostic);
+    }
+    const afterProbe = doc.tokens.find((candidate) => candidate.span.start === probeToken.span.end);
+    if (afterProbe !== undefined && afterProbe.kind === "Dot") {
+      return this.moduleImportFix(doc, filePath, diagnostic);
+    }
     const start = positionToOffset(doc.text, diagnostic.range.start);
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
     if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
@@ -3725,10 +3742,10 @@ export class LspServer {
     filePath: string,
     diagnostic: LspDiagnostic,
   ): QuickFix | null {
-    // The unresolved-import shape first: its own message, its own edit.
-    const unresolved = /^cannot resolve import '([^']+)';/.exec(diagnostic.message);
-    if (unresolved !== null) {
-      const path = unresolved[1]!;
+    // The unresolved-import shape first: its own data, its own edit.
+    if (diagnostic.data?.fix === "unresolved-import") {
+      const path = diagnostic.data.path;
+      if (typeof path !== "string") return null;
       if (path.startsWith("std/") || path === "std") return null;
       const stem = importStem(basename(path));
       if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem) || !this.stdUnitFileExists(stem)) {
@@ -3757,12 +3774,12 @@ export class LspServer {
 
     // The module-qualifier use: an unknown name spelled before `.` — the
     // checker's blind "unknown enum 'json'" or its forgotten-import form
-    // ("unknown name 'json' — std/json exists but is not imported; ..."),
-    // whose tail names the exact import the edit below applies.
-    const unknownEnum = /^unknown (?:enum|name) '([^']+)'(?: — .*)?$/.exec(diagnostic.message);
-    if (unknownEnum === null) return null;
-    const name = unknownEnum[1]!;
-    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;
+    // ("unknown name 'json' — std/json exists but is not imported; ...").
+    // The name travels as the diagnostic's data; a diagnostic without it is
+    // some other refusal this fix cannot repair.
+    if (diagnostic.data?.fix !== "rename") return null;
+    const name = diagnostic.data.name;
+    if (name === undefined || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;
     const start = positionToOffset(doc.text, diagnostic.range.start);
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
     if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;

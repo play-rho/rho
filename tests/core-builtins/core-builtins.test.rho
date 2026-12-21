@@ -1,0 +1,209 @@
+// title: core-builtins — the rho source in packages/core/builtins computes
+// what its doc comments state.
+//
+// THE DRIVER'S SHAPE: `tools/core-builtins.test.mjs` compiles THIS file
+// concatenated after `packages/core/builtins/mod.rho` — one namespace, so
+// the suite below calls the builtins functions directly, the way the
+// dispatch flip will. The concatenation is why nothing is imported here:
+// core.builtins rides every compile WITHOUT an import (the placement law),
+// and its self-test holds that law in its own shape — this program runs
+// with NO std dependency at all: no std/test suite, a hand-rolled check
+// that prints each failed law and counts it. A failure prints the count
+// and main answers 1; the run's exit status is the verdict, exactly as a
+// std/test suite's is.
+
+fn eq[T](a: T, b: T) -> bool {
+  a == b
+}
+
+fn check(cond: bool, what: string, mut fails: i32) -> i32 {
+  if cond {
+    return fails;
+  }
+  println("failed: ${what}");
+  fails + 1
+}
+
+fn main() -> i32 {
+  let mut fails = 0;
+
+  // ------------------------------------------------------------------
+  // The Option family
+  // ------------------------------------------------------------------
+  let m = optionMap(Some(21), fn(v: i32) -> i32 {
+    v * 2
+  });
+  fails = check(optionIsSome(m) && optionUnwrapOr(m, 0) == 42, "optionMap over Some", fails);
+  let none: Option[i32] = None;
+  let mn = optionMap(none, fn(v: i32) -> i32 {
+    v * 2
+  });
+  fails = check(optionIsNone(mn) && !optionIsSome(mn), "optionMap over None", fails);
+  let at = optionAndThen(Some("ab"), fn(s: string) -> Option[i32] {
+    Some(s.len())
+  });
+  fails = check(optionUnwrapOr(at, -1) == 2, "optionAndThen over Some", fails);
+  let noString: Option[string] = None;
+  let an = optionAndThen(noString, fn(s: string) -> Option[i32] {
+    Some(s.len())
+  });
+  fails = check(optionIsNone(an), "optionAndThen over None", fails);
+  let noInt: Option[i32] = None;
+  fails = check(optionUnwrapOr(noInt, 7) == 7, "optionUnwrapOr fallback", fails);
+  fails = check(optionUnwrapOr(Some(3), 7) == 3, "optionUnwrapOr payload", fails);
+
+  // A heap payload moving through the combinator: the array rides the
+  // match under the compiler's RC insertion, the run ends leak-free.
+  let heap = optionMap(Some([1, 2, 3]), fn(xs: Array[i32]) -> i32 {
+    xs.len()
+  });
+  fails = check(optionUnwrapOr(heap, 0) == 3, "optionMap over a heap payload", fails);
+
+  // ------------------------------------------------------------------
+  // The Result family
+  // ------------------------------------------------------------------
+  let okInt: Result[i32, string] = Ok(5);
+  let r = resultMap(okInt, fn(v: i32) -> i64 {
+    v as i64 * 2
+  });
+  let rv = match r {
+    Ok(v) => v,
+    Err(_) => 0i64,
+  };
+  fails = check(rv == 10i64 && resultIsOk(r), "resultMap over Ok", fails);
+  let bad: Result[i32, string] = Err("boom");
+  let re = resultMap(bad, fn(v: i32) -> i64 {
+    v as i64 * 2
+  });
+  fails = check(resultIsErr(re) && !resultIsOk(re), "resultMap over Err", fails);
+  let me = resultMapErr(bad, fn(e: string) -> i32 {
+    e.len()
+  });
+  let mev = match me {
+    Ok(_) => -1,
+    Err(n) => n,
+  };
+  fails = check(mev == 4, "resultMapErr over Err", fails);
+  let mo = resultMapErr(okInt, fn(e: string) -> i32 {
+    e.len()
+  });
+  let mov = match mo {
+    Ok(v) => v,
+    Err(_) => -1,
+  };
+  fails = check(mov == 5, "resultMapErr keeps the Ok payload", fails);
+  let okStr: Result[string, i32] = Ok("xy");
+  let th = resultAndThen(okStr, fn(s: string) -> Result[i32, i32] {
+    Ok(s.len())
+  });
+  let thv = match th {
+    Ok(v) => v,
+    Err(_) => -1,
+  };
+  fails = check(thv == 2, "resultAndThen over Ok", fails);
+  let errInt: Result[string, i32] = Err(9);
+  let tn = resultAndThen(errInt, fn(s: string) -> Result[i32, i32] {
+    Ok(s.len())
+  });
+  let tnv = match tn {
+    Ok(_) => -1,
+    Err(e) => e,
+  };
+  fails = check(tnv == 9, "resultAndThen propagates the Err payload", fails);
+  let okFour: Result[i32, string] = Ok(4);
+  let errX: Result[i32, string] = Err("x");
+  fails = check(resultUnwrapOr(okFour, 0) == 4, "resultUnwrapOr payload", fails);
+  fails = check(resultUnwrapOr(errX, 11) == 11, "resultUnwrapOr fallback", fails);
+
+  // ------------------------------------------------------------------
+  // The Array search and end-element family
+  // ------------------------------------------------------------------
+  let words: Array[string] = ["alpha", "beta", "gamma"];
+  fails = check(arrayContains(words, "beta"), "arrayContains hits", fails);
+  fails = check(eq(arrayContains(words, "zeta"), false), "arrayContains misses", fails);
+  fails = check(arrayIndexOf(words, "gamma") == 2, "arrayIndexOf finds the index", fails);
+  fails = check(arrayIndexOf(words, "zeta") == -1, "arrayIndexOf answers -1", fails);
+  let emptyWords: Array[string] = [];
+  fails = check(arrayContains(emptyWords, "") == false, "arrayContains on empty", fails);
+  fails = check(arrayIndexOf(emptyWords, "") == -1, "arrayIndexOf on empty", fails);
+  let fw = arrayFirst(words);
+  fails = check(optionIsSome(fw) && optionUnwrapOr(fw, "?") == "alpha", "arrayFirst", fails);
+  let lw = arrayLast(words);
+  fails = check(optionIsSome(lw) && optionUnwrapOr(lw, "?") == "gamma", "arrayLast", fails);
+  fails = check(arrayFirst(emptyWords).isNone(), "arrayFirst on empty", fails);
+  fails = check(arrayLast(emptyWords).isNone(), "arrayLast on empty", fails);
+  let one: Array[i64] = [42i64];
+  let zeroI64: i64 = 0;
+  fails = check(
+    optionUnwrapOr(arrayFirst(one), zeroI64) == 42i64,
+    "arrayFirst on one element",
+    fails,
+  );
+  fails = check(
+    optionUnwrapOr(arrayLast(one), zeroI64) == 42i64,
+    "arrayLast on one element",
+    fails,
+  );
+  // Deep heap elements: == compares nested arrays structurally, and the
+  // walk's RC discipline holds (the run's live-object walk stays at 0).
+  let deep: Array[Array[i32]] = [[1], [2, 3]];
+  fails = check(
+    arrayContains(deep, [2, 3]),
+    "arrayContains compares nested arrays structurally",
+    fails,
+  );
+  fails = check(arrayIndexOf(deep, [1]) == 0, "arrayIndexOf over nested arrays", fails);
+
+  // ------------------------------------------------------------------
+  // The Array mutator family spelled over push/pop/get/set
+  // ------------------------------------------------------------------
+  let mut slide: Array[string] = ["a", "b", "c"];
+  arrayInsert(slide, 1, "x");
+  fails = check(
+    slide.len() == 4 && slide.get(0) == "a" && slide.get(1) == "x" && slide.get(2) == "b",
+    "arrayInsert slides the tail",
+    fails,
+  );
+  arrayInsert(slide, slide.len(), "end");
+  fails = check(slide.len() == 5 && slide.get(4) == "end", "arrayInsert at len appends", fails);
+  let taken = arrayRemoveAt(slide, 0);
+  fails = check(
+    taken == "a" && slide.len() == 4 && slide.get(0) == "x",
+    "arrayRemoveAt returns the element",
+    fails,
+  );
+  let tail = arrayRemoveAt(slide, slide.len() - 1);
+  fails = check(tail == "end" && slide.len() == 3, "arrayRemoveAt at the last index", fails);
+  let mut heapSlide: Array[Array[i32]] = [[1], [2], [3]];
+  let heapTaken = arrayRemoveAt(heapSlide, 1);
+  fails = check(
+    heapTaken.len() == 1 && heapTaken.get(0) == 2 && heapSlide.len() == 2,
+    "arrayRemoveAt moves a heap element",
+    fails,
+  );
+  let mut clearMe: Array[string] = ["x", "y", "z"];
+  arrayClear(clearMe);
+  fails = check(clearMe.len() == 0, "arrayClear empties the array", fails);
+  arrayClear(emptyWords);
+  fails = check(emptyWords.len() == 0, "arrayClear on empty", fails);
+  let mut trunc: Array[i32] = [1, 2, 3, 4, 5];
+  arrayTruncate(trunc, 2);
+  fails = check(
+    trunc.len() == 2 && trunc.get(0) == 1 && trunc.get(1) == 2,
+    "arrayTruncate keeps the head",
+    fails,
+  );
+  arrayTruncate(trunc, 99);
+  fails = check(trunc.len() == 2, "arrayTruncate clamps past the length", fails);
+  arrayTruncate(trunc, -3);
+  fails = check(trunc.len() == 0, "arrayTruncate clamps negatives to empty", fails);
+
+  // ------------------------------------------------------------------
+  // The verdict
+  // ------------------------------------------------------------------
+  if fails > 0 {
+    println("core-builtins: ${fails} check(s) failed");
+    return 1;
+  }
+  0
+}

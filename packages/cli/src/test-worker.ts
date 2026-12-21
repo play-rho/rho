@@ -11,7 +11,7 @@
 
 import { parentPort } from "node:worker_threads";
 import { relative } from "node:path";
-import type { EmitOptions, ProjectScope, EncoderTranscript, SerialTranscript, WebglTranscript } from "@play-rho/compiler";
+import type { EmitOptions, ProjectScope, EncoderTranscript, SerialTranscript, WebglTranscript, WebgpuTranscript } from "@play-rho/compiler";
 import { runOneTest, type TestOutcome } from "./cli.js";
 
 /** One `run` message's payload: everything one file's run needs. */
@@ -24,6 +24,7 @@ interface TestWorkerTask {
   serialTranscripts?: SerialTranscript[];
   webcodecsTranscripts?: EncoderTranscript[];
   webglTranscripts?: WebglTranscript[];
+  webgpuTranscripts?: WebgpuTranscript[];
 }
 
 const port = parentPort;
@@ -34,13 +35,14 @@ if (port === null) {
 
 port.on("message", (msg: { kind?: string; task?: TestWorkerTask }) => {
   if (msg?.kind !== "run" || msg.task === undefined) return;
-  const { file, wasmtime, build, scopes, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts } = msg.task;
+  const { file, wasmtime, build, scopes, timeoutSec, serialTranscripts, webcodecsTranscripts, webglTranscripts, webgpuTranscripts } = msg.task;
   void runOneTest(file, wasmtime, build, {
     ...(scopes !== undefined ? { scopes } : {}),
     timeoutSec,
     ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
     ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
     ...(webglTranscripts !== undefined ? { webglTranscripts } : {}),
+    ...(webgpuTranscripts !== undefined ? { webgpuTranscripts } : {}),
     hooks: {
       // The display name crosses first, so a run that later has to be
       // killed (the parent's `--timeout` terminate) can still be named by

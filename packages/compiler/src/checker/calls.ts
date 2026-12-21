@@ -1,6 +1,7 @@
 // The type checker, the plain-call dispatcher and overload-independent call resolution — Checker members moved verbatim from checker.ts.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr, PathExpr } from "../ast.js";
+import { closestName } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -247,10 +248,14 @@ return class extends Base {
             ...this.overloadSets.keys(),
             ...this.consts.keys(),
           ];
+          const suggestion = closestName(name, candidates);
           this.error(
-            `undefined function '${name}'${this.cfgClause(name)}${this.didYouMean(name, candidates)}`,
+            `undefined function '${name}'${this.cfgClause(name)}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
             expr.callee.span,
             "E0205",
+            suggestion !== undefined
+              ? { suggestion, data: { fix: "rename", name } }
+              : { data: { fix: "rename", name } },
           );
         }
       } else {

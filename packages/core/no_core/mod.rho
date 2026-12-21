@@ -1,0 +1,356 @@
+/// core.no_core — the bootstrap core: the heap layer spelled in rho.
+///
+/// The placement law gives core three layers: what the compiler emits calls
+/// to is core (the hand-written wasm bodies the emitter embeds); what is
+/// reachable without an import is core.builtins (the method surface's rho
+/// source); and this module is the third answer — the ALLOCATOR layer itself
+/// written in rho, over the core route's raw vocabulary. It is the bootstrap
+/// set: the minimal surface a module can be built on when nothing else is
+/// there, and the proof that the heap law (the ABI's memory-and-heap
+/// chapter) is expressible in the language core serves. A tiny program whose
+/// world is this module allocates, retains, releases and recycles with zero
+/// runtime support on the page: its artifact instantiates from plain
+/// JavaScript with an empty import object and nothing rho-specific.
+///
+/// THE VOCABULARY. Everything here is spelled over the core route's raw
+/// primitives — `raw_load32`/`raw_store32` words in linear memory,
+/// `raw_mem_size`/`raw_mem_grow` for the page accounting, `raw_trap` for the
+/// checked-failure record — the same instruction shapes the emitter's own
+/// bodies use, exposed to rho only inside the core route (the std-only
+/// primitives' law, with no user-surface twin to name: these are implementer
+/// primitives). The instruction intrinsics of the same vocabulary need no
+/// new spelling: the scalar methods (`sqrt`, `rotl`, `clz`, the v128
+/// families) already are the one-wasm-instruction surface.
+///
+/// THE LAWS THIS MODULE KEEPS (each the ABI heap chapter's own, mirrored):
+///
+/// - THE BLOCK LAW — every object is an 8-aligned block whose first twelve
+///   bytes are the header: the strong count at +0, the weak count at +4,
+///   the runtime type tag at +8, payload from +12. A fresh allocation enters
+///   with strong 1, weak 0. `size` counts the WHOLE block, header included —
+///   the same convention the emitted `rho_alloc` serves (`rho_array_new`
+///   asks for 24: twelve header bytes plus the container's twelve).
+///
+/// - THE CLASS LAW — the request rounds to 8 bytes and lands in the same
+///   32-class ladder the emitted allocator runs: 8-byte steps 16..56, 16-byte
+///   steps 64..128, 32-byte steps 160..256, then powers of two 256 B..32 MiB.
+///   A pop takes the exact class only; the bump advances by the class size;
+///   a request past the table bumps its exact size and is never recycled.
+///   `classOf`/`classSize` are the ladder and its inverse, word for word.
+///
+/// - THE STATE LAW — the allocator's state lives in one superblock it
+///   reserves itself, at the fixed bootstrap page (1 MiB): the init flag,
+///   the heap base, the bump pointer, the reserved top, the live counter,
+///   and the 32 free-list heads. First touch grows memory to the page and
+///   writes the cells; every later call reads them. The page is the
+///   bootstrap world's own: a module that runs BOTH this allocator and the
+///   emitted one must keep the emitted side's bump below the page (the
+///   bootstrap module's own law — its world allocates here).
+///
+/// - THE IMMORTAL LAW — a null pointer, or any pointer below the heap base
+///   (the static pool's world), is never counted and never freed; dup and
+///   drop on one are no-ops.
+///
+/// - THE RELEASE LAW — drop decrements the strong count; at zero it
+///   decrements the weak count; at zero the block dies: the live counter
+///   answers one less, and the block recycles onto its class free list when
+///   its capacity is recoverable. Recovery reads the tag's registry: a
+///   string (tag 0) is `align8(20 + cap)` bytes, cap's high bit masked (the
+///   ASCII flag rides it); the 24-byte container shapes (tags 1, 2, 3, 10)
+///   are 24. Any other tag abandons the block — memory lost, count honest —
+///   never misclassified. The abandoned set is the delta this slice leaves
+///   the emitted walk: the emitted drop recovers every declared layout from
+///   the compiler's own type registry, knowledge a fixed rho source cannot
+///   have; the full registry move rides with the disposal walk's own move.
+///
+/// - THE OOM LAW — a refused grow stages the kind-2 record (the size that
+///   did not fit) and traps, exactly the emitted allocator's report.
+///
+/// THE MINIMAL SURFACE: `alloc`, `dup`, `drop`, `liveObjects`. The weak
+/// count is honored (a block stays addressable, unrecycled, while a weak
+/// reference holds it) but the weak pair's constructors are not here yet —
+/// the bootstrap world's references are strong. The payload disposal of
+/// containers is its type's own law: a caller releasing a container releases
+/// what it holds first, the way the emitted walk's children go before the
+/// block; the walk itself stays with the emitted core until its own move.
+
+// ----------------------------------------------------------------------
+// The state superblock (the state law)
+// ----------------------------------------------------------------------
+
+/// The bootstrap page: the superblock's fixed address. One page above the
+/// default two, so the init grow only runs on a memory still at its floor.
+const STATE_ADDR: i32 = 1048576;
+
+/// Cell offsets inside the superblock: init flag, heap base, bump pointer,
+/// reserved top, live counter — then the 32 free-list heads.
+const CELL_INIT: i32 = 0;
+
+const CELL_BASE: i32 = 4;
+
+const CELL_BUMP: i32 = 8;
+
+const CELL_TOP: i32 = 12;
+
+const CELL_LIVE: i32 = 16;
+
+const CELL_HEADS: i32 = 20;
+
+/// Where the first block sits: above the state cells, 8-aligned.
+const STATE_CELL_BYTES: i32 = 152;
+
+/// The header's three words and where the payload begins.
+const OFF_STRONG: i32 = 0;
+
+const OFF_WEAK: i32 = 4;
+
+const OFF_TAG: i32 = 8;
+
+/// The class ladder's height; index 32 and above is outside the table.
+const CLASSES: i32 = 32;
+
+/// The built-in tags the registry recovers: string, the word/heap arrays,
+/// Bytes, the byte-packed array — the shapes whose capacity the header or
+/// the fixed layout states.
+const TAG_STRING: i32 = 0;
+
+const TAG_ARRAY_SCALAR: i32 = 1;
+
+const TAG_ARRAY_HEAP: i32 = 2;
+
+const TAG_BYTES: i32 = 3;
+
+const TAG_ARRAY_BYTE: i32 = 10;
+
+/// The container shapes' fixed block size (header included).
+const CONTAINER_BLOCK_BYTES: i32 = 24;
+
+/// The string capacity word's mask: the ASCII flag rides bit 31, and every
+/// size read clears it.
+const CAP_MASK: i32 = 2147483647;
+
+/// The superblock's address, initialized on first touch (the state law).
+/// The page guard runs before any state read: memory never shrinks, so the
+/// size check answers false on every call after the first.
+fn state() -> i32 {
+  let st = STATE_ADDR;
+  let want = (STATE_ADDR >> 16) + 1;
+  if raw_mem_size() < want {
+    let prev = raw_mem_grow(want - raw_mem_size());
+    if prev < 0 {
+      raw_trap(2, want << 16, 0, 0);
+    }
+  }
+  if raw_load32(st + CELL_INIT) != 1 {
+    raw_store32(st + CELL_INIT, 1);
+    raw_store32(st + CELL_BASE, st + STATE_CELL_BYTES);
+    raw_store32(st + CELL_BUMP, st + STATE_CELL_BYTES);
+    raw_store32(st + CELL_TOP, raw_mem_size() << 16);
+    raw_store32(st + CELL_LIVE, 0);
+    let mut i = 0;
+    while i < CLASSES {
+      raw_store32(st + CELL_HEADS + (i << 2), 0);
+      i += 1;
+    }
+  }
+  st
+}
+
+/// The heap base: blocks at and above it are counted; everything below is
+/// the immortal world (the static pool's law).
+fn heapBase() -> i32 {
+  raw_load32(state() + CELL_BASE)
+}
+
+// ----------------------------------------------------------------------
+// The class law: the ladder and its inverse
+// ----------------------------------------------------------------------
+
+/// The free-list class of a byte size: the smallest class size at or above
+/// it — 8-byte steps to 56, 16-byte steps to 128, 32-byte steps to 256,
+/// then the powers of two — or 32 (outside the table) at 32 MiB and up.
+/// Sub-16 requests ride the minimum class. The emitted ladder's twin.
+fn classOf(size: i32) -> i32 {
+  if size > 256 {
+    38 - (size - 1).clz()
+  } else if size > 128 {
+    7 + (size - 1 >> 5)
+  } else if size > 56 {
+    3 + (size - 1 >> 4)
+  } else if size > 8 {
+    size - 9 >> 3
+  } else {
+    0
+  }
+}
+
+/// The class size — the capacity a block of the class reserves, the ladder's
+/// inverse word for word.
+fn classSize(idx: i32) -> i32 {
+  if idx < 6 {
+    16 + (idx << 3)
+  } else if idx < 11 {
+    64 + (idx - 6 << 4)
+  } else if idx < 14 {
+    160 + (idx - 11 << 5)
+  } else {
+    1 << idx - 6
+  }
+}
+
+// ----------------------------------------------------------------------
+// The bump (the OOM law rides here)
+// ----------------------------------------------------------------------
+
+/// Advance the bump by `capacity` bytes and answer the block's address,
+/// growing memory when the reservation passes the top. The grow's delta is
+/// the pages still short plus half the current size plus one — the emitted
+/// allocator's amortization — and a refused grow is the kind-2 record: the
+/// capacity that did not fit, then the trap.
+fn bump(capacity: i32) -> i32 {
+  let st = state();
+  let p = raw_load32(st + CELL_BUMP);
+  let top = raw_load32(st + CELL_TOP);
+  if p + capacity > top {
+    let pages = raw_mem_size();
+    let short = p + capacity - (pages << 16);
+    let delta = (short + 65535 >> 16) + (pages >> 1) + 1;
+    let prev = raw_mem_grow(delta);
+    if prev < 0 {
+      raw_trap(2, capacity, 0, 0);
+    }
+    raw_store32(st + CELL_TOP, prev + delta << 16);
+  }
+  raw_store32(st + CELL_BUMP, p + capacity);
+  p
+}
+
+/// Zero `n` bytes at `p` — `n` is a request's rounded size, a multiple of 8.
+fn zero(p: i32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    raw_store32(p + i, 0);
+    raw_store32(p + i + 4, 0);
+    i += 8;
+  }
+}
+
+// ----------------------------------------------------------------------
+// The free lists (the pop takes the exact class only)
+// ----------------------------------------------------------------------
+
+/// Link `p` onto class `idx`'s list: the block's first word is the link.
+fn push(p: i32, idx: i32) {
+  let head = state() + CELL_HEADS + (idx << 2);
+  raw_store32(p, raw_load32(head));
+  raw_store32(head, p);
+}
+
+/// Pop class `idx`'s head, or answer 0 when the class is empty. The popped
+/// block's contents are stale; the caller zeroes them like fresh memory.
+fn pop(idx: i32) -> i32 {
+  let head = state() + CELL_HEADS + (idx << 2);
+  let p = raw_load32(head);
+  if p != 0 {
+    raw_store32(head, raw_load32(p));
+  }
+  p
+}
+
+// ----------------------------------------------------------------------
+// The surface
+// ----------------------------------------------------------------------
+
+/// The object law: one 8-aligned block, header plus zeroed payload, strong
+/// 1, weak 0, tag as given, the live counter one higher. `size` counts the
+/// whole block; the class the rounded size lands in either hands back a
+/// recycled block (zeroed like fresh memory) or the bump serves the class
+/// capacity; past the table the bump serves the exact size.
+pub fn alloc(size: i32, tag: i32) -> i32 {
+  let aligned = size + 7 & -8;
+  let idx = classOf(aligned);
+  let mut p = 0;
+  if idx < CLASSES {
+    p = pop(idx);
+    if p == 0 {
+      p = bump(classSize(idx));
+    }
+  } else {
+    p = bump(aligned);
+  }
+  zero(p, aligned);
+  raw_store32(p + OFF_STRONG, 1);
+  raw_store32(p + OFF_WEAK, 0);
+  raw_store32(p + OFF_TAG, tag);
+  let st = state();
+  raw_store32(st + CELL_LIVE, raw_load32(st + CELL_LIVE) + 1);
+  p
+}
+
+/// The retain law: the strong count one higher on a counted pointer; null
+/// and the immortal world (anything below the heap base) pass through.
+pub fn dup(p: i32) {
+  if p != 0 && p >= heapBase() {
+    raw_store32(p + OFF_STRONG, raw_load32(p + OFF_STRONG) + 1);
+  }
+}
+
+/// The release law: the strong count one lower; at zero the WEAK count
+/// decides, read as it stands — the weak reference's own release does the
+/// decrementing, never the strong one. Zero weak: the block dies, the live
+/// counter one lower, the block onto its class free list when its capacity
+/// is recoverable. Non-zero weak: the block stays addressable and
+/// unrecycled, its contents the caller's to have disposed already, its
+/// retirement the weak half's move. An unrecoverable size abandons the
+/// block (memory lost, count honest), never misclassified.
+pub fn drop(p: i32) {
+  if p == 0 || p < heapBase() {
+    return;
+  }
+  let strong = raw_load32(p + OFF_STRONG) - 1;
+  raw_store32(p + OFF_STRONG, strong);
+  if strong != 0 {
+    return;
+  }
+  let weak = raw_load32(p + OFF_WEAK);
+  if weak != 0 {
+    return;
+  }
+  let st = state();
+  raw_store32(st + CELL_LIVE, raw_load32(st + CELL_LIVE) - 1);
+  let size = blockSizeOf(p);
+  if size == 0 {
+    return;
+  }
+  let idx = classOf(size);
+  if idx < CLASSES {
+    push(p, idx);
+  }
+}
+
+/// The leak law: how many allocated blocks have not yet died. A run that
+/// retains and releases in balance answers 0 — the exit-time check every
+/// conforming host runs against the emitted core's own counter.
+pub fn liveObjects() -> i32 {
+  raw_load32(state() + CELL_LIVE)
+}
+
+// ----------------------------------------------------------------------
+// The registry: recovering a dying block's capacity from its tag
+// ----------------------------------------------------------------------
+
+/// The block capacity a dying object's tag states: the string's `align8(20
+/// + cap)` from its capacity word, the container shapes' fixed 24, zero for
+/// anything the registry does not carry (abandon, never misclassify).
+fn blockSizeOf(p: i32) -> i32 {
+  let tag = raw_load32(p + OFF_TAG) & 65535;
+  if tag == TAG_STRING {
+    let cap = raw_load32(p + 16) & CAP_MASK;
+    20 + cap + 7 & -8
+  } else if tag == TAG_ARRAY_SCALAR || tag == TAG_ARRAY_HEAP || tag == TAG_BYTES ||
+    tag == TAG_ARRAY_BYTE {
+    CONTAINER_BLOCK_BYTES
+  } else {
+    0
+  }
+}

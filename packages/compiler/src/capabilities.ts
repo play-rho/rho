@@ -19,7 +19,8 @@
  * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and
- *   encoders), `rho_webgl` (WebGL contexts), `rho_securerandom` (crypto),
+ *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
+ *   over the recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input) and `rho_debug` (the
  *   instrumented build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
@@ -30,6 +31,15 @@
  *   the import table carries; it joins neither list.
  * - *Pure*: the empty set. A module with no recorded capability instantiates
  *   from the empty import object on any baseline engine.
+ *
+ * A fourth, currently single-member group rides the same recorded list: the
+ * *build-policy names* a module states about ITSELF (not needs — decisions
+ * the build made), appended after the host groups. `allow-leaks` says the
+ * build opted out of the hosts' exit-time live-objects check (the manifest's
+ * `[build] allow-leaks = true`); a conforming host reads the record and
+ * skips the check. The name is never stateable in source (no `cfg` or
+ * `requires` spelling) — it is the manifest's decision, and the section
+ * records it so every host that runs the module sees it.
  *
  * The consumers: the project driver applies `attributeSelects` to drop the
  * `#[cfg]` variants a build does not select before anything type-checks; the
@@ -57,6 +67,7 @@ export const HOST_GROUP_NAMES = [
   "rho_serial",
   "rho_webcodecs",
   "rho_webgl",
+  "rho_webgpu",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -70,6 +81,21 @@ export type HostGroupName = (typeof HOST_GROUP_NAMES)[number];
 export function isHostGroupName(name: string): name is HostGroupName {
   return (HOST_GROUP_NAMES as readonly string[]).includes(name);
 }
+
+/**
+ * The build-policy names the `rho_abi` section records after the host
+ * groups, with the build state each one carries. `allow-leaks`: the build
+ * opted out of the hosts' exit-time live-objects check (`[build]
+ * allow-leaks = true` — a daemon that never drops, a fixture that leaks on
+ * purpose); a conforming host reads the record and skips the check.
+ */
+export const BUILD_POLICY_NAMES = ["allow-leaks"] as const;
+
+/** One build-policy name. */
+export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
+
+/** The one build-policy name a manifest's opt-out records. */
+export const ALLOW_LEAKS_POLICY: BuildPolicyName = "allow-leaks";
 
 /**
  * The host group's short column label on the capability page and in
@@ -91,6 +117,8 @@ export function hostGroupLabel(name: string): string {
       return "webcodecs";
     case "rho_webgl":
       return "webgl";
+    case "rho_webgpu":
+      return "webgpu";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":
@@ -318,13 +346,16 @@ export function inferSourceCapabilities(
  * The `rho_abi` section's capability list for a build: the wasm tiers the
  * module needs (used, declared or stated — `features`, already canonical)
  * unioned with the KNOWN host groups among the import table's namespaces,
- * in canonical order (tiers first, then host groups). A baseline module
- * with no externs records an empty list — pure. Unknown namespaces ride the
- * import table, never this list: the list is the canonical vocabulary only.
+ * in canonical order (tiers first, then host groups), then any build-policy
+ * names the build states (`policies` — the opt-outs a manifest spelled,
+ * already validated). A baseline module with no externs records an empty
+ * list — pure. Unknown namespaces ride the import table, never this list:
+ * the list is the canonical vocabulary only.
  */
 export function recordedCapabilities(
   features: readonly string[],
   externNamespaces: readonly string[],
+  policies: readonly string[] = [],
 ): string[] {
   const set = new Set<string>(features);
   for (const ns of externNamespaces) {
@@ -332,7 +363,7 @@ export function recordedCapabilities(
   }
   const tiers = WASM_FEATURES.filter((f) => set.has(f));
   const groups = HOST_GROUP_NAMES.filter((g) => set.has(g));
-  return [...tiers, ...groups];
+  return [...tiers, ...groups, ...policies];
 }
 
 /** True for a name in the capability vocabulary (a wasm tier or a host group). */

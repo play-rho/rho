@@ -124,6 +124,7 @@ return class extends Base {
         `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
         this.typeArgsSpan(expr),
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -1242,6 +1243,12 @@ return class extends Base {
       }; call it qualified with the receiver first: '${first}(${recvSpelling}, ...)'`,
       callee.fieldSpan,
       "E0206",
+      // The singular hint is the quick fix's shape: the rewrite reads the
+      // qualified callee from `data` instead of parsing the message (the
+      // plural hint stays data-free — an ambiguity is not a mechanical edit).
+      candidates.length === 1
+        ? { data: { fix: "qualified-call", callee: first, receiver: recvSpelling, method: methodName } }
+        : undefined,
     );
     for (const a of expr.args) this.checkExpr(a, undefined);
     return { kind: "error" };
@@ -1382,7 +1389,15 @@ return class extends Base {
     if (object.kind === "IdentExpr") {
       const name = (object as IdentExpr).name;
       const local = this.lookupLocal(name);
-      if (local === undefined) return undefined; // a type sugar or an already-reported name
+      if (local === undefined) {
+        // A constant receiver: the read answers its static value, but the
+        // mut method would write through the shared object the constant
+        // names — the const law refuses the write.
+        if (this.consts.has(name)) {
+          return `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`;
+        }
+        return undefined; // a type sugar or an already-reported name
+      }
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {
@@ -1431,7 +1446,14 @@ return class extends Base {
     }
     const name = (object as IdentExpr).name;
     const local = this.lookupLocal(name);
-    if (local === undefined) return undefined; // a type sugar or an already-reported name
+    if (local === undefined) {
+      // A constant root: the mutator would write through the shared object
+      // the constant names — the const law refuses the write.
+      if (this.consts.has(name)) {
+        return `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and '${methodName}' writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`;
+      }
+      return undefined; // a type sugar or an already-reported name
+    }
     if (local.moved) return undefined; // E0208 fired at the receiver read
     if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
     if (!local.mutable) {

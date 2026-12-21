@@ -124,6 +124,7 @@ export const STD_COPY: Copy = {
     "std.unit.webcodecs":
       "video frames in and out: build a frame from rho memory with its sizes, strides and pixel format stated, read its planes back, recycle frames through a strictly-owned pool, and encode through a recorded encoder.",
     "std.unit.webgl": "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
+    "std.unit.webgpu": "the host's WebGPU devices: open a recorded session, read the recorded adapter's facts, state buffers and textures, encode copies and compute passes under the stated layout law, and read the mapped ranges back.",
     "std.unit.securerandom": "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
     "std.unit.regex":
       "a regular-expression engine in pure rho: Thompson NFA construction plus simulation, the honest engineering answer for a wasm language whose whole program is one linear-memory module.",
@@ -133,6 +134,7 @@ export const STD_COPY: Copy = {
     "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
     "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
+    "std.unit.wasm": "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",
     "std.unit.video": "the y4m raw-video container, read and written in rho.",
     "std.unit.wav": "PCM WAVE (RIFF) reading and writing, written in rho.",
     "std.unit.webaudio": "the host's offline audio graph: open a context, wire oscillators, noise and gains into it, and render the destination mix out as plain f32 samples in `Bytes`.",
@@ -247,6 +249,7 @@ export const STD_COPY: Copy = {
     "std.unit.webcodecs":
       "视频帧的进出：用 rho 内存构建帧——尺寸、步长与像素格式在构造时声明，读回平面字节，经严格持有权的池回收帧，通过录制好的编码器编码。",
     "std.unit.webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
+    "std.unit.webgpu": "宿主的 WebGPU 设备：打开录制的会话，读回录制适配器的事实，声明缓冲与纹理，在声明布局法则下编码拷贝与计算通道，并读回映射区间。",
     "std.unit.securerandom": "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",
     "std.unit.regex":
       "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟——对一个整个程序就是单个线性内存模块的 wasm 语言来说，这是诚实的工程答案。",
@@ -256,6 +259,7 @@ export const STD_COPY: Copy = {
     "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
     "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
     "std.unit.unicode": "Unicode 文本形式与度量，用 rho 写成。",
+    "std.unit.wasm": "编译产物自身的记录，用 rho 读回来：`rho_abi` 节的语法——版本、特性、能力、导出、导入与导出类型——是对模块字节的纯读取器。",
     "std.unit.video": "用 rho 读写的 y4m 原始视频容器。",
     "std.unit.wav": "PCM WAVE（RIFF）的读取与写出，用 rho 写成。",
     "std.unit.webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",

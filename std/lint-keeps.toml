@@ -47,19 +47,19 @@ reason = "the body writes the counter elsewhere, touches the sequence by name, a
 [keep.unicode-compose-continue]
 code = "W0210"
 path = "unicode.rho"
-line = 399
+line = 16344
 reason = "the body writes the counter elsewhere and a continue targets the loop: compose steps past a composed pair mid-body, and the while form's continue skips the step where the for form's would advance it"
 
 [keep.unicode-gcb-starts]
 code = "W0210"
 path = "unicode.rho"
-line = 620
+line = 16557
 reason = "the counter is read after the loop: the grapheme-boundary class walk feeds cls, then the same counter restarts at 1 for the run walk below"
 
 [keep.unicode-graphemes-starts]
 code = "W0210"
 path = "unicode.rho"
-line = 675
+line = 16612
 reason = "the body touches the sequence by name: graphemes reads starts.len() and starts[k + 1] inside the walk, so the for form's once-evaluated bound would not be the same loop"
 
 [keep.tests-arrays-driver]

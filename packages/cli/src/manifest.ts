@@ -185,6 +185,18 @@ export interface BuildConfig {
    * when the pass succeeded. Absent: the pass never runs.
    */
   wasmOpt?: boolean;
+  /**
+   * The run/test exit check's opt-out: true records the `allow-leaks` name
+   * into the module's `rho_abi` section and turns the hosts' exit-time
+   * live-objects check OFF for this build — `rho run` and `rho test` stop
+   * failing a program whose objects are still alive when main returns (the
+   * builds that mean it: a daemon that never drops its state, a fixture
+   * that leaks on purpose). false (the default) keeps the check on: a run
+   * that leaves objects alive at exit fails, with the leak report — the
+   * type and the allocation site per object — printed under the failing
+   * line. The key shapes no emitted byte beyond the recorded name.
+   */
+  allowLeaks?: boolean;
 }
 
 /**
@@ -277,6 +289,16 @@ export interface Manifest {
   web: WebConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
   dependencies: ManifestDependency[];
+  /**
+   * The `[dependencies] std = false` removal: the manifest turned the builtin
+   * std dependency OFF for this project (item 52's placement law — `std =
+   * false` removes std alone; the language's own builtins are core and stay).
+   * Every host that would register the builtin std steps aside, and a std
+   * import refuses with an error naming this setting. False when the table
+   * carries no `std = false` — an explicit path or npm `std` entry is a
+   * REPLACEMENT (it rides `dependencies` like any dependency), not a removal.
+   */
+  stdDisabled: boolean;
 }
 
 /**
@@ -439,12 +461,15 @@ export function loadManifest(filePath: string): Manifest {
   }
 
   let dependencies: ManifestDependency[] = [];
+  let stdDisabled = false;
   const rawDependencies = root["dependencies"];
   if (rawDependencies !== undefined) {
     if (typeof rawDependencies !== "object" || rawDependencies === null || Array.isArray(rawDependencies)) {
       throw new ManifestError(`${disp(filePath)}: '[dependencies]' must be a table`);
     }
-    dependencies = parseDependenciesSection(filePath, dir, rawDependencies);
+    const parsed = parseDependenciesSection(filePath, dir, rawDependencies);
+    dependencies = parsed.dependencies;
+    stdDisabled = parsed.stdDisabled;
   }
 
   if (!NAME_PATTERN.test(name)) {
@@ -463,7 +488,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, dependencies };
+  return { dir, filePath, name, version, entry, build, profiles, web, dependencies, stdDisabled };
 }
 
 /**
@@ -477,6 +502,17 @@ export function loadManifest(filePath: string): Manifest {
  * A `path:` or `file:` prefix on the string spelling is called out as such
  * rather than silently read as a directory name.
  *
+ * One dependency carries a third, boolean spelling: `std = false` removes
+ * the builtin std dependency alone (item 52's placement law — the language's
+ * own builtins are core.builtins, which every compile carries regardless;
+ * only the library goes). The value must be exactly `false`: `std = true`
+ * refuses with the three honest spellings named (remove the entry, spell a
+ * path to replace, spell false to remove). The removal is returned apart
+ * from the table — it names no dependency root, so it never rides
+ * `dependencies` — and every caller that would register the builtin std
+ * (the CLI's `compilerScopes`, the hosts' `rhoHostContextForFile`) checks
+ * it before stepping in.
+ *
  * Shape and lexical laws are checked here (relative, no `..`, strictly
  * inside the declaring project, never the project itself; the npm table
  * carries exactly the one `npm` key with a non-empty range string); the
@@ -487,10 +523,22 @@ function parseDependenciesSection(
   filePath: string,
   dir: string,
   table: Record<string, TomlValue | undefined>,
-): ManifestDependency[] {
+): { dependencies: ManifestDependency[]; stdDisabled: boolean } {
   const deps: ManifestDependency[] = [];
+  let stdDisabled = false;
   for (const name of Object.keys(table)) {
     const value = table[name];
+    if (name === "std" && value === false) {
+      // The removal spelling. Recorded apart; no dependency entry exists for
+      // it, so the dependency walk and every std-routed lookup see nothing.
+      stdDisabled = true;
+      continue;
+    }
+    if (name === "std" && value === true) {
+      throw new ManifestError(
+        `${disp(filePath)}: dependency 'std' must be a quoted relative path, an { npm = "..." } table, or false — 'std = true' spells nothing: drop the entry to keep the builtin std, spell a path to replace it, or spell 'std = false' to remove it`,
+      );
+    }
     if (!NAME_PATTERN.test(name) && !SCOPED_NAME_PATTERN.test(name)) {
       throw new ManifestError(
         `${disp(filePath)}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit; a scoped npm package spells '@scope/name'`,
@@ -562,7 +610,7 @@ function parseDependenciesSection(
     }
     deps.push({ name, kind: "npm", path: "", range, root: "" });
   }
-  return deps;
+  return { dependencies: deps, stdDisabled };
 }
 
 /** The name of a parsed TOML value's type, as the manifest's type errors print it. */
@@ -769,9 +817,16 @@ function parseBuildTable(
         );
       }
       build.wasmOpt = value;
+    } else if (key === "allow-leaks") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'allow-leaks' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.allowLeaks = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
       );
     }
   }
@@ -1142,6 +1197,12 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the build notes and ships unoptimized, and a failed pass is a build",
       "# error with nothing written. The default (false) never runs the pass.",
       "# wasm-opt = false",
+      "# The exit check's opt-out: true records 'allow-leaks' into the",
+      "# module's rho_abi section and stops 'rho run'/'rho test' failing a",
+      "# program whose objects are alive at exit (a daemon that never drops,",
+      "# a fixture that leaks on purpose). The default (false) fails such a",
+      "# run, printing the leak report under the failure.",
+      "# allow-leaks = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",
       "# keys as [build] and layers over it when a command selects it with",

@@ -64,7 +64,7 @@ import {
   VariantPat,
   WhileStmt,
 } from "../ast.js";
-import { Diagnostic, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
+import { Diagnostic, DiagnosticExtra, MAX_DIAGNOSTICS, Span, makeError, makeWarning } from "../span.js";
 import {
   ArrayType,
   DynType,
@@ -731,13 +731,27 @@ export class Checker {
   readonly stdRanges: readonly { start: number; end: number }[] | undefined;
 
   /**
+   * The composite-source ranges (start, end offsets) of the files the compile
+   * resolved inside the core route — the runtime's own rho source: the
+   * embedded builtins and no_core modules the loader carries, and the
+   * runtime package's files on disk. The core-only law (CORE_ONLY_PRIMITIVES)
+   * consults this: the raw bootstrap vocabulary (address loads and stores,
+   * the trap record's writer, the RC layer's own entry points) resolves only
+   * at a site inside one of these ranges; everywhere else the name is
+   * unknown. Undefined or empty: the compile names no core file, and no
+   * raw primitive resolves. The ranges ride composite coordinates, the same
+   * space call spans live in.
+   */
+  readonly coreRanges: readonly { start: number; end: number }[] | undefined;
+
+  /**
    * The open-expectation carrier: the frame of the call currently checking
    * its arguments, recording the diagnostics list position and the error
    * count at the call's entry. A light closure argument reads the frame to
    * learn whether the call carrying it is in an error state (an error was
    * emitted inside the frame before the closure's site): its parameter sites
    * then register as open expectations keyed to that primary error instead
-   * of firing the E0207 wall — the user fixes the real problem and the
+   * of firing the closure wall (E0230) — the user fixes the real problem and the
    * closure infers on the retry, so the wall there would be noise on top of
    * the real diagnostic. One diagnostic per root cause, the established law.
    * A call with no error in its frame keeps the pointed wall exactly as
@@ -749,7 +763,7 @@ export class Checker {
    * The open expectations themselves: the light-closure sites whose parameter
    * types could not be derived because the call carrying them was already
    * refused, each keyed to the index of the primary diagnostic that covers
-   * the root cause. The sites answer to that diagnostic — the E0207 wall
+   * the root cause. The sites answer to that diagnostic — the E0230 wall
    * stays suppressed for the whole life of the report, because fixing the
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
@@ -775,7 +789,7 @@ export class Checker {
    * block is a frame too, so a failed destructuring `let` speaks only for
    * the rest of its own block (the scope its bindings would have lived in).
    */
-  loosePatternBindings: { names: Set<string>; reason: string; binding: string } | undefined =
+  loosePatternBindings: { names: Set<string>; reason: string; binding: string; span?: Span } | undefined =
     undefined;
 
   /** Errors emitted so far — the frame's delta is the "already refused" test. */
@@ -798,12 +812,14 @@ export class Checker {
     simdDisabled?: boolean;
     moduleHints?: ReadonlyMap<string, string>;
     stdRanges?: readonly { start: number; end: number }[];
+    coreRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
     this.stdRanges = opts?.stdRanges;
+    this.coreRanges = opts?.coreRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
   }
@@ -824,7 +840,27 @@ export class Checker {
     return false;
   }
 
-  error(message: string, span: Span, code = "E0200"): Diagnostic | undefined {
+  /**
+   * Whether a call site sits inside a file of the core route — the runtime's
+   * own rho source (the embedded modules, the runtime package's files). The
+   * only place the raw bootstrap vocabulary resolves (CORE_ONLY_PRIMITIVES),
+   * by the same cheap linear walk `isStdSite` keeps.
+   */
+  isCoreSite(span: Span): boolean {
+    const ranges = this.coreRanges;
+    if (ranges === undefined) return false;
+    for (const r of ranges) {
+      if (span.start >= r.start && span.start < r.end) return true;
+    }
+    return false;
+  }
+
+  error(
+    message: string,
+    span: Span,
+    code = "E0200",
+    extra?: DiagnosticExtra,
+  ): Diagnostic | undefined {
     // Counted before the limit guard: a refusal the list had to drop still
     // refused the call, and the open-expectation frames read this counter.
     this.errorCount++;
@@ -833,16 +869,41 @@ export class Checker {
       return undefined;
     }
     const diag = makeError(message, span, code);
+    if (extra?.suggestion !== undefined) diag.suggestion = extra.suggestion;
+    if (extra?.help !== undefined) diag.help = extra.help;
+    if (extra?.data !== undefined) diag.data = extra.data;
+    if (extra?.notes !== undefined) diag.notes = extra.notes;
     this.diagnostics.push(diag);
     return diag;
   }
 
-  warning(message: string, span: Span, code = "W0200"): void {
+  /**
+   * Attach one secondary label to a diagnostic this checker raised (the
+   * annotation a mismatch came from, the pattern whose dropped bindings a
+   * use reads through). A diagnostic the cap dropped has nothing to label —
+   * the note dies with it, exactly like the message did.
+   */
+  noteOn(diag: Diagnostic | undefined, span: Span, message: string): void {
+    if (diag === undefined) return;
+    (diag.notes ??= []).push({ start: span.start, end: span.end, message });
+  }
+
+  warning(
+    message: string,
+    span: Span,
+    code = "W0200",
+    extra?: DiagnosticExtra,
+  ): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
       this.truncated = true;
       return;
     }
-    this.diagnostics.push(makeWarning(message, span, code));
+    const diag = makeWarning(message, span, code);
+    if (extra?.suggestion !== undefined) diag.suggestion = extra.suggestion;
+    if (extra?.help !== undefined) diag.help = extra.help;
+    if (extra?.data !== undefined) diag.data = extra.data;
+    if (extra?.notes !== undefined) diag.notes = extra.notes;
+    this.diagnostics.push(diag);
   }
 
   /**
@@ -859,6 +920,9 @@ export class Checker {
       `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
       expr.span,
       "E0213",
+      {
+        help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
+      },
     );
     for (const a of expr.args) this.checkExpr(a, undefined);
     return true;
@@ -1095,7 +1159,14 @@ export interface Checker {
   checkIntLiteral(lit: IntLitExpr, expected: RhoType | undefined): RhoType;
   unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType;
   unify(found: RhoType, expected: RhoType, span: Span, context: string, expr: Expr | undefined): RhoType;
-  unify(found: RhoType, expected: RhoType, span: Span, context: string, expr?: Expr): RhoType;
+  unify(
+    found: RhoType,
+    expected: RhoType,
+    span: Span,
+    context: string,
+    expr?: Expr,
+    cause?: { span: Span; message: string },
+  ): RhoType;
   recordWidening(expr: Expr, found: RhoType, to: PrimType): void;
   noteRedundantWideningCast(expr: Expr, slot: RhoType): void;
   castWouldBeFlagged(expr: Expr | undefined, slot: RhoType): boolean;

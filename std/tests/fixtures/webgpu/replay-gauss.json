@@ -1,0 +1,110 @@
+{
+  "name": "webgpu.replay-gauss",
+  "adapter": {
+    "vendor": "rho-replay",
+    "architecture": "recorded",
+    "device": "rho-replay-gpu-1",
+    "description": "the recorded adapter — no GPU behind it",
+    "limits": {
+      "maxBufferSize": 268435456,
+      "maxStorageBufferBindingSize": 134217728,
+      "maxComputeWorkgroupsPerDimension": 65535
+    },
+    "features": [
+      "shader-f16",
+      "timestamp-query"
+    ]
+  },
+  "commands": [
+    {
+      "command": "createBuffer",
+      "args": [
+        32,
+        136
+      ],
+      "ret": 1
+    },
+    {
+      "command": "queueWriteBuffer",
+      "args": [
+        1,
+        0
+      ],
+      "data": "0100000002000000030000000400000005000000060000000700000008000000"
+    },
+    {
+      "command": "createShaderModule",
+      "src": "@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }",
+      "ret": 2
+    },
+    {
+      "command": "createComputePipeline",
+      "args": [
+        2
+      ],
+      "ret": 3
+    },
+    {
+      "command": "createBuffer",
+      "args": [
+        32,
+        132
+      ],
+      "ret": 4
+    },
+    {
+      "command": "createBuffer",
+      "args": [
+        32,
+        9
+      ],
+      "ret": 5
+    },
+    {
+      "command": "createEncoder",
+      "ret": 6
+    },
+    {
+      "command": "beginComputePass"
+    },
+    {
+      "command": "setPipeline",
+      "args": [
+        3
+      ]
+    },
+    {
+      "command": "dispatchWorkgroups",
+      "args": [
+        1,
+        1,
+        1
+      ],
+      "outputs": {
+        "4": "0100000004000000090000001000000019000000240000003100000040000000"
+      }
+    },
+    {
+      "command": "endComputePass"
+    },
+    {
+      "command": "copyBufferToBuffer",
+      "args": [
+        4,
+        0,
+        5,
+        0,
+        32
+      ]
+    },
+    {
+      "command": "finish"
+    },
+    {
+      "command": "submit",
+      "args": [
+        5
+      ]
+    }
+  ]
+}

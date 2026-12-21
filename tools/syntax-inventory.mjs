@@ -106,6 +106,13 @@ export const SYNTAX_INVENTORY = [
     spec: ["const NAME: T = EXPR"],
     sections: ["Top-level constants"],
   },
+  {
+    file: "const-aggregates.rho",
+    group: "bindings",
+    spellings: ["const NAME: T = [ ... ]", "const NAME: T = N * 2"],
+    spec: ["constant expression", "aggregate constant"],
+    sections: ["Top-level constants"],
+  },
 
   // --- flow ---------------------------------------------------------------
   {

@@ -299,6 +299,8 @@ describe("dts: generateDeclarations", () => {
     exp("memory", 0x02, [], undefined); // the memory kind: never declared, never skipped
     u32(payload, 0); // the import table: none
     u32(payload, 0); // ABI v7: the exported-types table, none
+    u32(payload, 0); // ABI v8: the core version pair (major, minor)
+    u32(payload, 1);
     const section: number[] = [];
     name(section, "rho_abi");
     section.push(...payload);

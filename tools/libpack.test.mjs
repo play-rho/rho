@@ -9,7 +9,10 @@
  *    two modules' types never collide), Node runs it, and values cross
  *    from one wasm module into the other; a deliberately mis-typed call is
  *    refused. The mis-typed twin is the proof the acceptance is the type
- *    system's, not Node's tolerance.
+ *    system's, not Node's tolerance. A `--lib` package is the DYNAMIC
+ *    shape: each loader takes a core instance (a core provider build's
+ *    exports object), and each library instantiates against its own — two
+ *    loads, two shared heaps, one per library.
  *
  * C. The publish.test.mjs isolated-prefix law: one packed tarball installs
  *    into a bare prefix with npm and the glue instantiates the module from
@@ -102,17 +105,64 @@ function buildAndPack(dir, name, source) {
   return join(dir, "tarballs", `${name}-0.0.0.tgz`);
 }
 
+/** The provider wasm's bytes, compiled once per process (test scoped). */
+let CORE_PROVIDER_BYTES;
+
+/** Compile the core provider once; the consumers embed its bytes. */
+async function compileCoreProvider() {
+  if (CORE_PROVIDER_BYTES !== undefined) return CORE_PROVIDER_BYTES;
+  const compiler = await import(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href);
+  const provider = compiler.compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+  assert.equal(provider.ok, true, "the core provider compile failed");
+  CORE_PROVIDER_BYTES = Buffer.from(provider.wasm);
+  return CORE_PROVIDER_BYTES;
+}
+
+/**
+ * The consumer's core module: the provider's bytes embedded, one
+ * `loadCore()` per call answering a FRESH core instance — two loads, two
+ * shared heaps, one per library. The declaration spells the loader's
+ * `core` option shape for the strict app, typed from the package's own
+ * shipped interface.
+ */
+async function writeCoreModule(dir) {
+  const bytes = await compileCoreProvider();
+  writeFileSync(
+    join(dir, "core.mjs"),
+    [
+      `const BYTES = Buffer.from(${JSON.stringify(bytes.toString("base64"))}, "base64");`,
+      "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
+      "export async function loadCore() {",
+      "  const { instance } = await WebAssembly.instantiate(BYTES, wasi);",
+      "  return instance.exports;",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(dir, "core.d.mts"),
+    [
+      'import type { GeomlibCoreExports } from "geomlib";',
+      "export function loadCore(): Promise<GeomlibCoreExports>;",
+      "",
+    ].join("\n"),
+  );
+}
+
 /** The strict TypeScript app both libraries feed. */
 const APP_TS = [
   "// A TypeScript app importing TWO rho libraries side by side: every",
   "// generated name carries its module's prefix (`GeomlibVec2`,",
   "// `StrlibRhoModule`, `loadGeomlib`, ...), so nothing collides, and values",
-  "// flow across both boundaries.",
+  "// flow across both boundaries. Each library is the DYNAMIC shape: its",
+  "// loader takes a core instance, and each library instantiates against",
+  "// its own (two loads, two shared heaps).",
   'import loadGeomlib, { type GeomlibRhoModule, type GeomlibVec2 } from "geomlib";',
   'import loadStrlib, { type StrlibRhoModule } from "strlib";',
+  'import { loadCore } from "./core.mjs";',
   "",
-  "const geom: GeomlibRhoModule = await loadGeomlib();",
-  "const strlib: StrlibRhoModule = await loadStrlib();",
+  "const geom: GeomlibRhoModule = await loadGeomlib({ core: await loadCore() });",
+  "const strlib: StrlibRhoModule = await loadStrlib({ core: await loadCore() });",
   "",
   "const v: GeomlibVec2 = { x: 3, y: 4 };",
   "const scaled = geom.scale(v, 2);",
@@ -145,7 +195,7 @@ describe("packaged rho libraries: the TypeScript proof", () => {
   let strTgz;
   let app;
 
-  before(() => {
+  before(async () => {
     work = mkdtempSync(join(tmpdir(), "rho-libpack-"));
     geomTgz = buildAndPack(work, "geomlib", GEOMLIB);
     strTgz = buildAndPack(work, "strlib", STRLIB);
@@ -158,6 +208,7 @@ describe("packaged rho libraries: the TypeScript proof", () => {
       join(app, "package.json"),
       JSON.stringify({ name: "libpack-app", private: true, type: "module" }, null, 2) + "\n",
     );
+    await writeCoreModule(app);
     writeFileSync(join(app, "app.ts"), APP_TS);
     writeFileSync(join(app, "tsconfig.json"), APP_TSCONFIG);
     const installed = spawnSync(
@@ -231,7 +282,7 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
   let work;
   let tgz;
 
-  before(() => {
+  before(async () => {
     work = mkdtempSync(join(tmpdir(), "rho-libpack-prefix-"));
     tgz = buildAndPack(work, "geomlib", GEOMLIB);
     // A bare prefix: no package.json, no repo path — the tarball alone.
@@ -248,15 +299,20 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
     if (work) rmSync(work, { recursive: true, force: true });
   });
 
-  it("the packed artifact set alone instantiates and answers from the prefix", () => {
+  it("the packed artifact set alone instantiates and answers from the prefix", async () => {
     // The program lives INSIDE the prefix, so the bare specifier resolves
     // through the install the tarball produced — cwd plays no role.
-    const prog = join(work, "prefix", "prog.mjs");
+    const prefix = join(work, "prefix");
+    // The dynamic shape's core, provisioned beside the program the same way
+    // any app would: the provider's bytes embedded in a one-function module.
+    await writeCoreModule(prefix);
+    const prog = join(prefix, "prog.mjs");
     writeFileSync(
       prog,
       [
         'import loadGeomlib from "geomlib";',
-        "const geom = await loadGeomlib();",
+        'import { loadCore } from "./core.mjs";',
+        "const geom = await loadGeomlib({ core: await loadCore() });",
         "console.log(`dot=${geom.dot({ x: 2, y: 3 }, { x: 4, y: 5 })}`);",
         "console.log(`len2=${geom.len2({ x: 3, y: 4 })}`);",
         "console.log(`live=${geom.liveObjects()}`);",
@@ -266,9 +322,9 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
     const run = spawnSync(process.execPath, [prog], { cwd: work, encoding: "utf8" });
     assert.equal(run.status, 0, `the installed package failed:\n${run.stderr}`);
     assert.equal(run.stdout, "dot=23\nlen2=25\nlive=0\n", "the tarball's module computes from the prefix");
-    // And the install is the publishable shape: the wasm rode along.
+    // And the install is the publishable shape: the five-file artifact set rode along.
     const shipped = readdirRecursive(join(work, "prefix", "node_modules", "geomlib"));
-    for (const name of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "package.json"]) {
+    for (const name of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json", "package.json"]) {
       assert.ok(shipped.includes(name), `${name} must ship in the installed package`);
     }
   });

@@ -137,7 +137,22 @@ return class extends Base {
 
   unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType;
   unify(found: RhoType, expected: RhoType, span: Span, context: string, expr: Expr | undefined): RhoType;
-  unify(found: RhoType, expected: RhoType, span: Span, context: string, expr?: Expr): RhoType {
+  unify(
+    found: RhoType,
+    expected: RhoType,
+    span: Span,
+    context: string,
+    expr: Expr | undefined,
+    cause?: { span: Span; message: string },
+  ): RhoType;
+  unify(
+    found: RhoType,
+    expected: RhoType,
+    span: Span,
+    context: string,
+    expr?: Expr,
+    cause?: { span: Span; message: string },
+  ): RhoType {
     if (found.kind === "error" || expected.kind === "error") {
       return found;
     }
@@ -158,10 +173,16 @@ return class extends Base {
         return expected;
       }
     }
-    this.error(
+    const diag = this.error(
       `${context}: expected '${typeName(expected)}', found '${typeName(found)}'`,
       span,
     );
+    // When the caller knows which written type created the expectation, the
+    // mismatch carries that second place as a note — the reader sees both the
+    // value that misfits and the annotation it misfits.
+    if (cause !== undefined && diag !== undefined) {
+      this.noteOn(diag, cause.span, cause.message);
+    }
     return { kind: "error" };
   }
 

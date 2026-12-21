@@ -121,9 +121,12 @@ function writeImportedDts(
     if (context.lines.some((line) => line.level === "error")) return;
     const standalone = compileProject(readFileSync(importedFile, "utf8"), {
       path: importedFile,
+      // The host's own std:false option or the manifest's
+      // `[dependencies] std = false` removal both refuse a std import
+      // naming the setting.
       resolve:
-        loaderOptions.std === false
-          ? refusingStdResolver("rhoWebpackPlugin({ std: false })", rhoDiskResolver())
+        loaderOptions.std === false || context.stdRefusal !== undefined
+          ? refusingStdResolver(context.stdRefusal ?? "rhoWebpackPlugin({ std: false })", rhoDiskResolver())
           : rhoDiskResolver(),
       ...context.projectOptions,
     });
@@ -155,6 +158,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   let projectOptions;
   let web;
   let debugCarry: boolean;
+  let stdRefusal: string | undefined;
   try {
     const context = rhoHostContextForFile(file, {
       host: "webpack",
@@ -179,6 +183,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     projectOptions = context.projectOptions;
     web = context.web;
     debugCarry = context.debugCarry;
+    stdRefusal = context.stdRefusal;
   } catch (err) {
     // A bad rho.toml above the file (or a pinned one that cannot load), or
     // a profile that conflicts with [build] across layers: a build failure
@@ -195,10 +200,12 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   const project = compileProject(_source, {
     path: file,
     // std: false refuses a std import naming the setting, before the
-    // compiler can report a bare unresolved import.
+    // compiler can report a bare unresolved import — the host's own
+    // option spelling, or the manifest's `[dependencies] std = false`
+    // key when the manifest removed std.
     resolve:
-      options.std === false
-        ? refusingStdResolver("rhoWebpackPlugin({ std: false })", disk)
+      options.std === false || stdRefusal !== undefined
+        ? refusingStdResolver(stdRefusal ?? "rhoWebpackPlugin({ std: false })", disk)
         : disk,
     onPath(importingFile, imported) {
       const target = path.resolve(path.dirname(importingFile), imported);

@@ -1,0 +1,892 @@
+// The web/webgpu driver: the recorded-device laws under the built-in replay
+// group — the round trip through the real pipeline (the recorded adapter's
+// facts read back, the gauss session's pipeline built, the dispatch
+// answered from the fixture's recorded storage bytes, the copy home, the
+// mapped read byte-exact per element through the unit's own word encoder),
+// the replay law (a mismatching call refuses without consuming anything —
+// the byte law included — and the recorded call made next matches), the
+// state laws (the pass and map conditions named, positioned at the
+// counter), the layout laws (the copy pair's stated stride, alignment,
+// rows-per-image, extent and block laws, the padding reading as zeros), the
+// create law's order (no such adapter, device exists already), the
+// ownership law (a destroy releases, a use after it and a second destroy
+// refuse named at the counter, a dispatch naming a destroyed output
+// refuses without consuming), the lifetime law (closing twice is the named
+// state, a read after close is the positioned refusal, a device dropped
+// mid-session releases the fixture name and the fresh create re-arms the
+// stream), and the copy session's stated-stride readback. JS asserts the
+// exact lines and, host-side, that every device the run created the drop
+// hooks closed and every resource the pool held released with it.
+import "std/text";
+import "web/webgpu";
+
+// The recorded gauss session's WGSL module — the exact string the fixture
+// records and the unit's fence carries.
+fn gaussWgsl() -> string {
+  "@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }"
+}
+
+// The recorded adapter's identity strings, read whole.
+fn checkFacts(dev: webgpu.Dev) -> i32 {
+  let vendor = match dev.adapterVendor() {
+    Result.Err(_) => return 1,
+    Result.Ok(v) => v,
+  };
+  let arch = match dev.adapterArchitecture() {
+    Result.Err(_) => return 2,
+    Result.Ok(v) => v,
+  };
+  let adapterDevice = match dev.adapterDevice() {
+    Result.Err(_) => return 3,
+    Result.Ok(v) => v,
+  };
+  let desc = match dev.adapterDescription() {
+    Result.Err(_) => return 4,
+    Result.Ok(v) => v,
+  };
+  println("facts vendor ${vendor} arch ${arch} device ${adapterDevice} desc ${desc}");
+  let maxBuf = match dev.limitMaxBufferSize() {
+    Result.Err(_) => return 5,
+    Result.Ok(n) => n,
+  };
+  let maxStore = match dev.limitMaxStorageBufferBindingSize() {
+    Result.Err(_) => return 6,
+    Result.Ok(n) => n,
+  };
+  let maxGroups = match dev.limitMaxWorkgroupsPerDimension() {
+    Result.Err(_) => return 7,
+    Result.Ok(n) => n,
+  };
+  println("limits ${maxBuf} ${maxStore} ${maxGroups}");
+  let f16 = match dev.hasFeature(webgpu.Feature.ShaderF16) {
+    Result.Err(_) => return 8,
+    Result.Ok(f) => f,
+  };
+  let ts = match dev.hasFeature(webgpu.Feature.TimestampQuery) {
+    Result.Err(_) => return 9,
+    Result.Ok(f) => f,
+  };
+  println("features ${f16} ${ts}");
+  if maxBuf != 268435456i64 || maxStore != 134217728i64 || maxGroups != 65535i64 {
+    return 10;
+  }
+  0
+}
+
+// The gauss session's input store: the first eight counting words, through
+// the unit's own word encoder — the bytes the fixture records.
+fn gaussIn() -> Bytes {
+  webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8])
+}
+
+// The squares the recorded dispatch wrote, rebuilt: the computation the
+// mapped read is held to, byte-compared through the same encoder.
+fn gaussOut() -> Bytes {
+  let mut xs: Array[i32] = Array.new();
+  let mut i = 1;
+  while i <= 8 {
+    xs.push(i * i);
+    i += 1;
+  }
+  webgpu.u32Bytes(xs)
+}
+
+// The gauss session's clean replay, on the device passed in: the pipeline
+// built, the dispatch answered from the fixture's recorded storage bytes,
+// the copy home, the mapped read byte-exact per element. The exact command
+// order the fixture records; any drift refuses at the step.
+fn runGauss(dev: webgpu.Dev, label: string) -> i32 {
+  let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
+    Result.Err(e) => {
+      println("${label}input refused: ${webgpu.errMsg(e)}");
+      return 0 - 1;
+    },
+    Result.Ok(b) => b,
+  };
+  match dev.queueWriteBuffer(input, 0i64, gaussIn()) {
+    Result.Err(e) => {
+      println("${label}write refused: ${webgpu.errMsg(e)}");
+      return 0 - 2;
+    },
+    Result.Ok(_) => {},
+  }
+  let module = match dev.createShaderModule(gaussWgsl()) {
+    Result.Err(e) => {
+      println("${label}module refused: ${webgpu.errMsg(e)}");
+      return 0 - 3;
+    },
+    Result.Ok(m) => m,
+  };
+  let pipe = match dev.createComputePipeline(module) {
+    Result.Err(e) => {
+      println("${label}pipeline refused: ${webgpu.errMsg(e)}");
+      return 0 - 4;
+    },
+    Result.Ok(p) => p,
+  };
+  let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
+    Result.Err(e) => {
+      println("${label}output refused: ${webgpu.errMsg(e)}");
+      return 0 - 5;
+    },
+    Result.Ok(b) => b,
+  };
+  let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
+    Result.Err(e) => {
+      println("${label}staging refused: ${webgpu.errMsg(e)}");
+      return 0 - 6;
+    },
+    Result.Ok(b) => b,
+  };
+  let mut enc = match dev.createCommandEncoder() {
+    Result.Err(e) => {
+      println("${label}encoder refused: ${webgpu.errMsg(e)}");
+      return 0 - 7;
+    },
+    Result.Ok(e2) => e2,
+  };
+  match enc.beginComputePass() {
+    Result.Err(e) => {
+      println("${label}begin refused: ${webgpu.errMsg(e)}");
+      return 0 - 8;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.setPipeline(pipe) {
+    Result.Err(e) => {
+      println("${label}pipeline set refused: ${webgpu.errMsg(e)}");
+      return 0 - 9;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.dispatchWorkgroups(1, 1, 1) {
+    Result.Err(e) => {
+      println("${label}dispatch refused: ${webgpu.errMsg(e)}");
+      return 0 - 10;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.endComputePass() {
+    Result.Err(e) => {
+      println("${label}end refused: ${webgpu.errMsg(e)}");
+      return 0 - 11;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64) {
+    Result.Err(e) => {
+      println("${label}copy refused: ${webgpu.errMsg(e)}");
+      return 0 - 12;
+    },
+    Result.Ok(_) => {},
+  }
+  let cb = match enc.finish() {
+    Result.Err(e) => {
+      println("${label}finish refused: ${webgpu.errMsg(e)}");
+      return 0 - 13;
+    },
+    Result.Ok(done) => done,
+  };
+  if cb.commandCount() != 5 {
+    println("${label}count BAD");
+    return 0 - 14;
+  }
+  match dev.queueSubmit(cb) {
+    Result.Err(e) => {
+      println("${label}submit refused: ${webgpu.errMsg(e)}");
+      return 0 - 15;
+    },
+    Result.Ok(_) => {},
+  }
+  match staging.map(webgpu.MapMode.Read) {
+    Result.Err(e) => {
+      println("${label}map refused: ${webgpu.errMsg(e)}");
+      return 0 - 16;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut words = Bytes.new(32, 0);
+  match staging.getMappedRange(0i64, words) {
+    Result.Err(e) => {
+      println("${label}range refused: ${webgpu.errMsg(e)}");
+      return 0 - 17;
+    },
+    Result.Ok(32) => {},
+    Result.Ok(_) => {
+      println("${label}range size BAD");
+      return 0 - 18;
+    },
+  }
+  // The round-trip law: the recorded dispatch's storage buffer reads back
+  // byte-exact per element — every word equal to the rebuilt square, and
+  // the whole block byte-equal against the same encoder's spelling.
+  let want = gaussOut();
+  let mut squares = "";
+  let mut i = 0;
+  while i < 8 {
+    let got = webgpu.u32At(words, i);
+    if got != (i + 1) * (i + 1) {
+      println("${label}square ${i} BAD");
+      return 0 - 19;
+    }
+    if want.get(i * 4) != words.get(i * 4) || want.get(i * 4 + 1) != words.get(i * 4 + 1) ||
+      want.get(i * 4 + 2) != words.get(i * 4 + 2) ||
+      want.get(i * 4 + 3) != words.get(i * 4 + 3) {
+      println("${label}square bytes BAD");
+      return 0 - 20;
+    }
+    squares += " ${got}";
+    i += 1;
+  }
+  let _ = staging.unmap();
+  println("${label}read 32 squares${squares}");
+  0
+}
+
+// The copy session's tight image: ten by three texels, each channel its
+// own arithmetic in the texel index, alpha full — the pattern the upload
+// carried and the stated-stride readback is held to.
+fn copyTight() -> Bytes {
+  let mut b = Bytes.new(30 * webgpu.TEXEL_BYTES, 0);
+  let mut i = 0;
+  while i < 30 {
+    b.set(i * 4, i * 7 + 3 & 255);
+    b.set(i * 4 + 1, i * 11 + 5 & 255);
+    b.set(i * 4 + 2, i * 13 + 11 & 255);
+    b.set(i * 4 + 3, 255);
+    i += 1;
+  }
+  b
+}
+
+// A device dropped mid-session: the gauss session reached its dispatch
+// position with the output buffer destroyed first — the dispatch's
+// recorded outputs name a dead buffer, the refusal is the positioned
+// handle-not-live and consumes nothing — and the device's whole pool
+// releases when the helper returns (the drop hook), freeing the fixture
+// name for the fresh create.
+fn droppedMidSession() -> i32 {
+  let mut dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+    Result.Err(_) => {
+      println("drop open BAD");
+      return 0 - 1;
+    },
+    Result.Ok(d) => d,
+  };
+  let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("drop input BAD");
+      return 0 - 1;
+    },
+    Result.Ok(b) => b,
+  };
+  let _ = dev.queueWriteBuffer(input, 0i64, gaussIn());
+  let module = match dev.createShaderModule(gaussWgsl()) {
+    Result.Err(_) => {
+      println("drop module BAD");
+      return 0 - 1;
+    },
+    Result.Ok(m) => m,
+  };
+  let pipe = match dev.createComputePipeline(module) {
+    Result.Err(_) => {
+      println("drop pipeline BAD");
+      return 0 - 1;
+    },
+    Result.Ok(p) => p,
+  };
+  let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
+    Result.Err(_) => {
+      println("drop output BAD");
+      return 0 - 1;
+    },
+    Result.Ok(b) => b,
+  };
+  let _ = dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST);
+  let enc = match dev.createCommandEncoder() {
+    Result.Err(_) => {
+      println("drop encoder BAD");
+      return 0 - 1;
+    },
+    Result.Ok(e) => e,
+  };
+  let _ = enc.beginComputePass();
+  let _ = enc.setPipeline(pipe);
+  match output.destroy() {
+    Result.Err(_) => {
+      println("drop destroy BAD");
+      return 0 - 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.dispatchWorkgroups(1, 1, 1) {
+    Result.Err(e) => {
+      println("dead-out ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}");
+      return 0;
+    },
+    Result.Ok(_) => {
+      println("dead-out BAD");
+      return 0 - 1;
+    },
+  }
+}
+
+fn main() -> i32 {
+  // THE CREATE LAW'S ORDER, every refusal at position 0: the name in no
+  // recorded farm; then, once the session is open, the name created
+  // already.
+  match webgpu.new(webgpu.settings("webgpu.absent")) {
+    Result.Err(e) => println("absent ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("absent BAD");
+      return 1;
+    },
+  }
+  let mut dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+    Result.Err(e) => {
+      println("open refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(d) => d,
+  };
+  // THE RECORDED FACTS: the adapter's identity, limits and features, read
+  // back whole (never a stream command — the reads ride beside it).
+  if checkFacts(dev) != 0 {
+    println("facts BAD");
+    return 1;
+  }
+  match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+    Result.Err(e) => println("busy ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("busy BAD");
+      return 1;
+    },
+  }
+  // THE MISMATCH LAW: a call the recording does not carry at this position
+  // — an encoder create where the stream's next is the input buffer's —
+  // refuses without consuming anything (the counter stays at 0), and the
+  // recorded call made next matches.
+  match dev.createCommandEncoder() {
+    Result.Err(e) => println("mismatch ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("mismatch BAD");
+      return 1;
+    },
+  }
+  let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("input BAD");
+      return 1;
+    },
+    Result.Ok(b) => b,
+  };
+  // THE BYTE LAW: a write whose bytes differ from the recording is the
+  // replay mismatch, and it commits nothing — the correct write made next
+  // matches.
+  let wrong = webgpu.u32Bytes([9, 9, 9, 9, 9, 9, 9, 9]);
+  match dev.queueWriteBuffer(input, 0i64, wrong) {
+    Result.Err(e) => println("wrongbytes ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("wrongbytes BAD");
+      return 1;
+    },
+  }
+  match dev.queueWriteBuffer(input, 0i64, gaussIn()) {
+    Result.Err(_) => {
+      println("write BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let module = match dev.createShaderModule(gaussWgsl()) {
+    Result.Err(_) => {
+      println("module BAD");
+      return 1;
+    },
+    Result.Ok(m) => m,
+  };
+  let pipe = match dev.createComputePipeline(module) {
+    Result.Err(_) => {
+      println("pipeline BAD");
+      return 1;
+    },
+    Result.Ok(p) => p,
+  };
+  let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
+    Result.Err(_) => {
+      println("output BAD");
+      return 1;
+    },
+    Result.Ok(b) => b,
+  };
+  let mut staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("staging BAD");
+      return 1;
+    },
+    Result.Ok(b) => b,
+  };
+  let mut enc = match dev.createCommandEncoder() {
+    Result.Err(_) => {
+      println("encoder BAD");
+      return 1;
+    },
+    Result.Ok(e) => e,
+  };
+  match enc.beginComputePass() {
+    Result.Err(_) => {
+      println("begin BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  // THE STATE LAWS: a pass already open, a dispatch with no pipeline
+  // current, a workgroup count past the recorded limit, a finish with the
+  // pass still open, an end with no pass open — each refuses the named
+  // state at the counter and consumes nothing.
+  match enc.beginComputePass() {
+    Result.Err(e) => println("re-begin ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-begin BAD");
+      return 1;
+    },
+  }
+  match enc.dispatchWorkgroups(1, 1, 1) {
+    Result.Err(e) => println("nopipeline ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("nopipeline BAD");
+      return 1;
+    },
+  }
+  match enc.setPipeline(pipe) {
+    Result.Err(_) => {
+      println("set BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.dispatchWorkgroups(65536, 1, 1) {
+    Result.Err(e) => println("bigdispatch ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("bigdispatch BAD");
+      return 1;
+    },
+  }
+  match enc.dispatchWorkgroups(1, 1, 1) {
+    Result.Err(_) => {
+      println("dispatch BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.finish() {
+    Result.Err(e) => println("finish-open ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("finish-open BAD");
+      return 1;
+    },
+  }
+  match enc.endComputePass() {
+    Result.Err(_) => {
+      println("end BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.endComputePass() {
+    Result.Err(e) => println("re-end ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-end BAD");
+      return 1;
+    },
+  }
+  match enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64) {
+    Result.Err(_) => {
+      println("copy BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let cb = match enc.finish() {
+    Result.Err(_) => {
+      println("finish BAD");
+      return 1;
+    },
+    Result.Ok(done) => done,
+  };
+  match dev.queueSubmit(cb) {
+    Result.Err(_) => {
+      println("submit BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  // THE MAP-STATE LAWS: a buffer whose usage carries no map-read bit is
+  // the invalid argument; a mapped buffer maps once; the range must sit
+  // inside the buffer (no silent clip); the unmapped buffer's range and a
+  // second unmap refuse the named state.
+  match staging.map(webgpu.MapMode.Read) {
+    Result.Err(_) => {
+      println("map BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match staging.map(webgpu.MapMode.Read) {
+    Result.Err(e) => println("re-map ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-map BAD");
+      return 1;
+    },
+  }
+  match input.map(webgpu.MapMode.Read) {
+    Result.Err(e) => println("mapusage ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("mapusage BAD");
+      return 1;
+    },
+  }
+  let mut words = Bytes.new(32, 0);
+  match staging.getMappedRange(0i64, words) {
+    Result.Err(_) => {
+      println("range BAD");
+      return 1;
+    },
+    Result.Ok(32) => {},
+    Result.Ok(_) => {
+      println("range size BAD");
+      return 1;
+    },
+  }
+  // The round-trip law, pinned where the session lived it.
+  let want = gaussOut();
+  let mut squares = "";
+  let mut i = 0;
+  while i < 8 {
+    let got = webgpu.u32At(words, i);
+    if got != (i + 1) * (i + 1) {
+      println("square ${i} BAD");
+      return 1;
+    }
+    if want.get(i * 4) != words.get(i * 4) || want.get(i * 4 + 1) != words.get(i * 4 + 1) ||
+      want.get(i * 4 + 2) != words.get(i * 4 + 2) ||
+      want.get(i * 4 + 3) != words.get(i * 4 + 3) {
+      println("square bytes BAD");
+      return 1;
+    }
+    squares += " ${got}";
+    i += 1;
+  }
+  println("read 32 squares${squares}");
+  let mut wide = Bytes.new(32, 0);
+  match staging.getMappedRange(16i64, wide) {
+    Result.Err(e) => println("clip ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("clip BAD");
+      return 1;
+    },
+  }
+  match staging.unmap() {
+    Result.Err(_) => {
+      println("unmap BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match staging.getMappedRange(0i64, wide) {
+    Result.Err(e) => println("range-unmapped ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("range-unmapped BAD");
+      return 1;
+    },
+  }
+  match staging.unmap() {
+    Result.Err(e) => println("re-unmap ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-unmap BAD");
+      return 1;
+    },
+  }
+  // THE CREATE LAW'S OWN NUMBERS, at the counter the session left: the
+  // size past the recorded adapter's limit, the zero size, the usage
+  // carrying a bit outside the set, the write whose block leaves the
+  // buffer.
+  match dev.createBuffer(268435457i64, webgpu.STORAGE) {
+    Result.Err(e) => println("bigbuf ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("bigbuf BAD");
+      return 1;
+    },
+  }
+  match dev.createBuffer(0i64, webgpu.STORAGE) {
+    Result.Err(e) => println("zerobuf ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("zerobuf BAD");
+      return 1;
+    },
+  }
+  match dev.createBuffer(8i64, 1024) {
+    Result.Err(e) => println("badusage ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("badusage BAD");
+      return 1;
+    },
+  }
+  match dev.queueWriteBuffer(input, 0i64, Bytes.new(33, 0)) {
+    Result.Err(e) => println("writeleave ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("writeleave BAD");
+      return 1;
+    },
+  }
+  // THE SUBMIT'S OWNERSHIP: the encoding submitted once; a stale copy's
+  // second submit refuses the retired id, named at the counter.
+  match dev.queueSubmit(cb) {
+    Result.Err(e) => println("resubmit ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("resubmit BAD");
+      return 1;
+    },
+  }
+  // THE OWNERSHIP LAW: the session's own staging buffer destroyed; a use
+  // of it after — a map naming it — refuses NotLive at the counter, and a
+  // second destroy is the same state named.
+  match staging.destroy() {
+    Result.Ok(_) => println("destroyed"),
+    Result.Err(e) => {
+      println("destroy refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+  }
+  match staging.map(webgpu.MapMode.Read) {
+    Result.Err(e) => println("use-after-destroy ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("use-after-destroy BAD");
+      return 1;
+    },
+  }
+  match staging.destroy() {
+    Result.Err(e) => println("re-destroy ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-destroy BAD");
+      return 1;
+    },
+  }
+  // THE LIFETIME LAW: the explicit close answers once; the second close
+  // and every later call refuse named, positioned at the tombstoned
+  // counter.
+  match dev.close() {
+    Result.Ok(_) => println("closed"),
+    Result.Err(e) => {
+      println("close refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+  }
+  println("isLive ${dev.isLive()}");
+  match dev.close() {
+    Result.Err(e) => println("re-close ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("re-close BAD");
+      return 1;
+    },
+  }
+  match dev.createCommandEncoder() {
+    Result.Err(e) => println("after-close ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("after-close BAD");
+      return 1;
+    },
+  }
+  // THE DROP LAW, rho side: the helper's device dies at return —
+  // mid-session, its dispatch refused over the destroyed output — and the
+  // fixture name is free at once.
+  if droppedMidSession() != 0 {
+    return 1;
+  }
+  // THE COPY SESSION: the stated layout law both directions — the extent,
+  // alignment, rows-per-image and block refusals at the copy's position
+  // (each consumes nothing, the recorded copy made next matching), the
+  // upload riding the unit's own stageRows encoder, and the stated-stride
+  // readback decoding the texels byte-exact with the padding zero.
+  let mut cdev = match webgpu.new(webgpu.settings("webgpu.replay-copy")) {
+    Result.Err(e) => {
+      println("copy open refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(d) => d,
+  };
+  let upload = match cdev.createBuffer(552i64, webgpu.COPY_SRC | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("upload BAD");
+      return 1;
+    },
+    Result.Ok(b) => b,
+  };
+  match cdev.queueWriteBuffer(
+    upload,
+    0i64,
+    webgpu.stageRows(copyTight(), 10, 3, webgpu.bytesPerRowFor(10)),
+  ) {
+    Result.Err(_) => {
+      println("upload write BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let tex = match cdev.createTexture(10, 3, webgpu.COPY_SRC | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("texture BAD");
+      return 1;
+    },
+    Result.Ok(t) => t,
+  };
+  let download = match cdev.createBuffer(552i64, webgpu.MAP_READ | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      println("download BAD");
+      return 1;
+    },
+    Result.Ok(b) => b,
+  };
+  let mut cenc = match cdev.createCommandEncoder() {
+    Result.Err(_) => {
+      println("copy encoder BAD");
+      return 1;
+    },
+    Result.Ok(e) => e,
+  };
+  // The layout laws, at the position the copy occupies: the extent past
+  // the texture's canvas, the multi-row stride unaligned, the stride
+  // under the row, the rows-per-image under the extent, the block past
+  // the staging buffer.
+  match cenc.copyBufferToTexture(upload, 0i64, 256, 3, tex, 11, 3) {
+    Result.Err(e) => println("extent ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("extent BAD");
+      return 1;
+    },
+  }
+  match cenc.copyBufferToTexture(upload, 0i64, 128, 3, tex, 10, 3) {
+    Result.Err(e) => println("align ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("align BAD");
+      return 1;
+    },
+  }
+  match cenc.copyBufferToTexture(upload, 0i64, 36, 3, tex, 10, 3) {
+    Result.Err(e) => println("bpr ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("bpr BAD");
+      return 1;
+    },
+  }
+  match cenc.copyBufferToTexture(upload, 0i64, 256, 2, tex, 10, 3) {
+    Result.Err(e) => println("rpi ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("rpi BAD");
+      return 1;
+    },
+  }
+  match cenc.copyBufferToTexture(upload, 4i64, 256, 3, tex, 10, 3) {
+    Result.Err(e) => println("offset ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}"),
+    Result.Ok(_) => {
+      println("offset BAD");
+      return 1;
+    },
+  }
+  match cenc.copyBufferToTexture(upload, 0i64, 256, 3, tex, 10, 3) {
+    Result.Err(_) => {
+      println("upload copy BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match cenc.copyTextureToBuffer(tex, download, 0i64, 256, 3, 10, 3) {
+    Result.Err(_) => {
+      println("download copy BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let ccb = match cenc.finish() {
+    Result.Err(_) => {
+      println("copy finish BAD");
+      return 1;
+    },
+    Result.Ok(done) => done,
+  };
+  if ccb.commandCount() != 2 {
+    println("copy count BAD");
+    return 1;
+  }
+  match cdev.queueSubmit(ccb) {
+    Result.Err(_) => {
+      println("copy submit BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match download.map(webgpu.MapMode.Read) {
+    Result.Err(_) => {
+      println("copy map BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let mut block = Bytes.new(552, 0);
+  match download.getMappedRange(0i64, block) {
+    Result.Err(_) => {
+      println("copy range BAD");
+      return 1;
+    },
+    Result.Ok(552) => {},
+    Result.Ok(_) => {
+      println("copy range size BAD");
+      return 1;
+    },
+  }
+  // The stated-stride readback: the texels decode byte-exact against the
+  // rebuilt tight pattern at the stated stride, and the padding the
+  // stride leaves reads as zeros — deterministic where the real spec
+  // leaves it unspecified.
+  let tight = copyTight();
+  let mut texel = 0;
+  while texel < 30 {
+    let x = texel % 10;
+    let y = texel / 10;
+    if webgpu.texelR(block, 256, x, y) != tight.get(texel * 4) ||
+      webgpu.texelG(block, 256, x, y) != tight.get(texel * 4 + 1) ||
+      webgpu.texelB(block, 256, x, y) != tight.get(texel * 4 + 2) ||
+      webgpu.texelA(block, 256, x, y) != tight.get(texel * 4 + 3) {
+      println("texel ${texel} BAD");
+      return 1;
+    }
+    texel += 1;
+  }
+  let padOk = block.get(44) == 0 && block.get(296) == 0 && block.get(300) == 0;
+  if !padOk {
+    println("padding BAD");
+    return 1;
+  }
+  println("copy read 552 first ${webgpu.texelR(block, 256, 0, 0)} ${webgpu.texelG(block, 256, 0, 0)} ${webgpu.texelB(block, 256, 0, 0)} ${webgpu.texelA(block, 256, 0, 0)} last ${webgpu.texelR(block, 256, 9, 2)} ${webgpu.texelG(block, 256, 9, 2)} ${webgpu.texelB(block, 256, 9, 2)} ${webgpu.texelA(block, 256, 9, 2)} pad 0");
+  match cdev.close() {
+    Result.Ok(_) => println("copy closed"),
+    Result.Err(e) => {
+      println("copy close refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+  }
+  // THE RE-ARM: the fixture name free, the fresh create replays the gauss
+  // session from its top — the same pinned answers — and the device's
+  // pool releases when the value dies (the drop hook's wholesale close).
+  let dev2 = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+    Result.Err(e) => {
+      println("reopen refused: ${webgpu.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(d) => d,
+  };
+  if runGauss(dev2, "reopen ") != 0 {
+    return 1;
+  }
+  0
+}

@@ -97,7 +97,7 @@ const STD = join(REPO, "std");
 const STD_UNITS = [
   "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
   "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
-  "test", "text", "time", "unicode",
+  "test", "text", "time", "unicode", "wasm",
 ];
 
 /**
@@ -119,7 +119,7 @@ const LIB_PKG = new Map([
   ["xml", ["xml"]],
   ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"]],
   ["audio", ["audio", "dsp", "wav", "video"]],
-  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs"]],
+  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);
 const LIB_UNITS = new Map();

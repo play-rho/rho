@@ -79,8 +79,11 @@ TypeScript declarations for the exported `pub fn`s beside the module,
 validated method per export — the glue
 [`@play-rho/vite-plugin`](https://github.com/play-rho/rho/tree/master/packages/vite-plugin)
 serves for `.rho` imports), and `rho build --lib` writes the publishable
-library package (wasm + glue + declarations + a `package.json` skeleton).
-Both glues are ES modules. A `--web` glue lands in the project that builds
+library package — the dynamic shape: the module imports its runtime from a
+core instance, and the set is wasm + glue loader + declarations +
+`abi.json` + a `package.json` skeleton. The loader takes a core instance (a
+core provider build's exports object) in its options; `--names` keeps the
+name section a release lib build strips. Both glues are ES modules. A `--web` glue lands in the project that builds
 it, so that project's package must say `"type": "module"` (or the glue must
 be renamed `.mjs`) — requiring the `.js` glue from a CommonJS package fails
 with `Cannot use 'import.meta' outside a module`. The `--lib` skeleton's

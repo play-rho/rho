@@ -34,14 +34,32 @@ law (chapters 2–5), proven by the conformance suite
 hand-written WASI shims alone, and rich values cross under the ownership
 law through the boundary allocators.
 
+## What ships in rho
+
+The method surface's rho source is `builtins/mod.rho` — compiled into
+every module the toolchain builds — and the bootstrap core is
+`no_core/mod.rho`: the heap layer itself (the object header, the size
+classes, the free lists, the bump, the release law, the leak counter)
+spelled in rho over the core route's raw vocabulary, the address
+primitives, the trap vocabulary and the RC layer's own entry points the
+checker resolves only inside the runtime's own source. A module built on
+the bootstrap core instantiates from plain JavaScript with the empty
+import object and nothing rho-specific on the page
+(`tools/core-no-core.test.mjs`); `spec/internals/core-builtins.md` carries
+the census and the laws.
+
 ## What lands next
 
-The extraction is organizational in this phase — the emitted bytes are
-unchanged. The planned steps keep that promise while moving the surface's
-home: core.builtins (the method surface of Array, Map, Set, Bytes, string,
-Option, Result) becomes rho source shipped here and compiled into the
-module (item 52 phase 3), the dynamic `rho.core` shape — a core instance a
-library module imports its runtime from — arrives with `rho build --lib`
-(phases 4–5), and the `no_core` bootstrap variant follows (phase 6). A
-loader does not exist in this package and none is planned here: loading is
-the host's job, specced in spec/abi.md chapter 9.
+The dynamic `rho.core` shape has landed: a library built with
+`rho build --lib` imports its runtime from a core instance — a build in
+the provider mode exports this surface (the registry helpers, the four
+runtime globals, the shared memory, and the `__rho_core_version() -> i64`
+identity), and the generated loader instantiates the library against it
+(spec/abi.md chapters 6, 9 and 10). The extraction is organizational — the
+emitted bytes of an ordinary build are unchanged. Still planned, keeping
+the same promise while the surface's home moves: the method dispatch
+lowering through this package's rho source (the instruction intrinsics it
+waits for are named in the internals census), the cross-module link, and
+the `[host]` build tiers. A loader does not live in this package and none
+is planned here: loading is the host's job, specced in spec/abi.md
+chapter 9.

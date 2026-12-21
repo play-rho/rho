@@ -22,7 +22,7 @@ import { vectorizeElementwiseLoops } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
-import { elideBorrowSandwiches } from "./rcborrow.js";
+import { elideBorrowSandwiches, elideIndexedElementRetains } from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
@@ -70,7 +70,7 @@ import {
   unitImportHints,
 } from "./project.js";
 
-export const VERSION = "0.1.0";
+export { VERSION } from "./version.js";
 
 export interface CompileResult {
   ok: boolean;
@@ -112,6 +112,16 @@ export type {
 };
 export { locateDiagnostic, unitImportHints };
 export { moduleAtOffset } from "./project.js";
+// core.builtins' display path: the one synthetic module the loader appends to
+// every compile (todo 52 phase 3). Consumers that turn the loaded-module set
+// into disk paths (the archive, the watch set, the build report's unit list,
+// the web debug's module table) skip it — it rides the compiler embedded, no
+// file backs it, and until the dispatch flip it contributes no bytes. The
+// source text rides too, for the pins that read the composite's tail.
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
+export { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
+export { CORE_NO_CORE_ENTRY, CORE_NO_CORE_FILES } from "./core-no-core.js";
+export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
 
 /**
  * Type-check rho source code without emitting WebAssembly.
@@ -347,6 +357,14 @@ function compileChecked(
   opts: {
     tailCallOpt?: boolean;
     borrowSandwichOpt?: boolean;
+    /**
+     * Internal switch for the indexed-element read's retained-window elision
+     * (default on): the element get marked `borrowResult` and the read temp's
+     * drop deleted where the window law pins the array slot (rcborrow.ts).
+     * Test code and the lab A/B harness pass false to keep the get's
+     * retain/release pair, so both sides of the record ride one compiler.
+     */
+    elementGetBorrowOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -362,6 +380,11 @@ function compileChecked(
   const ir = lowerModule(checked, {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
+    // The static data's base: the dynamic-core shape's relocated pool rides
+    // the same build options the emitter reads — one value, two sides (the
+    // lowering bakes every literal address with it; the emitter segments and
+    // lays out the heap with the same number).
+    ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -447,6 +470,15 @@ function compileChecked(
   // off-build pin (rcborrow.test.ts), not as a user feature.
   if (opts?.borrowSandwichOpt !== false) {
     elideBorrowSandwiches(ir);
+  }
+  // The indexed-element read's retained window (the sandwich's shape over
+  // the element slot) rides the same position: the get call is marked
+  // borrowResult and the read temp's drop is deleted where the window law
+  // pins the array slot. Default on; the off switch exists for the lab A/B
+  // harness and the byte-identity pins (element-read-elision.test.ts), not
+  // as a user feature.
+  if (opts?.elementGetBorrowOpt !== false) {
+    elideIndexedElementRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
@@ -1166,14 +1198,19 @@ export { RHO_WEBCODECS_NAMESPACE, PIXELFORMAT_RGBA, PIXELFORMAT_BGRA, PIXELFORMA
 export type { RecordedChunk, EncoderTranscript, FrameLayout, EncoderTranscriptMaker } from "./webcodecs.js";
 export { RHO_WEBGL_NAMESPACE, WEBGL_MAX_SIDE, WEBGL_MAX_AREA, WEBGL_ENOENT, WEBGL_EBUSY, WEBGL_EBADF, WEBGL_EINVAL, WEBGL_EIO, GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER, GL_TEXTURE_2D, GL_FLOAT, GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_SCISSOR_TEST, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_STENCIL_BUFFER_BIT, GL_COLOR_CLEAR_VALUE, GL_VIEWPORT, WebglReplay, rhoWebglGroupFor, replayContextMaker, emptyContextMaker, parseWebglTranscript, legalCreateRequest, webglRegionBytes } from "./webgl.js";
 export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } from "./webgl.js";
+export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
+export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
-export type { HostGroupName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
+export { generateAbiJson } from "./abijson.js";
+export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
+export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {
@@ -1192,7 +1229,7 @@ export {
   offsetToLineCol,
   formatDiagnostic,
 } from "./span.js";
-export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit } from "./span.js";
+export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit, DiagnosticNote, DiagnosticData, DiagnosticExtra } from "./span.js";
 export {
   MISSING_DOC_LINT_CODE,
   MISSING_MODULE_EXAMPLE_LINT_CODE,

@@ -29,11 +29,11 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** The compiler's VERSION constant, read from its source. */
+/** The compiler's VERSION constant, read from its leaf module's source. */
 function compilerVersion() {
-  const source = readFileSync(`${ROOT}packages/compiler/src/index.ts`, "utf8");
+  const source = readFileSync(`${ROOT}packages/compiler/src/version.ts`, "utf8");
   const match = /^export const VERSION = "(.+?)";$/m.exec(source);
-  assert.ok(match, "packages/compiler/src/index.ts must export VERSION");
+  assert.ok(match, "packages/compiler/src/version.ts must export VERSION");
   return match[1];
 }
 

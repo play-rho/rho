@@ -96,7 +96,7 @@ return class extends Base {
         this.error(
           `a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)`,
           expr.span,
-          "E0207",
+          "E0230",
         );
         // Only a diagnostic that entered the list indexes (the limit may drop
         // the push; the counter still rose).
@@ -106,7 +106,7 @@ return class extends Base {
       this.error(
         `expected '${typeName(expected)}', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)`,
         expr.span,
-        "E0207",
+        "E0230",
       );
       return { kind: "error" };
     }
@@ -152,7 +152,7 @@ return class extends Base {
    * exactly "the callee resolution is in an error state". When it holds, the
    * closure's parameter sites register as an open expectation keyed to the
    * primary (the first error inside the frame — the diagnostic that owns the
-   * root cause) and the caller checks on without the E0207 wall: the site
+   * root cause) and the caller checks on without the closure wall (E0230): the site
    * answers to that diagnostic, which fixing the primary re-opens on the
    * retry. Warnings never count (a deprecation lint is not a refusal), and a
    * call with no error in its frame returns false — the honest wall path.

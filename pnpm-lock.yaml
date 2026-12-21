@@ -122,6 +122,22 @@ importers:
         specifier: workspace:^
         version: link:../lsp
 
+  packages/realhw:
+    dependencies:
+      '@play-rho/compiler':
+        specifier: workspace:^
+        version: link:../compiler
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.7
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+
   packages/register:
     dependencies:
       '@play-rho/cli':

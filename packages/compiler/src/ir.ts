@@ -221,6 +221,13 @@ export interface IrClosureCapture {
 export type IrInstr =
   | { k: "const"; dst: number; wasm: IrWasmType; value: number | bigint }
   /**
+   * A mention of a heap-shaped top-level constant: the static pool object's
+   * address lands in `dst`. The name keys `IrModule.constPool` (and the
+   * emitter's own map) — the emitter prunes the pool to the objects the
+   * kept functions mention, so an unused constant costs no segment bytes.
+   */
+  | { k: "constAddr"; dst: number; name: string }
+  /**
    * Load a string literal as a static-pool reference. The pool object's
    * strong-rc header carries the immortal sentinel (see lower.ts), so the
    * runtime treats dup/drop on it as no-ops and never frees or mutates it;
@@ -881,6 +888,26 @@ export interface IrModule {
   stringPool: {
     bytes: number[];
     entries: Map<string, StringPoolEntry>;
+  };
+  /**
+   * The aggregate-constant pool: the static objects every MENTIONED
+   * heap-shaped `const` names (an `Array`, a heap struct or tuple, a boxed
+   * enum), laid out 8-aligned above the string pool and below `heapStart`.
+   * Every object carries the immortal strong-rc word — the string pool's
+   * law — so dup/drop range-check out, the allocator never hands the bytes
+   * out, and the leak counter never counts them; every mention reads its
+   * object's address through a `constAddr` instruction. Objects carry the
+   * ids of the other objects their slots point at, so the emitter prunes
+   * the pool to what the kept functions can still reach — an aggregate
+   * constant no live code mentions costs no segment bytes. `heapStart`
+   * reserves the whole pool (the upper bound, the closure pool's own
+   * reservation law): the pruned tail stays zero memory below the heap.
+   * Absent when the program mentions no heap-shaped constant: such a
+   * module stays byte-identical to the no-pool shape.
+   */
+  constPool?: {
+    base: number;
+    objects: { name?: string; offset: number; deps: number[]; bytes: number[] }[];
   };
   /** Absolute linear-memory offset where the bump allocator starts. */
   heapStart: number;

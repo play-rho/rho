@@ -82,3 +82,13 @@ The lowercase `weak[T]` form refuses with a pointed error naming `Weak[T]`.
 last strong reference dropped. The memory-model law (the weak count in the
 object header, the drop timing) is `spec/internals/memory.md`'s; the cycle
 lint's remedy text (W0207) names this surface.
+
+## core.builtins — the method surface in rho
+
+The method surfaces above lower to the emitted runtime today; the rho
+source that states what they compute — and the census classifying every
+spelling as rho-expressible or intrinsic-requiring — lives at
+`packages/core/builtins/mod.rho` and `spec/internals/core-builtins.md`.
+The module rides the compiler embedded and loads into every compile
+(item 52 phase 3); a project whose manifest says `std = false` keeps the
+whole surface, because this layer is core, not std.

@@ -147,7 +147,12 @@ rho run
 ```
 
 `rho run` exits with the status `main()` returned, truncated to 0..255 like
-any POSIX process. With [wasmtime](https://wasmtime.dev/) on your `PATH`,
+any POSIX process — unless the run leaked: a program whose objects are still
+alive when `main` returns fails with exit 1 and a report naming each leaked
+type and its allocation site (`rho test` fails such a file the same way; the
+report's fix note names the `Weak[T]` spelling that breaks a cycle, and
+`[build] allow-leaks = true` opts a build out). With
+[wasmtime](https://wasmtime.dev/) on your `PATH`,
 `rho run <file> --wasmtime` runs the same module there as a WASI command, and
 a compiled module runs as it stands — `rho run app.wasm`, including the file
 the playground's Download button hands you. `rho build`, `rho check`, `rho
@@ -207,6 +212,29 @@ least one worked example, and the command's exit status. The pages never
 enumerate what another surface owns — `rho lint --list` prints the lint
 registry, and `rho --explain E0200` explains any diagnostic code, whose
 generated index lives at [docs/errors.md](docs/errors.md).
+
+A diagnostic can carry more than its message. Where the checker knows a root
+cause's second place it attaches a NOTE — the written annotation a type
+mismatch came from, the pattern whose dropped bindings a use reads through —
+and the report prints it under the main diagnostic in the rustc shape, its
+own labeled snippet:
+
+```text
+main.rho:1:33: error[E0200]: initializing 'x': expected 'i32', found 'string'
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                                 ^^^
+
+note: expected 'i32' because of this annotation
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                           ^^^
+```
+
+A typo'd name carries a structured suggestion (`help: did you mean 'count'?`),
+and a refusal whose cure is one sentence away carries a `help:` footer. The
+language server maps the notes to related information and the quick fixes
+match on the diagnostic's structured data, never on the message text.
 
 ## Packages
 

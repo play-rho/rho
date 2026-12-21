@@ -1,4 +1,4 @@
-// title: std docs: graphics — color, font, geom, pdf, tex, webgl
+// title: std docs: graphics — color, font, geom, pdf, tex, webgl, webgpu
 //
 // The std doc-comment examples' real checks for the graphics units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
@@ -17,6 +17,7 @@ import "std/base64";
 import "std/test";
 import "std/text";
 import "web/webgl";
+import "web/webgpu";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
@@ -344,6 +345,139 @@ fn exTexBadness() -> string {
   out
 }
 
+// ---- webgpu: the recorded-device fences ----
+
+// The gauss session's recorded WGSL module — the exact string the unit's
+// fence carries.
+fn webgpuGaussWgsl() -> string {
+  "@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }"
+}
+
+// The module header's round-trip fence: the recorded adapter's facts read
+// back, the pipeline built, the dispatch answered from the fixture's
+// recorded storage bytes, the copy home, and the mapped read — the exact
+// code the fence shows, rebuilding its stdout against the recorded
+// fixtures.
+fn exWebgpuGauss() -> string {
+  let dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+    Result.Err(e) => {
+      return "create refused: ${webgpu.errMsg(e)}\n";
+    },
+    Result.Ok(d) => d,
+  };
+  let f16 = match dev.hasFeature(webgpu.Feature.ShaderF16) {
+    Result.Err(_) => {
+      return "feature read refused\n";
+    },
+    Result.Ok(f) => f,
+  };
+  let maxBuf = match dev.limitMaxBufferSize() {
+    Result.Err(_) => 0i64,
+    Result.Ok(n) => n,
+  };
+  let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      return "input refused\n";
+    },
+    Result.Ok(b) => b,
+  };
+  let _ = dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8]));
+  let module = match dev.createShaderModule(webgpuGaussWgsl()) {
+    Result.Err(_) => {
+      return "module refused\n";
+    },
+    Result.Ok(m) => m,
+  };
+  let pipe = match dev.createComputePipeline(module) {
+    Result.Err(_) => {
+      return "pipeline refused\n";
+    },
+    Result.Ok(p) => p,
+  };
+  let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
+    Result.Err(_) => {
+      return "output refused\n";
+    },
+    Result.Ok(b) => b,
+  };
+  let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
+    Result.Err(_) => {
+      return "staging refused\n";
+    },
+    Result.Ok(b) => b,
+  };
+  let mut enc = match dev.createCommandEncoder() {
+    Result.Err(_) => {
+      return "encoder refused\n";
+    },
+    Result.Ok(e) => e,
+  };
+  let _ = enc.beginComputePass();
+  let _ = enc.setPipeline(pipe);
+  let _ = enc.dispatchWorkgroups(1, 1, 1);
+  let _ = enc.endComputePass();
+  let _ = enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64);
+  let cb = match enc.finish() {
+    Result.Err(_) => {
+      return "finish refused\n";
+    },
+    Result.Ok(done) => done,
+  };
+  let count = cb.commandCount();
+  let _ = dev.queueSubmit(cb);
+  let _ = staging.map(webgpu.MapMode.Read);
+  let mut words = Bytes.new(32, 0);
+  let got = match staging.getMappedRange(0i64, words) {
+    Result.Err(_) => 0,
+    Result.Ok(n) => n,
+  };
+  let mut squares = "";
+  let mut i = 0;
+  while i < 8 {
+    squares += " ${webgpu.u32At(words, i)}";
+    i += 1;
+  }
+  "f16 ${f16} max ${maxBuf} count ${count} got ${got} squares${squares}\n"
+}
+
+// The module header's absent-name fence: the create refuses with the
+// condition named, positioned at 0.
+fn exWebgpuAbsent() -> string {
+  let mut out = "";
+  match webgpu.new(webgpu.settings("webgpu.absent")) {
+    Result.Err(e) => {
+      out += "refused: ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}\n";
+    },
+    Result.Ok(_) => {
+      out += "created\n";
+    },
+  }
+  out
+}
+
+// The `settings` fence: the recorded session's identity, ready to create
+// with.
+fn exWebgpuSettings() -> string {
+  let s = webgpu.settings("webgpu.replay-gauss");
+  "${s.name}\n"
+}
+
+// The `new` fence: the session opens under the bound farm, and the
+// empty farm's refusal is the named condition.
+fn exWebgpuNew() -> string {
+  let s = webgpu.settings("webgpu.replay-gauss");
+  let mut out = "";
+  match webgpu.new(s) {
+    Result.Err(e) => {
+      out += "refused: ${webgpu.errMsg(e)}\n";
+    },
+    Result.Ok(d) => {
+      out += "created ${d.isLive()}\n";
+    },
+  }
+  out
+}
+
 fn main() -> i32 {
   let s = test.suiteNew();
   let s = check(s, "color hex/contrast", "#ff0000\n#ff00ff\n#7f0040\n2100\n9\n", exColor());
@@ -360,6 +494,15 @@ fn main() -> i32 {
   let s = check(s, "webgl.absent", "refused: no such context at 0\n", exWebglAbsent());
   let s = check(s, "webgl.settings", "webgl.replay-tri 8x8\n", exWebglSettings());
   let s = check(s, "webgl.new", "created true 256 bytes\n", exWebglNew());
+  let s = check(
+    s,
+    "webgpu.gauss",
+    "f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49 64\n",
+    exWebgpuGauss(),
+  );
+  let s = check(s, "webgpu.absent", "refused: no such adapter at 0\n", exWebgpuAbsent());
+  let s = check(s, "webgpu.settings", "webgpu.replay-gauss\n", exWebgpuSettings());
+  let s = check(s, "webgpu.new", "created true\n", exWebgpuNew());
   let s = check(
     s,
     "tex.badness/breakPara",

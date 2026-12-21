@@ -1042,6 +1042,29 @@
     ]
    },
    "note": "todo 20's Layout row, arena scopes that reset per frame — the prize probe, single-compiler (no lever exists; the comparison is across LEGS inside each family, interleaved per round so all legs share the load window): structs today/reuse/sim (fresh per-frame Array[Particle] vs hoisted field-overwrite reuse vs the bump cost model over a packed f64 region), strings today/sim (per-frame scratch strings vs a Bytes region with handles), map and mixed today only; the traffic columns from separate counters builds are exact and reconciled; the verdict is report-only (lab/notes/arena.md) — the reuse alternative already banks ~68% of the struct shape's ceiling prize (x0.426 vs the x0.150 bump ceiling) and the remaining shapes' prize needs arena-backed string values, the row's largest surface"
+  },
+  {
+   "record": "rcidx-ab.json",
+   "kind": "absolute",
+   "harness": "lab/rcidx-ab.mjs",
+   "engines": "rho on V8 (per round: 3 warm-ups, min-of-12 timed, 8-run churn re-check within 1.5x, 3 rounds; the off/on sides alternate inside every phase; one compiler, the lever's own elementGetBorrowOpt switch makes both sides, the borrow-sandwich pass on for both)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/rcidx-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/rcidx-ab.json",
+    "headlines": [
+     "walls.census-today.ratio",
+     "walls.census-reuse.ratio",
+     "traffic_per_run.census-today.on.dups",
+     "traffic_per_run.census-reuse.on.dups"
+    ]
+   },
+   "note": "the indexed-element read's retained-window elision (the arena probe's adjacent lever, lab/notes/arena.md fact 4): the census kernels are the probe's own lab/arena/today-structs.rho and reuse-structs.rho, whose 4x64x1000 indexed field reads are 256k get-internal retains + 256k/257k releases per run on the off side and zero retains (the frame's own array release the only drops) on the promoted side; stdout byte-identical across sides and rounds on every run; the off build is asserted to carry zero IR dups, so no other pass's traffic rides the delta"
   }
  ]
 }
