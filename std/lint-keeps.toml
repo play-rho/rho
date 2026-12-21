@@ -106,7 +106,7 @@ reason = "the counter is read after the loop; the for form would rebind it insid
 [keep.tests-geom-driver]
 code = "W0210"
 path = "tests/geom_api.rho"
-line = 207
+line = 211
 reason = "the body writes the counter elsewhere and there is no trailing += 1: the geometry driver steps its counter conditionally mid-body"
 
 [keep.tests-hash-vectors]

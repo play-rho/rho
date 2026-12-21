@@ -510,18 +510,9 @@ fn main() -> i32 {
   // unmapped codepoint answers the empty path (a document law — no
   // Result, no bytes), the mapped one is a byte-stable run whose first
   // command is the contour's M.
-  let dA = match tex.glyphD(t, 65, 10.0, 10.0) {
-    Result.Err(_) => "?",
-    Result.Ok(d) => d,
-  };
-  let dA2 = match tex.glyphD(t, 65, 10.0, 10.0) {
-    Result.Err(_) => "?",
-    Result.Ok(d) => d,
-  };
-  let dU = match tex.glyphD(t, 0, 10.0, 10.0) {
-    Result.Err(_) => "?",
-    Result.Ok(d) => d,
-  };
+  let dA = tex.glyphD(t, 65, 10.0, 10.0).unwrapOr("?");
+  let dA2 = tex.glyphD(t, 65, 10.0, 10.0).unwrapOr("?");
+  let dU = tex.glyphD(t, 0, 10.0, 10.0).unwrapOr("?");
   let dcs = dA.chars();
   println("ink head=${dcs[0] == 'M'} stable=${dA == dA2} unmapped=${dU.len() == 0}");
   0
