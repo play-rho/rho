@@ -744,13 +744,14 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // grammar and the artifact cannot drift apart silently.
     assert.deepStrictEqual(FIXTURE_ABI, readRhoAbi(FIXTURE_WASM));
     // The export map's fixed order (chapter 7): memory, the leak counter,
-    // the boundary allocators, the entry pair, then the source names
-    // verbatim in declaration order.
+    // its trap-law twin, the boundary allocators, the entry pair, then the
+    // source names verbatim in declaration order.
     assert.deepEqual(
       FIXTURE_ABI.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
+        "__rho_trap_leaked",
         "rho_abi_alloc",
         "rho_abi_free",
         "rho_abi_alloc_obj",
@@ -1044,7 +1045,7 @@ describe("abi conformance: the dynamic library (rho build --lib)", () => {
     // none today (no cross-module link exists).
     const sections = WebAssembly.Module.customSections(mod, "name");
     assert.equal(sections.length, 0, "the release artifact ships no name section");
-    const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+    const specNames = new Set(["memory", "__rho_live_objects", "__rho_trap_leaked", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
     const residual = WebAssembly.Module.exports(mod)
       .map((e) => e.name)
       .filter((name) => !specNames.has(name) && !["twice", "sum"].includes(name));

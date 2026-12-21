@@ -32,6 +32,7 @@ import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
@@ -1253,8 +1254,8 @@ export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, readMemoryLimits, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
-export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, readMemoryLimits, trapState, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
 export { RHO_ENV_NAMESPACE, rhoEnvGroupFor, emptyEnvSnapshot } from "./env.js";
@@ -1353,6 +1354,7 @@ export type {
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,

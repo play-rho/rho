@@ -347,36 +347,6 @@ browser and under a Node embedder the caller catches `RhoExit` with
 long loop stops at its next poll with zero live objects; the capability
 page carries the rows; the reference states the per-host table.
 
-### 128. The trap law: a trapped instance stays safe, and its leak is counted
-
-**Why.** A trap writes its record and stops — no `Drop`, no `defer`, no
-unwinding — and the objects the stack's locals owned stay counted;
-nothing states whether a host may call the instance again, although the
-browser kernel that traps once and is called again on the next frame is
-the production case. The user's data may be half-changed (a sort
-interrupted mid-way); the heap must not be.
-
-**Change.** (1) *Memory safety, stated and pinned:* every runtime
-operation traps before it mutates a memory structure — an allocation, a
-`push`, a `set`, a rehash, a sort's swap — so after any trap the
-allocator's free lists and every RC header are valid. (2) *The leak is an
-upper bound the host can read:* every export entry records the
-live-object count; after a trap the runtime reports the difference — the
-trapped call's surviving allocations — through the specification export
-`__rho_trap_leaked()` and item 94's `memory.stats()`; the runtime package
-answers `trapState() -> { kind, leaked }`. (3) *The guidance, written:*
-logical invariants may be broken, so a stateful kernel is re-instantiated
-after a trap and a stateless one may continue; resources held only by
-locals (files, handles) leak until item 129. The laws land in
-`spec/internals/memory.md` and the site's debugging page.
-
-**Acceptance.** A trap inside `push`, `set`, a rehash and a sort's swap,
-each followed by continued use of the same instance: outputs are correct
-and the exit check is clean; `trapState()` reports the kind and a leaked
-count equal to the live difference; the debugging page states the
-re-instantiate rule; with item 129's `unwind` on, the same traps report
-zero leaked.
-
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
 **Why.** With `abort` as the only panic mode a trap leaks every resource a
@@ -2313,7 +2283,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
-  128 the trap law · 113 prettier ·
+  113 prettier ·
   114 bundler plugins with the ABI check · 78 runtime pkg
 
 Wave 2 — the boundary

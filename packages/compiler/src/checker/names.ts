@@ -95,14 +95,20 @@ export function headSegmentSpan(span: Span, name: string): Span {
 }
 
 /** Names the compiled module itself exports; a user function cannot shadow them. */
-export const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set(["memory", "__rho_live_objects", "_start"]);
+export const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set([
+  "memory",
+  "__rho_live_objects",
+  "__rho_trap_leaked",
+  "_start",
+]);
 
 /**
  * Names the compiled module itself defines or exports: `main` and the
- * `_start` wrapper are its entry points and `__rho_live_objects` its leak
- * helper, and the emitter keys its function-index table by name — an extern
- * sharing one of these names would hijack the wrong index. A `rho_` prefix is
- * reserved separately (the runtime helpers' namespace).
+ * `_start` wrapper are its entry points and `__rho_live_objects` /
+ * `__rho_trap_leaked` its leak helpers, and the emitter keys its
+ * function-index table by name — an extern sharing one of these names would
+ * hijack the wrong index. A `rho_` prefix is reserved separately (the
+ * runtime helpers' namespace).
  */
 export const RESERVED_FUNCTION_NAMES: ReadonlySet<string> = new Set([...RESERVED_EXPORT_NAMES, "main"]);
 

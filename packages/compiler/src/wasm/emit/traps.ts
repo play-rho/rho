@@ -3,8 +3,8 @@
 import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_UNREACHABLE } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_TRAP } from "./ordinals.js";
-import { GLOBAL_TRAP_OFFSET } from "./layout.js";
-import { IrInstr, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
+import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { IrInstr, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
 import { encodeLocals } from "./typetable.js";
 import { rt } from "./state.js";
 
@@ -27,6 +27,31 @@ export function emitRhoTrapBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 20).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_trap_leaked() -> i32`: the trap law's leak answer — the
+ * live-object count NOW minus the count the most recent crossing of an
+ * export entry recorded (TRAP_ENTRY_LIVE; `main` and every `pub fn` export
+ * store `g_live_objects` there in their prologues). After a trap the
+ * difference is exactly what the trapped call allocated and left alive —
+ * the objects its locals still owned when the `unreachable` abandoned the
+ * frames — read as an upper bound by the host that decides whether to
+ * re-instantiate a stateful kernel or continue a stateless one. Between
+ * calls (no trap pending) the same difference reads as the previous call's
+ * net allocation, which is why the host-facing readers (`trapState()`,
+ * item 94's `memory.stats()`) report a leaked count only alongside a
+ * nonzero trap-record kind. Reads no memory structure and traps never: a
+ * host may call it any time after a trap, before any recovery step.
+ */
+export function emitRhoTrapLeakedBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(TRAP_ENTRY_LIVE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_SUB);
   w.byte(OP_END);
   return w.bytes;
 }

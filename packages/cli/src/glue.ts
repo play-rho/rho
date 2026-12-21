@@ -1172,6 +1172,16 @@ export function generateGlueDeclarations(
   lines.push("  liveObjects(): number;");
   lines.push("  /** The build identity the module's rho_abi section records ('' when the build named none). */");
   lines.push("  buildId: string;");
+  lines.push(
+    "  /** The trap law's answer after a trapped call: the trap record's kind",
+    "   *  (0 = none pending — a fresh module, or cleared by a fresh main run;",
+    "   *  the record stays pending across clean calls) and the trapped call's",
+    "   *  surviving allocations — an upper bound on what the trap leaked,",
+    "   *  exact when read right after the trap. The heap stays valid; a",
+    "   *  stateful kernel is re-instantiated, a stateless one may continue.",
+    "   */",
+  );
+  lines.push("  trapState(): { kind: number; leaked: number };");
   if (opts?.typeClasses !== undefined) {
     for (const t of opts.typeClasses) {
       lines.push(`  /** The exported type's constructor surface (\`${t.jsName}.new(...)\` — the class law, spec/abi.md chapter 5). */`);
@@ -3020,6 +3030,12 @@ export function generateGlue(
   // liveObjects line, whose spelling the vite plugin's injection anchor
   // pins.
   emit(`    buildId: ${JSON.stringify(abi.buildId ?? "")},`);
+  emit("    trapState: () => {");
+  emit("      const { view } = V();");
+  emit(`      const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
+  emit("      if (kind === 0) return { kind: 0, leaked: 0 };");
+  emit("      return { kind, leaked: M.__rho_trap_leaked() };");
+  emit("    },");
   emit("    liveObjects: () => M.__rho_live_objects(),");
   emit("  };");
   emit("}");

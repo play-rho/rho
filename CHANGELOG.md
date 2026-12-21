@@ -35,6 +35,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spelled in spec/abi.md's section grammar, and std/wasm's conformance
   reader reads it (its `RHO_ABI_VERSION` moves to 9 with the grammar).
 
+- **the trap law** — a trapped instance stays safe, and its leak is counted.
+  Every runtime kernel traps BEFORE it mutates a memory structure (the
+  allocator's grow path, a push's buffer swap, a map's rehash, the
+  disposal/trace/alloc-log table reservations), so after any trap the free
+  lists and every RC header are valid and the same instance answers further
+  calls correctly (the trap record itself stays pending across those clean
+  calls — write-on-trap, cleared only by `main`'s re-entry). Every export
+  entry (`main` and
+  every `pub fn` export) records the live-object count in its prologue, and
+  after a trap the new specification export `__rho_trap_leaked()` — in every
+  module, beside `__rho_live_objects` — answers the difference: the trapped
+  call's surviving allocations, an upper bound the host reads through
+  `trapState() -> { kind, leaked }` on the compiler's host API and the
+  generated web glue (item 94's `memory.stats()` reads the same record). The
+  guidance lands with the number: logical invariants may be broken, so a
+  stateful kernel is re-instantiated after a trap and a stateless one may
+  continue; resources held only by locals (files, handles) leak until
+  unwinding lands. The laws are pinned in spec/internals/memory.md and the
+  guide's debugging page, and by real programs trapping inside a push, a
+  set's overwrite drop hook, a rehash and a sort's permutation, each
+  continuing on the same instance with exact outputs and an exact leaked
+  count.
 - **the ergonomics batch** — the eight small walls a user hit in the first
   week come down. Collections built without any type information refuse
   with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
