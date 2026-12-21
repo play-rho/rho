@@ -37,6 +37,12 @@ function assertCleanStable(result: FormatResult): string {
 /** Compile the program and run its `f`, so the shape pins its semantics too. */
 async function runF(source: string): Promise<number> {
   const compiled = compile(source);
+  assert.equal(
+    compiled.ok,
+    true,
+    `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.ok(compiled.wasm);
   const inst = await instantiateRho(compiled.wasm.slice());
   return (inst.exports.f as () => number)();
 }
