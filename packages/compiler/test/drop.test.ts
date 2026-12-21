@@ -480,6 +480,12 @@ describe("drop hooks: the byte-identity law", () => {
   // base — so both allocations dissolve into frame slots and the allocator
   // itself falls out of demand); the weak pin stays byte-exact: its `s`
   // escapes into `Weak.new` and the refusal leaves no trace in the module.
+  // The #[export] landing's ABI v7 wrote one more count byte into the
+  // section even for an export-free module (+1 B): 5405 (the law's tree,
+  // pre-escape) − 259 (escape's documented delta) = 5146, re-recorded on
+  // the composite after the behavior run stayed clean and the other three
+  // pins stayed byte-exact — no universal codegen drift, the move is the
+  // section's arithmetic.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 456, sha256: "2835353566e5bc0adbbd706cf132224ddb47ac0420641f41f9989a07ee9227a8" },
     {
@@ -501,8 +507,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5145,
-      sha256: "cd1cb3a6524dcbe7b8ca3fc42f59c5c09c25deac444b3230330c6ee5a8b45d63",
+      bytes: 5146,
+      sha256: "acbd618a10e1dfdc6c8b9d8f479bad967adb7788e0583fb5350ddcf39a3f859d",
     },
     {
       name: "weak",
