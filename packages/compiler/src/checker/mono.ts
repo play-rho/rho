@@ -24,7 +24,7 @@ import {
 } from "../ast.js";
 import { statedRequires } from "../capabilities.js";
 import { formatConstDefault } from "../format.js";
-import { Span, mergeSpans } from "../span.js";
+import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
   FnSignature,
@@ -53,6 +53,7 @@ import {
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
 import { ConstValue, moduleOfName } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
+import { DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
 
 /**
@@ -1623,6 +1624,33 @@ return class extends Base {
       // refuses), so one empty scope suffices.
       this.pushScope();
       const type = this.resolveTypeExpr(decl.type);
+      // The build's override (`EmitOptions.define` — `--set NAME=value`,
+      // `[build.define]`, the plugins' `define`): when the table names this
+      // constant, the parsed literal BECOMES the initializer before any
+      // check, so both const families read the build's value — the
+      // scalar-literal family inlines the literal at every use site and the
+      // folded family evaluates it here. A value that does not fit the
+      // declared type refuses with E0232 naming both sides, and the source
+      // initializer stays (the compile fails anyway; the diagnostic keeps
+      // the const's own site pointed).
+      const overrideRaw = this.define?.[decl.name];
+      // An error-typed annotation keeps its poison-or-answer law: the
+      // annotation's own diagnostic reported, so the override parses
+      // against nothing and stays silent.
+      if (overrideRaw !== undefined && type.kind !== "error") {
+        const overridden = overrideLiteral(type, overrideRaw, decl.init.span);
+        if (overridden.ok) {
+          decl.init = overridden.expr;
+        } else {
+          this.error(
+            `build-time override '${decl.name}' = '${overrideRaw}' does not fit the declared type '${typeName(
+              type,
+            )}' — ${overridden.message} (E0232); spell a value the declared type accepts, or drop the override`,
+            decl.nameSpan,
+            "E0232",
+          );
+        }
+      }
       const initType = this.checkExpr(decl.init, type);
       // Literals ADAPT to their expected type, so a mismatched pair never
       // errors inside checkExpr — the annotation is the contract, and this
@@ -1683,6 +1711,23 @@ return class extends Base {
         ...(folded !== undefined ? { value: folded } : {}),
         ...(stated.length > 0 ? { requires: stated } : {}),
       });
+    }
+    // The override table's unknown keys: the whole merged program's
+    // constants are registered by now, so a key nothing answered names a
+    // constant the source does not declare — the W0214 warning names it,
+    // once per unknown key (the source never sees it, and a silent override
+    // would read as applied). Sorted, so the report order is an identity
+    // fact the same inputs always produce.
+    if (this.define !== undefined) {
+      for (const key of Object.keys(this.define).sort()) {
+        if (!this.consts.has(key)) {
+          this.warning(
+            `build-time override names '${key}', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override`,
+            makeSpan(0, 0),
+            DEFINE_UNKNOWN_CODE,
+          );
+        }
+      }
     }
   }
 

@@ -166,6 +166,16 @@ export interface RhoEsbuildPluginOptions {
    */
   link?: { separate?: string[] };
   /**
+   * Build-time constant overrides, applied to every `.rho` compile in this
+   * build — the same seam the vite plugin's `define` and the CLI's `--set`
+   * spell, layered OVER the manifest's `[build.define]` per key. Each value
+   * is the raw text the compiler parses against the constant's declared
+   * type at compile time (E0232 on a mismatch, W0214 for a name nothing
+   * declares); the defines are identity inputs, so two builds of one
+   * source with the same table are byte-identical.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors for CI: a release build with debug
    * (or alloc-log, or coverage) on fails the build instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -174,7 +184,7 @@ export interface RhoEsbuildPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -227,6 +237,18 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
   }
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoEsbuildPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoEsbuildPlugin option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoEsbuildPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
   }
 
   return {
@@ -296,6 +318,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             ...(options.features !== undefined ? { features: options.features } : {}),
             ...(options.simd !== undefined ? { simd: options.simd } : {}),
             ...(options.strict !== undefined ? { strict: options.strict } : {}),
+            ...(options.define !== undefined ? { define: options.define } : {}),
           });
           logOnce(context.lines, (text) => {
             throw new RhoCompileError(text);

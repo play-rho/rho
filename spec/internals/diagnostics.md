@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0231` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0232` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -52,7 +52,9 @@ The allocation policy:
   generic impl's method declaring its own type parameters, runaway
   instantiation), E0230 the closure-inference family (the light `=>`
   closure's honest wall), E0231 the Map/Set key-type law family (a key the
-  synthesized hash walk cannot prove deterministic)), and the next
+  synthesized hash walk cannot prove deterministic), E0232 the build-time
+  constant override family (a `--set`/`[build.define]` value that does not
+  fit the constant's declared type)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -114,6 +116,7 @@ The allocation policy:
 | `E0229` | type checker | generic declarations & methods | the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit) |
 | `E0230` | type checker | closure inference | a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form `fn(x: T) -> R { ... }` is the fix |
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
+| `E0232` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
@@ -129,6 +132,7 @@ The allocation policy:
 | `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
 | `W0212` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
 | `W0213` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
+| `W0214` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

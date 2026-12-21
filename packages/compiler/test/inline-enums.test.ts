@@ -215,10 +215,10 @@ describe("inline enums: the two-layout law", () => {
     // ABI v6's empty capability list (this program is pure), +2 for ABI
     // v8's core version pair (two u32s, one LEB byte each), and +198 of
     // allocator-guard bytes on the aggregate-constants landing (4433 →
-    // 4631, measured on the ABI v8 composite: a pointer below the heap
+    // 4632, measured on the ABI v9 composite: a pointer below the heap
     // base never enters the free lists — one compare per push body) — and
     // any real change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4631);
+    assert.equal(result.wasm!.length, 4632);
     await runMain(src, 4);
   });
 

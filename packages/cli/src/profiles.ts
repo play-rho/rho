@@ -98,6 +98,9 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("allow-leaks", config.allowLeaks, base.allowLeaks) !== undefined
       ? { allowLeaks: pick("allow-leaks", config.allowLeaks, base.allowLeaks)! }
       : {}),
+    ...(pick("define", config.define, base.define) !== undefined
+      ? { define: pick("define", config.define, base.define)! }
+      : {}),
   };
 }
 

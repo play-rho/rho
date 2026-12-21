@@ -145,6 +145,8 @@ function abiPayload(parts: {
   types?: RhoAbiValueType[];
   /** The v8 core version pair; the hand-built sections default to the toolchain's own. */
   coreVersion?: { major: number; minor: number };
+  /** The v9 build identity; the hand-built sections default to none. */
+  buildId?: string;
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -206,10 +208,12 @@ function abiPayload(parts: {
   const types = parts.types ?? [];
   u32(types.length);
   for (const t of types) out.push(...valueBytes(t));
-  // ABI v8: the core version pair closes the payload.
+  // ABI v8: the core version pair; ABI v9: the build identity closes the
+  // payload (the empty name when the hand-built section names none).
   const coreVersion = parts.coreVersion ?? { major: 0, minor: 1 };
   u32(coreVersion.major);
   u32(coreVersion.minor);
+  name(parts.buildId ?? "");
   return out;
 }
 
@@ -459,6 +463,7 @@ describe("abi: absent and synthetic sections", () => {
       imports: [],
       types: [],
       coreVersion: { major: 0, minor: 1 },
+      buildId: "",
     });
   });
 

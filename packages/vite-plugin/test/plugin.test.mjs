@@ -204,6 +204,75 @@ describe("@play-rho/vite-plugin", () => {
     );
   });
 
+  it("the define option carries build-time constants into the module, NODE_ENV-keyed values included", async () => {
+    // The documented pattern: the app derives its identity values from the
+    // bundler's environment (NODE_ENV here) and hands them to the plugin;
+    // the compiler checks each against the const's declared type and the
+    // module carries the build's values at every use site.
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-app-"));
+    try {
+      const envValue = process.env.NODE_ENV === "production" ? "prod" : "dev";
+      writeFileSync(
+        join(dir, "app.rho"),
+        [
+          'const NODE_ENV: string = "unset";',
+          "const APP_ID: i32 = 0;",
+          "fn main() -> i32 {",
+          '  println("env=${NODE_ENV} id=${APP_ID}");',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "index.ts"),
+        [
+          'import { main, setWrite } from "./app.rho";',
+          "",
+          'let printed = "";',
+          "setWrite((text) => {",
+          "  printed += text;",
+          "});",
+          "",
+          "const status = main();",
+          "",
+          "export const results = { printed, status };",
+          "",
+        ].join("\n"),
+      );
+      const outDir = await buildApp(dir, join(dir, "index.ts"), {
+        define: { NODE_ENV: process.env.NODE_ENV === "production" ? "prod" : "dev", APP_ID: "7" },
+      });
+      const mod = await import(pathToFileURL(join(outDir, "index.js")).href);
+      assert.deepEqual(mod.results, { printed: `env=${envValue} id=7\n`, status: 0 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a define value that does not fit the declared type fails the build naming both sides", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-bad-"));
+    try {
+      writeFileSync(
+        join(dir, "app.rho"),
+        "const APP_ID: i32 = 0;\nfn main() -> i32 {\n  0\n}\n",
+      );
+      writeFileSync(join(dir, "index.ts"), 'import { main } from "./app.rho";\nvoid main;\nexport const done = true;\n');
+      await assert.rejects(
+        buildApp(dir, join(dir, "index.ts"), { define: { APP_ID: "not-a-number" } }),
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /E0232/);
+          assert.match(message, /'APP_ID'/);
+          assert.match(message, /'not-a-number'/);
+          return true;
+        },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("the .d.ts refuses a wrong consumer: missing exports and mis-typed results", () => {
     assert.ok(existsSync(join(FIXTURE, "app.rho.d.ts")), "the declarations are generated beside the source");
 

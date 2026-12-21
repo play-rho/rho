@@ -48,11 +48,12 @@ function tableCodes(): string[] {
  * spelling maps onto the same gate) and `lint` the lint voice.
  */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
-  const build = repro.features !== undefined
+  const gate = repro.features !== undefined
     ? { features: repro.features }
     : repro.simd !== undefined
       ? { simd: repro.simd }
-      : undefined;
+      : {};
+  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {

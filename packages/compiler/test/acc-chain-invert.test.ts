@@ -332,10 +332,11 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // empty set being one count byte; +2 when ABI v8 appended the core
     // version pair, two u32s at one LEB byte each; +198 of allocator-guard
     // bytes on the aggregate-constants landing — a pointer below the heap
-    // base never enters the free lists, one compare per push body): a
-    // regression that re-materializes the round-trips grows it by ~4 bytes
-    // per boundary.
-    assert.equal(wasm.length, 4252);
+    // base never enters the free lists, one compare per push body; +1 when
+    // ABI v9 appended the build identity, an empty name being one length
+    // byte): a regression that re-materializes the round-trips grows it by
+    // ~4 bytes per boundary.
+    assert.equal(wasm.length, 4253);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

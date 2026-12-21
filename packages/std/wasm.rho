@@ -16,7 +16,7 @@
 /// without the section, with a truncated or otherwise malformed one, an
 /// unknown kind byte, a bad export-kind byte, a bool byte that is not 0 or
 /// 1, a type-table row that is not one of the two composite kinds, trailing
-/// bytes after the core version pair, or a format version other than
+/// bytes after the build identity, or a format version other than
 /// `RHO_ABI_VERSION` reads as NO SECTION — the full reader answers `None`,
 /// never a guess. The version-only fast path (`abiVersion`) reports whatever
 /// version it finds, so a caller can name a mismatch it meets — a v7
@@ -55,21 +55,21 @@
 /// import "std/wasm";
 ///
 /// /// A module whose whole `rho_abi` section is the empty module's:
-/// /// version 8, no features, no capabilities, no exports, no imports,
-/// /// no types, and the core version pair 0.1 (the payload's last
-/// /// field, major then minor). The wrapper is the wasm container's
-/// /// fixed law: the eight header bytes, then the custom section
-/// /// (id 0), its size, its name, the payload.
+/// /// version 9, no features, no capabilities, no exports, no imports,
+/// /// no types, the core version pair 0.1 (major then minor), and the
+/// /// empty build identity name (the payload's last field). The wrapper
+/// /// is the wasm container's fixed law: the eight header bytes, then
+/// /// the custom section (id 0), its size, its name, the payload.
 /// fn emptyAbiModule() -> Bytes {
 ///   let mut payload = Bytes.new();
-///   payload.push(8);
+///   payload.push(9);
 ///   payload.push(0);
 ///   for i in 0..5 {
 ///     payload.push(0);
 ///   }
 ///   payload.push(0);
-///   payload.push(0);
 ///   payload.push(1);
+///   payload.push(0);
 ///   let mut body = Bytes.new();
 ///   body.push(7);
 ///   for b in "rho_abi".intoBytes() {
@@ -110,7 +110,7 @@
 
 /// The module format version this unit reads: the leading u32 of the
 /// section. A section naming any other version is refused whole.
-pub const RHO_ABI_VERSION: u32 = 8;
+pub const RHO_ABI_VERSION: u32 = 9;
 
 // ----------------------------------------------------------------------
 // The record shapes
@@ -263,12 +263,17 @@ pub struct Abi {
   /// The `#[export]`-annotated types' pool indices, in the deterministic
   /// definition order (structs, then enums).
   types: Array[i32],
-  /// The core version pair (v8, the payload's last field): the toolchain
+  /// The core version pair (v8): the toolchain
   /// major.minor identity the module's runtime carries, major first. A
   /// dynamic module's loader refuses a core instance whose major differs
   /// or whose minor does not meet the module's.
   coreMajor: u32,
   coreMinor: u32,
+  /// The build identity (v9, the payload's last field): the string the
+  /// build's `EmitOptions.buildId` spelled — a literal, the content digest
+  /// over source and defines, the module-hash digest over the module's
+  /// pre-section bytes; empty when the build named none.
+  buildId: string,
   /// The flat pool: every VALUE record of the section, in decode order
   /// (a record lands after its own nested records).
   values: Array[AbiValue],
@@ -884,8 +889,8 @@ fn readParam(mut r: Reader, mut pool: Array[AbiValue], allowDefaults: bool) -> O
 /// Decode the whole `rho_abi` section of one module, or answer None under
 /// the reading law: no readable section, any overrun or bad byte in one,
 /// an unknown kind byte, a bad export-kind or bool byte, a type-table row
-/// outside the two composite kinds, trailing bytes after the core version
-/// pair, or a format version this reader does not implement.
+/// outside the two composite kinds, trailing bytes after the build
+/// identity, or a format version this reader does not implement.
 pub fn readAbi(module: Bytes) -> Option[Abi] {
   match findAbiSection(module) {
     Option.Some((start, end)) => {
@@ -1066,13 +1071,12 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
         }
         i += 1;
       }
-      // The core version pair (v8), the payload's last field: the
-      // toolchain major.minor identity, major first. The payload ends at
-      // the minor; trailing bytes mean the section is not the one this
-      // grammar defines.
+      // The core version pair (v8): the toolchain major.minor identity,
+      // major first. The build identity (v9) closes the payload.
       let coreMajor = r.u32();
       let coreMinor = r.u32();
-      // The payload ends at the core version pair; trailing bytes mean the
+      let buildId = r.name();
+      // The payload ends at the build identity; trailing bytes mean the
       // section is not the one this grammar defines.
       if r.failed || r.pos != end {
         return Option.None;
@@ -1088,6 +1092,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
           types: types,
           coreMajor: coreMajor,
           coreMinor: coreMinor,
+          buildId: buildId,
           values: pool,
         },
       )

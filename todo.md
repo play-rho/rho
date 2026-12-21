@@ -1037,33 +1037,6 @@ edits and commits.
 that compile against item 80's test host and round-trip its members;
 an unsupported member is listed; the generated file is formatted.
 
-### 86. Build-time constants and build identity
-
-**Why.** A program cannot know its build: the git hash, the build time,
-the version — values the build knows and the source cannot — have no way
-into a `const`, so every project carries a generated `.rho` or reads them
-at run time. And two builds of one source are indistinguishable in the
-module's metadata next to the ABI and compiler versions.
-
-**Change.** (1) `const NAME: T = …;` may be overridden at build time:
-`rho build --set NAME=value`, `[build.define] NAME = "value"` in
-`rho.toml`, and `define: { NAME: "value" }` on the vite, esbuild and
-webpack plugins and the register hook; the value is a literal (int,
-float, bool, string) checked against the declared type at compile time
-(a mismatch is a compile error naming both); an override of a `const`
-the source does not declare is a warning naming the name; the manifest
-records the overrides so a rebuild with the same inputs is the same
-bytes. (2) `--build-id=none|content|hash|<string>` (default `none`, the
-byte-identity law): a `rho_abi` identity field the glue can report and
-the capability page can show; `rho run --build-info` prints it.
-
-**Acceptance.** A program prints a `--set` git hash and build time and
-`rho test` sees the manifest's values; the vite plugin's `define` reaches
-the module with `NODE_ENV`-keyed values; a type mismatch is a compile
-error; two builds with the same inputs (including `--set`) are
-byte-identical and the existing determinism pin holds; `--build-id=hash`
-changes the section and nothing else.
-
 ### 87. Optional externs with a fallback; extern-side composite and typed-array parameters
 
 **Why.** A declared extern the host does not bind fails at instantiate —
@@ -2127,7 +2100,7 @@ In flight (lanes)
   55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
   (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
+  (runtime78) · the wall-pin load
   guard (loadguard) · the site's Chrome pins (sitepins)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
@@ -2139,7 +2112,7 @@ Wave 1 — the production floor
   89 args/env · 90 IO traits (after 59) · 92 OOM site ·
   57 aggregate consts · 72 ergonomics · 60 Eq/Cmp · 71 diagnostics ·
   59 the borrowed-receiver surface ·
-  111 LSP floor · 113 prettier · 86 --set and --build-id · 78 runtime pkg
+  111 LSP floor · 113 prettier · 78 runtime pkg
 
 Wave 2 — the boundary
   52 (4–6) · 79 tuples and collections · 80 closures/refs/extern class ·

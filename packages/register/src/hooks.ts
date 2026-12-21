@@ -113,6 +113,16 @@ export interface RegisterOptions {
    */
   features?: string[];
   /**
+   * Build-time constant overrides, applied to every compile the hooks
+   * run — the same seam the bundler plugins' `define` and the CLI's
+   * `--set` spell, layered OVER the manifest's `[build.define]` per key.
+   * Each value is the raw text the compiler parses against the constant's
+   * declared type at compile time (E0232 on a mismatch, W0214 for a name
+   * nothing declares); the defines are identity inputs, so two runs of one
+   * source with the same table compile byte-identical modules.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors: a release build with debug (or
    * alloc-log, or coverage) on refuses the load instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -148,9 +158,9 @@ export function makeHooks(options: RegisterOptions = {}): RhoHooks {
           "dependency in rho.toml); pass rhoRegister({ std: false }) to compile without std",
       );
     }
-    if (!["externs", "config", "mode", "debug", "std", "features", "strict"].includes(key)) {
+    if (!["externs", "config", "mode", "debug", "std", "features", "define", "strict"].includes(key)) {
       throw new Error(
-        `unknown rhoRegister option '${key}' — known keys: externs, config, mode, debug, std, features, strict`,
+        `unknown rhoRegister option '${key}' — known keys: externs, config, mode, debug, std, features, define, strict`,
       );
     }
   }
@@ -170,6 +180,18 @@ export function makeHooks(options: RegisterOptions = {}): RhoHooks {
   }
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoRegister option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoRegister option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoRegister option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
   }
   return {
     resolve: (specifier, context, nextResolve) => resolveHook(specifier, context, nextResolve),
@@ -284,6 +306,7 @@ function loadHook(
       stdSetting: "rhoRegister({ std: false })",
       alwaysLogDecision: true,
       ...(options.features !== undefined ? { features: options.features } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
       ...(options.strict !== undefined ? { strict: options.strict } : {}),
     });
     printDecision(hostContext.lines);

@@ -237,6 +237,7 @@ function replayDriver(hex, abi, poolSize) {
   }
   add(`    s.eqI32("replay: core major", ${abi.coreVersion.major}, abi.coreMajor as i32);`);
   add(`    s.eqI32("replay: core minor", ${abi.coreVersion.minor}, abi.coreMinor as i32);`);
+  add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId)}, abi.buildId);`);
   add(`    s.eqI32("replay: types", ${abi.types.length}, abi.types.len());`);
   for (let i = 0; i < abi.types.length; i++) {
     const t = abi.types[i];

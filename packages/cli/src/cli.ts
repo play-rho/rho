@@ -1010,10 +1010,67 @@ interface BuildFlagOverrides {
   fixedMemory?: boolean;
   /** `--stack-budget N` in bytes (0 disables the check), overriding the manifest key. */
   stackBudget?: number;
+  /** `--set NAME=value` (repeatable), overriding the manifest's `[build.define]` per key. */
+  define?: Record<string, string>;
+  /** `--build-id <none|content|hash|string>`, mapped onto the compiler's EmitOptions.buildId. */
+  buildId?: string;
+}
+
+/**
+ * The `--set NAME=value` spellings a parsed argument set carries, as the
+ * override table the compiler's `EmitOptions.define` takes. Each entry
+ * splits at the FIRST `=` (a value may carry more); an entry without an `=`
+ * or with an empty name is a clean usage error naming the flag's shape.
+ */
+function setFlagValues(multiValues: Map<string, string[]>): Record<string, string> | undefined {
+  const entries = multiValues.get("--set");
+  if (entries === undefined) return undefined;
+  const define: Record<string, string> = {};
+  for (const entry of entries) {
+    const eq = entry.indexOf("=");
+    const name = eq === -1 ? entry : entry.slice(0, eq);
+    const value = eq === -1 ? undefined : entry.slice(eq + 1);
+    if (eq === -1 || name === "" || value === undefined) {
+      console.error(
+        `error: --set expects NAME=value — an override name, an '=', and the value ('${entry}' does not spell one)`,
+      );
+      process.exit(1);
+    }
+    if (define[name] !== undefined) {
+      console.error(`error: --set names '${name}' twice — one value per constant`);
+      process.exit(1);
+    }
+    define[name] = value;
+  }
+  return define;
+}
+
+/**
+ * The `--build-id` spelling, mapped onto the compiler's `EmitOptions.buildId`:
+ * `none` (the default when the flag is absent) is no identity at all,
+ * `content` and `hash` pass through as the compiler's two computed modes
+ * (`hash` is `module-hash` there — the digest over the module's pre-section
+ * bytes), and any other spelling is a literal recorded verbatim.
+ */
+function buildIdFlagValue(values: Map<string, string>): string | undefined {
+  const raw = values.get("--build-id");
+  if (raw === undefined) return undefined;
+  if (raw === "none") return undefined;
+  if (raw === "hash") return "module-hash";
+  if (raw === "content" || raw === "module-hash") return raw;
+  if (raw === "") {
+    console.error(`error: --build-id expects none, content, hash, or a literal identity string`);
+    process.exit(1);
+  }
+  return raw;
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
-function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): BuildFlagOverrides {
+function buildFlagOverrides(
+  flags: Set<string>,
+  values: Map<string, string>,
+  multiValues?: Map<string, string[]>,
+): BuildFlagOverrides {
   const overrides: BuildFlagOverrides = {};
   const initialPages = pagesFlagValue("--initial-pages", values);
   if (initialPages !== undefined) overrides.initialPages = initialPages;
@@ -1023,6 +1080,10 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
   if (flags.has("--oom-hook")) overrides.oomHook = true;
   const stackBudget = stackBudgetFlagValue("--stack-budget", values);
   if (stackBudget !== undefined) overrides.stackBudget = stackBudget;
+  const define = multiValues !== undefined ? setFlagValues(multiValues) : undefined;
+  if (define !== undefined) overrides.define = define;
+  const buildId = buildIdFlagValue(values);
+  if (buildId !== undefined) overrides.buildId = buildId;
   return overrides;
 }
 
@@ -1147,6 +1208,13 @@ function resolveBuildOptions(
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
   const allocLog = base.debug === true || base.debug === "full" || base.allocLog === true;
+  // The override table: the manifest's `[build.define]`, with the command's
+  // `--set` spellings over it per key (flags win last, the same chain every
+  // other build key rides).
+  const define =
+    overrides.define !== undefined || base.define !== undefined
+      ? { ...(base.define ?? {}), ...(overrides.define ?? {}) }
+      : undefined;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     ...(initialPages !== undefined ? { initialPages } : {}),
@@ -1162,6 +1230,8 @@ function resolveBuildOptions(
     ...(base.heapReset === true ? { heapReset: true } : {}),
     ...(base.staticClosures === true ? { staticClosures: true } : {}),
     ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
+    ...(define !== undefined ? { define } : {}),
+    ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
   };
 }
 
@@ -4282,15 +4352,17 @@ async function runCommand(): Promise<void> {
       "--profile",
       "--debug",
       "--wasm-opt",
+      "--set",
+      "--build-id",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
     ];
-    const { input, flags, values } = parseArgs(
+    const { input, flags, values, multiValues } = parseArgs(
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -4299,13 +4371,16 @@ async function runCommand(): Promise<void> {
         "--compare",
         "--profile",
         "--wasm-opt",
+        "--set",
+        "--build-id",
         ...BUILD_VALUE_FLAGS,
       ],
       false,
       true,
+      ["--set"],
     );
     const json = diagnosticsMode("build", values);
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
     // The offline optimizer: the flag's level is validated up front, exactly
     // like the other flag validators — a bad spelling fails before the
     // compile. The manifest spelling (`[build] wasm-opt = true`) runs the
@@ -4593,12 +4668,12 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<ns>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...BUILD_VALUE_FLAGS],
       false,
       true,
-      ["--extern"],
+      ["--extern", "--set"],
     );
     const useWasmtime = flags.has("--wasmtime");
     const wantRunReport = flags.has("--report");
@@ -4693,7 +4768,13 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
+    // `--build-info` prints the module's build identity — the `rho_abi`
+    // section's v9 field — and exits without running: a source or project
+    // input compiles with the resolved options (the manifest's
+    // `[build.define]`, the `--set` spellings, `--build-id`'s mode over
+    // them), a prebuilt module reads the section it already carries.
+    const wantBuildInfo = flags.has("--build-info");
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
     // into target/<name>/<name>.wasm and runs that module — the enclosing
@@ -4765,9 +4846,10 @@ async function runCommand(): Promise<void> {
       // nothing is compiled and nothing is configured — the oom hook rides
       // the module's own imports, and a build flag (or --profile/--debug, a
       // manifest concept) could only be a silent no-op, so those refuse by
-      // name.
-      for (const flag of ["--profile", "--debug", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
-        if (flags.has(flag) || values.has(flag)) {
+      // name. `--build-info` is a read, not a build shape — the section is
+      // already in the bytes — so it stays welcome here.
+      for (const flag of ["--profile", "--debug", "--report", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+        if (flags.has(flag) || values.has(flag) || (flag === "--set" && multiValues.has("--set"))) {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
           );
@@ -4839,6 +4921,22 @@ async function runCommand(): Promise<void> {
       }
       wasm = result.wasm;
       label = input;
+    }
+
+    if (wantBuildInfo) {
+      // The build identity the module's own section records — the compile's
+      // `--build-id` answer (a literal, the content digest, the module-hash
+      // digest), `none` when the build named none. The section's other
+      // identity fields print under it, so one command answers "what is
+      // this module and which build made it".
+      const info = readRhoAbi(wasm);
+      if (info === undefined) {
+        console.error(`error: '${displayPath(label)}' carries no rho_abi section — no build identity to print`);
+        process.exit(1);
+      }
+      console.log(`build-id: ${info.buildId !== "" ? info.buildId : "none"}`);
+      console.log(`abi: ${info.version}, compiler: ${info.compilerVersion !== "" ? info.compilerVersion : "unknown"}`);
+      process.exit(0);
     }
 
     if (useWasmtime) {
@@ -5085,12 +5183,12 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
       true,
       false,
-      ["--filter"],
+      ["--filter", "--set"],
     );
     const listOnly = flags.has("--list");
     const quiet = flags.has("-q") || flags.has("--quiet");
@@ -5176,7 +5274,7 @@ async function runCommand(): Promise<void> {
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
 
     // 'rho test' stays a source command: a compiled module named as a path is
     // refused here, by its extension alone and before any file is read — the

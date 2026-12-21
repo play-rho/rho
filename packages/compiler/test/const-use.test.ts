@@ -226,7 +226,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4642);
+    assert.equal(wasm.length, 4643);
   });
 });
 
@@ -502,7 +502,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4313);
+    assert.equal(wasm.length, 4314);
   });
 });
 

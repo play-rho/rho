@@ -52,6 +52,8 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
+import { sha256Hex } from "./sha256.js";
+import { contentIdentityInput } from "./checker/builddefine.js";
 import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
@@ -111,6 +113,7 @@ export type {
   ResolvedModuleFile,
 };
 export { locateDiagnostic, unitImportHints };
+export { sha256Hex, sha256BytesHex } from "./sha256.js";
 export { moduleAtOffset } from "./project.js";
 // core.builtins' display path: the one synthetic module the loader appends to
 // every compile (todo 52 phase 3). Consumers that turn the loaded-module set
@@ -265,6 +268,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       features,
+      ...(opts?.build?.define !== undefined ? { define: opts.build.define } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -491,7 +495,16 @@ function compileChecked(
     };
   }
 
-  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, opts?.build);
+  // The `content` build-id mode resolves here, where the compile's own
+  // inputs are in hand: the composite source plus the defines (the identity
+  // inputs, contentIdentityInput's framing) digest to the recorded string.
+  // `module-hash` resolves inside the section writer — the only place the
+  // module's pre-section bytes exist. A literal id passes through.
+  let build = opts?.build;
+  if (build?.buildId === "content") {
+    build = { ...build, buildId: sha256Hex(contentIdentityInput(opts?.source ?? "", build.define)) };
+  }
+  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, build);
   return {
     ok: true,
     wasm,

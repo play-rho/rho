@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **build-time constants and build identity** — a `const NAME: T = …;` may
+  be overridden at build time: `rho build --set NAME=value` (repeatable, and
+  on `rho run` and `rho test`), `[build.define] NAME = "value"` in `rho.toml`
+  (the manifest's record of the overrides, so a rebuild with the same inputs
+  is the same bytes), and `define: { NAME: "value" }` on the vite, esbuild
+  and webpack plugins and the register hook, layered over the manifest's
+  table per key. The value is a literal (int — decimal, hex, octal or
+  binary, range-checked; float; bool; string, verbatim) checked against the
+  declared type at compile time: a mismatch is a compile error naming both
+  the constant and the value (E0232, page in docs/errors.md), and an
+  override of a constant the source does not declare is a warning naming the
+  name (W0214). The synthesized literal becomes the initializer, so both
+  const families (the source-inlined scalar literal and the folded
+  aggregate/expression family) carry the build's value to every use site —
+  a git hash, a build time, a version. The defines are identity inputs: two
+  builds of one source with the same table are byte-identical. Alongside,
+  `--build-id none|content|hash|<string>` (default `none`, the byte-identity
+  law) records a build identity into the `rho_abi` section's new trailing
+  field (ABI v9): a literal verbatim, `content` as the SHA-256 over the
+  compile's source plus the defines, `hash` as the SHA-256 over the module's
+  pre-section bytes (changing the section and nothing else, by
+  construction). `rho run --build-info` prints the identity (of a compile or
+  a prebuilt module), the generated glue reports it on its module object
+  (`buildId`), and `abi.json` repeats it under `abi.buildId`; the field is
+  spelled in spec/abi.md's section grammar, and std/wasm's conformance
+  reader reads it (its `RHO_ABI_VERSION` moves to 9 with the grammar).
+
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
