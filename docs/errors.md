@@ -509,7 +509,7 @@ a `pub fn` export violates the export contract
 **Example message.**
 
 ```text
-exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far
+exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -538,7 +538,7 @@ an `extern` declaration violates the host ABI boundary
 **Example message.**
 
 ```text
-extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)
+extern 'f' takes a 'string[]' parameter — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -625,7 +625,7 @@ call errors: not-callable values, undefined functions, argument counts and types
 **Example message.**
 
 ```text
-no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'
+no overload of 'min' takes 3 argument(s); declared as min(i32, i32) -> i32
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1177,7 +1177,7 @@ an inline enum value (an enum whose every payload is a non-heap type and whose w
 **Example message.**
 
 ```text
-collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')
+collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals and collection slots are reference-sized words — store a plain struct that holds the value instead
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1299,7 +1299,7 @@ a type an export's signature reaches — a parameter, a result, a field, an enum
 **Example message.**
 
 ```text
-exported function 'decode' returns a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead
+exported function 'decode' returns 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path decode → Image): make 'Image' pub, or #[export] a pub type instead
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1329,7 +1329,7 @@ a type an export's signature reaches carries a member that cannot cross the host
 **Example message.**
 
 ```text
-exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters
+exported function 'decode' returns 'Image' whose export closure carries a member that cannot cross the host boundary: decode → Image.pixels → Slice[byte] — a slice view is a borrowing three-i32 group with no host ABI kind — export the owning array, or flatten the bounds into scalar parameters
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1738,7 +1738,7 @@ a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v
 **Example message.**
 
 ```text
-match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
+'match o { Some(x) => x, None => d }' spells the builtin 'unwrapOr' by hand (write 'o.unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
