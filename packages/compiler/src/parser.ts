@@ -336,12 +336,18 @@ class Parser {
     return undefined;
   }
 
-  private error(message: string, span?: Span, code = "E0100"): void {
+  private error(
+    message: string,
+    span?: Span,
+    code = "E0100",
+    extra?: { help?: string },
+  ): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
       this.truncated = true;
       return;
     }
     const diag = makeError(message, span ?? this.peek().span, code);
+    if (extra?.help !== undefined) diag.help = extra.help;
     if (this.afterLexerTruncation) diag.downstream = true;
     this.diagnostics.push(diag);
   }
@@ -892,6 +898,35 @@ class Parser {
   }
 
   /**
+   * A `where T: Draw, U: Hashable` clause after a declaration's parameters is
+   * the not-yet-language shape Rust users reach for: rho spells bounds on the
+   * type parameters themselves (`fn f[T: Draw](...)`). One diagnostic, then
+   * the clause is consumed whole (the bounded-parameter list grammar, up to
+   * the body's `{`), so the declaration parses on and one diagnostic stands
+   * instead of a cascade off every token of the clause.
+   */
+  private parseWhereClauseRecovery(): void {
+    if (!(this.at("Ident") && this.peek().text === "where")) return;
+    const start = this.advance().span;
+    this.error(
+      "there are no 'where' clauses yet — spell the bounds on the type parameters themselves: 'fn f[T: Draw + Hashable](...)'",
+      start,
+    );
+    while (!this.at("LBrace") && !this.atEof()) {
+      const before = this.pos;
+      if (this.peek().kind === "Ident" || this.peek().kind === "Mut") this.advance();
+      if (this.eat("Colon")) {
+        while (!this.at("Comma") && !this.at("LBrace") && !this.atEof()) this.advance();
+      }
+      if (!this.eat("Comma")) {
+        while (!this.at("LBrace") && !this.atEof() && this.pos !== before) this.advance();
+        break;
+      }
+      if (this.pos === before) break;
+    }
+  }
+
+  /**
    * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
    * Returns the bare parameter names plus, when at least one parameter carries
    * a `: Trait (+ Trait)*` bound, the bounds as written.
@@ -1075,6 +1110,20 @@ class Parser {
       if (this.eat("Arrow")) {
         returnType = this.parseTypeExpr();
       }
+      // A default body is the not-yet-language shape Rust users reach for:
+      // in rho every trait method is a requirement — an impl supplies the
+      // body. One diagnostic, then the block is consumed whole, so the
+      // trait's remaining methods parse on instead of cascading off every
+      // token inside the block.
+      if (this.at("LBrace")) {
+        this.error(
+          "a trait method cannot carry a default body yet — every trait method is a requirement; move the body into the impl of the trait",
+          this.peek().span,
+          "E0100",
+          { help: "declare the requirement bare ('fn m(self) -> i32;') and spell the body in 'impl T for X { fn m(self) -> i32 { ... } }'" },
+        );
+        this.skipBalancedBraces();
+      }
       const semi = this.eat("Semi");
       const endSpan = semi?.span ?? returnType?.span ?? this.prev().span;
       const sig: TraitMethodSig =
@@ -1190,6 +1239,7 @@ class Parser {
     if (this.eat("Arrow")) {
       returnType = this.parseTypeExpr();
     }
+    this.parseWhereClauseRecovery();
 
     // A function body starts a fresh label scope (labels never cross the
     // function boundary — the same law the checker's resolution applies).
@@ -3956,6 +4006,27 @@ class Parser {
     }
   }
 
+  /**
+   * Consume one balanced `{ ... }` group blind (a depth walk over the token
+   * stream, strings and comments already tokenized away) and return its
+   * span. The error-recovery reader for shapes the grammar refuses whole: a
+   * trait method's default body — the block is skipped so one diagnostic
+   * stands instead of a cascade of `expected` lines off every token inside.
+   * At end of file with no closing brace, stops at the file's end.
+   */
+  private skipBalancedBraces(): Span {
+    const open = this.peek().span;
+    let depth = 0;
+    do {
+      const kind = this.peek().kind;
+      if (kind === "LBrace") depth++;
+      else if (kind === "RBrace") depth--;
+      this.advance();
+    } while (depth > 0 && !this.atEof());
+    return mergeSpans(open, this.prev().span);
+  }
+
+
   private parsePatternInner(): Pattern {
     const first = this.parsePatternPrimary();
     if (!this.at("Pipe")) return first;
@@ -3972,6 +4043,26 @@ class Parser {
   /** Parse one alternative of a pattern (no leading `|`). */
   private parsePatternPrimary(): Pattern {
     const tok = this.peek();
+
+    // The Rust borrow spellings (`ref x`, `ref mut x`) name a shape the
+    // language has no meaning for: rho patterns bind by value, and `mut`
+    // lives on the declaration, not the pattern. One diagnostic, and the
+    // spelling parses on as the binding it names — the arm checks like the
+    // by-value binding the language would have written.
+    if (tok.kind === "Ident" && tok.text === "ref" && (this.peek(1).kind === "Ident" || this.peek(1).kind === "Mut")) {
+      this.error(
+        "there is no 'ref' pattern — rho binds by value: write the binding's name alone ('mut' lives on the declaration: 'let mut x', 'for mut x')",
+        tok.span,
+      );
+      this.advance();
+      this.eat("Mut");
+      const nameTok = this.expect("Ident", "pattern name");
+      return {
+        kind: "IdentPat",
+        name: nameTok?.text ?? RECOVERY_NAME,
+        span: mergeSpans(tok.span, nameTok?.span ?? tok.span),
+      };
+    }
 
     if (tok.kind === "Ident" && tok.text === "_") {
       this.advance();

@@ -100,7 +100,18 @@ return class extends Base {
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
-      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`, stmt.init);
+      // The written annotation is where the expectation comes from; a
+      // mismatch notes it, so the report shows both places in one look.
+      this.unify(
+        initType,
+        annotated,
+        stmt.init.span,
+        `initializing '${stmt.name}'`,
+        stmt.init,
+        stmt.type !== undefined
+          ? { span: stmt.type.span, message: `expected '${typeName(annotated)}' because of this annotation` }
+          : undefined,
+      );
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
@@ -184,7 +195,7 @@ return class extends Base {
             : annotated !== undefined && annotated.kind === "error"
               ? "the destructuring 'let' annotation failed to resolve"
               : "the destructuring 'let' value is not a tuple";
-        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern" };
+        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern", span: pat.span };
       }
     }
     return this.ctx.unit;
@@ -327,7 +338,18 @@ return class extends Base {
   ): { message: string; downstream: boolean; code?: string } | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
-      if (local === undefined) return this.undefinedBindingAnswer(target.name);
+      if (local === undefined) {
+        // A constant names its compile-time value at every read; the name is
+        // no place, so an assignment through it refuses with the const law's
+        // own voice (a local shadow would have answered above).
+        if (this.consts.has(target.name)) {
+          return {
+            message: `cannot assign to '${target.name}': '${target.name}' is a constant — constants are not addressable for writing; bind the value to a 'let mut' first`,
+            downstream: false,
+          };
+        }
+        return this.undefinedBindingAnswer(target.name);
+      }
       // The initializing assignment of a deferred binding is allowed even on
       // a non-`mut` binding — exactly once: after this assignment the
       // ordinary immutable-variable law resumes (a second plain assignment
@@ -397,7 +419,19 @@ return class extends Base {
       }
       const name = (object as IdentExpr).name;
       const local = this.lookupLocal(name);
-      if (local === undefined) return undefined; // the object read fires undefined-variable
+      if (local === undefined) {
+        // A constant root: the object read answers (the static value), but
+        // the WRITE through it has no place to land — the law refuses here,
+        // not at the read.
+        if (this.consts.has(name)) {
+          return {
+            message: `receiver of an index write must be a mutable place: '${name}' is a constant — constants are not addressable for writing — bind it first ('let mut a = ${name}; a[i] = v;')`,
+            downstream: false,
+            code: "E0218",
+          };
+        }
+        return undefined; // the object read fires undefined-variable
+      }
       if (local.moved) return undefined; // E0208 fires at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fires at the read
       if (this.capturedByActiveChain(local) && !local.mutable) {
@@ -445,7 +479,19 @@ return class extends Base {
     }
     if (object.kind === "IdentExpr") {
       const local = this.lookupLocal((object as IdentExpr).name);
-      if (local === undefined) return this.undefinedBindingAnswer((object as IdentExpr).name);
+      if (local === undefined) {
+        // A constant root of a field write: the read answers its value, the
+        // write refuses — a constant is not addressable for writing.
+        const constName = (object as IdentExpr).name;
+        if (this.consts.has(constName)) {
+          return {
+            message: `cannot assign to a field of '${constName}': '${constName}' is a constant — constants are not addressable for writing — bind it first ('let mut p = ${constName}; ...')`,
+            downstream: false,
+            code: "E0218",
+          };
+        }
+        return this.undefinedBindingAnswer((object as IdentExpr).name);
+      }
       // A field write through a deferred binding READS the binding to reach
       // the field: before the initializing assignment it is the use error,
       // not the mutability one.

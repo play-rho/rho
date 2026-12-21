@@ -329,9 +329,13 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // The module byte count, recorded as a fact (3643 — the stack-budget
     // prologue/epilogue replaced the call-depth check's; 3620 before that;
     // +1 when the ABI v5 feature-set byte joined the rho_abi section, an
-    // empty set being one count byte): a regression that re-materializes
-    // the round-trips grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 4052);
+    // empty set being one count byte; +2 when ABI v8 appended the core
+    // version pair, two u32s at one LEB byte each; +198 of allocator-guard
+    // bytes on the aggregate-constants landing — a pointer below the heap
+    // base never enters the free lists, one compare per push body): a
+    // regression that re-materializes the round-trips grows it by ~4 bytes
+    // per boundary.
+    assert.equal(wasm.length, 4252);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

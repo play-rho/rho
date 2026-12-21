@@ -7,8 +7,10 @@ import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, F
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
+import { poolBaseEmit } from "./state.js";
+import { RAW_INLINE } from "./fe-access.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
-import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
@@ -268,7 +270,24 @@ return class extends Base {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
         // A plain pointer to the immortal pool object: no call, no allocation.
-        w.byte(OP_I32_CONST).s32(STRING_POOL_BASE + instr.dataOffset);
+        w.byte(OP_I32_CONST).s32(poolBaseEmit + instr.dataOffset);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "constAddr": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // A plain pointer to the constant's immortal pool object: no call,
+        // no allocation, and the RC twins range-check the address out. The
+        // map carries only the constants the kept functions mention — a
+        // missing entry is an internal error (every mention lives in a
+        // kept body, so its object is live by construction).
+        const addr = constPoolEmit?.get(instr.name);
+        if (addr === undefined) {
+          throw new Error(`internal: constAddr '${instr.name}' names no live pool object`);
+        }
+        w.byte(OP_I32_CONST).s32(addr);
         this.endDst(instr, dst);
         return;
       }
@@ -1196,6 +1215,19 @@ return class extends Base {
         if (instr.covSlot !== undefined && covEmitBase >= 0) {
           this.bumpCoverage(instr.covSlot);
           if (instr.debugStep === undefined || debugStepEmit === undefined) return;
+        }
+        // The core route's raw memory inlines (the bootstrap vocabulary's
+        // address group, fe-access's RAW_INLINE): no runtime body exists, so
+        // the plan never sees the site — the lowered name expands here to its
+        // one plain memory instruction over the call's own argument pushes.
+        // The checker pins the names and their arities; no dup/drop/flag or
+        // bounds planning rides (raw scalar words, the caller's addresses).
+        const raw = RAW_INLINE.get(instr.func);
+        if (raw !== undefined) {
+          this.emitRawInline(instr, raw, (what) => {
+            throw new Error(`internal: raw memory call '${instr.func}' has no wasm ${what} local`);
+          });
+          return;
         }
         const calleeIdx = this.funcIndices.get(instr.func);
         if (calleeIdx === undefined) {

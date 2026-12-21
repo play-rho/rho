@@ -412,7 +412,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
         return 0;
       }
     `);
-    const hit = errs.find((e) => e.code === "E0207" && e.message.includes("Array[V128] elements"));
+    const hit = errs.find((e) => e.code === "E0214" && e.message.includes("Array[V128] elements"));
     assert.ok(hit !== undefined, `expected the V128 refusal, got: ${JSON.stringify(errs)}`);
   });
 });

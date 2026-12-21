@@ -34,7 +34,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.cycles.title": "Why does a reference cycle leak — and how do I break it?",
     "faq.cycles.body":
-      "Objects free the moment their last strong reference drops — so two objects holding each other strongly never reach zero, and the cycle survives to the exit (<code>rho run --leak-report</code> prints exactly that: a per-type histogram with the allocation sites). The fix is one <code>Weak[T]</code> edge: the field rides <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an <code>Option</code>. The compile-time voice is the W0207 lint: two structs whose every connecting field is strong get named, with the weak spelling as the fix.",
+      "Objects free the moment their last strong reference drops — so two objects holding each other strongly never reach zero, and the cycle survives to the exit, where the leak check catches it: <code>rho run</code> and <code>rho test</code> fail by default when objects are still alive (<code>--leak-report</code> prints the same per-type histogram with the allocation sites on demand). The fix is one <code>Weak[T]</code> edge: the field rides <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an <code>Option</code>. The compile-time voice is the W0207 lint: two structs whose every connecting field is strong get named, with the weak spelling as the fix.",
 
     "faq.i64.title": "What does an i64 look like from JavaScript?",
     "faq.i64.body":
@@ -76,7 +76,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.cycles.title": "引用循环为什么会泄漏——又该怎么断开？",
     "faq.cycles.body":
-      "对象在最后一个强引用落下的那一刻释放——两个互持强引用的对象永远到不了零，循环活到程序退出（<code>rho run --leak-report</code> 打印的正是这个：按类型分桶的直方图，带分配位置）。修法是让一条边变 <code>Weak[T]</code>：字段用 <code>Option[Weak[T]]</code>，存入 <code>Some(Weak.new(x))</code>，经 <code>.upgrade()</code> 以 <code>Option</code> 读回。编译期的声音是 W0207 lint：两个结构体若每条相连字段都是强引用，会被点名，并给出 weak 写法作修法。",
+      "对象在最后一个强引用落下的那一刻释放——两个互持强引用的对象永远到不了零，循环活到程序退出，而退出检查就在那里等着：<code>rho run</code> 和 <code>rho test</code> 默认会在仍有对象存活时判为失败（<code>--leak-report</code> 按需打印同样的按类型分桶直方图，带分配位置）。修法是让一条边变 <code>Weak[T]</code>：字段用 <code>Option[Weak[T]]</code>，存入 <code>Some(Weak.new(x))</code>，经 <code>.upgrade()</code> 以 <code>Option</code> 读回。编译期的声音是 W0207 lint：两个结构体若每条相连字段都是强引用，会被点名，并给出 weak 写法作修法。",
 
     "faq.i64.title": "从 JavaScript 看，i64 是什么？",
     "faq.i64.body":

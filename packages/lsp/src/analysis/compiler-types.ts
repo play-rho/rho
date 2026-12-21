@@ -16,6 +16,7 @@ export type CheckResult = Compiler.CheckResult;
 export type CommentToken = Compiler.CommentToken;
 export type ConstDecl = Compiler.ConstDecl;
 export type Diagnostic = Compiler.Diagnostic;
+export type DiagnosticData = Compiler.DiagnosticData;
 export type DestructurePattern = Compiler.DestructurePattern;
 export type EnumDecl = Compiler.EnumDecl;
 export type EnumDef = Compiler.EnumDef;

@@ -179,6 +179,9 @@
 
 import {
   ABI_VALUE_KIND_CODES,
+  CORE_VERSION_EXPORT,
+  DYNAMIC_POOL_BASE,
+  RHO_CORE_MODULE,
   isArrayValue,
   isObjectValue,
   RHO_ARRAY_TS_TYPES,
@@ -279,6 +282,25 @@ export type GlueViewSpec = Record<string, true | Record<string, boolean>>;
  * one-character strings instead of the default code point number.
  */
 export type GlueCharSpec = Record<string, string>;
+
+/**
+ * The dynamic-core facts the `--lib` loader is generated from: the core
+ * version pair the module's section records (the refusal's requirement —
+ * the offered core's major must equal it and its minor must meet it), the
+ * shared heap's start (the loader grows the core instance's memory over the
+ * module's static data and patches the core instance's `g_heap_ptr` global
+ * to it), and the dynamic static-data base the module's pool was built at
+ * (the same relocation the build's abi.json records — carried for the
+ * loader's documentation only, the grow constant is the heap start).
+ */
+export interface GlueDynamicSpec {
+  /** The required core major: an offered core whose major differs is refused, both named. */
+  coreMajor: number;
+  /** The required core minor: an offered core whose minor is lower is refused, both named. */
+  coreMinor: number;
+  heapStart: number;
+  poolBase: number;
+}
 
 /** Raised when the per-export configuration names something the module's own signature does not carry. */
 export class GlueConfigError extends Error {}
@@ -779,6 +801,23 @@ export interface GlueDeclarationOptions {
    */
   reset?: boolean;
   /**
+   * The dynamic-core shape (`rho build --lib`): the load options carry the
+   * required `core` instance (the CoreExports interface spells what the
+   * loader reads off it: the shared memory, the heap-pointer global, the
+   * identity hash), and the module object interface gains one constructor
+   * property per exported type (`typeClasses`).
+   */
+  dynamic?: GlueDynamicSpec;
+  /**
+   * The exported-type class surfaces (the dynamic shape's law): one entry
+   * per `#[export]`-annotated type with a class on the module object — the
+   * JS name, the shape record, and the kind.
+   */
+  typeClasses?: (
+    | { jsName: string; kind: "struct"; value: Extract<RhoAbiValueType, { kind: "struct" }> }
+    | { jsName: string; kind: "enum"; value: Extract<RhoAbiValueType, { kind: "enum" }> }
+  )[];
+  /**
    * The module's file name as it sits beside the glue (`app.wasm`), spelled
    * in the `load` declaration's doc comment and in the parameter's
    * optionality: with it the glue reads the sibling module when `load` is
@@ -908,6 +947,15 @@ class CompositeTsTypes {
     // written, and spells the exact row through `resultType` below.)
     this.hasResult = true;
     return `${this.type(value.ok)} | ${this.names.error}<${this.type(value.err)}>`;
+  }
+
+  /**
+   * The class-surface names (the dynamic shape's law): the constructor
+   * interface and — a struct — the instance interface, interned like every
+   * other type name so two modules' generated files still cannot collide.
+   */
+  typeClassName(rawName: string, value: RhoAbiValueType, which: "ctor" | "obj"): string {
+    return this.intern(`${rawName} ${which === "ctor" ? "Ctor" : "Obj"}`, `class-${which}:${JSON.stringify(value)}`);
   }
 
   /** The result-side spelling: an Ok value; the Err arm is the throw. */
@@ -1122,7 +1170,57 @@ export function generateGlueDeclarations(
   }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
+  if (opts?.typeClasses !== undefined) {
+    for (const t of opts.typeClasses) {
+      lines.push(`  /** The exported type's constructor surface (\`${t.jsName}.new(...)\` — the class law, spec/abi.md chapter 5). */`);
+      lines.push(`  ${t.jsName}: ${types.typeClassName(t.jsName, t.value, "ctor")};`);
+    }
+  }
   lines.push("}");
+
+  // The exported-type class interfaces: one constructor interface per type
+  // (its `new` plus — an enum — the per-variant builders) and, for a
+  // struct, the instance interface (field accessors and the release). An
+  // instance assigns wherever the plain value interface is expected (the
+  // accessors ARE the fields); `free()` is the host's release for a value
+  // it constructed and never handed to the module.
+  if (opts?.typeClasses !== undefined) {
+    for (const t of opts.typeClasses) {
+      const ctorName = types.typeClassName(t.jsName, t.value, "ctor");
+      if (t.value.kind === "struct") {
+        const objName = types.typeClassName(t.jsName, t.value, "obj");
+        const valueName = types.type(t.value);
+        const fields = t.value.fields.map((f) => {
+          const keyOk = TS_IDENTIFIER.test(f.name) && !TS_RESERVED.has(f.name);
+          const ft = types.type(f.value);
+          return `  ${keyOk ? f.name : JSON.stringify(f.name)}: ${ft};`;
+        });
+        lines.push("");
+        lines.push(`/** The \`${t.jsName}\` instance the module's class surface constructs: the fields as accessors, plus \`free()\` — the release for a value the host constructed and never handed to the module (one a call consumed is the module's; freeing twice corrupts the heap the way a double \`drop\` in rho would). Assigns wherever the plain \`${valueName}\` shape is expected. */`);
+        lines.push(`export interface ${objName} {`);
+        lines.push(...fields);
+        lines.push("  free(): void;");
+        lines.push("}");
+        lines.push("");
+        lines.push(`/** Constructs the module's \`${t.jsName}\`: \`new\` builds a validated instance from the plain shape. */`);
+        lines.push(`export interface ${ctorName} {`);
+        lines.push(`  new: (fields: ${valueName}) => ${objName};`);
+        lines.push("}");
+      } else {
+        const valueName = types.type(t.value);
+        lines.push("");
+        lines.push(`/** Constructs the module's \`${t.jsName}\` values: \`new\` validates and returns the plain tagged shape; each variant builder fills and validates its payload. */`);
+        lines.push(`export interface ${ctorName} {`);
+        lines.push(`  new: (value: ${valueName}) => ${valueName};`);
+        for (const v of t.value.variants) {
+          if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(v.name) || TS_RESERVED.has(v.name)) continue;
+          const params = v.payloads.map((pl, i) => `f${i}: ${types.type(pl.value)}`).join(", ");
+          lines.push(`  ${v.name}: (${params}) => ${valueName};`);
+        }
+        lines.push("}");
+      }
+    }
+  }
 
   // The import surface, keyed by the module names the import section
   // carries. A rich value crosses in the GLUE's natural spelling: a string
@@ -1175,6 +1273,10 @@ export function generateGlueDeclarations(
     lines.push("}");
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
+    if (opts?.dynamic !== undefined) {
+      lines.push("  /** The core instance's exports this dynamic library loads against (see " + names.coreExports + "). */");
+      lines.push(`  core: ${names.coreExports};`);
+    }
     lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
     lines.push("  write?: (text: string, fd: number) => void;");
     lines.push("  /** Serves stdin bytes for readLine(); null ends the input. */");
@@ -1182,9 +1284,30 @@ export function generateGlueDeclarations(
     lines.push(`  /** The host functions this module imports (see ${names.imports}). */`);
     lines.push(`  imports?: ${names.imports};`);
     lines.push("}");
+    if (opts?.dynamic !== undefined) {
+      lines.push("");
+      lines.push("/**");
+      lines.push(" * The core instance a dynamic library loads against: a core provider build's");
+      lines.push(" * exports object (" + "spec/abi.md chapters 6 and 9" + "). The loader reads the");
+      lines.push(" * shared memory (grows it over the module's static data), the heap-pointer");
+      lines.push(" * global (aims the shared heap above the static data), and the identity");
+      lines.push(" * export (the toolchain version pair — the loader refuses a core whose");
+      lines.push(" * major differs or whose minor does not meet the module's, naming both).");
+      lines.push(" */");
+      lines.push(`export interface ${names.coreExports} {`);
+      lines.push("  readonly memory: WebAssembly.Memory;");
+      lines.push('  readonly g_heap_ptr: WebAssembly.Global<"i32">;');
+      lines.push(`  ${CORE_VERSION_EXPORT}(): bigint;`);
+      lines.push("  readonly [field: string]: unknown;");
+      lines.push("}");
+    }
   } else {
     lines.push("");
     lines.push(`export interface ${names.loadOptions} {`);
+    if (opts?.dynamic !== undefined) {
+      lines.push("  /** The core instance's exports this dynamic library loads against (see " + names.coreExports + "). */");
+      lines.push(`  core: ${names.coreExports};`);
+    }
     lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
     lines.push("  write?: (text: string, fd: number) => void;");
     lines.push("  /** Serves stdin bytes for readLine(); null ends the input. */");
@@ -1192,6 +1315,23 @@ export function generateGlueDeclarations(
     lines.push("  /** Extra host imports for `extern` declarations, keyed module.field. */");
     lines.push("  imports?: WebAssembly.Imports;");
     lines.push("}");
+    if (opts?.dynamic !== undefined) {
+      lines.push("");
+      lines.push("/**");
+      lines.push(" * The core instance a dynamic library loads against: a core provider build's");
+      lines.push(" * exports object (" + "spec/abi.md chapters 6 and 9" + "). The loader reads the");
+      lines.push(" * shared memory (grows it over the module's static data), the heap-pointer");
+      lines.push(" * global (aims the shared heap above the static data), and the identity");
+      lines.push(" * export (the toolchain version pair — the loader refuses a core whose");
+      lines.push(" * major differs or whose minor does not meet the module's, naming both).");
+      lines.push(" */");
+      lines.push(`export interface ${names.coreExports} {`);
+      lines.push("  readonly memory: WebAssembly.Memory;");
+      lines.push('  readonly g_heap_ptr: WebAssembly.Global<"i32">;');
+      lines.push(`  ${CORE_VERSION_EXPORT}(): bigint;`);
+      lines.push("  readonly [field: string]: unknown;");
+      lines.push("}");
+    }
   }
   lines.push("");
   if (opts?.wasmName !== undefined) {
@@ -1287,11 +1427,23 @@ export function generateGlue(
      * is emitted and the text stays byte-identical to the plain shape.
      */
     debug?: GlueDebugCarry;
+    /**
+     * The dynamic-core shape (`rho build --lib`): the
+     * generated `load` instantiates against a PROVIDED core instance
+     * (`options.core` — a core provider's exports object), refusing one
+     * whose major differs or whose minor does not meet the module's before
+     * anything instantiates, and returns the
+     * class surface for the module's exported types on top of the methods.
+     * Absent (every static shape): none of it is emitted and the text stays
+     * byte-identical to the plain shape.
+     */
+    dynamic?: GlueDynamicSpec;
   },
 ): GlueResult | undefined {
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
   const names = rhoTsNames(opts?.moduleName);
+  const dynamic = opts?.dynamic;
 
   // The glue exposes exactly the names the declaration walk declares:
   // anything it skipped (not a safe identifier, reserved, taken, or outside
@@ -1370,6 +1522,43 @@ export function generateGlue(
         hasArrayComposites = true;
       }
     }
+  }
+
+  // The exported-type class surface (the dynamic shape's law, spec/abi.md
+  // chapter 5's in-flight note): every `#[export]`-annotated type the module
+  // carries gets a constructor surface on the returned module — a struct an
+  // instance class with field accessors (`Rect.new({ w, h })`, `.free()`),
+  // an enum a validated builder namespace (`Color.new(value)`,
+  // `Color.red()`). Only identifier-safe, unclaimed names get a class; the
+  // rest is reported in `skipped` like any undeclarable export.
+  type TypeClass =
+    | { jsName: string; kind: "struct"; value: Extract<RhoAbiValueType, { kind: "struct" }>; desc: string }
+    | { jsName: string; kind: "enum"; value: Extract<RhoAbiValueType, { kind: "enum" }>; desc: string };
+  const typeClasses: TypeClass[] = [];
+  {
+    const typeNameTaken = new Set<string>([...declaredNames]);
+    for (const value of walked!.types) {
+      if (value.kind !== "struct" && value.kind !== "enum") continue;
+      const raw = value.name;
+      if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(raw) || TS_RESERVED.has(raw) || typeNameTaken.has(raw)) {
+        skipped.push(`${raw} (type class)`);
+        continue;
+      }
+      typeNameTaken.add(raw);
+      const desc = descOf(value);
+      if (value.kind === "struct") {
+        typeClasses.push({ jsName: raw, kind: "struct", value, desc });
+      } else {
+        typeClasses.push({ jsName: raw, kind: "enum", value, desc });
+      }
+    }
+  }
+  const hasTypeClasses = typeClasses.length > 0;
+  // Descriptor-const -> class name, read while the method wrappers emit (a
+  // struct parameter accepts a constructed instance by pointer).
+  const classByDesc = new Map<string, string>();
+  for (const t of typeClasses) {
+    classByDesc.set(t.desc, t.jsName);
   }
 
   const lines: string[] = [];
@@ -1624,6 +1813,49 @@ export function generateGlue(
     }
     emit("  };");
   }
+  const coreFields = importPairs.filter(([m]) => m === RHO_CORE_MODULE).map(([, f]) => f);
+  if (dynamic !== undefined) {
+    // The dynamic path's law (spec/abi.md chapter 9): the offered object is
+    // refused unless it IS a core instance — it must answer the identity
+    // export, and the version pair it reports must serve this module: the
+    // major must EQUAL the one this module's section records (an
+    // incompatible runtime would corrupt the shared heap) and the minor
+    // must be at least this module's (an older core lacks surface the
+    // module imports). Then the exact rho.core surface this module imports
+    // is validated by name, the shared memory is grown over this module's
+    // relocated static data, and the shared heap begins above it.
+    emit("  const CORE = options.core;");
+    emit(`  if (CORE === null || typeof CORE !== "object") {`);
+    emit(`    throw new TypeError(${JSON.stringify("load: options.core is required — the core instance's exports object this dynamic library loads against (spec/abi.md chapter 9)")});`);
+    emit("  }");
+    emit(`  if (typeof CORE.${CORE_VERSION_EXPORT} !== "function") {`);
+    emit(`    throw new TypeError(${JSON.stringify(`load: options.core carries no ${CORE_VERSION_EXPORT}() — whatever was offered is not a rho core instance`)});`);
+    emit("  }");
+    emit(`  const __reported = BigInt.asUintN(64, CORE.${CORE_VERSION_EXPORT}());`);
+    emit(`  const __coreMajor = Number(__reported >> 32n);`);
+    emit(`  const __coreMinor = Number(__reported & 0xffffffffn);`);
+    emit(`  if (__coreMajor !== ${dynamic.coreMajor}) {`);
+    emit(`    throw new TypeError(${JSON.stringify("load: core major mismatch — this module requires core major ")} + ${JSON.stringify(dynamic.coreMajor)} + ${JSON.stringify(", the core instance reports major ")} + __coreMajor + ${JSON.stringify(" (the runtime contract moved between the toolchains; rebuild the module and the core against one)")});`);
+    emit("  }");
+    emit(`  if (__coreMinor < ${dynamic.coreMinor}) {`);
+    emit(`    throw new TypeError(${JSON.stringify("load: core minor not met — this module requires core minor ")} + ${JSON.stringify(dynamic.coreMinor)} + ${JSON.stringify(", the core instance provides minor ")} + __coreMinor + ${JSON.stringify(" (the core is older than the module; update the core to at least this module's minor)")});`);
+    emit("  }");
+    emit(`  const CORE_FIELDS = ${JSON.stringify(coreFields)};`);
+    emit("  for (const f of CORE_FIELDS) {");
+    emit(`    if (CORE[f] === undefined) {`);
+    emit(`      throw new TypeError(${JSON.stringify("load: the core instance carries no '")} + f + ${JSON.stringify("' — this module's rho.core surface needs it (the offered core was built for a different surface)")});`);
+    emit("    }");
+    emit("  }");
+    emit(`  const HEAP_START = ${dynamic.heapStart};`);
+    emit("  {");
+    emit("    const need = Math.ceil(HEAP_START / 65536);");
+    emit("    const have = CORE.memory.buffer.byteLength / 65536;");
+    emit("    if (have < need) CORE.memory.grow(need - have);");
+    emit("    // The shared bump heap begins above this module's static data (both");
+    emit("    // static pools sit below it, both read immortal by the range check).");
+    emit("    CORE.g_heap_ptr.value = HEAP_START;");
+    emit("  }");
+  }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
   // The built-in program environment (std/env's `rho_env` group), emitted
@@ -1658,6 +1890,9 @@ export function generateGlue(
     emit("");
   }
   emit("  for (const [module, field] of IMPORTS) {");
+  if (dynamic !== undefined) {
+    emit(`    if (module === ${JSON.stringify(RHO_CORE_MODULE)}) { imports[module] = CORE; continue; }`);
+  }
   emit("    if (module === \"wasi_snapshot_preview1\" && (field === \"fd_write\" || field === \"fd_read\" || field === \"proc_exit\")) {");
   emit("      imports[module] = imports[module] ?? {};");
 
@@ -2102,7 +2337,11 @@ export function generateGlue(
     emit("    return false;");
     emit("  };");
   }
-  if (hasBuffers) {
+  if (hasBuffers || hasTypeClasses) {
+    // The class surface releases its constructed values through the
+    // boundary free, so the pair joins whenever a type class rides (the
+    // emitter exports `rho_abi_free` for every module with annotated
+    // types — see module.ts's exported-types boundary law).
     emit("  const ALLOC = M.rho_abi_alloc;");
     emit("  const FREE = M.rho_abi_free;");
     emit("  const ENC = new TextEncoder();");
@@ -2157,9 +2396,9 @@ export function generateGlue(
   // The composite boundary's runtime (rho_abi v1): the module's own shape
   // records as static descriptors, then the one check/build/read trio every
   // composite parameter and result walks. The trio is emitted only when a
-  // composite actually crosses; the descriptors dedupe by shape, so an export
-  // pair sharing a struct shares its const.
-  if (hasComposites) {
+  // composite actually crosses (or the module carries exported types — the
+  // class surface builds through the same trio).
+  if (hasComposites || hasTypeClasses) {
     emit("  // The shape records (rho_abi v1), as static descriptors: k is the kind,");
     emit("  // n the declared name, s/t the alloc_obj size and runtime type tag, x");
     emit("  // the TypeError phrase, f the struct fields [name, offset, value], v the");
@@ -2453,7 +2692,16 @@ export function generateGlue(
         // alloc_obj (validation already ran, so the build cannot see a
         // wrong shape); ALLOC_OBJ may grow memory, and every view access
         // goes through V() — always the buffer current at that step.
-        emit(`    const b${i} = buildV(${pDesc}, arg${i});`);
+        // A constructed instance of one of this module's exported types
+        // passes by pointer (the build law already validated it at
+        // construction; the transfer hands the module the object). A plain
+        // object builds through the same path as before.
+        const cls = pDesc !== undefined ? classByDesc.get(pDesc) : undefined;
+        if (cls !== undefined) {
+          emit(`    const b${i} = arg${i} instanceof ${cls} ? ${cls}.__rhoPtrOf(arg${i}) : buildV(${pDesc}, arg${i});`);
+        } else {
+          emit(`    const b${i} = buildV(${pDesc}, arg${i});`);
+        }
         compositePtrs.set(i, `b${i}`);
         return;
       }
@@ -2659,11 +2907,85 @@ export function generateGlue(
     emit("");
   }
 
+  // The exported types' class surface (glue law F): one class per
+  // `#[export]`-annotated type, carrying the type's construction and — for a
+  // struct — the field accessors and the release. An instance passes to any
+  // export whose signature names the type by pointer; `free()` releases a
+  // value the host constructed and never handed over (one the module owns
+  // after a call is the module's to release — freeing twice corrupts the
+  // shared heap the way a double `drop` in rho would).
+  for (const t of typeClasses) {
+    const value = t.value;
+    if (value.kind === "struct") {
+      emit(`  class ${t.jsName} {`);
+      emit("    #ptr;");
+      emit("    constructor(ptr) { this.#ptr = ptr; }");
+      emit(`    static __rhoPtrOf(x) { return x.#ptr; }`);
+      emit(`    static new(fields) {`);
+      emit(`      checkV(${JSON.stringify(`${t.jsName}.new`)}, ${JSON.stringify("fields")}, ${t.desc}, fields, "");`);
+      emit(`      return new ${t.jsName}(buildV(${t.desc}, fields));`);
+      emit("    }");
+      for (const f of value.fields) {
+        const keyOk = TS_IDENTIFIER.test(f.name) && !TS_RESERVED.has(f.name);
+        const key = keyOk ? f.name : JSON.stringify(f.name);
+        emit(`    get ${key}() { return readSlot(${t.desc}.f[${value.fields.indexOf(f)}][2], this.#ptr, ${t.desc}.f[${value.fields.indexOf(f)}][1]); }`);
+        // A setter writes through setSlot: scalars inline, heap kinds
+        // allocate first, and the replaced value releases once (an immortal
+        // pool literal's release is the walk's no-op — the same law the
+        // module's own field writes keep).
+        const fk = f.value.kind;
+        const fieldIsPointer = fk !== "scalar";
+        const fidx = value.fields.indexOf(f);
+        emit(`    set ${key}(v) {`);
+        emit(`      checkV(${JSON.stringify(`${t.jsName}.${f.name}=`)}, ${JSON.stringify(f.name)}, ${t.desc}.f[${fidx}][2], v, "");`);
+        if (fieldIsPointer) {
+          emit(`      const { view } = V();`);
+          emit(`      const old = view.getUint32(this.#ptr + ${t.desc}.f[${fidx}][1], true);`);
+        }
+        emit(`      setSlot(this.#ptr, ${t.desc}.f[${fidx}][1], ${t.desc}.f[${fidx}][2], v);`);
+        if (fieldIsPointer) {
+          // The replaced value releases once; an immortal pool literal (a
+          // string field holding one) releases as the walk's no-op.
+          emit(`      if (old !== 0) FREE(old);`);
+        }
+        emit(`    }`);
+      }
+      emit("    free() { FREE(this.#ptr); }");
+      emit("  }");
+    } else {
+      emit(`  class ${t.jsName} {`);
+      emit(`    static new(value) {`);
+      emit(`      checkV(${JSON.stringify(`${t.jsName}.new`)}, ${JSON.stringify("value")}, ${t.desc}, value, "");`);
+      emit("      return value;");
+      emit("    }");
+      if (value.kind !== "enum") continue;
+      for (const v of value.variants) {
+        const vname = v.name;
+        if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(vname) || TS_RESERVED.has(vname)) continue;
+        emit(`    static ${vname}(${v.payloads.map((_pl: unknown, i: number) => `f${i}`).join(", ")}) {`);
+        if (v.payloads.length === 0) {
+          emit(`      return ${JSON.stringify(vname)};`);
+        } else {
+          const obj = `{ tag: ${JSON.stringify(vname)}, ${v.payloads.map((_pl: unknown, i: number) => `f${i}`).join(", ")} };`;
+          emit(`      const value = ${obj}`);
+          emit(`      checkV(${JSON.stringify(`${t.jsName}.${vname}`)}, ${JSON.stringify(vname)}, ${t.desc}, value, "");`);
+          emit("      return value;");
+        }
+        emit("    }");
+      }
+      emit("  }");
+    }
+    emit("");
+  }
+
   emit("  return {");
   for (const exp of abi.exports) {
     if (exp.kind === "fn" && declaredNames.has(exp.name)) {
       emit(`    ${exp.name},`);
     }
+  }
+  for (const t of typeClasses) {
+    emit(`    ${t.jsName},`);
   }
   if (hasViews) {
     emit("    release,");
@@ -2681,6 +3003,15 @@ export function generateGlue(
     ...(hasViews ? { views: resolved } : {}),
     ...(hasReset ? { reset: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
+    ...(dynamic !== undefined ? { dynamic } : {}),
+    ...(hasTypeClasses
+      ? {
+          typeClasses: [
+            ...typeClasses.filter((t) => t.kind === "struct").map((t) => ({ jsName: t.jsName, kind: t.kind, value: t.value })),
+            ...typeClasses.filter((t) => t.kind === "enum").map((t) => ({ jsName: t.jsName, kind: t.kind, value: t.value })),
+          ],
+        }
+      : {}),
   });
 
   return {

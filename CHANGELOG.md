@@ -38,6 +38,214 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capability row rides `rho doc --capabilities` and the capability page's
   `env` column.
 
+- **aggregate constants** — a `const`'s initializer may be any literal of
+  its declared type (array, struct, enum, tuple, nested) or a constant
+  expression over scalar constants; the checker folds it once and the
+  lowering emits heap-shaped constants as static immortal pool objects
+  below the heap with baked pointers and emit-time pruning over the kept
+  mentions, while value shapes assemble at the mention with zero
+  allocation. A constant is still not addressable for writing: whole,
+  indexed and field writes through a constant name refuse naming the
+  bind-first fix, and an alias is an ordinary shared reference. The std's
+  per-call table rebuilders become build-time pools — `std/unicode`'s
+  range blob parses into pools when the compiler builds, `std/case` and
+  hyphen's tables with it — and the census record holds the delta: the
+  wide-char kernel answers 1283 ms with 5.5 ms (×233 at record, ×464 on
+  the landed tree), hyphen's accessor 15.9 ms to 1.7 ms per 200k calls,
+  with `rho doc` rendering the initializer value.
+- **the real WebGPU embedder completes the real-hardware halves** —
+  `RealGpuSession` implements the recorded replay engine's device interface
+  over the platform adapter: the creation laws answer by name before any
+  platform call (an illegal map combination refuses instead of poisoning
+  the device), the stream counter performs the replay's positions, dispatch
+  binds the stream's frame through the pipeline's auto layout, and the
+  settle pump makes every read byte's provenance a real queue write, copy,
+  or dispatch; the write-mapped half commits through the real `mapAsync`
+  range, and the two-worker sync bridge runs the module in a worker over
+  `Atomics.wait`. The driver runs twice — the Node replay oracle over the
+  fixtures and the real adapter in headless Chrome (Dawn's software
+  fallback) — with the legs skipping by name where the platform answers
+  no adapter.
+- **std/wasm reads the section grammar the compiler emits today** — the
+  reader follows version 8 (the trailing core-version pair after the type
+  table, the Global export kind), and the foreign-version law keeps its
+  teeth: a v7-shaped payload and a v9 future one both read as no section,
+  with only the version-only fast path naming what it found.
+- **dynamic libraries** — `rho build --lib` emits the dynamic artifact set:
+  `<name>.wasm` importing `rho.core` (and the modules it uses), a
+  one-function `<name>.js` loader, a `<name>.d.ts` with no `rho_*` wire
+  identifier (every exported type constructed through `Type.new`), and
+  `<name>.abi.json`. The core negotiation is semantic: the section records
+  `coreMajor`/`coreMinor`, the provider exports `__rho_core_version()`, a
+  differing major or an unmet minor is a `TypeError` naming both numbers,
+  and a newer minor loads. A dynamic module instantiates from plain
+  JavaScript — no rho package on the page, the hand-written WASI shims of
+  the conformance suite provisioning the core. The release artifact drops
+  its name section (kept by `--names`) and, besides its `#[export]` names,
+  carries only `$`-prefixed link exports; two builds of one source stay
+  byte-identical across trees. The vite plugin stops counting `rho.core`
+  imports as host externs (every dynamic package import failed under vite
+  build before), and the emitter's module ceiling holds with the
+  runtime-globals, export-surface, name-section and data-section modules
+  extracted.
+- **the vectorizer's candidate walk survives deep match trees** — the
+  element-wise loop vectorizer's `collect` drives an explicit frame stack
+  in the visit order the recursive form spelled, the ancestor path becomes
+  linked nodes (O(1) per nesting level instead of a copy per descent — the
+  quadratic path-copying is gone), and the gap-clean predicate runs off an
+  explicit list. The 20000-arm deep-match trio compiles in 2.96s solo
+  where the recursion crashed at 11.2s, nothing depth-proportional remains
+  in the file, and the vec pins' firing and refusal shapes are unchanged.
+- **diagnostics carry their structure** — the E0207 monolith (one code for
+  every generics problem) splits into named families: type inference keeps
+  E0207, type-expression arity laws extend E0220, generic declarations and
+  generic methods' own parameters answer E0229, light closure walls answer
+  E0230, and Map/Set key-type refusals answer E0231 (next code E0232). A
+  `Diagnostic` now carries `notes` (span + message), `help`,
+  `suggestion` (structured did-you-mean) and `data`: the CLI prints the
+  rustc shape and keeps the fields in `--diagnostics json`, the LSP maps
+  notes to `relatedInformation` and help to a footer, and every quick fix
+  dispatches on `data` — the extension's message-text regular expressions
+  are deleted. E0200 gains root-cause notes where the checker knows the
+  cause (the annotation that forced the type, the pattern that should have
+  bound the name); the parser answers the shapes of not-yet-language with
+  exactly one diagnostic each (a trait method's default body, the `ref`
+  pattern, `where` clauses); `rho --explain` and the errors page carry the
+  notes' examples.
+- **leaks fail by default** — `rho run` and `rho test` read the module's
+  live-object counter after a `main` that returned, and a non-zero count
+  fails the run: `rho test` marks the file failed (the verdict names the
+  report's first allocation site as `at file:line:col`, so the editor's
+  problem matcher shows the diagnostic on the allocating line), `rho run`
+  exits 1, and the report the `--leak-report` histogram renders — one line
+  per leaked type with its allocation sites, a `[Drop]` mark on a stranded
+  hook's row — prints under the failing line, closing with a fix note that
+  names the `weak` spelling (`Weak.new` / `.upgrade()`) that breaks a
+  cycle. The runs turn the allocation log on for their own builds, so the
+  report names sites without a manifest key. A build that leaks on purpose
+  (a daemon that never drops its state, a fixture exercising a leaking
+  shape) opts out with `allow-leaks = true` in `[build]` — profile-layered
+  like every build key — and the setting rides the module's `rho_abi`
+  section as the `allow-leaks` name in the capability list, so a prebuilt
+  module keeps its opt-out wherever it runs (`rho run out.wasm` reads the
+  record; the name moved no ABI version). The external wasmtime engine
+  exposes no counter, so its runs skip the check. Landing this exposed a
+  real codegen bug: the float formatters, the `std/fmt` Spec helpers and
+  the ABI boundary allocators called `rho_alloc` without the third
+  argument an alloc-log build adds, so `println(3.5)` under
+  `--leak-report` produced a module no engine would validate — the call
+  sites now emit the site argument (the runtime helpers record 0), and an
+  alloc-log build validates everywhere again. The churn leg that joined
+  the alloc-log suite exposed a second, older bug in the side table
+  itself: a growth-time rehash copied tombstones into the fresh array as
+  if they were live entries (the walk's live-key test read `non-zero`,
+  not the `unsigned > 0` its own comment states), and each copied
+  tombstone later reused as one dropped the tombstone count below zero —
+  the load law under-fired until a probe ran past the last empty slot and
+  the program spun forever, reproducibly, on layouts a single string
+  literal's length could shift. The rehash now skips tombstones; the new
+  churn leg (a retained set crossing the load law while same-round junk
+  dies) is the detector, and `rho run --leak-report` on a JSON- and
+  map-heavy program — the showcase's logsum render suite — runs to
+  completion again. `rho bench` keeps its own
+  clean-heap refusal; the checker's struct-reference-cycle lint and the
+  language server's write-site lint keep their shapes — the type graph
+  itself is not linted (linked lists, trees and parent links are
+  legitimate type cycles, and a graph lint over them would be noise).
+- **the indexed-element read's RC elision** — the borrow sandwich's shape
+  now reaches the element slot: a read `a[i]` of a heap element through an
+  indexed path, whose window holds no call of any kind and whose array
+  binding is never written or consumed, marks the get borrowed-result and
+  deletes the drop, so the emitter skips the element's `rho_dup` with no
+  new emitter machinery and the balance verifier's existing
+  borrowed-destination law covers the rewrite. The census kernels the
+  arena probe measured answer 256,000 dups + 257,000 drops per run → 0 +
+  1,000 (wall ×0.732) and the promoted reuse leg ×0.270, the second
+  stability window agreeing; results are bit-identical across sides and
+  rounds on every run, the six refusal shapes (move into a binding,
+  consuming call argument, returned element, match scrutinee, owned
+  receiver, nested-array step) are pinned byte-exact off vs on, and the
+  compile-speed pins hold. The elision rides its own default-on switch,
+  the lab A/B's off side.
+- **the real-hardware embedders behind webgl, webserial and webcodecs** —
+  the new private `@play-rho/realhw` package implements the exact interface
+  the recorded replay engines implement, and each leg proves the SAME
+  compiled driver answers byte-identically on both engines: the replay
+  oracle over the fixtures in Node and the real backend in headless Chrome
+  (SwiftShader GL, the software WebGPU adapter flags, a loopback server for
+  the secure-context APIs). The webgl leg walks the recorded sessions'
+  exact command stream and holds the real frames to the GL raster law;
+  the webcodecs legs record a live encoder's session, replay it behind the
+  binding, and cross the real decoder's I420 planes through the exported
+  boundary with digest equality; the serial legs ride the recorded
+  contract unchanged and pin the real no-port enumeration law, with the
+  device transport leg guarded by name where no port exists. The legs ride
+  `test:browser` and skip cleanly without a browser.
+- **the Electron demo's smoke gate** — `pnpm test:electron` launches the real
+  Electron app hidden and proves the demo end to end: every built-in demo and
+  every new-surface probe compiles in the window and runs in the worker through
+  the Run button's path, held to its verdict (exit 0, the `ALL PINS OK` line,
+  one `ok` per file, 0 leaked objects, probe stdout byte-identical to the CLI's
+  answer, the picture canvas's center pixel present, a non-empty screenshot);
+  launch failures and missing binaries skip with their name and exit 0, a
+  harness-reported failure is always exit 1; a killed child's silenced
+  grandchild can no longer hang the run (the resolver reads `exit`, destroys
+  the streams, and a settle failsafe backs it); the leg rides `test:all`
+  between the browser legs and the soak pins.
+- **The bootstrap core in rho, `std/wasm` (todo 52, phase 6)** — the heap
+  layer itself moves into rho source and the wasm world gets its std unit:
+
+  - The **core route's raw vocabulary**: address primitives
+    (`raw_load32`/`raw_load64`/`raw_load8` and the `raw_store` twins,
+    `raw_mem_size`/`raw_mem_grow` — each one plain memory instruction at
+    the site, the atomic inlines' law), the allocator-entry primitives
+    (`rho_alloc`, `rho_raw_alloc`, `rho_dup`, `rho_drop` — the RC layer's
+    own bodies, callable where the RC pass will not insert them), and the
+    trap vocabulary (`raw_trap` — stage the record's kind/operands and
+    trap). The checker resolves them only inside the core route
+    (`CORE_ONLY_PRIMITIVES` behind `coreRanges`, the std-only law's
+    mechanism with no user-surface twin), everywhere else the name is
+    unknown with the route named. The instruction intrinsics need no new
+    surface: the scalar methods already are the one-wasm-instruction
+    vocabulary.
+
+  - **`packages/core/no_core/mod.rho`, the bootstrap core** — the block
+    law (header strong/weak/tag, payload +12), the 32-class ladder and its
+    inverse word for word, the free lists (exact-class pops, LIFO, the
+    block's first word as the link), the bump over `memory.grow` with the
+    emitted allocator's grow amortization, the release law (strong, then
+    the weak read, recycle onto the class list when the tag registry
+    recovers the capacity, abandon otherwise, the live counter honest),
+    the immortal law, and the kind-2 OOM record. The compiler carries it
+    embedded (`tools/gen-core-builtins.mjs` now folds both modules; drift
+    pins both sides). A module built on it instantiates from plain
+    JavaScript with NO import object and no rho package on the page
+    (`tools/core-no-core.test.mjs`: the plain-JS leg drives every heap law
+    through exported fns and holds both live counters to 0; the carried-
+    not-loaded law keeps ordinary compiles byte-invisible; the gate
+    negatives refuse the raw names outside the route).
+
+  - **`std/wasm`** — what a rho program itself needs about the wasm world:
+    the `rho_abi` section grammar as a reader (`readAbi`, `abiVersion`,
+    `abiSection`, `sectionNames`; the reader follows the section the
+    compiler emits — v8, the core version pair included — and a v7
+    artifact reads as no section), the flat VALUE pool answering the
+    recursive grammar a rho type cannot mirror, strict UTF-8 names, and
+    the reading law whole (malformed, truncated, unknown kind, trailing
+    bytes, foreign versions all read as no section; the version-only fast
+    path reports what it finds). The suite
+    `std/tests/wasm_api.rho` builds the section's bytes by hand in rho and
+    holds its checks in-code (std/test Suite, exit status); the replay leg
+    (`tools/std-tests-wasm.test.mjs`) compiles a real `#[export]`
+    fixture, feeds the artifact to std/wasm inside rho, and holds every
+    field — exports, imports, the type table, the core pair, the pool —
+    to what the compiler's own reader answers for the same bytes.
+
+  The spec retires what this landing proves (spec/abi.md's conformance
+  chapter names what stands; spec/internals/core-builtins.md records the
+  vocabulary and the bootstrap proof; the remaining in-flight is the
+  `[host]` build tiers).
+
 - **core.builtins in rho, `std = false` proven (todo 52, phase 3)** — the
   builtin method surface begins its move into rho source:
   `packages/core/builtins/mod.rho` carries the families a rho program can

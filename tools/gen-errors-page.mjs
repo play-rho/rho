@@ -149,6 +149,16 @@ export function renderErrorsPage() {
     out.push(row.example);
     out.push("```");
     out.push("");
+    if (row.exampleNotes !== undefined && row.exampleNotes.length > 0) {
+      out.push("**Example notes.** — the secondary labels the code's diagnostics carry where the checker knows the root cause's second place (the CLI prints each under its `note:` line, the language server maps them to related information):");
+      out.push("");
+      for (const note of row.exampleNotes) {
+        out.push("```text");
+        out.push(`note: ${note}`);
+        out.push("```");
+        out.push("");
+      }
+    }
     if (row.repro === undefined) {
       if (row.phase === "language server") {
         out.push(

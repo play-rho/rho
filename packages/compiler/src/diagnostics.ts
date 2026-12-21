@@ -28,7 +28,10 @@
  * - `E0200` is the checker's fallback voice: general type, binding and
  *   statement errors, and anything a raise site does not place in a family.
  *   Every other checker family owns its code outright, and every raise site
- *   carries exactly one family code (or the fallback).
+ *   carries exactly one family code (or the fallback) — the former
+ *   catch-all families keep that law too: E0207 narrows to type inference,
+ *   and the generic-declaration (E0229), closure-inference (E0230) and
+ *   Map/Set key-type (E0231) families own their sites outright.
  * - `E0008` is phase-wide: it is the truncation note any phase appends when
  *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
@@ -133,6 +136,14 @@ export interface DiagnosticCodeInfo {
    * where they fire.
    */
   repro?: DiagnosticRepro;
+  /**
+   * Example secondary labels (notes) the code's diagnostics carry, when the
+   * raise sites know a root cause's second place — the human text a note
+   * shows, one string per shape. Present only on rows whose diagnostics
+   * actually carry notes; `rho --explain` prints them and the generated
+   * errors page lists them under the example message.
+   */
+  exampleNotes?: readonly string[];
   /**
    * True only for compiler-internal codes no user input can raise (E0900):
    * the census exempts exactly these from the reproducer compile, and no
@@ -284,9 +295,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     summary:
       "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched",
     cause:
-      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding",
-    fix: "read the message's found/expected pair and repair at the reported position — cast explicitly with `as`, define or import the missing name, or correct the value",
+      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding. Where the checker knows the root cause it attaches a NOTE (a second labeled span): the written annotation a mismatch came from, or the pattern whose dropped bindings a use reads through — a use of a name the pattern would have bound is marked downstream",
+    fix: "read the message's found/expected pair and repair at the reported position — cast explicitly with `as`, define or import the missing name, or correct the value; a typo'd name carries a structured suggestion (the one close spelling) the tools rename to",
     example: "initializing 'x': expected 'i32', found 'string'",
+    exampleNotes: [
+      "expected 'i32' because of this annotation",
+      "this is where 'v' should have been bound",
+    ],
     repro: { source: 'fn main() -> i32 { let x: i32 = "s"; 0 }' },
   },
   {
@@ -390,12 +405,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     code: "E0207",
     name: "inference-failure",
     phase: "type checker",
-    family: "generics & inference",
+    family: "type inference",
     summary:
-      "type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation",
+      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification",
     cause:
-      "the checker cannot pin a type parameter from the call's arguments, or generic instantiation ran past its limit — the parameter appears only in the result, or the program instantiates recursively without bound",
-    fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; break runaway instantiations by making the recursion's types concrete",
+      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
+    fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type",
     example:
       "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
     repro: {
@@ -513,10 +528,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
-      "a `value struct` is used where an inline group of wasm locals cannot travel: as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array` element or a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law boxes the group member-wise), as an enum variant payload (slots live inside a heap object's tagged layout), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+      "an inline group of wasm locals used where it cannot travel: a `value struct` as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array` element or a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0231, boxes the group member-wise), as an enum variant payload (slots live inside a heap object's tagged layout), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers) — and the SIMD `V128` vector in the same placements, a pure value type (like f64) that never lives on the heap or behind a pointer. Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
     cause:
-      "a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group",
-    fix: "use the workaround the diagnostic names — pass the value as a closure parameter instead of a capture, box the value in a heap struct for collections and payloads, flatten the fields into scalars at the host boundary, or keep the group inside locals and fields",
+      "an inline group is placed where its wasm-local representation cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law",
+    fix: "use the workaround the diagnostic names — pass the value as a closure parameter instead of a capture, box the value in a heap struct for collections and payloads, flatten the fields into scalars at the host boundary, keep the group inside locals and fields, and keep a V128 in a local, a parameter, or a return",
     example:
       "cannot capture a 'Point' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead",
     repro: {
@@ -547,7 +562,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "slice laws",
     summary:
-      "a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: a returned view whose root owner is not one of the returning function's PARAMETERS (the parameter law — a view over a local dangles at return; the legal shape returns a view over a parameter, the caller's argument owning the region), a slice-typed closure return or fn value (no parameter discipline), a trait requirement or trait impl method (a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived; a value-struct or owning return crosses the vtable fine, a borrowing view cannot), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0207, naming the view's own reason), an enum payload (Option/Result included), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a temporary passed where the callee's returned view borrows it (the region a temporary owns is dropped when the call returns), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)",
+      "a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: a returned view whose root owner is not one of the returning function's PARAMETERS (the parameter law — a view over a local dangles at return; the legal shape returns a view over a parameter, the caller's argument owning the region), a slice-typed closure return or fn value (no parameter discipline), a trait requirement or trait impl method (a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived; a value-struct or owning return crosses the vtable fine, a borrowing view cannot), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0231, naming the view's own reason), an enum payload (Option/Result included), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a temporary passed where the callee's returned view borrows it (the region a temporary owns is dropped when the call returns), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)",
     cause:
       "a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — local-rooted returns, captures, boxes, collection slots, payloads, fields, boundaries and the markless dyn vtable all outlive or misplace the borrow",
     fix: "keep the view where the owner can see it — return a view over a parameter (take the region as a parameter and slice it), bind a call's region to a name before passing it where a returned view borrows it, copy with `toArray()` when a value must travel, take views only of `Array[T]`/`Bytes` bindings, and dispatch trait methods statically through a generic bound (`fn f[T: Trait](...)`) whose monomorphized call sites the slice-return law checks",
@@ -564,14 +579,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "top-level constants",
     summary:
-      "a top-level `const` declaration breaks the constant law: the initializer is not a scalar literal (a number, bool, char or string literal, or a number with a leading '-' — the same compile-time-value notion the fixed-array index law evaluates), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
+      "a top-level `const` declaration breaks the constant law: the initializer is not a literal of the declared type (a number, bool, char or string literal, an array, struct, enum or tuple literal — nested — or a constant expression over constants of scalar type: the arithmetic and bitwise operators, a leading '-', a numeric `as` cast), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
     cause:
-      "a top-level `const` initializer is not a compile-time scalar literal (a constant is inlined at every use site), or the constant's name breaks the naming law — a function collision, a duplicate, or the reserved `rho_` prefix",
-    fix: "initialize the constant with a literal of its annotated type; compute derived values in a zero-arg function or a local binding instead",
+      "a top-level `const` initializer names no compile-time value the checker can evaluate once (a call, a condition, an alias of an aggregate constant — anything the literal-and-constant-expression family does not accept), or the constant's name breaks the naming law — a function collision, a duplicate, or the reserved `rho_` prefix",
+    fix: "initialize the constant with a literal of its annotated type or a constant expression over constants of scalar type; compute derived values in a zero-arg function or a local binding instead",
     example:
-      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
     repro: {
-      source: "const N = 1 + 1;\nfn main() -> i32 { N }",
+      source: "fn one() -> i32 { 1 }\nconst N: i32 = one();\nfn main() -> i32 { N }",
     },
   },
   {
@@ -613,10 +628,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "explicit type arguments",
     summary:
-      "a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)",
+      "an explicit type-argument list written where it misfits: a call site's list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) whose count does not match the callee's type parameters or whose callee takes none (a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, a plain variable whose brackets meant an index — the refusal returns the parenthesized index-then-call spelling); a TYPE EXPRESSION whose brackets misfit (`Option[i32, i64]`, a user-generic type with the wrong count, a generic type used bare, a type parameter written with arguments, a struct literal's `[...]` group, a function name used as a value without a call); an index written where type arguments were meant (the hint returns the generic-call spelling); and explicit arguments that conflict with what inference pinned",
     cause:
-      "a call site writes explicit type arguments (`f[T](...)`) at a callee that takes none, or writes a count its type parameters do not have",
-    fix: "drop the type-argument list at non-generic callees, or write exactly the parameter count the generic callee declares (rho infers at call sites; pass `[T]` only when inference fails)",
+      "the `[...]` type-argument syntax is written at a site whose callee or named type takes none, takes a different count, or cannot carry a list at all — every type parameter's answer comes from the call's arguments or the written annotation, so a list belongs only where inference fails and only with exactly the declared count",
+    fix: "drop the type-argument list where the callee or type takes none, write exactly the parameter count the generic callee or type declares, spell the qualified form at a bare variant (`Option.Some[T](...)`), call the generic function instead of using it as a value, and annotate or infer instead of listing arguments at a non-generic call",
     example: "function 'id' expects 1 type argument(s), found 2",
     repro: {
       source:
@@ -762,6 +777,57 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "pub fn decode() -> Image { Image { pixels: Bytes.new() } }\npub struct Image { pixels: Map[i32, i32] }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
+    code: "E0229",
+    name: "generic-declaration-error",
+    phase: "type checker",
+    family: "generic declarations & methods",
+    summary:
+      "the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)",
+    cause:
+      "a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a generic impl's methods take the impl's parameters (nested parameter lists would shadow per instance), or the program instantiates recursively without bound so no finite instance set exists",
+    fix: "rename the offending parameter, drop the method's own `[T]` list (the impl's parameters are in scope), or break a runaway recursion by making the recursion's types concrete at a finite depth",
+    example:
+      "methods of a generic impl cannot declare their own type parameters",
+    repro: {
+      source:
+        "struct P[T] { v: T }\nimpl P[T] { fn get[U](self) -> T { return self.v; } }\nfn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }",
+    },
+  },
+  {
+    code: "E0230",
+    name: "closure-inference",
+    phase: "type checker",
+    family: "closure inference",
+    summary:
+      "a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet",
+    cause:
+      "the `=>` spelling takes its parameter types from the expected fn type (a parameter annotation, a call's declared parameter), and the site carries no such expectation — a `let` with no annotation, or an expected type that is not a fn type",
+    fix: "use the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; inside a generic call the declared fn parameter supplies the types",
+    example:
+      "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let f = fn(x) => x;\n  return f(1);\n}",
+    },
+  },
+  {
+    code: "E0231",
+    name: "key-type-law",
+    phase: "type checker",
+    family: "Map/Set key types",
+    summary:
+      "a Map key or a Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, the equality and the copy walks for it, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit`",
+    cause:
+      "the Map key or Set element is not a KEY type — the primitive leaves (string, the integer widths, char, bool), `Bytes`, or a composite whose every member is itself a key type; anything the synthesized hash walk cannot prove deterministic refuses, each shape with its own reason named in the message",
+    fix: "key the table with a type the walk can hash — a string, an integer, `Bytes`, or a composite over those — or wrap the offending member in a form the law accepts; the message names the exact member that refused",
+    example:
+      "Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let m: Map[f64, i32] = Map.new();\n  return 0;\n}",
     },
   },
   {
@@ -1060,8 +1126,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0228 (E0225-E0228 are the #[export] attribute and the export-closure families) and the next checker family takes the table's next code",
-    next: "E0229",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0231 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law) and the next checker family takes the table's next code",
+    next: "E0232",
   },
   {
     prefix: "E03",

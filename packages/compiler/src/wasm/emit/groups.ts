@@ -436,6 +436,16 @@ export function emitRhoBytesGetBody(dropReceiver = true, checked = true): Uint8A
  */
 export function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8Array {
   const w = new ByteWriter();
+  // The locals vector: this body carries no locals beyond its three
+  // parameters, so the declaration is the empty vector — but it must still
+  // be WRITTEN (the wasm body format demands the vector; a body starting at
+  // its first opcode reads that opcode byte as the locals-group count and is
+  // invalid). The core-provider build's full-surface inclusion is what
+  // exposed the missing vector: no program before it reached a checked
+  // `set` whose shape the inliner refused, so no compiled module ever
+  // carried this body. The emitter's own body scan (the walk that fails
+  // loudly on a mismatch) is the guard that catches it now.
+  w.raw(encodeLocals([]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }

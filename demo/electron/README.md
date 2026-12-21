@@ -58,6 +58,27 @@ the window, and exits 0 only when everything pinned:
 npx electron . --smoke
 ```
 
+The same proof as a repeatable leg, from the repository root:
+
+```sh
+pnpm test:electron
+```
+
+`demo/electron/test/smoke.mjs` (the file that script runs) launches a REAL
+Electron — the binary from this package's own `electron` devDependency, or
+the one `RHO_ELECTRON` names — rebuilds the three bundles, runs
+`electron . --smoke` with a throwaway user-data dir, and holds the run to
+its verdict: exit 0, the `ALL PINS OK` line, an `ok` verdict per demo and
+probe, the picture canvas's center pixel present and not transparent black
+(the in-app harness reads it back through `getImageData`), and a non-empty
+screenshot. The environment skip law is the browser legs': no Electron
+binary (the leg tries Electron's own `install.js` restore from the local
+download cache first), or an Electron that cannot launch here (no smoke
+output at all — the harness prints `smoke:` lines whenever the window came
+up, so silence means the window never existed), and the leg says so by name
+and exits 0. A harness-reported pin failure is never a skip. The child is
+killed on every path; nothing is left running.
+
 The probes are the new-surface half of that proof: each `probes/<name>.rho`
 exercises one piece of the current language (Bytes equality and the `<`
 ordering, field-path slice views with the builtin region `==`, iter.lazy's

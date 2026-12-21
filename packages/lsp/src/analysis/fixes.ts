@@ -1,7 +1,11 @@
 /**
  * Quick fixes: `quickFixesFor` dispatching each diagnostic to its fix
  * (redundant cast, missing doc, turbofish, qualified call, rename and
- * naming-lint suggestions).
+ * naming-lint suggestions). Every fix MATCHES ON THE DIAGNOSTIC'S STRUCTURED
+ * `data` — the compiler (and the server's own lint voice) attach
+ * `data.fix` naming the mechanical family and the family's values beside the
+ * message, so a code action never parses message text. A diagnostic without
+ * the family's data gets no fix.
  */
 
 import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
@@ -39,30 +43,7 @@ export interface QuickFix {
   extraEdits?: LspTextEdit[];
 }
 
-/** The marker the checker's targeted type-arguments hint carries. */
-const TURBOFISH_MESSAGE_MARKER = "explicit type argument";
-/**
- * The unknown-name diagnostics a rename suggestion can repair. The compiler
- * may append its own did-you-mean clause to the same diagnostic (the
- * checker's suggestion over its candidate pool); the fix still computes the
- * candidate over the LSP's own pool, so the clause is accepted and ignored —
- * the two laws agree closely enough that either naming the neighbor is the
- * same repair.
- */
-const UNKNOWN_NAME_MESSAGE =
-  /^(?:undefined variable|undefined function|unknown type) '([^']+)'(?: — did you mean '[^']+'\?)?$/;
-/**
- * The naming-lint diagnostics a rename-to-the-suggested-spelling fix can
- * repair: the checker's W0201 warnings (an underscore in a function, method,
- * parameter or local name; a type, trait or enum member that is not
- * PascalCase) and the server's own camelCase lint (W0203). Every such warning
- * ends with the `(write '...')` clause — the style-guide spelling of the name
- * it warns on — and names the offending identifier in its leading quotes. A
- * warning without the clause (`__`, a keyword-shaped suggestion) has nothing
- * usable to rename to.
- */
-const NAMING_LINT_MESSAGE =
-  /^'([^']+)' (?:carries an underscore|is not PascalCase|is not camelCase) — .*spec\/style\.md's naming laws \(write '([^']+)'\)$/;
+
 
 /**
  * The mechanical fixes for a batch of diagnostics: an explicit-type-arguments
@@ -147,10 +128,9 @@ function declarationInsertOffset(doc: AnalysisDoc, name: string): number | undef
  * fix here (the message still names it and its path).
  */
 function exportClosureFixes(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix[] {
-  if (diagnostic.code !== "E0227") return [];
-  const match = /reaches '([A-Za-z_$][A-Za-z0-9_$]*)', which is not pub/.exec(diagnostic.message);
-  if (match === null) return [];
-  const name = match[1]!;
+  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0227") return [];
+  const name = diagnostic.data.name;
+  if (name === undefined) return [];
   const at = declarationInsertOffset(doc, name);
   if (at === undefined) return [];
   const range = spanToRange(doc.text, { start: at, end: at });
@@ -177,10 +157,9 @@ function exportClosureFixes(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickF
  * insertion is the one that keeps the export the author asked for.
  */
 function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "E0225") return null;
-  const match = /^'([A-Za-z_$][A-Za-z0-9_$]*)' carries #\[export\] but is not pub/.exec(diagnostic.message);
-  if (match === null) return null;
-  const name = match[1]!;
+  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0225") return null;
+  const name = diagnostic.data.name;
+  if (name === undefined) return null;
   const at = declarationInsertOffset(doc, name);
   if (at === undefined) return null;
   return {
@@ -209,25 +188,16 @@ function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
 }
 
 /**
- * The missing-doc lint's message shape (W0208, the lint command's
- * documentation voice): the item's written name in the leading quotes, the
- * item kind in the `every pub <kind>` clause — everything the skeleton
- * insertion needs.
- */
-const MISSING_DOC_MESSAGE = /^'([^']+)' carries no doc paragraph — every pub ([a-z]+) carries/;
-
-/**
  * The W0208 quick fix: insert the doc paragraph skeleton directly above the
  * item, indented like it. The edit always yields compiling code — a comment
  * line above a declaration changes nothing the parser sees — and the lint
  * goes quiet the moment the author's own paragraph replaces the skeleton.
  */
 function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "W0208") return null;
-  const match = MISSING_DOC_MESSAGE.exec(diagnostic.message);
-  if (match === null) return null;
-  const name = match[1]!;
-  const kind = match[2]!;
+  if (diagnostic.data?.fix !== "insert-doc") return null;
+  const name = diagnostic.data.name;
+  const kind = diagnostic.data.kind;
+  if (name === undefined || kind === undefined) return null;
   // The diagnostic spans the item's name; the declaration shares its line,
   // so that line's start and its leading whitespace are the insertion home.
   const nameOffset = positionToOffset(doc.text, diagnostic.range.start);
@@ -250,7 +220,7 @@ function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
  * index (`arr[i]`) refuses.
  */
 function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (!diagnostic.message.includes(TURBOFISH_MESSAGE_MARKER)) return null;
+  if (diagnostic.data?.fix !== "remove-type-args") return null;
   const start = positionToOffset(doc.text, diagnostic.range.start);
   const token = findTokenAtOffset(doc.tokens, doc.text, start);
   if (token === undefined || token.kind !== "Ident") return null;
@@ -275,16 +245,6 @@ function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
 }
 
 /**
- * The message shape the qualified-call rewrite repairs: the singular hint
- * (`is a free function of an imported unit`) with one qualified spelling and
- * the receiver's field-path spelling as the named first argument. The plural
- * voice (`are free functions of imported units`) names an ambiguity and never
- * matches — two candidate units are a human choice, not a mechanical edit.
- */
-const QUALIFIED_CALL_HINT_MESSAGE =
-  /^type '[^']+' has no method '([^']+)' — '[^']+' is a free function of an imported unit; call it qualified with the receiver first: '([A-Za-z0-9_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_][A-Za-z0-9_]*)*)\(([^()]*), \.\.\.\)'$/;
-
-/**
  * The E0206 no-method refusal whose hint names exactly one imported unit's
  * free function (`'text.split' is a free function of an imported unit; call
  * it qualified with the receiver first: 'text.split(b, ...)'`): the dot call
@@ -301,12 +261,11 @@ const QUALIFIED_CALL_HINT_MESSAGE =
  * or a computed receiver refuses.
  */
 function qualifiedCallFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "E0206") return null;
-  const match = QUALIFIED_CALL_HINT_MESSAGE.exec(diagnostic.message);
-  if (match === null) return null;
-  const qualified = match[2]!;
-  const methodName = match[1]!;
-  const hintReceiver = match[3]!.trim();
+  if (diagnostic.data?.fix !== "qualified-call") return null;
+  const qualified = diagnostic.data.callee;
+  const methodName = diagnostic.data.method;
+  const hintReceiver = diagnostic.data.receiver;
+  if (qualified === undefined || methodName === undefined || hintReceiver === undefined) return null;
   const start = positionToOffset(doc.text, diagnostic.range.start);
   const token = findTokenAtOffset(doc.tokens, doc.text, start);
   if (token === undefined || token.kind !== "Ident" || token.text !== methodName) return null;
@@ -418,14 +377,18 @@ function candidateNamesAt(doc: AnalysisDoc, offset: number): string[] {
  * the similarity bar, produce no fix — a wrong guess is worse than silence.
  */
 function renameSuggestionFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  const match = UNKNOWN_NAME_MESSAGE.exec(diagnostic.message);
-  if (match === null) return null;
-  const name = match[1]!;
+  if (diagnostic.data?.fix !== "rename") return null;
+  const name = diagnostic.data.name;
+  if (name === undefined) return null;
   const start = positionToOffset(doc.text, diagnostic.range.start);
   const token = findTokenAtOffset(doc.tokens, doc.text, start);
   if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
-  const candidate = closestCandidate(name, candidateNamesAt(doc, token.span.start));
-  if (candidate === undefined) return null;
+  // The suggested spelling is the compiler's own (its `suggestion` field,
+  // proven close by its distance law) — consumed straight from `data`. When
+  // an older producer names no spelling, the pool here decides as before.
+  const candidate = diagnostic.data.suggested ?? closestCandidate(name, candidateNamesAt(doc, token.span.start));
+  if (candidate === undefined || candidate === name) return null;
+  if (!candidateNamesAt(doc, token.span.start).includes(candidate)) return null;
   return {
     title: `Did you mean '${candidate}'?`,
     kind: "quickfix",
@@ -491,11 +454,10 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
  * the style guide wants.
  */
 function namingLintFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  const match = NAMING_LINT_MESSAGE.exec(diagnostic.message);
-  if (match === null) return null;
-  const name = match[1]!;
-  const suggested = match[2]!;
-  if (suggested === name) return null;
+  if (diagnostic.data?.fix !== "rename-style") return null;
+  const name = diagnostic.data.name;
+  const suggested = diagnostic.data.suggested;
+  if (name === undefined || suggested === undefined || suggested === name) return null;
   if (validateRenameName(suggested) !== undefined) return null;
   const start = positionToOffset(doc.text, diagnostic.range.start);
   const token = findTokenAtOffset(doc.tokens, doc.text, start);

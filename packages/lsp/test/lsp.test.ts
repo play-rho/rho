@@ -517,6 +517,51 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     }
   });
 
+  it("maps the checker's notes to relatedInformation and help to the message footer", () => {
+    // The root-cause note (the annotation a mismatch came from) rides the
+    // publish as relatedInformation over the diagnostic's own file, and a
+    // parser refusal's help joins the message as a `help:` footer — both
+    // structured fields the compiler attaches, mapped by diagnosticToLsp.
+    const h = createHarness();
+    const uri = "file:///workspace/noted.rho";
+    const source = 'trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { let x: i32 = "s"; 0 }';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+
+    const mismatch = published.diagnostics.find((d) => d.message.includes("initializing 'x'"));
+    assert.ok(mismatch !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    assert.equal(mismatch.relatedInformation?.length, 1, JSON.stringify(mismatch));
+    const note = mismatch.relatedInformation![0]!;
+    assert.equal(note.message, "expected 'i32' because of this annotation");
+    assert.equal(note.location.uri, uri);
+    assert.deepEqual(note.location.range, { start: { line: 1, character: 26 }, end: { line: 1, character: 29 } });
+
+    const body = published.diagnostics.find((d) => d.message.startsWith("a trait method cannot carry a default body yet"));
+    assert.ok(body !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    assert.match(body.message, /\n\nhelp: declare the requirement bare/);
+  });
+
+  it("publishes the structured quick-fix payload as the diagnostic's data", () => {
+    // The rename family travels as data beside the human did-you-mean
+    // clause: a code action matches on `data`, never on parsed message text.
+    const h = createHarness();
+    const uri = "file:///workspace/typo-data.rho";
+    const source = ["fn main() -> i32 {", "  let count = 0;", "  coutn", "}", ""].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+    const typo = published.diagnostics.find((d) => d.message.includes("undefined variable 'coutn'"));
+    assert.ok(typo !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
+    assert.equal(typo.data?.fix, "rename");
+    assert.equal(typo.data?.name, "coutn");
+    assert.equal(typo.data?.suggested, "count");
+  });
+
   it("converts spans and positions accurately across lines", () => {
     const src = "fn f() -> i32 {\n  let abc = 1;\n  abc\n}";
     const abcOffset = src.indexOf("abc");

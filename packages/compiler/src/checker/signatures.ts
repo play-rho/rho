@@ -125,6 +125,7 @@ export function signatureClosureVoice(
         ),
         span,
         "E0227",
+        { data: { fix: "make-pub", name } },
       );
     },
   };
@@ -147,6 +148,7 @@ export function exportedTypeClosureVoice(checker: Checker, typeNameText: string,
         `exported type '${typeNameText}' reaches '${name}', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub, or #[export] a pub type instead`,
         span,
         "E0227",
+        { data: { fix: "make-pub", name } },
       );
     },
   };

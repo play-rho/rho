@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, compileProject } from "../src/index.js";
+import { check, checkProject, compile, compileProject, formatDiagnostic } from "../src/index.js";
 import type { Diagnostic } from "../src/span.js";
 
 /**
@@ -160,12 +160,12 @@ describe("corpus: types and operators", () => {
     expectExact(
       "fn f(a: Option[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Option' expects 1 type argument(s), found 2",
-      "E0207",
+      "E0220",
     );
     expectExact(
       "fn f(a: Map[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Map' expects 2 type argument(s), found 1",
-      "E0207",
+      "E0220",
     );
   });
 
@@ -629,8 +629,11 @@ describe("corpus: one diagnostic per root cause", () => {
     // The E0217 names the initializer; the declaration still registers under
     // its annotation, so every use site reads 'X' as an i32 and checks on.
     // Before the registration the sites re-reported the refusal as
-    // `undefined variable 'X'` — two diagnostics per root cause.
-    const source = "const X: i32 = 1 + 2;\nfn main() -> i32 { X }\n";
+    // `undefined variable 'X'` — two diagnostics per root cause. (A
+    // constant expression like `1 + 2` is inside the law since aggregate
+    // constants landed — the fold evaluates it once — so the refused shape
+    // here is a call.)
+    const source = "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { X }\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const shape = result.diagnostics.filter((d) => d.code === "E0217");
@@ -670,7 +673,7 @@ describe("corpus: one diagnostic per root cause", () => {
   // The open-expectation carrier: a light `=>` closure argument whose
   // parameter types cannot be derived BECAUSE the call carrying it was
   // already refused registers its parameter sites as open expectations keyed
-  // to the primary diagnostic instead of firing the E0207 wall — the user
+  // to the primary diagnostic instead of firing the closure-inference wall (E0230) — the user
   // fixes the real problem and the closure infers on the retry, so the wall
   // there would be a second diagnostic for one root cause. A call whose
   // frame holds no error keeps the pointed wall exactly as always: the
@@ -688,7 +691,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(errors[0]!.code, "E0206");
     assert.ok(errors[0]!.message.includes("has no method 'sortWithh'"), errors[0]!.message);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0207"),
+      !result.diagnostics.some((d) => d.code === "E0230"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -702,7 +705,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(errors[0]!.code, "E0205");
     assert.ok(errors[0]!.message.includes("undefined function 'sortWithh'"), errors[0]!.message);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0207"),
+      !result.diagnostics.some((d) => d.code === "E0230"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -715,7 +718,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
     assert.equal(errors[0]!.code, "E0205");
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0207"),
+      !result.diagnostics.some((d) => d.code === "E0230"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -731,7 +734,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
     assert.equal(errors[0]!.code, "E0205");
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0207"),
+      !result.diagnostics.some((d) => d.code === "E0230"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -751,7 +754,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(typedErrors.length, 1, `one error only: ${JSON.stringify(typedResult.diagnostics)}`);
     assert.equal(typedErrors[0]!.code, "E0220");
     assert.ok(
-      !typedResult.diagnostics.some((d) => d.code === "E0207"),
+      !typedResult.diagnostics.some((d) => d.code === "E0230"),
       `no follow-on wall: ${JSON.stringify(typedResult.diagnostics)}`,
     );
   });
@@ -765,7 +768,7 @@ describe("corpus: one diagnostic per root cause", () => {
     const result = compile(source);
     assert.equal(result.ok, false);
     assert.equal(findDiag(result.diagnostics, ["type 'Array[i32]' has no method 'sortWithh'"]).code, "E0206");
-    assert.equal(findDiag(result.diagnostics, ["expected 'i32', found a '=>' closure"]).code, "E0207");
+    assert.equal(findDiag(result.diagnostics, ["expected 'i32', found a '=>' closure"]).code, "E0230");
   });
 
   it("a closure with no fn type at all keeps the honest wall", () => {
@@ -773,7 +776,7 @@ describe("corpus: one diagnostic per root cause", () => {
     const source = "fn main() -> i32 {\n  let f = fn(a, b) => a - b;\n  0\n}";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const walls = result.diagnostics.filter((d) => d.code === "E0207");
+    const walls = result.diagnostics.filter((d) => d.code === "E0230");
     assert.equal(walls.length, 1, `the wall fires: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
       walls[0]!.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
@@ -1276,5 +1279,119 @@ describe("corpus: a wrong tail on a real module", () => {
       "'Color' is an enum, not a struct",
       "E0200",
     );
+  });
+});
+
+describe("corpus: the structured diagnostic fields", () => {
+  it("a let-annotation mismatch notes the annotation as the mismatch's cause", () => {
+    const result = compile('fn main() -> i32 { let x: i32 = "s"; 0 }');
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["initializing 'x'"]);
+    assert.equal(hit.code, "E0200");
+    assert.ok(hit.notes !== undefined && hit.notes.length === 1, JSON.stringify(hit.notes));
+    const note = hit.notes[0]!;
+    assert.equal(note.message, "expected 'i32' because of this annotation");
+    // The note points at the written annotation ('i32' after the colon),
+    // not at the initializer the error sits on.
+    const source = 'fn main() -> i32 { let x: i32 = "s"; 0 }';
+    assert.equal(source.slice(note.start, note.end), "i32");
+  });
+
+  it("a use of a dropped pattern binding notes where the binding should have happened", () => {
+    const result = compile("fn main() -> i32 { let (v, w) = 5; return v; }");
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["did not bind 'v'"]);
+    assert.equal(hit.code, "E0200");
+    assert.equal(hit.downstream, true, "the use is marked downstream of the pattern failure");
+    assert.ok(hit.notes !== undefined && hit.notes.length === 1, JSON.stringify(hit.notes));
+    const note = hit.notes[0]!;
+    assert.equal(note.message, "this is where 'v' should have been bound");
+    const source = "fn main() -> i32 { let (v, w) = 5; return v; }";
+    assert.equal(source.slice(note.start, note.end), "(v, w)");
+  });
+
+  it("a typo one edit from a real name carries the structured suggestion", () => {
+    const result = compile("fn main() -> i32 {\n  let count = 0;\n  coutn\n}");
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["undefined variable 'coutn'"]);
+    assert.ok(hit.message.includes("did you mean 'count'"), hit.message);
+    assert.equal(hit.suggestion, "count");
+    assert.deepEqual(hit.data, { fix: "rename", name: "coutn" });
+  });
+
+  it("the typed-call refusal carries the remove-type-args fix family", () => {
+    const result = compile("fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f[i32](1) }");
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["takes no explicit type arguments"]);
+    assert.equal(hit.code, "E0220");
+    assert.deepEqual(hit.data, { fix: "remove-type-args" });
+  });
+
+  it("the singular qualified-call hint carries the rewrite's callee as data", () => {
+    // The receiver's type cannot be the free function's first parameter, so
+    // the dot call refuses and the singular hint names the qualified call.
+    const result = checkProject(
+      'import "util";\nfn main() -> i32 { let n = 10; return n.substring(1); }',
+      {
+        path: "/proj/src/main.rho",
+        resolve: (candidate: string) =>
+          ({
+            "util.rho":
+              "pub fn substring(s: string, start: i32, end: i32) -> string { return s; }",
+          })[candidate] ?? null,
+      },
+    );
+    const hit = result.diagnostics.find((d) => d.message.includes("is a free function of an imported unit"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.deepEqual(hit.data, { fix: "qualified-call", callee: "util.substring", receiver: "n", method: "substring" });
+  });
+
+  it("the #[export]-on-a-non-pub-item refusal carries the make-pub fix family", () => {
+    const result = compile("#[export]\nstruct Helper { n: i32 }\nfn main() -> i32 { 0 }");
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["carries #[export] but is not pub"]);
+    assert.equal(hit.code, "E0225");
+    assert.deepEqual(hit.data, { fix: "make-pub", name: "Helper", kind: "type" });
+  });
+
+  it("formatDiagnostic renders notes, the suggestion and help in the rustc shape", () => {
+    const source = 'fn main() -> i32 { let x: i32 = "s"; 0 }';
+    const result = compile(source);
+    const hit = findDiag(result.diagnostics, ["initializing 'x'"]);
+    const rendered = formatDiagnostic(source, hit, "main.rho");
+    // The main header keeps the problem-matcher shape; only it carries it.
+    assert.match(rendered, /^main\.rho:\d+:\d+: error\[E0200\]: initializing 'x'/);
+    // The note is its own labeled snippet under the main one.
+    assert.match(rendered, /note: expected 'i32' because of this annotation/);
+    assert.match(rendered, /\|\s+\^\^\^/);
+    // The note line never restates the file:line:col header, so a matcher
+    // keyed on that shape cannot misread a note as a second diagnostic.
+    for (const line of rendered.split("\n")) {
+      if (line.startsWith("note:") || line.startsWith("help:")) {
+        assert.ok(!/^\S+:\d+:\d+:/.test(line), `a note/help line restated a location: ${line}`);
+      }
+    }
+  });
+
+  it("a parser refusal carries its help footer and the CLI shape prints it", () => {
+    const source = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
+    const result = check(source);
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics[0]!;
+    assert.equal(hit.code, "E0100");
+    assert.ok(hit.message.startsWith("a trait method cannot carry a default body yet"), hit.message);
+    assert.ok(hit.help !== undefined && hit.help.includes("impl T for X"), hit.help);
+    const rendered = formatDiagnostic(source, hit, "main.rho");
+    assert.match(rendered, /help: declare the requirement bare/);
+  });
+
+  it("the E0213 refusal carries the features-list help footer", () => {
+    const source =
+      "fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }";
+    const result = check(source, { build: { features: [] } });
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["'simd' feature is off"]);
+    assert.equal(hit.code, "E0213");
+    assert.ok(hit.help !== undefined && hit.help.includes("rho.toml"), hit.help);
   });
 });

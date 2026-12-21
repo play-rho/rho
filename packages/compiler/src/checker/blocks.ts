@@ -286,6 +286,7 @@ return class extends Base {
           names: droppedNames,
           reason: droppedReason!,
           binding: "the pattern",
+          span: pattern.span,
         };
       }
       this.pushScope();
@@ -313,6 +314,7 @@ return class extends Base {
         names: droppedNames,
         reason: droppedReason!,
         binding: "the pattern",
+        span: pattern.span,
       };
     }
     this.pushScope();

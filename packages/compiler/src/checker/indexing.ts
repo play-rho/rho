@@ -141,7 +141,7 @@ return class extends Base {
     this.error(
       `if '${index.name}' is meant as an explicit type argument: it belongs on a generic call — '${callee}[${index.name}](...)' — not on this index`,
       index.span,
-      "E0207",
+      "E0220",
     );
   }
 

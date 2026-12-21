@@ -8,7 +8,7 @@
 // envAll's order law (the host's order kept, duplicates included, the bulk
 // tail counted), the text law (the host's malformed bytes decoding to one
 // U+FFFD per maximal subpart, well-formed bytes untouched) and a deep
-// lookup in a large environment. tools/std-tests-core.test.mjs binds the
+// lookup in a large environment. tools/std-tests-env.test.mjs binds the
 // snapshot, asserts these lines, and pins the group's own out-of-range and
 // refusal laws from the host side.
 

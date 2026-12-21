@@ -36,6 +36,8 @@ interface LspDiagnostic {
   code?: string | number;
   source?: string;
   message: string;
+  /** The structured quick-fix payload the server's fix layer matches on. */
+  data?: Record<string, string | number | boolean | undefined>;
 }
 
 interface PublishDiagnosticsParams {
@@ -1336,13 +1338,16 @@ class RhoLspClient implements vscode.Disposable {
               },
             },
             message: diagnostic.message,
-            // The echoed diagnostic is the one the server's fix layer sees
-            // first (its dedupe key — line, character, message — matches the
-            // document's own finding, so the echo shadows it), and the
-            // fixes key on the family's code: without the code here, the
-            // E0206 qualified-call rewrite dies in exactly the real-editor
-            // path where VS Code passes the diagnostics it holds.
+            // The echoed diagnostic rides beside the document's own finding
+            // (the server considers the doc's own entry first, so the echo
+            // cannot shadow it), and every fix keys on the diagnostic's
+            // structured `data` — the quick-fix family and its values —
+            // never on parsed message text. An echo without `code` and
+            // `data` would strand exactly the real-editor path where VS Code
+            // passes the diagnostics it holds.
             code: diagnostic.code,
+            data: (diagnostic as unknown as { data?: Record<string, string | number | boolean | undefined> })
+              .data,
           })),
         },
       })) as LspCodeAction[] | null;

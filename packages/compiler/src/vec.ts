@@ -265,26 +265,86 @@ function rewriteFunc(fn: IrFunc): void {
   }
 }
 
+/**
+ * One ancestor-list node in the path a scanned list sits under: the list and
+ * the position the descent left through. Nodes link to the enclosing list's
+ * node instead of copying the path per descent — deep match nests (one `if`
+ * per arm) cost one O(1) node each instead of an O(depth) array copy per
+ * nesting level (the bounds.ts Frame shape), and `gapClean` walks the parent
+ * links outermost-first exactly as it read the old array from its front.
+ */
+interface PathNode {
+  list: IrInstr[];
+  index: number;
+  /** The enclosing list's node; undefined at the function body's root. */
+  parent: PathNode | undefined;
+}
+
+/**
+ * One instruction list the collection is scanning. The walk drives a stack of
+ * these instead of recursing (the rc.ts WalkFrame / inline.ts TransformFrame
+ * pattern): lowered match arms nest one `if` per arm, so the tree's depth
+ * grows with the arm count and one JS frame per nesting level overflows the
+ * engine stack on deep matches. A child frame runs to exhaustion before the
+ * parent resumes; children spawn in the recursive form's visit order (a
+ * loop's condition before its body, then before else), and a loop's body
+ * frame carries the `onRecognize` job its exhaustion fires, so plans land in
+ * the same order the recursive form produced them.
+ */
+interface CollectFrame {
+  /** The instruction list this frame is scanning. */
+  list: IrInstr[];
+  /** Index of the next instruction to process. */
+  pos: number;
+  /** The node describing how this list was reached; undefined at the root. */
+  path: PathNode | undefined;
+  /** The loop recognition this frame's exhaustion triggers; only a `while`'s
+   * body frame carries one, holding the loop and its containing position. */
+  onRecognize:
+    | { instr: Extract<IrInstr, { k: "while" }>; list: IrInstr[]; pos: number; path: PathNode | undefined }
+    | undefined;
+}
+
 function collect(fn: IrFunc, plans: Plan[]): void {
-  const visit = (list: IrInstr[], path: { list: IrInstr[]; index: number }[]): void => {
-    for (let pos = 0; pos < list.length; pos++) {
-      const instr = list[pos]!;
-      if (instr.k === "while") {
-        visit(instr.condInstrs, [...path, { list, index: pos }]);
-        visit(instr.body, [...path, { list, index: pos }]);
-        if (plans.length < MAX_VECTORIZES_PER_FUNC) {
-          const plan = recognize(fn, instr, list, pos, path);
-          if (plan !== undefined) plans.push(plan);
-        }
-      } else if (instr.k === "if") {
-        visit(instr.then, [...path, { list, index: pos }]);
-        visit(instr.else, [...path, { list, index: pos }]);
-      } else if (instr.k === "blockScope") {
-        visit(instr.body, [...path, { list, index: pos }]);
+  const stack: CollectFrame[] = [
+    { list: fn.body, pos: 0, path: undefined, onRecognize: undefined },
+  ];
+  while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.pos >= fr.list.length) {
+      stack.pop();
+      if (fr.onRecognize !== undefined && plans.length < MAX_VECTORIZES_PER_FUNC) {
+        const job = fr.onRecognize;
+        const plan = recognize(fn, job.instr, job.list, job.pos, job.path);
+        if (plan !== undefined) plans.push(plan);
       }
+      continue;
     }
-  };
-  visit(fn.body, []);
+    const pos = fr.pos;
+    fr.pos++;
+    const instr = fr.list[pos]!;
+    if (instr.k === "while") {
+      const node: PathNode = { list: fr.list, index: pos, parent: fr.path };
+      stack.push({
+        list: instr.body,
+        pos: 0,
+        path: node,
+        onRecognize: { instr, list: fr.list, pos, path: fr.path },
+      });
+      stack.push({ list: instr.condInstrs, pos: 0, path: node, onRecognize: undefined });
+    } else if (instr.k === "if") {
+      const node: PathNode = { list: fr.list, index: pos, parent: fr.path };
+      stack.push({ list: instr.else, pos: 0, path: node, onRecognize: undefined });
+      stack.push({ list: instr.then, pos: 0, path: node, onRecognize: undefined });
+    } else if (instr.k === "blockScope") {
+      stack.push({
+        list: instr.body,
+        pos: 0,
+        path: { list: fr.list, index: pos, parent: fr.path },
+        onRecognize: undefined,
+      });
+    }
+  }
 }
 
 /**
@@ -298,7 +358,7 @@ function recognize(
   loop: Extract<IrInstr, { k: "while" }>,
   list: IrInstr[],
   pos: number,
-  path: { list: IrInstr[]; index: number }[],
+  path: PathNode | undefined,
 ): Plan | undefined {
   const counts: number[] = [];
   const producers = new Map<number, IrInstr>();
@@ -784,55 +844,63 @@ function valueSource(slot: number, fn: IrFunc, producerOfSlot: (slot: number) =>
 function gapClean(
   list: IrInstr[],
   pos: number,
-  path: { list: IrInstr[]; index: number }[],
+  path: PathNode | undefined,
   candidates: Set<number>,
 ): boolean {
+  // Pure predicate over the scanned instructions: every instruction in the
+  // given subtree must be admitted, and the explicit stack visits each one
+  // once regardless of how deep the nesting runs.
   const clean = (instrs: IrInstr[]): boolean => {
-    for (const ins of instrs) {
-      switch (ins.k) {
-        case "const":
-        case "loadLocal":
-        case "binop":
-        case "unop":
-        case "convert":
-        case "convertInt":
-        case "reinterpret":
-          break;
-        case "declareLocal":
-          break; // a definition creates a slot; it rebinds nothing
-        case "storeLocal":
-          if (candidates.has(ins.dst)) return false;
-          break;
-        case "if": {
-          const writes = new Set<number>();
-          collectWrites([ins], writes);
-          for (const c of candidates) if (writes.has(c)) return false;
-          if (!clean(ins.then) || !clean(ins.else)) return false;
-          break;
+    const stack: IrInstr[][] = [instrs];
+    while (stack.length > 0) {
+      for (const ins of stack.pop()!) {
+        switch (ins.k) {
+          case "const":
+          case "loadLocal":
+          case "binop":
+          case "unop":
+          case "convert":
+          case "convertInt":
+          case "reinterpret":
+            break;
+          case "declareLocal":
+            break; // a definition creates a slot; it rebinds nothing
+          case "storeLocal":
+            if (candidates.has(ins.dst)) return false;
+            break;
+          case "if": {
+            const writes = new Set<number>();
+            collectWrites([ins], writes);
+            for (const c of candidates) if (writes.has(c)) return false;
+            stack.push(ins.then, ins.else);
+            break;
+          }
+          case "while": {
+            const writes = new Set<number>();
+            collectWrites([ins], writes);
+            for (const c of candidates) if (writes.has(c)) return false;
+            stack.push(ins.condInstrs, ins.body);
+            break;
+          }
+          case "call": {
+            if (ins.func === "__rho_trap") break;
+            if (BUILD_FILL.test(ins.func) && ins.args.length === 3) break;
+            if (LENGTH_PRESERVING.test(ins.func)) break;
+            return false;
+          }
+          default:
+            return false;
         }
-        case "while": {
-          const writes = new Set<number>();
-          collectWrites([ins], writes);
-          for (const c of candidates) if (writes.has(c)) return false;
-          if (!clean(ins.condInstrs) || !clean(ins.body)) return false;
-          break;
-        }
-        case "call": {
-          if (ins.func === "__rho_trap") break;
-          if (BUILD_FILL.test(ins.func) && ins.args.length === 3) break;
-          if (LENGTH_PRESERVING.test(ins.func)) break;
-          return false;
-        }
-        default:
-          return false;
       }
     }
     return true;
   };
   // The executed stretch: each ancestor list's prefix down to the container
   // the next level descended through, then this list's prefix to the loop.
-  for (let i = 0; i < path.length; i++) {
-    const region = path[i]!;
+  const regions: PathNode[] = [];
+  for (let node = path; node !== undefined; node = node.parent) regions.push(node);
+  for (let i = regions.length - 1; i >= 0; i--) {
+    const region = regions[i]!;
     if (!clean(region.list.slice(0, region.index))) return false;
   }
   return clean(list.slice(0, pos));

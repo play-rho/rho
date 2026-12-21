@@ -59,6 +59,7 @@ import {
   IrInstr,
   IrLocal,
   IrModule,
+  STRING_POOL_BASE,
   TRAP_KIND_RESULT_ERR,
 } from "../ir.js";
 import {
@@ -129,6 +130,16 @@ export class Lowerer {
    */
   readonly covOn: boolean;
   /**
+   * The static data's base address (the string-literal pool's first byte):
+   * STRING_POOL_BASE (4096) in every build but the dynamic-core shape's,
+   * which relocates the pool to `EmitOptions.poolBase` so a core instance's
+   * own static data never collides with it in the shared linear memory.
+   * Every literal address the IR bakes (`i32.const poolBase + offset`) reads
+   * this field — the emitter's data segment and heap-start layout take the
+   * same value, so the two sides of the compile cannot disagree.
+   */
+  readonly poolBase: number;
+  /**
    * The coverage build's statement sites, in stamp order (site i answers
    * counter word i). Module level: `lowerModule` turns the list into
    * `IrModule.coverage`.
@@ -154,6 +165,23 @@ export class Lowerer {
   readonly displayPath: string | undefined;
   readonly poolBytes: number[] = [];
   readonly poolEntries = new Map<string, { offset: number; len: number }>();
+  /**
+   * Aggregate-constant mentions awaiting their static addresses. A mention
+   * of a heap-shaped constant (an array, heap struct or boxed enum declared
+   * `const`) emits an `i32.const` placeholder; after every body lowers,
+   * `buildConstPool` lays the objects out below the heap start, assigns the
+   * absolute addresses and patches the placeholders in place. The pending
+   * list is the deterministic build order: first mention first, so the
+   * segment's layout follows the program's own reading order.
+   */
+  readonly pendingConstMentions: { instr: IrInstr; name: string }[] = [];
+  /**
+   * The assigned static addresses of the mentioned heap-shaped constants,
+   * keyed by the constant's merged name. Filled by `buildConstPool`; the
+   * build runs at the end of `lowerModule`, after every body (hoisted
+   * closure bodies included), so every pending mention finds its entry.
+   */
+  readonly constPoolAddrs = new Map<string, number>();
 
   // Per-function state
   locals: IrLocal[] = [];
@@ -261,11 +289,17 @@ export class Lowerer {
      * `debugFull`.
      */
     coverage = false,
+    /**
+     * The static data's base address (`EmitOptions.poolBase`): the default
+     * STRING_POOL_BASE, or the dynamic shape's relocated pool base.
+     */
+    poolBase: number = STRING_POOL_BASE,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
     this.debugFull = debugFull;
     this.covOn = coverage;
+    this.poolBase = poolBase;
     this.sourceText = source?.text;
     this.displayPath = source?.path;
   }

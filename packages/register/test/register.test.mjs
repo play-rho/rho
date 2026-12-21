@@ -280,7 +280,8 @@ describe("@play-rho/register", () => {
     }
   });
 
-  it("externs without a configured host module refuse the import, naming the pair", () => {    const f = fixture("externs-missing");
+  it("externs without a configured host module refuse the import, naming the pair", () => {
+    const f = fixture("externs-missing");
     try {
       f.write("host.rho", `extern "env" fn scale(n: i32) -> i32;\n\npub fn twice(n: i32) -> i32 { scale(n) * 2 }\n\nfn main() -> i32 { 0 }\n`);
       f.write("app.mjs", [`import { twice } from "./host.rho";`, `twice(1);`, ``].join("\n"));

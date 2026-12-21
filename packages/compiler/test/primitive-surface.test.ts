@@ -115,7 +115,7 @@ describe("Weak[T]: the only spelling, the pointed lowercase error", () => {
     assert.match(message, /unknown type 'weak'/, message);
     assert.ok(message.includes("spelled 'Weak[T]'"), message);
     assert.ok(message.includes("write 'Weak[S]'"), message);
-    assert.equal(result.diagnostics[0]!.code, "E0207", message);
+    assert.equal(result.diagnostics[0]!.code, "E0220", message);
   });
 
   it("Weak.new refuses a scalar argument and names the heap law", () => {

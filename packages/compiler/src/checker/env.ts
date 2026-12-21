@@ -75,6 +75,9 @@ return class extends Base {
       `${useWord} '${written}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the ${useWord}`,
       span,
       "E0213",
+      {
+        help: `the [build].features list lives in rho.toml ([build] features = [${flags}]), a profile's features key, or the host's EmitOptions — the item itself stays defined under every build, so library consumers pick their tier at the build`,
+      },
     );
   }
 
@@ -145,20 +148,35 @@ return class extends Base {
     const key = `${nameSpan.start}:${name}`;
     if (this.namingWarned.has(key)) return;
     let violation: string | undefined;
+    let suggested: string | undefined;
     if (kind === "type" || kind === "member") {
       if (!isStylePascalCase(bare)) {
         const what = kind === "type" ? "types, enums and traits" : "enum members";
-        violation = `'${bare}' is not PascalCase — ${what} capitalize per word, acronyms included, per spec/style.md's naming laws (write '${pascalCaseSuggestion(bare)}')`;
+        suggested = pascalCaseSuggestion(bare);
+        violation = `'${bare}' is not PascalCase — ${what} capitalize per word, acronyms included, per spec/style.md's naming laws (write '${suggested}')`;
       }
     } else if (bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare)) {
       const what = kind === "function" ? "functions and methods" : "locals";
       const suggestion = camelCaseSuggestion(bare);
-      const write = usableSuggestion(suggestion) ? ` (write '${suggestion}')` : "";
-      violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws${write}`;
+      if (usableSuggestion(suggestion)) {
+        suggested = suggestion;
+        violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws (write '${suggestion}')`;
+      } else {
+        violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws`;
+      }
     }
     if (violation !== undefined) {
       this.namingWarned.add(key);
-      this.warning(violation, nameSpan, NAMING_LINT_CODE);
+      // The rename-to-the-suggested-spelling fix travels as data beside the
+      // `(write '...')` clause, so the quick fix never parses message text.
+      this.warning(
+        violation,
+        nameSpan,
+        NAMING_LINT_CODE,
+        suggested !== undefined && suggested !== bare
+          ? { data: { fix: "rename-style", name: bare, suggested } }
+          : undefined,
+      );
     }
   }
 
@@ -551,7 +569,7 @@ return class extends Base {
       this.error(
         `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
         span,
-        "E0207",
+        "E0214",
       );
       return;
     }

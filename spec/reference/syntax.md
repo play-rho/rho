@@ -35,6 +35,7 @@ any of the three surfaces.
 | light closures — fn(a, b) => expr takes its types from the expectation | `fn(a, b) => expr` | `tests/syntax/closures-light.rho` |
 | method values and variants-as-functions — calls without calling | `let step = c.bumped` `apply(Tag.Id, 8)` | `tests/syntax/method-values.rho` |
 | top-level constants — const NAME: T = EXPR, inlined at every use | `const NAME: T = EXPR` | `tests/syntax/const.rho` |
+| aggregate constants — const NAME: T = [ ... ], nested literals and constant expressions, one static segment | `const NAME: T = [ ... ]` `const NAME: T = N * 2` | `tests/syntax/const-aggregates.rho` |
 
 ## Control flow
 

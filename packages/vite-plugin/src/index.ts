@@ -116,6 +116,7 @@ import {
 } from "@play-rho/cli/embed";
 import { resolveHostBuild, viteMode } from "@play-rho/cli/hostmode";
 import { generateGlue } from "@play-rho/cli/glue";
+import type { GlueDynamicSpec } from "@play-rho/cli/glue";
 import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "@play-rho/cli/glue";
 import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
 import { ProfileError } from "@play-rho/cli/profiles";
@@ -244,9 +245,9 @@ export interface RhoPluginOptions {
    */
   simd?: boolean;
   /**
-   * Overrides the manifest's `[link]` table (item 52's separate-wasm
-   * linking). Validated here, carried for the linking the manifest table
-   * grows; a `[link]` section today has nothing to override.
+   * Overrides the manifest's `[link]` table (the separate-wasm
+   * linking the application build grows into). Validated here, carried for
+   * that linking; a `[link]` section today has nothing to override.
    */
   link?: { separate?: string[] };
   /**
@@ -395,13 +396,14 @@ function embedGlue(
   declaredImports: DeclaredImport[],
   moduleName: string,
   hasMain: boolean,
-  glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
+  glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry; dynamic?: GlueDynamicSpec },
 ): { js: string; loadName: string } {
   const glue = generateGlue(wasm, declaredImports, {
     moduleName,
     ...(glueOpts?.views !== undefined ? { views: glueOpts.views } : {}),
     ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
     ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
+    ...(glueOpts?.dynamic !== undefined ? { dynamic: glueOpts.dynamic } : {}),
   });
   if (glue === undefined) {
     throw new RhoCompileError(
@@ -642,6 +644,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     moduleName: string,
     header: string,
     externsSpecifier: string | undefined,
+    dynamic?: GlueDynamicSpec,
   ): string {
     const loadName = rhoTsNames(moduleName).load;
     const loaderName = `load${rhoTsNames(moduleName).prefix}FromUrl`;
@@ -651,8 +654,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       ? `options`
       : `{ ...options, imports: options?.imports ?? __rho_externs }`;
     // A prebuilt package module carries no compile of ours: no debug carry,
-    // no [web] config beyond what the package itself shipped.
-    const embedded = embedGlue(wasm, declaredImports, moduleName, false);
+    // no [web] config beyond what the package itself shipped. A dynamic
+    // package's glue instantiates against the caller's core instance.
+    const embedded = embedGlue(wasm, declaredImports, moduleName, false, dynamic !== undefined ? { dynamic } : undefined);
     let bytesExpr: string;
     if (isBuild) {
       const referenceId = ctx.emitFile({
@@ -850,8 +854,48 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         // glue answers the built-in program environment itself (the process argv and
         // environment on Node, the playground answers in a browser), so a module whose
         // externs are std/env's alone needs no externs module.
+        // A dynamic library package imports the shared
+        // `rho.core` surface: the generated glue instantiates against a
+        // PROVIDED core instance — the version refusal, the memory grow and
+        // the heap patch ride inside the same glue the CLI's loader ships —
+        // and the caller passes the core through the loader's options
+        // (`load({ core })`), exactly as in plain Node. The dynamic facts
+        // (the required core version pair and the heap constant the loader
+        // needs) come from the package's own abi.json, the artifact set's
+        // fourth file.
+        let dynamicSpec: GlueDynamicSpec | undefined;
+        if (declaredImports.some((imp) => imp.module === "rho.core")) {
+          const abiJsonPath = wasmPath.replace(/\.wasm$/, ".abi.json");
+          let parsed: { core?: { major?: number; minor?: number }; memory?: { staticDataBase?: number; heapStart?: number } };
+          try {
+            parsed = JSON.parse(readFileSync(abiJsonPath, "utf8"));
+          } catch {
+            throw new RhoCompileError(
+              `the installed package '${moduleName}' is a dynamic rho library, and its abi.json is missing or unreadable ` +
+                `(${displayPath(abiJsonPath, root)}) — the artifact set the lib build ships carries it; reinstall the package`,
+            );
+          }
+          if (parsed?.core?.major === undefined || parsed?.core?.minor === undefined || parsed?.memory?.heapStart === undefined) {
+            throw new RhoCompileError(
+              `the installed package '${moduleName}' abi.json carries no core version pair or dynamic memory law — rebuild the package with the current rho`,
+            );
+          }
+          dynamicSpec = {
+            coreMajor: parsed.core.major,
+            coreMinor: parsed.core.minor,
+            heapStart: parsed.memory.heapStart,
+            poolBase: parsed.memory.staticDataBase ?? 0,
+          };
+        }
+        // The declared externs are every import key beyond the WASI subset,
+        // the built-in program environment (the glue answers it) and the
+        // dynamic shape's rho.core (the runtime's keys, not the
+        // source's extern namespaces — chapter 6's table).
         const externPairs = declaredImports.filter(
-          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+          (imp) =>
+            imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho_env" &&
+            imp.module !== "rho.core",
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
@@ -870,7 +914,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           : options.externs.startsWith(".")
             ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
             : options.externs;
-        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier);
+        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier, dynamicSpec);
       }
 
       // Queries (`?raw`, `?url`, ...) belong to vite core; only a plain .rho

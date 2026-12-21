@@ -448,6 +448,7 @@ function instrLocalMentions(instr: IrInstr): number[] {
     case "const":
       return [instr.dst];
     case "loadStaticString":
+    case "constAddr":
       return [instr.dst];
     case "convertInt":
     case "convert":
@@ -1090,7 +1091,8 @@ class RcInserter {
       this.retireMentions(instr);
       switch (instr.k) {
         case "const":
-        case "loadStaticString": {
+        case "loadStaticString":
+        case "constAddr": {
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
           break;
@@ -1790,6 +1792,7 @@ class RcVerifier {
       switch (instr.k) {
         case "const":
         case "loadStaticString":
+        case "constAddr":
           this.writeSlot(instr.dst);
           break;
 

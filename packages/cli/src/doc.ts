@@ -293,7 +293,7 @@ export interface ApiTraitDoc {
 export interface ApiConstDoc {
   kind: "const";
   name: string;
-  /** `pub const NAME: T` — the contract line; the literal initializer is the definition, not the surface. */
+  /** `pub const NAME: T = INIT` — the contract line with the initializer's own value spelled. */
   signature: string;
   doc?: string;
 }
@@ -461,12 +461,16 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
       }
       case "ConstDecl": {
         if (!item.isPub) break;
+        // The initializer's own source text is the value the constant names
+        // (a literal spelling, or the constant expression the checker folds
+        // once) — the contract line renders it, `pub const NAME: T = INIT`.
+        const init = source.slice(item.init.span.start, item.init.span.end).replace(/\s+/g, " ").trim();
         consts.push(
           withDoc(
             {
               kind: "const",
               name: item.name,
-              signature: `pub const ${item.name}: ${typeText(item.type)}`,
+              signature: `pub const ${item.name}: ${typeText(item.type)} = ${init}`,
             },
             doc(item.span.start),
           ),

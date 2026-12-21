@@ -96,7 +96,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
-      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt (a bare simd key is a deprecated alias for features); the flags above override it, a selected profile layers over it, flags win last.",
+      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features); the flags above override it, a selected profile layers over it, flags win last.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
       `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for.`,
@@ -184,6 +184,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     notes: [
       "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
       "The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way.",
+      "Leaks fail the run by default: a main that returns but leaves heap objects alive exits 1, with the leak report — the type and the allocation site per object — printed under the failing line, and the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off (the setting rides the module's rho_abi record, so a prebuilt module keeps its opt-out); a .wasm build without the log reports the bare count.",
       "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap, and rho_env the program environment std/env wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
@@ -197,7 +198,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
       { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
-    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal; --wasmtime hands wasmtime's status through.",
+    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal or a leaking run; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
   },
   {
     name: "watch",
@@ -260,6 +261,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "Files run in parallel, one worker per file, verdict lines in discovery order; a failed test's own stdout — the failure report — prints under its verdict.",
+      "Leaks fail the test by default: a run that leaves heap objects alive after a clean main() exits nonzero, the leak report — the type and the allocation site per object — printed under the failing verdict with the first site named on the verdict line itself; the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off; --wasmtime runs skip it (the external engine exposes no live counter).",
       "Expectations live in code (std/test's Suite; main returns test.exitCode(s)), never in comment headers.",
       "A directory argument compiles with the project the directory sits in — 'rho test examples/app' tests a project from anywhere; a file named directly honors the manifest found walking up from it (or runs standalone when there is none).",
       "test defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line).",

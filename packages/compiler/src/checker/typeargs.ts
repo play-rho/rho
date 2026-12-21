@@ -50,6 +50,7 @@ return class extends Base {
         `'${name}' resolves by the expected type here; explicit type arguments go on the qualified spelling — write '${name === "Some" || name === "None" ? "Option" : "Result"}.${name}[...](...)'`,
         span,
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       argsAway();
       return { kind: "error" };
@@ -86,6 +87,7 @@ return class extends Base {
           .join(", ")}); explicit type arguments cannot pick a member — call with arguments so one resolves`,
         span,
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       argsAway();
       return { kind: "error" };
@@ -95,6 +97,7 @@ return class extends Base {
         `function '${name}' is not generic and takes no explicit type arguments; its parameter types are already concrete`,
         span,
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       argsAway();
       return { kind: "error" };
@@ -108,6 +111,7 @@ return class extends Base {
         `type '${name}' is not callable — construct a value with a struct literal '${name}[...] { ... }'${variantHint} (explicit type arguments belong to a call, not a type name)`,
         span,
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       argsAway();
       return { kind: "error" };
@@ -125,6 +129,7 @@ return class extends Base {
         `'${name}' is a variable of type '${typeName(local.type)}', not a generic function — to index it and call the element, write '(${name}[${indexName}])(...)'; explicit type arguments belong to a generic call like 'f[T](...)'`,
         span,
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       argsAway();
       return { kind: "error" };

@@ -15,7 +15,6 @@ import {
   IrLocal,
   IrUnOp,
   OPTION_NONE_TRAP_MESSAGE,
-  STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
   TRAP_KIND_OPTION_NONE,
 } from "../ir.js";
@@ -250,7 +249,7 @@ return class extends Base {
           const zeroLength = this.emitConstI32(0, "assert.zeroLength");
           const offset = this.emitConstI32(expr.span.start, "assert.offset");
           const msgPtr = this.emitConstI32(
-            STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+            this.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
             "assert.msgPtr",
           );
           const msgLen = this.emitConstI32(entry.len, "assert.msgLen");
@@ -302,6 +301,42 @@ return class extends Base {
       case "atomic_notify_i32": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      // The core route's raw bootstrap vocabulary (the checker's core-only
+      // law gated the spelling). The address group lowers to the plan's raw
+      // inline names — each expands into its one wasm memory instruction at
+      // the site, the same law the atomic shapes keep. The allocator-entry
+      // group lowers to the runtime's own bodies by their registry names.
+      // The trap vocabulary stages the record through `__rho_trap` with the
+      // caller's four operands and zero message words; the callee ends in
+      // the `unreachable`, so the call never returns and the dead-value law
+      // below keeps the site well-formed when a value slot expected one.
+      case "raw_load32":
+      case "raw_load64":
+      case "raw_load8":
+      case "raw_store32":
+      case "raw_store64":
+      case "raw_store8":
+      case "raw_mem_size":
+      case "raw_mem_grow": {
+        const args = evalArgs();
+        emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      case "raw_trap": {
+        const args = evalArgs();
+        const zeroIndex = this.emitConstI32(0, "trap.zeroMsgPtr");
+        const zeroLength = this.emitConstI32(0, "trap.zeroMsgLen");
+        emitCall("__rho_trap", [...args.map((a) => a.index), zeroIndex.index, zeroLength.index]);
+        return;
+      }
+      case "rho_alloc":
+      case "rho_raw_alloc":
+      case "rho_dup":
+      case "rho_drop": {
+        const args = evalArgs();
+        emitCall(info.kind, args.map((a) => a.index));
         return;
       }
       case "weak_upgrade": {
@@ -964,7 +999,7 @@ return class extends Base {
             const zeroLength = this.emitConstI32(0, "unwrap.zeroLength");
             const offset = this.emitConstI32(expr.span.start, "unwrap.offset");
             const msgPtr = this.emitConstI32(
-              STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+              this.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
               "unwrap.msgPtr",
             );
             const msgLen = this.emitConstI32(entry.len, "unwrap.msgLen");

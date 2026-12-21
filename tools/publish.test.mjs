@@ -69,13 +69,13 @@ fn main() -> i32 {
 const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
 
 /** packages that must never ship to the npm registry. */
-const PRIVATE = ["site", "vscode"];
+const PRIVATE = ["site", "vscode", "realhw"];
 
-/** compiler version from its source — every package's version must match. */
+/** compiler version from its leaf module's source — every package's version must match. */
 function compilerVersion() {
-  const source = readFileSync(`${ROOT}packages/compiler/src/index.ts`, "utf8");
+  const source = readFileSync(`${ROOT}packages/compiler/src/version.ts`, "utf8");
   const match = /^export const VERSION = "(.+?)";$/m.exec(source);
-  assert.ok(match, "packages/compiler/src/index.ts must export VERSION");
+  assert.ok(match, "packages/compiler/src/version.ts must export VERSION");
   return match[1];
 }
 
