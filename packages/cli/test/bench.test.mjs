@@ -379,7 +379,15 @@ describe("rho bench — the record and the baseline", () => {
   it("a compare against a sidecar-less record is refused; --allow-loaded proceeds with the warning", () =>
     inScratch((dir) => {
       writeBenchFile(dir);
-      rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "rec.json");
+      // The baseline is fabricated, not measured: the pin's subject is the
+      // provenance plumbing, and two live wall measurements race the
+      // suite's other legs (the fast suite never asserts wall-clock
+      // against a loaded machine). A slow baseline under the default bar
+      // cannot regress whatever the fresh run measures.
+      writeFileSync(
+        join(dir, "rec.json"),
+        JSON.stringify({ harness: "rho bench", kernels: { fib: { best_ms: 100000, median_ms: 100000, rounds: 5 } }, noise_bar: 1.5 }),
+      );
       const refused = rhoIn(dir, mockGate(...HEALTHY), "bench", "--baseline", "rec.json");
       assert.equal(refused.status, 1);
       assert.match(refused.stderr, /carries no quiet provenance \(no 'rec\.quiet\.json' beside it\)/);
@@ -395,7 +403,15 @@ describe("rho bench — the record and the baseline", () => {
   it("a .quiet.json sidecar beside the record is the provenance the compare trusts", () =>
     inScratch((dir) => {
       writeBenchFile(dir);
-      rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "rec.json");
+      // The baseline is fabricated, not measured: the pin's subject is the
+      // provenance plumbing, and two live wall measurements race the
+      // suite's other legs (the fast suite never asserts wall-clock
+      // against a loaded machine). A slow baseline under the default bar
+      // cannot regress whatever the fresh run measures.
+      writeFileSync(
+        join(dir, "rec.json"),
+        JSON.stringify({ harness: "rho bench", kernels: { fib: { best_ms: 100000, median_ms: 100000, rounds: 5 } }, noise_bar: 1.5 }),
+      );
       // A sidecar's content is the walls-retake shape; only its presence
       // carries the provenance law here.
       writeFileSync(join(dir, "rec.quiet.json"), "{}\n");
@@ -482,13 +498,13 @@ describe("rho bench — the record and the baseline", () => {
           date: "2026-12-20",
           machine: { load_1m: "12.11" },
           method: "min-of-9 timed runs",
-          kernels: { fib: { rho_ms: 1.0, js_ms: 0.9 } },
+          kernels: { fib: { rho_ms: 100.0, js_ms: 0.9 } },
         }),
       );
       writeFileSync(join(dir, "lab.quiet.json"), "{}\n");
       const result = rhoIn(dir, mockGate(...HEALTHY), "bench", "--baseline", "lab.json");
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /fib: best .* vs baseline 1\.00ms/);
+      assert.match(result.stdout, /improved fib: best .* vs baseline 100\.00ms \(0\.0[0-9]+x/);
     }));
 
   it("an unreadable record is refused by name, and a missing one gets the clean read error", () =>
