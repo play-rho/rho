@@ -101,7 +101,8 @@ section    = version compilerVersion features capabilities exports imports types
 version    = u32                        ; the module format version (8)
 compilerVersion = name                  ; "" when the producer recorded none
 features   = u32:n name^n               ; the wasm feature tiers, canonical order
-capabilities = u32:n name^n             ; tiers first, then host groups
+capabilities = u32:n name^n             ; tiers first, then host groups,
+                                        ; then the build-policy names
 exports    = u32:n export^n
 export     = name kindByte paramCount param^n hasResultByte result?
 kindByte   = 0 (fn) | 2 (memory) | 3 (global)
@@ -120,10 +121,11 @@ the module's reachable `extern` declarations in declaration order — the
 compiler's own plumbing imports (the WASI shims, `rho.oom`) are never
 recorded: they are the runtime's, not the source program's surface.
 
-**The exported-type table** (v7): one u32 count, then that many VALUE
-records — each kind 4 (struct) or 5 (enum), the same record payload a
-signature's composite value spells, with the same recorded offsets. The
-rows are the module's `#[export]`-annotated types in the
+
+**The exported-type table** (v7) closes the payload: one u32 count, then
+that many VALUE records — each kind 4 (struct) or 5 (enum), the same record
+payload a signature's composite value spells, with the same recorded
+offsets. The rows are the module's `#[export]`-annotated types in the
 deterministic definition order — the structs in declaration order, then the
 enums in declaration order — so a host constructs an annotated type through
 `rho_abi_alloc_obj` even when no export's signature mentions it (chapter 7's
@@ -131,6 +133,14 @@ law). A type the closure law refused never reaches the table, so only the
 two composite kinds can appear and a reader that meets any other kind there
 refuses the section. A module that annotates no type writes the zero count
 alone — one byte.
+
+The capability list's third group carries the **build-policy names** the
+build states about itself (never needs, never source-stateable — no `cfg`
+or `requires` spelling): `allow-leaks` records the manifest's
+`[build] allow-leaks = true`, the exit-check opt-out — a conforming host
+reads the name and skips the exit-time live-objects check it would
+otherwise fail the module with (chapter 9's leak-freedom law). The name
+rides the count-driven list, so it moved no format version.
 
 **The core version pair** (v8) closes the payload: two u32s, major then
 minor — the toolchain identity pair of chapter 1 that the dynamic shape's

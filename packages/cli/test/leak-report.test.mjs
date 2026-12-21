@@ -4,7 +4,10 @@
  * line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` —
  * resolving every site offset against the source it compiled. A clean run
  * prints nothing extra; a module without the log names the build flags;
- * `--wasmtime` cannot read the table, so the pair refuses.
+ * `--wasmtime` cannot read the table, so the pair refuses. The leak exit
+ * check (leaks fail by default) makes every leaking run here exit 1 under
+ * its report — `--leak-report` alone, on an opted-out build, keeps the
+ * report-and-pass shape.
  */
 
 import { describe, it } from "node:test";
@@ -16,6 +19,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** The fix note every leak report closes with (the check's own remedy line). */
+const FIX_NOTE =
+  "leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off";
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
@@ -86,10 +93,11 @@ fn main() -> i32 {
 `,
       );
       const run = rho("run", file, "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
-      // The hooks never ran: no "dropped" output ever prints.
-      assert.equal(run.stdout.trim(), "0");
-      assert.ok(!run.stdout.includes("dropped"), run.stdout);
+      assert.equal(run.status, 1, run.stderr);
+      // The hooks never ran: no "dropped" output ever prints. The leaking
+      // run fails, so its quiet return value never prints either.
+      assert.equal(run.stdout, "", run.stdout);
+      assert.ok(run.stderr.includes(`error: '${file}' leaked — 4 live objects alive at exit`), run.stderr);
       assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
       assert.ok(
         /2 × Node \[Drop\] \(allocated at .*main\.rho:8, .*main\.rho:9\)/.test(run.stderr),
@@ -101,6 +109,7 @@ fn main() -> i32 {
         run.stderr,
       );
       assert.ok(!run.stderr.includes("Option[Node] [Drop]"), run.stderr);
+      assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
     });
   });
 
@@ -135,10 +144,11 @@ fn main() -> i32 {
       const file = join(dir, "main.rho");
       writeFileSync(file, LEAKY);
       const run = rho("run", file, "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       // The histogram rides stderr (diagnostics stay off the program's
-      // stdout); the return value stays on stdout.
-      assert.equal(run.stdout.trim(), "0");
+      // stdout); the leaking run fails, so the return value never prints.
+      assert.equal(run.stdout, "", run.stdout);
+      assert.ok(run.stderr.includes(`error: '${file}' leaked — 4 live objects alive at exit`), run.stderr);
       assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
       // One line per leaked type, the sites resolved to source lines.
       assert.ok(
@@ -149,6 +159,7 @@ fn main() -> i32 {
         /2 × Option\[Node\] \(allocated at .*main\.rho:5, .*main\.rho:6\)/.test(run.stderr),
         run.stderr,
       );
+      assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
     });
   });
 
@@ -170,9 +181,10 @@ fn main() -> i32 {
       const build = rho("build", file, "-o", out);
       assert.equal(build.status, 0, build.stderr);
       const run = rho("run", out, "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       assert.ok(run.stderr.includes("4 live objects at exit"), run.stderr);
       assert.ok(run.stderr.includes("alloc-log"), run.stderr);
+      assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
       // The degraded report still cannot name lines (no compile in hand).
       assert.ok(!run.stderr.includes("main.rho:3"), run.stderr);
     });
@@ -188,7 +200,7 @@ fn main() -> i32 {
       );
       // The project run compiles with the manifest's log and names lines.
       const run = rhoIn(dir, "run", "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
       assert.ok(/2 × Node \(allocated at .*main\.rho:3/.test(run.stderr), run.stderr);
     });
@@ -203,7 +215,7 @@ fn main() -> i32 {
         '[package]\nname = "leakproj"\n\n[build]\ndebug = true\n',
       );
       const run = rhoIn(dir, "run", "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
     });
   });
@@ -258,16 +270,18 @@ fn main() -> i32 {
 `,
       );
       const run = rhoIn(dir, "run", "main.rho", "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       assert.equal(
         run.stderr,
         [
+          `error: 'main.rho' leaked — 86 live objects alive at exit (a run that leaks fails by default)`,
           "leak report: 86 live objects at exit",
           "  40 × Option[P] (allocated at main.rho:11)",
           "  40 × P (allocated at main.rho:10)",
           "  2 × H (allocated at main.rho:4, main.rho:5)",
           "  2 × Map (allocated at runtime helpers)",
           "  2 × Option[H] (allocated at main.rho:6, main.rho:7)",
+          FIX_NOTE,
           "",
         ].join("\n"),
         run.stderr,
@@ -300,7 +314,7 @@ fn main() -> i32 {
       const build = rhoIn(dir, "build", "-o", "out.wasm");
       assert.equal(build.status, 0, build.stderr);
       const run = rhoIn(dir, "run", "out.wasm", "--leak-report");
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, 1, run.stderr);
       assert.ok(run.stderr.includes("leak report: 10 live objects at exit"), run.stderr);
       const tagLines = run.stderr.split("\n").filter((l) => l.includes("× type tag"));
       assert.equal(tagLines.length, 2, `one line per leaked type tag, got: ${run.stderr}`);

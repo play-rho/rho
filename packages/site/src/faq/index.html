@@ -231,13 +231,14 @@ fn main() -> i32 {
           <h2 data-i18n="faq.cycles.title">Why does a reference cycle leak — and how do I break it?</h2>
           <p data-i18n-html="faq.cycles.body">
             Objects free the moment their last strong reference drops — so two objects holding
-            each other strongly never reach zero, and the cycle survives to the exit
-            (<code>rho run --leak-report</code> prints exactly that: a per-type histogram with
-            the allocation sites). The fix is one <code>Weak[T]</code> edge: the field rides
-            <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back
-            through <code>.upgrade()</code> as an <code>Option</code>. The compile-time
-            voice is the W0207 lint: two structs whose every connecting field is strong get
-            named, with the weak spelling as the fix.
+            each other strongly never reach zero, and the cycle survives to the exit, where the
+            leak check catches it: <code>rho run</code> and <code>rho test</code> fail by default
+            when objects are still alive (<code>--leak-report</code> prints the same per-type
+            histogram with the allocation sites on demand). The fix is one <code>Weak[T]</code>
+            edge: the field rides <code>Option[Weak[T]]</code>, stores
+            <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an
+            <code>Option</code>. The compile-time voice is the W0207 lint: two structs whose
+            every connecting field is strong get named, with the weak spelling as the fix.
           </p>
         </div>
         <div class="guide-cards">
