@@ -357,3 +357,57 @@ guard, and only within-record ratios are claims. Verdict and numbers:
 Re-running the probe: `pnpm build && node lab/arena-probe.mjs` (`--smoke`
 compiles and checks without timing; `--rounds N`; `--out-dir` records
 beside the committed file).
+
+## The indexed-element read lane (the arena probe's adjacent RC-elision lever)
+
+The probe surfaced the cheaper adjacent lever aimed at the same residual
+(`notes/arena.md`, fact 4): an indexed read `ps[j].f` of a heap element
+retains the element inside the get (the inline expansion's `rho_dup`; the
+array keeps its own reference) and releases the read temp right after — one
+retain plus one release per read, per field, on both the churn and the reuse
+shapes, unfixed by hoisting. The compiler now folds it: where the window law
+can prove the array's slot pins the element for the whole window (no call
+inside — the slot is released only by the array's own runtime operations; no
+control flow; the read temp only in borrow positions; the array binding
+never written or consumed), the get is marked `borrowResult` (the expansion
+skips the `rho_dup`, the same flag the indexed-place writes lower with
+directly) and the release is deleted. Zero RC operations per read. The
+balance verifier re-checks the module — the borrowed-destination law the
+indexed-place path already carries — and every shape the law refuses (a move
+into a binding, a consuming call argument, a returned element, a match
+scrutinee, an owned receiver, a nested-array step) compiles byte-identical
+to the off build (pinned in the compiler suite's element-read-elision
+tests).
+
+`lab/rcidx-ab.mjs` measures the lever on the census kernels the arena probe
+measured — `lab/arena/today-structs.rho` and its reuse twin, unmodified —
+through the lever's own switch (`elementGetBorrowOpt: false`), one compiler
+for both sides. Recipe as the probe's: the sides alternate inside every
+phase, 3 warm-ups, min-of-12 timed rounds with an 8-round churn re-check at
+1.5x over 3 rounds; every run asserts leak-freedom and byte-identical stdout
+across the sides (the printed checksum is the bit-identity proof); the
+traffic columns come from separate counters builds and are exact. The
+harness asserts the off build carries zero IR `dup` instructions, so no
+other pass's traffic rides the delta.
+
+Re-running the lane: `pnpm build && node lab/rcidx-ab.mjs` (`--smoke`
+compiles and checks without timing; `--rounds N`; `--out` records beside
+the committed file).
+
+## Indexed-element read record (2026-12-22, Apple M4 Pro)
+
+Min-of-mins across 3 interleaved rounds, churn-guarded; load_1m 8.3
+(parallel lanes on the box — absolute walls provisional, the within-record
+ratios are the claims; every round's own verdict read on-faster on both
+kernels).
+
+| Kernel | off (ms) | on (ms) | ratio | dups/run | drops/run |
+| --- | ---: | ---: | ---: | --- | --- |
+| census-today | 1.136 | 0.832 | 0.732 | 256,000 -> 0 | 257,000 -> 1,000 |
+| census-reuse | 0.504 | 0.136 | 0.270 | 256,000 -> 0 | 256,001 -> 1 |
+
+Checksum 2036812500000, byte-identical across sides on every run; live
+objects 0 on every run, both sides. Within this record, the promoted reuse
+leg rides x0.120 of the churn leg's off wall (0.136 / 1.136) — under the
+bump-model ceiling the arena probe measured for the same shape (x0.150 of
+its churn leg) — the read residual the probe left on the table is gone.
