@@ -147,7 +147,12 @@ rho run
 ```
 
 `rho run` exits with the status `main()` returned, truncated to 0..255 like
-any POSIX process. With [wasmtime](https://wasmtime.dev/) on your `PATH`,
+any POSIX process — unless the run leaked: a program whose objects are still
+alive when `main` returns fails with exit 1 and a report naming each leaked
+type and its allocation site (`rho test` fails such a file the same way; the
+report's fix note names the `Weak[T]` spelling that breaks a cycle, and
+`[build] allow-leaks = true` opts a build out). With
+[wasmtime](https://wasmtime.dev/) on your `PATH`,
 `rho run <file> --wasmtime` runs the same module there as a WASI command, and
 a compiled module runs as it stands — `rho run app.wasm`, including the file
 the playground's Download button hands you. `rho build`, `rho check`, `rho

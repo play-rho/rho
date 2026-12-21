@@ -82,6 +82,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   exactly one diagnostic each (a trait method's default body, the `ref`
   pattern, `where` clauses); `rho --explain` and the errors page carry the
   notes' examples.
+- **leaks fail by default** — `rho run` and `rho test` read the module's
+  live-object counter after a `main` that returned, and a non-zero count
+  fails the run: `rho test` marks the file failed (the verdict names the
+  report's first allocation site as `at file:line:col`, so the editor's
+  problem matcher shows the diagnostic on the allocating line), `rho run`
+  exits 1, and the report the `--leak-report` histogram renders — one line
+  per leaked type with its allocation sites, a `[Drop]` mark on a stranded
+  hook's row — prints under the failing line, closing with a fix note that
+  names the `weak` spelling (`Weak.new` / `.upgrade()`) that breaks a
+  cycle. The runs turn the allocation log on for their own builds, so the
+  report names sites without a manifest key. A build that leaks on purpose
+  (a daemon that never drops its state, a fixture exercising a leaking
+  shape) opts out with `allow-leaks = true` in `[build]` — profile-layered
+  like every build key — and the setting rides the module's `rho_abi`
+  section as the `allow-leaks` name in the capability list, so a prebuilt
+  module keeps its opt-out wherever it runs (`rho run out.wasm` reads the
+  record; the name moved no ABI version). The external wasmtime engine
+  exposes no counter, so its runs skip the check. Landing this exposed a
+  real codegen bug: the float formatters, the `std/fmt` Spec helpers and
+  the ABI boundary allocators called `rho_alloc` without the third
+  argument an alloc-log build adds, so `println(3.5)` under
+  `--leak-report` produced a module no engine would validate — the call
+  sites now emit the site argument (the runtime helpers record 0), and an
+  alloc-log build validates everywhere again. The churn leg that joined
+  the alloc-log suite exposed a second, older bug in the side table
+  itself: a growth-time rehash copied tombstones into the fresh array as
+  if they were live entries (the walk's live-key test read `non-zero`,
+  not the `unsigned > 0` its own comment states), and each copied
+  tombstone later reused as one dropped the tombstone count below zero —
+  the load law under-fired until a probe ran past the last empty slot and
+  the program spun forever, reproducibly, on layouts a single string
+  literal's length could shift. The rehash now skips tombstones; the new
+  churn leg (a retained set crossing the load law while same-round junk
+  dies) is the detector, and `rho run --leak-report` on a JSON- and
+  map-heavy program — the showcase's logsum render suite — runs to
+  completion again. `rho bench` keeps its own
+  clean-heap refusal; the checker's struct-reference-cycle lint and the
+  language server's write-site lint keep their shapes — the type graph
+  itself is not linted (linked lists, trees and parent links are
+  legitimate type cycles, and a graph lint over them would be noise).
 - **the indexed-element read's RC elision** — the borrow sandwich's shape
   now reaches the element slot: a read `a[i]` of a heap element through an
   indexed path, whose window holds no call of any kind and whose array

@@ -185,6 +185,18 @@ export interface BuildConfig {
    * when the pass succeeded. Absent: the pass never runs.
    */
   wasmOpt?: boolean;
+  /**
+   * The run/test exit check's opt-out: true records the `allow-leaks` name
+   * into the module's `rho_abi` section and turns the hosts' exit-time
+   * live-objects check OFF for this build — `rho run` and `rho test` stop
+   * failing a program whose objects are still alive when main returns (the
+   * builds that mean it: a daemon that never drops its state, a fixture
+   * that leaks on purpose). false (the default) keeps the check on: a run
+   * that leaves objects alive at exit fails, with the leak report — the
+   * type and the allocation site per object — printed under the failing
+   * line. The key shapes no emitted byte beyond the recorded name.
+   */
+  allowLeaks?: boolean;
 }
 
 /**
@@ -805,9 +817,16 @@ function parseBuildTable(
         );
       }
       build.wasmOpt = value;
+    } else if (key === "allow-leaks") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'allow-leaks' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.allowLeaks = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
       );
     }
   }
@@ -1178,6 +1197,12 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the build notes and ships unoptimized, and a failed pass is a build",
       "# error with nothing written. The default (false) never runs the pass.",
       "# wasm-opt = false",
+      "# The exit check's opt-out: true records 'allow-leaks' into the",
+      "# module's rho_abi section and stops 'rho run'/'rho test' failing a",
+      "# program whose objects are alive at exit (a daemon that never drops,",
+      "# a fixture that leaks on purpose). The default (false) fails such a",
+      "# run, printing the leak report under the failure.",
+      "# allow-leaks = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",
       "# keys as [build] and layers over it when a command selects it with",
