@@ -615,6 +615,11 @@ function tryTransformFn(fn: IrFunc): boolean {
   // touch it. Plain self-recursion stays correct; the borrowed receiver is
   // simply re-read on every recursive call.
   if (fn.params.some((p) => p.borrowedRecv === true)) return false;
+  // A value-struct `mut self` method's writeback channel: the transform's
+  // plain-return carrier answers only the declared result, so the extra
+  // self members a tail call would have to hand back have no path — the
+  // function keeps plain recursion.
+  if (fn.extraResult !== undefined) return false;
   if (countInstrs(fn.body) > MAX_TRANSFORM_INSTRS) return false;
 
   // The function's result carrier: the local of the trailing `return`, or the

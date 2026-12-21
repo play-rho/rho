@@ -93,7 +93,6 @@ return class extends Base {
     // Every method must take `self` (same law as concrete impls): the
     // receiver is params[0] at every call path, and a method without it can
     // only produce a signature the call paths cannot honor.
-    const genericTargetIsEnum = this.genericEnums.has(baseName);
     for (const method of decl.methods) {
       this.lintName(method.name, method.nameSpan, "function");
       if (method.params[0]?.isSelf !== true) {
@@ -105,10 +104,10 @@ return class extends Base {
         continue;
       }
       if (method.params[0]?.mutSelf === true) {
-        // Same refusal family as the concrete collector, evaluated on the
-        // template: trait impls and enums refuse `mut self` at the
-        // declaration. A value struct's eligibility is per-instantiation, so
-        // its refusal fires where the instance materializes.
+        // The same family the concrete collector judges, on the template: an
+        // operator impl refuses `mut self` outright; a trait impl's mut
+        // spelling is judged by the agreement law against the requirement
+        // (just below, in the completeness loop).
         if (decl.traitName !== undefined) {
           const templateTrait = this.traits.get(decl.traitName);
           if (templateTrait !== undefined && OPERATOR_TRAIT_NAMES.has(templateTrait.name)) {
@@ -119,20 +118,6 @@ return class extends Base {
             );
             continue;
           }
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${baseName}[T]'`,
-            method.nameSpan,
-            "E0218",
-          );
-          continue;
-        }
-        if (genericTargetIsEnum) {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${baseName}': an enum's payload cannot be rewritten in place — match on '${baseName}' and rebuild the variant instead`,
-            method.nameSpan,
-            "E0218",
-          );
-          continue;
         }
       }
     }
@@ -161,6 +146,19 @@ return class extends Base {
             `method '${req.name}' has ${impl.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
             impl.nameSpan,
             "E0206",
+          );
+        }
+        // The receiver-mutability agreement, on the template: the same law
+        // the concrete collector enforces per instance.
+        const implMut = impl.params[0]?.mutSelf === true;
+        const reqMut = req.params[0]?.mutSelf === true;
+        if (implMut !== reqMut) {
+          this.error(
+            reqMut
+              ? `method '${req.name}' must declare 'mut self': trait '${traitDecl.name}' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn ${req.name}(mut self)'`
+              : `method '${req.name}' cannot declare 'mut self': trait '${traitDecl.name}' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn ${req.name}(self)'`,
+            impl.nameSpan,
+            "E0218",
           );
         }
       }
@@ -348,30 +346,11 @@ return class extends Base {
           );
           continue;
         }
-        if (traitDecl !== undefined) {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability (and the dyn path's by-value payload forwarding has no borrowed slot) — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${tName}'`,
-            method.nameSpan,
-            "E0218",
-          );
-          continue;
-        }
-        if (targetType.kind === "enum") {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${tName}': an enum's payload cannot be rewritten in place — match on '${tName}' and rebuild the variant instead`,
-            method.nameSpan,
-            "E0218",
-          );
-          continue;
-        }
-        if (targetType.kind === "struct" && isValueStruct(targetType)) {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' on value struct '${tName}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${tName}' a plain (heap) struct`,
-            method.nameSpan,
-            "E0218",
-          );
-          continue;
-        }
+        // A trait impl's `mut self` is legal when the requirement spells it
+        // (the agreement law just below); an inherent impl's is legal on
+        // every carrier: an enum's receiver is the borrowed pointer with the
+        // whole-variant replace, a value struct's rides the group ABI
+        // field-wise in and out.
       }
       const mangled = `${tName}__${method.name}`;
       if (this.functions.has(mangled)) {
@@ -451,6 +430,22 @@ return class extends Base {
               `method '${req.name}' has ${implSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
               implSig.nameSpan,
               "E0206",
+            );
+          }
+          // The receiver-mutability agreement: the requirement's spelling is
+          // the contract — a `mut self` requirement dispatches through the
+          // borrowed receiver (bound or dyn), and a plain-`self` requirement
+          // hands every impl an owned copy — so the impl must spell exactly
+          // what the trait spells.
+          const implMut = implSig.mutSelf === true;
+          const reqMut = req.params[0]?.mutSelf === true;
+          if (implMut !== reqMut) {
+            this.error(
+              reqMut
+                ? `method '${req.name}' must declare 'mut self': trait '${traitDecl.name}' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn ${req.name}(mut self)'`
+                : `method '${req.name}' cannot declare 'mut self': trait '${traitDecl.name}' spells the plain by-value 'self', so the dispatcher hands an owned copy whose mutation would be lost — write 'fn ${req.name}(self)'`,
+              implSig.nameSpan,
+              "E0218",
             );
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;

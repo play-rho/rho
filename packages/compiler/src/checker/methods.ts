@@ -30,6 +30,8 @@ import {
   RhoType,
   SimdLanes,
   isFixArray,
+  isHeap,
+  isInlineEnum,
   isIntLike,
   isSlice,
   isValueStruct,
@@ -989,19 +991,6 @@ return class extends Base {
       const recvLocal = this.lookupLocal(recvName);
       const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
       if (bounds !== undefined) {
-        // A mut method is never bound-reachable: trait requirements cannot
-        // spell receiver mutability (refused at the trait declaration), so no
-        // bound can provide one — the static-dispatch law refuses the call
-        // with its own carrier instead of the generic bound-missing message.
-        if (sig.mutSelf === true) {
-          this.error(
-            `mut method '${methodName}' cannot be called on a bare type parameter: a bound cannot require receiver mutability (the static-dispatch law needs the bound to provide the method, and trait requirements cannot spell 'mut self') — bind the value to a 'let mut' and call through it`,
-            callee.fieldSpan,
-            "E0218",
-          );
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
-        }
         const satisfied = sig.traitName !== undefined && bounds.traits.includes(sig.traitName);
         if (!satisfied) {
           if (sig.traitName !== undefined) {
@@ -1019,6 +1008,19 @@ return class extends Base {
           }
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
+        }
+        // A mut method through a bound: the bound's requirement must SPELL
+        // the mutating receiver (the impl agreement law pins the pair), and
+        // the receiver must be a mutable place — the same law every mut call
+        // lives by, checked here in the bound's own voice. The per-site
+        // record lands below with the other mut calls (the instance bodies
+        // re-check and re-record against the concrete impl method).
+        if (sig.mutSelf === true) {
+          const placeError = this.mutReceiverPlaceError(callee.object, methodName);
+          if (placeError !== undefined) {
+            this.error(placeError, callee.fieldSpan, "E0218");
+            return sig.returnType;
+          }
         }
       }
     }
@@ -1078,7 +1080,13 @@ return class extends Base {
     // carrier (E0217), and the mut-ness is recorded only when the place
     // holds, so the lowerer never borrows a receiver the checker refused.
     if (sig.mutSelf === true) {
-      const placeError = this.mutReceiverPlaceError(callee.object, methodName);
+      // The receiver's own carrier picks the place law: a value struct's or
+      // inline enum's receiver rides the group ABI (the members are copied
+      // in and the final members ride the extra results back out through
+      // the place), every other receiver the borrowed pointer.
+      const placeError = isValueStruct(recvType) || isInlineEnum(recvType)
+        ? this.mutValueReceiverPlaceError(callee.object, methodName)
+        : this.mutReceiverPlaceError(callee.object, methodName);
       if (placeError !== undefined) {
         this.error(placeError, callee.fieldSpan, "E0218");
         return sig.returnType;
@@ -1365,26 +1373,56 @@ return class extends Base {
   }
 
   /**
-   * The mut call's receiver check. The supported shapes are a mutable root
-   * binding and a chain of field steps over one; everything else classifies
-   * into one of the design's refusal carriers. Returns the diagnostic text,
-   * or undefined when the receiver is a legal mut place. Shapes whose own
-   * error already fired at the receiver read (`moved`, unassigned deferred
-   * bindings) return undefined so the site keeps its one diagnostic.
+   * The mut call's receiver check: the receiver must resolve to a PLACE —
+   * a mutable root binding plus a path whose every step routes the write
+   * back to the one heap slot the chain names. The legal steps: a field
+   * step (a pointer hop into the same allocation), an index step over a
+   * heap `Array` whose element is itself a heap object (the slot holds the
+   * element's own pointer, so a write through it lands in the element), and
+   * the array's bounds-checked element read spelled as a method call
+   * (`items.get(i)` — the same read `items[i]` is, admitted under the same
+   * element law). Everything else classifies into one of the refusal
+   * carriers. Returns the diagnostic text, or undefined when the receiver
+   * is a legal mut place. Shapes whose own error already fired at the
+   * receiver read (`moved`, unassigned deferred bindings) return undefined
+   * so the site keeps its one diagnostic.
    */
   mutReceiverPlaceError(recv: Expr, methodName: string): string | undefined {
-    // Classify the whole receiver expression's shape before looking at any
-    // binding: the walk stops at the first non-field step.
-    let object: Expr = recv;
-    let steps = 0;
-    while (object.kind === "FieldExpr") {
-      object = (object as FieldExpr).object;
-      steps++;
-    }
     const tempMessage = (what: string): string =>
       `receiver of a mut call must be a mutable place: ${what} is a fresh value whose only reference dies at the end of the statement, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>; c.${methodName}();'`;
     const stepMessage = (what: string): string =>
-      `receiver path of a mut call cannot go through a call or index step: ${what} hands the method a fresh owned copy, so the mutation would be silently lost — bind the step first ('let mut it = ...; it.${methodName}();'); the write lands in the object the collection still references`;
+      `receiver path of a mut call cannot go through ${what}: it hands the method a fresh owned copy, so the mutation would be silently lost — bind the step first ('let mut it = ...; it.${methodName}();'); the write lands in the object the collection still references`;
+
+    // Walk the path to its root, judging each step's carrier on the way.
+    let object: Expr = recv;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        const index = object as IndexExpr;
+        const objType = this.chainTypeOf(index.object);
+        if (objType !== undefined && isSlice(objType)) {
+          // A slice view's element read comes back by value (the view's
+          // words are the region's coordinates, not a slot to route
+          // through): the step has no place to borrow.
+          return stepMessage(`a slice view's element read ('s[i]')`);
+        }
+        if (objType !== undefined && objType.kind === "array" && !isHeap(objType.elem)) {
+          // A scalar or string element read is a fresh value: no heap slot
+          // for the write to land in.
+          return stepMessage(`a scalar element read ('a[i]')`);
+        }
+        object = index.object;
+        continue;
+      }
+      if (object.kind === "CallExpr" && this.isArrayGetStep(object as CallExpr)) {
+        object = ((object as CallExpr).callee as FieldExpr).object;
+        continue;
+      }
+      break;
+    }
 
     if (object.kind === "IdentExpr") {
       const name = (object as IdentExpr).name;
@@ -1401,22 +1439,94 @@ return class extends Base {
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {
-        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — change its declaration to 'let mut ${name}'`;
+        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
       }
       return undefined;
     }
     if (object.kind === "CallExpr") {
       const call = object as CallExpr;
-      // `arr.get(0).grow()` — a method-call STEP (a builtin method read) is
-      // the element-read carrier; `make().grow()` — a plain call result — is
-      // the temporary carrier. Both refuse; the wording names each one.
-      if (steps > 0 || call.callee.kind === "FieldExpr") {
+      // `arr.get(0).grow()` — a method-call STEP that is not the array's
+      // element read is the element-read carrier; `make().grow()` — a plain
+      // call result — is the temporary carrier. Both refuse; the wording
+      // names each one.
+      if (call.callee.kind === "FieldExpr") {
         return stepMessage(`a receiver read through a method call`);
       }
       return tempMessage("a call result");
     }
-    if (object.kind === "IndexExpr") {
-      return stepMessage(`an element read ('a[i]')`);
+    // Every index step the walk met was already classified inside the loop
+    // (slice and scalar-element carriers refuse there; the place-shaped ones
+    // descended), so the remaining roots are literals and the like.
+    return tempMessage("the receiver expression");
+  }
+
+  /**
+   * Whether a call expression is the array's element read spelled as a
+   * method — `items.get(i)` on a heap-`Array` receiver whose element is a
+   * heap object: the one call step whose result is a place (the slot's own
+   * pointer). The receiver type decides: the builtin surface is keyed on
+   * the `Array` receiver kind, and a user method of the same name on
+   * another type never rides this walk (its receiver would have to be an
+   * array, and arrays expose no user-method surface).
+   */
+  isArrayGetStep(call: CallExpr): boolean {
+    if (call.callee.kind !== "FieldExpr") return false;
+    if ((call.callee as FieldExpr).field !== "get") return false;
+    if (call.args.length !== 1) return false;
+    const objType = this.chainTypeOf((call.callee as FieldExpr).object);
+    return objType !== undefined && objType.kind === "array" && isHeap(objType.elem);
+  }
+
+  /**
+   * The mut call's receiver check for a VALUE-STRUCT receiver: the group has
+   * no pointer, so the write-back routes member-wise through the place. The
+   * legal shapes: a mutable root binding of the value-struct type (or of a
+   * fixed array of them), field steps over group bindings, literal-index
+   * steps over fixed arrays, and — once the chain's head is a heap object —
+   * any field path over that object's inline words. Everything else refuses
+   * with the same voices the pointer-ABI law uses (the root laws identical;
+   * a step whose carrier hands back a fresh value names the bind-first fix).
+   */
+  mutValueReceiverPlaceError(recv: Expr, methodName: string): string | undefined {
+    const tempMessage = (what: string): string =>
+      `receiver of a mut call must be a mutable place: ${what} is a fresh value whose only reference dies at the end of the statement, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>; c.${methodName}();'`;
+    const stepMessage = (what: string): string =>
+      `receiver path of a mut call cannot go through ${what}: it hands the method a fresh copy of the members, so the mutation would be silently lost — bind the step first ('let mut it = ...; it.${methodName}();'); the write lands back in the place the binding still names`;
+
+    let object: Expr = recv;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        const index = object as IndexExpr;
+        const objType = this.chainTypeOf(index.object);
+        if (objType === undefined || !isFixArray(objType)) {
+          return stepMessage(
+            objType !== undefined && isSlice(objType)
+              ? `a slice view's element read ('s[i]')`
+              : `an element read ('a[i]')`,
+          );
+        }
+        object = index.object;
+        continue;
+      }
+      break;
+    }
+    if (object.kind === "IdentExpr") {
+      const name = (object as IdentExpr).name;
+      const local = this.lookupLocal(name);
+      if (local === undefined) return undefined; // a type sugar or an already-reported name
+      if (local.moved) return undefined; // E0208 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+      if (!local.mutable) {
+        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
+      }
+      return undefined;
+    }
+    if (object.kind === "CallExpr") {
+      return tempMessage("a call result");
     }
     return tempMessage("the receiver expression");
   }
@@ -1526,12 +1636,27 @@ return class extends Base {
     for (let i = count; i < expr.args.length; i++) {
       this.checkExpr(expr.args[i]!, undefined);
     }
+    // A mut requirement's borrowed dispatch keeps the box alive: the
+    // receiver must be a mutable place (the same law every mut call lives
+    // by — the mutation lands in the payload object the box still holds, so
+    // a fresh temporary's box would die at the statement's end and the
+    // mutation with it).
     const returnType = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+    let mutDispatch: boolean | undefined;
+    if (req.params[0]?.mutSelf === true) {
+      const placeError = this.mutReceiverPlaceError(callee.object, req.name);
+      if (placeError !== undefined) {
+        this.error(placeError, callee.fieldSpan, "E0218");
+        return returnType;
+      }
+      mutDispatch = true;
+    }
     this.dynMethodCalls.set(expr, {
       traitName: recvType.traitName,
       methodIndex,
       paramTypes,
       returnType,
+      ...(mutDispatch !== undefined ? { mutDispatch } : {}),
     });
     return returnType;
   }

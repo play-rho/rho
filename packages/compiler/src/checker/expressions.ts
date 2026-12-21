@@ -161,6 +161,7 @@ return class extends Base {
         mangled: sig.name,
         paramTypes,
         returnType: sig.returnType,
+        ...(req.params[0]?.mutSelf === true || sig.mutSelf === true ? { mutRecv: true } : {}),
       });
     }
     return entries;

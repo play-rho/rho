@@ -32,7 +32,6 @@ import {
   StructType,
   displayTypeName,
   isFormattable,
-  isValueStruct,
   layoutEnumVariants,
   layoutStructFields,
   typeName,
@@ -309,25 +308,10 @@ return class extends Base {
         isImplMethod: true,
       };
       if (method.params[0]?.mutSelf === true) {
-        // Per-instantiation carriers: a generic enum impl and a generic value
-        // struct refuse `mut self` where the concrete instance is known (the
-        // template alone cannot always tell — a generic struct's value-ness
-        // depends on its type arguments).
-        if (instance.kind === "enum") {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${typeName(instance)}': an enum's payload cannot be rewritten in place — match on '${typeName(instance)}' and rebuild the variant instead`,
-            method.nameSpan,
-            "E0218",
-          );
-        } else if (isValueStruct(instance)) {
-          this.error(
-            `method '${method.name}' cannot declare 'mut self' on value struct '${typeName(instance)}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${typeName(instance)}' a plain (heap) struct`,
-            method.nameSpan,
-            "E0218",
-          );
-        } else {
-          sig.mutSelf = true;
-        }
+        // Every carrier the concrete collector registers materializes the
+        // same surface per instance: an enum's borrowed receiver with the
+        // whole-variant replace, a value struct's field-wise in-and-out.
+        sig.mutSelf = true;
       }
       clone = deepCloneAst(method);
     } finally {

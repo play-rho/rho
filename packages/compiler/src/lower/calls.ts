@@ -2,7 +2,14 @@
 
 import { CallExpr, Expr, FieldExpr, IdentExpr } from "../ast.js";
 import { IrLocal } from "../ir.js";
-import { wasmOf } from "../types.js";
+import {
+  FnSignature,
+  WasmVal,
+  groupTypeMembers,
+  isInlineEnum,
+  isValueStruct,
+  wasmOf,
+} from "../types.js";
 import { richExternResult } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
@@ -22,13 +29,27 @@ return class extends Base {
     if (methodMangled !== undefined && expr.callee.kind === "FieldExpr") {
       const sig = this.check.functions.get(methodMangled);
       if (sig !== undefined) {
+        const recvExpr = (expr.callee as FieldExpr).object;
+        // A mut call on a VALUE-STRUCT receiver rides the group ABI
+        // field-wise: the members copy in as the flattened first parameter,
+        // the call's extra results (`dst2`) carry the method's final `self`
+        // members back, and the write lands member-wise through the
+        // receiver place. No RC traffic anywhere — group members are
+        // untracked scalars.
+        if (
+          this.check.mutMethodCalls.has(expr) &&
+          (isValueStruct(this.typeOf(recvExpr)) || isInlineEnum(this.typeOf(recvExpr)))
+        ) {
+          this.lowerValueStructMutCall(expr, sig, recvExpr, dst);
+          return;
+        }
         // A mut call (`sig.mutSelf`, receiver approved by the place law):
         // the receiver rides the borrowed ABI — read as a borrowed place
         // (one plain load per step, no dup), the call flagged `borrowRecv`,
         // so the site performs zero RC operations and the callee never
         // drops the receiver. The caller's binding stays fully usable.
         const recvArg = this.check.mutMethodCalls.has(expr)
-          ? this.evalBorrowedReceiver((expr.callee as FieldExpr).object)
+          ? this.evalBorrowedReceiver(recvExpr)
           : undefined;
         if (recvArg !== undefined) {
           const args: number[] = [recvArg];
@@ -122,14 +143,30 @@ return class extends Base {
 
     // Trait-object method call: receiver.method(args...) on a `dyn Trait`.
     // The receiver is the box; the call loads the vtable base from box+12,
-    // adds the method's declaration index, and dispatches through call_indirect
-    // with the box itself as the (consumed) first argument — the vtable thunk
-    // forwards the payload to the concrete impl method.
+    // adds the method's declaration index, and dispatches through call_indirect.
+    // A mut requirement's borrowed dispatch passes the box as a READ
+    // (`borrowRecv`): the box keeps its value and its binding, and the
+    // vtable thunk hands the impl method a borrowed view of the payload —
+    // the mutation lands in the shared object, visible through the box
+    // afterwards. The plain requirement keeps the consumed-box law: the box
+    // itself is the (consumed) first argument and the thunk forwards the
+    // payload's ownership out of it.
     const dynCall = this.check.dynMethodCalls.get(expr);
     if (dynCall !== undefined && expr.callee.kind === "FieldExpr") {
       const object = (expr.callee as FieldExpr).object;
-      const recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
-      this.evalExpr(object, recvTemp);
+      let recvTemp: IrLocal | undefined;
+      let borrowed = false;
+      if (dynCall.mutDispatch === true) {
+        const borrowedIdx = this.evalBorrowedReceiver(object);
+        if (borrowedIdx !== undefined) {
+          recvTemp = this.locals[borrowedIdx]!;
+          borrowed = true;
+        }
+      }
+      if (recvTemp === undefined) {
+        recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
+        this.evalExpr(object, recvTemp);
+      }
       const args: number[] = [];
       const count = Math.min(expr.args.length, dynCall.paramTypes.length);
       for (let i = 0; i < count; i++) {
@@ -140,7 +177,7 @@ return class extends Base {
       for (let i = count; i < expr.args.length; i++) {
         this.evalExpr(expr.args[i]!, undefined);
       }
-      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex, expr.span);
+      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex, expr.span, borrowed);
       return;
     }
 
@@ -355,6 +392,144 @@ return class extends Base {
         ...(isExtern ? { borrowArgs: true } : {}),
         ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
+      });
+    }
+  }
+
+  /**
+   * A mut call on a VALUE-STRUCT receiver (`v.bump()` over `value struct V`):
+   * the receiver rides the group ABI field-wise, with no pointer anywhere —
+   *
+   * 1. the place's CURRENT members copy into the first argument (the whole
+   *    binding itself when the place is the binding, a member-span temp
+   *    when the place is a field/index step of one, a member-assembled temp
+   *    when the place sits in a heap object's inline words);
+   * 2. the call's extra results (`dst2`) collect the method's FINAL self
+   *    members (IrFunc.extraResult pushes them after the declared result on
+   *    every return path);
+   * 3. the write lands member-wise back through the place (a whole-binding
+   *    storeLocal's group copy, member groupSets at the accumulated member
+   *    start, or one storeField's member-wise expansion at the heap base).
+   *
+   * Group members are untracked scalars, so the site performs zero RC
+   * operations and the balance verifier sees an ordinary call.
+   */
+  lowerValueStructMutCall(expr: CallExpr, sig: FnSignature, recvExpr: Expr, dst: IrLocal | undefined): void {
+    const selfType = this.typeOf(recvExpr);
+    const members = groupTypeMembers(selfType);
+    const arg = this.newTemp(selfType, "vsRecv");
+    let argLocal = arg;
+    let argReady = false;
+    const binding = this.resolveGroupBindingPlace(recvExpr);
+    const memory = binding === undefined ? this.resolveGroupMemoryPlace(recvExpr) : undefined;
+    if (binding !== undefined && binding.start === 0 && recvExpr.kind === "IdentExpr") {
+      // The place IS the binding (its own type is the receiver's): its own
+      // locals are the argument — no read, and the writeback is one
+      // whole-group storeLocal.
+      argLocal = binding.local;
+      argReady = true;
+    } else if (binding !== undefined) {
+      // A member span of the binding: copy the span into the argument temp.
+      for (let k = 0; k < (members?.length ?? 0); k++) {
+        const member = members![k]!;
+        this.emit({
+          k: "groupGet",
+          dst: arg.index,
+          dstMember: k,
+          src: binding.local.index,
+          member: binding.start + k,
+          wasm: member.wasm as WasmVal,
+        });
+      }
+      argReady = true;
+    } else if (memory !== undefined) {
+      // A heap object's inline words: read each member at its absolute
+      // offset, then assemble the argument group.
+      const temps: number[] = [];
+      for (let k = 0; k < (members?.length ?? 0); k++) {
+        const member = members![k]!;
+        const temp = this.newTemp(member.type, "vsRecvMember");
+        this.emit({
+          k: "loadField",
+          dst: temp.index,
+          local: memory.base.index,
+          offset: memory.byteOffset + (members?.[k]?.offset ?? 0),
+          wasm: wasmOf(member.type) as WasmVal,
+          heap: false,
+        });
+        temps.push(temp.index);
+      }
+      this.emit({
+        k: "groupInit",
+        dst: arg.index,
+        fields: temps.map((src, k) => ({ src, wasm: members![k]!.wasm as WasmVal })),
+      });
+      argReady = true;
+    }
+    if (!argReady) {
+      // A shape the resolvers cannot name (compile already failed): evaluate
+      // for completeness, no writeback anywhere.
+      this.evalExpr(recvExpr, arg);
+      for (const a of expr.args) this.evalExpr(a, undefined);
+      return;
+    }
+
+    const args: number[] = [argLocal.index];
+    // Trailing defaults lower like every other call path's: the checker's
+    // clones evaluate at the call site, after the written arguments.
+    const fills = this.check.defaultArgs.get(expr) ?? [];
+    const argCount = expr.args.length + fills.length;
+    const count = Math.min(argCount, sig.params.length - 1);
+    for (let i = 0; i < count; i++) {
+      const paramType = sig.params[i + 1]!.type;
+      const argI = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+      const argTemp = this.newTemp(paramType, `arg${i}`);
+      this.evalExpr(argI, argTemp);
+      args.push(argTemp.index);
+    }
+    for (let i = count; i < argCount; i++) {
+      const argI = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+      this.evalExpr(argI, undefined);
+    }
+
+    // The writeback channel: a group temp of the receiver's own type
+    // collecting the extra results. The declared result rides `dst` first
+    // (the emitter collects the extras off the TOP of the operand stack,
+    // then the declared result underneath).
+    const writeback = this.newTemp(selfType, "vsWriteback");
+    if (dst !== undefined && dst.wasm !== "none") {
+      this.emit({ k: "call", dst: dst.index, dst2: writeback.index, func: sig.name, args, span: expr.span });
+    } else {
+      this.emit({ k: "call", dst2: writeback.index, func: sig.name, args, span: expr.span });
+    }
+
+    // The write lands member-wise through the place — the mirror of the read.
+    if (binding !== undefined && binding.start === 0 && recvExpr.kind === "IdentExpr") {
+      this.emit({ k: "storeLocal", dst: binding.local.index, src: writeback.index, wasm: "i32" });
+      return;
+    }
+    if (binding !== undefined) {
+      for (let k = 0; k < (members?.length ?? 0); k++) {
+        const member = members![k]!;
+        const temp = this.newTemp(member.type, "vsWriteMember");
+        this.emit({ k: "groupGet", dst: temp.index, src: writeback.index, member: k, wasm: member.wasm as WasmVal });
+        this.emit({
+          k: "groupSet",
+          dst: binding.local.index,
+          member: binding.start + k,
+          src: temp.index,
+          wasm: member.wasm as WasmVal,
+        });
+      }
+      return;
+    }
+    if (memory !== undefined) {
+      this.emit({
+        k: "storeField",
+        local: memory.base.index,
+        offset: memory.byteOffset,
+        src: writeback.index,
+        wasm: "i32",
       });
     }
   }

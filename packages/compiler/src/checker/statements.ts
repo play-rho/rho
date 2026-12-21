@@ -40,8 +40,10 @@ import {
   RhoType,
   StructDef,
   isFixArray,
+  isInlineEnum,
   isIntLike,
   isSlice,
+  isValueStruct,
   typeName,
   typesEqual,
 } from "../types.js";
@@ -630,17 +632,49 @@ return class extends Base {
     // overwrite the caller's reference cell) is refused with its own family
     // code. Field writes (`self.n = ...`) are the supported mutation surface;
     // `self` is never deferred and never moved (its capture is refused), so
-    // this pre-check is the whole law.
+    // this pre-check is the whole law. The carriers the design DOES rebind
+    // fall through: a value struct's or inline enum's self (the group
+    // members are the method's own copies; the final members ride the
+    // signature's extra results back out), and a heap enum's self when the
+    // assigned value CONSTRUCTS a variant — the replace releases the old
+    // payloads and writes the new variant through the same heap slot. Any
+    // other whole-self shape (a general value, a call result) refuses with
+    // the construct-a-variant fix.
     if (stmt.target.kind === "VarTarget") {
       const recv = this.lookupLocal(stmt.target.name);
       if (recv !== undefined && recv.isMutSelfRecv === true) {
-        this.error(
-          `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
-          stmt.target.span,
-          "E0218",
-        );
-        this.checkExpr(stmt.value, undefined);
-        return this.ctx.unit;
+        const group = isValueStruct(recv.type) || isInlineEnum(recv.type);
+        if (!group && recv.type.kind === "enum") {
+          // The boxed enum's whole-variant replace: the value checks FIRST
+          // (an enum constructor call registers itself as it checks), then
+          // the law admits exactly the constructor spellings — the replace
+          // writes the variant through the borrowed pointer in place.
+          const valueType = this.checkExpr(stmt.value, recv.type);
+          this.unify(valueType, recv.type, stmt.value.span, "assigning to 'self'", stmt.value);
+          // The constructor spellings: the payload-carrying call
+          // (`Machine.Run([...])`) and the payload-free variant path
+          // (`Machine.Idle`) — both register themselves as they check.
+          const ctorForm =
+            (stmt.value.kind === "CallExpr" || stmt.value.kind === "PathExpr") &&
+            this.enumCtors.has(stmt.value);
+          if (!ctorForm) {
+            this.error(
+              `cannot assign a computed value to 'self' inside a mut method: the whole-variant replace writes through the borrowed pointer in place, so the new variant must be constructed here — write 'self = ${typeName(recv.type)}.V(...)' with the variant spelled (bind a computed payload to a local first, then construct)`,
+              stmt.target.span,
+              "E0218",
+            );
+          }
+          return this.ctx.unit;
+        }
+        if (!group) {
+          this.error(
+            `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
+            stmt.target.span,
+            "E0218",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
       }
     }
 

@@ -8,6 +8,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the borrowed-receiver surface** — a mut method's receiver generalizes
+  from a plain binding to a place: a chain of field, heap-index and `get`
+  steps over a `let mut` root (`grid.rows[r].cells.get(c).bump()`), the
+  checker resolving the chain to its root binding and step path, the
+  lowerer borrowing that one heap slot and routing the writes back; the
+  refusals keep the lost-write law (a chain with no root binding, a slice
+  element step, a step into a moved value, an immutable root) with the
+  bind-the-step-first fix in the message. `mut self` lands on the value
+  structs and inline enums (the group ABI: members in as flat locals, the
+  final members out as extra results written back through the place) and
+  on enums, whose mut body may reassign the whole `self` to a new variant
+  of the same enum — the boxed layout constructs the new payloads first,
+  releases the old variant's heap slots, and rewrites tag and payload
+  words into the borrowed slot in place. Mutating requirements dispatch
+  through trait bounds (static, the impl's receiver mutability required
+  to agree with the requirement's) and through `dyn` (the vtable thunk
+  takes the box as a borrowed view, so a call through the object mutates
+  the box the binding still owns). A method value of a mut method is a
+  closure over the binding's shared cell — the same rooting law a call
+  lives by; every other root refuses. And the borrow-sandwich pass learns
+  the read-only user call: a callee whose receiver parameter provably
+  never escapes (every mention borrow-shaped, no store, every direct site
+  a dup-over-live-local window) rides the borrowed ABI — the parameter
+  enters `borrowedRecv`, the site's dup and the frame-end drop delete —
+  so `self.report()` inside a mut body costs zero RC operations where it
+  cost a dup-plus-drop pair; bodies reachable through the function
+  reference table keep their owned ABI, and the trap-parity and
+  RC-balance verifiers judge the rewrite. The rcborrow A/B record
+  (lab/results/rcborrow.json) gains the read-only row.
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the

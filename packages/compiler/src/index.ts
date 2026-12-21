@@ -22,7 +22,7 @@ import { vectorizeElementwiseLoops } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
-import { elideBorrowSandwiches, elideIndexedElementRetains } from "./rcborrow.js";
+import { elideBorrowSandwiches, elideIndexedElementRetains, elideReadOnlyCallRetains } from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
@@ -365,6 +365,16 @@ function compileChecked(
      * retain/release pair, so both sides of the record ride one compiler.
      */
     elementGetBorrowOpt?: boolean;
+    /**
+     * Internal switch for the read-only user call's borrowed rewrite (default
+     * on): the callee whose first parameter the escape analysis proves never
+     * stored enters `borrowedRecv` and every dup-shaped call site names the
+     * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
+     * a mut body costs no retain/release pair. Test code and the lab A/B
+     * harness pass false to keep the owned pairs, so both sides of the
+     * record ride one compiler.
+     */
+    readOnlyCallOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -479,6 +489,16 @@ function compileChecked(
   // as a user feature.
   if (opts?.elementGetBorrowOpt !== false) {
     elideIndexedElementRetains(ir);
+  }
+  // The read-only user call's borrowed rewrite rides the same position: the
+  // callee's escape analysis and the sites' sandwich law judge the whole
+  // module at once (the parameter's ABI is shared, so the rewrite is
+  // all-or-nothing per callee). The balance verifier re-checks the module
+  // after it — a borrowed parameter is its existing borrowed-receiver law.
+  // Default on; the off switch exists for the lab A/B harness and the
+  // off-build pin (rcborrow.test.ts), not as a user feature.
+  if (opts?.readOnlyCallOpt !== false) {
+    elideReadOnlyCallRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
@@ -1183,6 +1203,7 @@ export { inlineFunctions } from "./inline.js";
 export type { InlineResult } from "./inline.js";
 export { devirtualizeCalls } from "./devirt.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
+export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
