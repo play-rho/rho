@@ -19,7 +19,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "webgl");
 
@@ -40,13 +40,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,

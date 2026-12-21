@@ -6,7 +6,7 @@
 // thing the canvas/audio groups need no directory for.
 
 import { describe, it } from "node:test";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -39,13 +39,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,

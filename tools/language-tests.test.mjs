@@ -2,10 +2,10 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dirname as posixDirname } from "node:path";
 import { compileProject, format, instantiateRho, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";
+import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/language/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
@@ -28,16 +28,11 @@ function listTestFiles(dir) {
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; null when unread.
+ * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
+ * module law's answer — a located source for a file module, the whole
+ * directory module for an entry probe.
  */
-function resolveImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(posixDirname(importingFile), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+const resolveImport = diskResolver();
 
 async function runSuite(file) {
   const source = readFileSync(join(TESTS_DIR, file), "utf8");

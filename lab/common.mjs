@@ -22,7 +22,7 @@
  * than the shifted-out sign copies.
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The parameter sets that every kernel implementation must accept. */

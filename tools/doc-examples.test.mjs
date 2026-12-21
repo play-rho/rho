@@ -24,7 +24,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
@@ -46,7 +46,8 @@ import {
   rhoWebglGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
-import { stdScopes } from "./import-resolver.mjs";
+import { unitNames } from "./package-catalog.mjs";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
@@ -92,17 +93,15 @@ function loadWebglTranscripts() {
     });
 }
 
-/** The disk resolver the CLI compiles with: an import path as written, resolved against the importing file's directory. */
-function resolveImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(importingFile), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+/**
+ * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
+ * module law's answer — a located source for a file module, the whole
+ * directory module for an entry probe.
+ */
+const resolveImport = diskResolver();
 
-/** The std units the reference pages document (top-level sources only; std/tests are drivers, not docs). */
-const STD_UNITS = readdirSync(STD_DIR).filter((f) => f.endsWith(".rho")).sort().map((f) => f.replace(/\.rho$/, ""));
+/** The std units the reference pages document (top-level units only; std/tests are drivers, not docs). */
+const STD_UNITS = unitNames(STD_DIR);
 
 /** The showcased examples, exactly the set tools/examples.test.mjs compiles. */
 const EXAMPLE_FILES = [

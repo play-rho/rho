@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compile,
@@ -17,6 +17,7 @@ import {
   loadManifest,
 } from "../packages/cli/dist/manifest.js";
 import { listExamples, parseExample } from "./examples.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
@@ -72,19 +73,15 @@ async function instantiate(wasm, externs = undefined) {
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory — which also serves the
- * std units importing each other by bare name, since a dep-routed unit's
- * display path sits under the std root. The website resolves the very same
- * paths against the units its build copies beside the pages.
+ * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
+ * module law's answer — a located source for a file module, the whole
+ * directory module for an entry probe — resolved against the importing
+ * file's directory, which also serves the std units importing each other by
+ * bare name, since a dep-routed unit's display path sits under the std
+ * root. The website resolves the very same paths against the units its
+ * build copies beside the pages.
  */
-function resolveExampleImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(resolve(importingFile)), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+const resolveExampleImport = diskResolver();
 
 /**
  * The builtin `std` dependency every host registers: the harness plays the
@@ -210,20 +207,7 @@ function loadProject(manifestPath) {
   };
 }
 
-/**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; null when unread.
- */
-function diskResolver() {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
+
 
 /** Every `.rho` file under `root`, recursively, sorted. */
 function rhoFiles(root) {

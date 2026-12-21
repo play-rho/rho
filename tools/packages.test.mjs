@@ -30,8 +30,8 @@ import {
   instantiateRho,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
-import { LIBRARIES, STD_ROOT, libRoot, repoDependencyTable } from "./package-catalog.mjs";
+import { diskResolver, resolveCandidate } from "./import-resolver.mjs";
+import { LIBRARIES, STD_ROOT, libRoot, repoDependencyTable, unitNames } from "./package-catalog.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_PKG = join(ROOT, "packages", "std");
@@ -42,7 +42,7 @@ describe("the packages law: every unit in exactly one package", () => {
     // catalog spells the std set as the repo's std/ tree (the toolchain
     // bundles it), so this leg pins the tree's own shape: units at the top
     // level, the drivers under tests/ never counted.
-    const onDisk = readdirSync(STD_ROOT).filter((f) => f.endsWith(".rho")).sort();
+    const onDisk = unitNames(STD_ROOT);
     assert.ok(onDisk.length >= 29, `expected the std tree's units, found ${onDisk.length}`);
     // A unit moved out of std must not leave a copy behind: every .rho
     // under packages/rho-libs lives in exactly one package directory, and
@@ -50,7 +50,7 @@ describe("the packages law: every unit in exactly one package", () => {
     const seen = new Map();
     for (const lib of LIBRARIES) {
       const dir = libRoot(lib.pkg);
-      const modules = readdirSync(dir).filter((f) => f.endsWith(".rho")).sort();
+      const modules = unitNames(dir);
       assert.deepEqual(
         modules.map((m) => m.replace(/\.rho$/, "")).sort(),
         [...lib.modules].sort(),
@@ -64,7 +64,7 @@ describe("the packages law: every unit in exactly one package", () => {
     // The std package's npm copy carries exactly the repo's units (the
     // build's freshness is pack.test's law; here the count is the law the
     // README states).
-    const packaged = readdirSync(STD_PKG).filter((f) => f.endsWith(".rho")).sort();
+    const packaged = unitNames(STD_PKG);
     assert.deepEqual(packaged, onDisk, "packages/std must carry the repo's unit set");
   });
 
@@ -111,7 +111,7 @@ describe("the packaged std layout resolves a unit's bare siblings", () => {
     // sibling imports (`import "text";` beside std/json.rho) resolve under
     // the package root — the npm layout law, one module directory per
     // package (the units sit flat), every unit's closure inside it.
-    const units = readdirSync(STD_PKG).filter((f) => f.endsWith(".rho")).sort();
+    const units = unitNames(STD_PKG);
     assert.ok(units.length >= 29, "the packaged units must be present (run the build)");
     for (const unit of units) {
       const stem = unit.replace(/\.rho$/, "");
@@ -119,24 +119,20 @@ describe("the packaged std layout resolves a unit's bare siblings", () => {
       const project = compileProject(root.source, {
         path: root.path,
         scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_PKG, builtin: true }] }],
-        resolve: (candidate, importingFile) => {
-          const text = (() => {
+        resolve: (candidate, importingFile) =>
+          // The module law's answer: a located source for a file module, the
+          // whole directory module for an entry probe.
+          resolveCandidate(candidate, importingFile) ??
+          // A bare probe from the dir-less synthetic root falls back to the
+          // package root's canonical key, exactly the single-file scope.
+          (() => {
+            const fallback = join(STD_PKG, candidate);
             try {
-              return readFileSync(resolverTarget(candidate, importingFile), "utf8");
+              return { source: readFileSync(fallback, "utf8"), display: fallback };
             } catch {
               return null;
             }
-          })();
-          if (text !== null) return { source: text, display: resolverTarget(candidate, importingFile) };
-          // A bare probe from the dir-less synthetic root falls back to the
-          // package root's canonical key, exactly the single-file scope.
-          const fallback = join(STD_PKG, candidate);
-          try {
-            return { source: readFileSync(fallback, "utf8"), display: fallback };
-          } catch {
-            return null;
-          }
-        },
+          })(),
       });
       assert.equal(
         project.result.ok,
@@ -206,13 +202,7 @@ describe("the acceptance projects", () => {
       const project = compileProject(source, {
         path: entry,
         scopes: [{ dir: scratch, dependencies: repoDependencyTable() }],
-        resolve: (p, importingFile) => {
-          try {
-            return readFileSync(resolverTarget(p, importingFile), "utf8");
-          } catch {
-            return null;
-          }
-        },
+        resolve: diskResolver(),
       });
       assert.equal(
         project.result.ok,
@@ -254,13 +244,7 @@ describe("the acceptance projects", () => {
     const project = compileProject(source, {
       path: entry,
       scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(
       project.result.ok,

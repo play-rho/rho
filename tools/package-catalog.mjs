@@ -15,7 +15,7 @@
  * rho.toml form; this module is what the JavaScript harnesses read so a
  * package cut cannot drift from the suites that compile it.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -49,20 +49,74 @@ export const LIBRARIES = [
   { pkg: "nn", modules: ["nn"], depends: [] },
 ];
 
-/** The std units, as the `.rho` stems under the repo's std/ tree, sorted. */
-export function stdUnits() {
-  return readdirSync(STD_ROOT)
-    .filter((name) => name.endsWith(".rho"))
-    .map((name) => name.slice(0, -".rho".length))
-    .sort();
+/**
+ * A directory's units, sorted: the `.rho` stems directly under `dir` plus
+ * the directory modules — the `x/` folders holding an entry `mod.rho` (the
+ * module law's two shapes; a directory without `mod.rho` is a plain folder
+ * of file modules and contributes its files, never its own name).
+ */
+export function unitNames(dir) {
+  const names = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".rho")) {
+      names.push(entry.name.slice(0, -".rho".length));
+    } else if (entry.isDirectory() && existsSync(join(dir, entry.name, "mod.rho"))) {
+      names.push(entry.name);
+    }
+  }
+  return names.sort();
 }
 
-/** A @rho-libs package's units, as the `.rho` stems at its package root, sorted. */
+/** The std units, as the repo's std/ tree spells them, sorted. */
+export function stdUnits() {
+  return unitNames(STD_ROOT);
+}
+
+/** A @rho-libs package's units, as its package root spells them, sorted. */
 export function libUnits(pkg) {
-  return readdirSync(libRoot(pkg))
-    .filter((name) => name.endsWith(".rho"))
-    .map((name) => name.slice(0, -".rho".length))
-    .sort();
+  return unitNames(libRoot(pkg));
+}
+
+/**
+ * One unit's sources: the module's files, entry first, then its siblings —
+ * a file module answers alone, a directory module's whole folder. Each
+ * entry is `{ path, source }` with `path` the file's name inside the unit's
+ * directory (a directory module's entry is `mod.rho`, its siblings sorted,
+ * the `*.test.rho` drivers excluded).
+ */
+export function unitSources(dir, unit) {
+  const file = join(dir, `${unit}.rho`);
+  if (existsSync(file)) return [{ path: `${unit}.rho`, source: readFileSync(file, "utf8") }];
+  const moduleDir = join(dir, unit);
+  const entry = join(moduleDir, "mod.rho");
+  if (!existsSync(entry)) return [];
+  const sources = [{ path: "mod.rho", source: readFileSync(entry, "utf8") }];
+  for (const name of readdirSync(moduleDir, { withFileTypes: true })
+    .filter(
+      (e) =>
+        e.isFile() &&
+        e.name.endsWith(".rho") &&
+        e.name !== "mod.rho" &&
+        !e.name.endsWith(".test.rho"),
+    )
+    .map((e) => e.name)
+    .sort()) {
+    sources.push({ path: name, source: readFileSync(join(moduleDir, name), "utf8") });
+  }
+  return sources;
+}
+
+/**
+ * One unit's composite source: the module's files joined the way the
+ * compiler builds a project's composite (one newline between files, entry
+ * first) — the text the doc tooling parses when it documents a directory
+ * module through the single-source API, byte for byte the module the
+ * compiler loads.
+ */
+export function unitComposite(dir, unit) {
+  return unitSources(dir, unit)
+    .map((f) => f.source)
+    .join("\n");
 }
 
 /** The builtin `std` dependency over the repo's std tree, exactly as every host registers it. */

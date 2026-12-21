@@ -14,7 +14,7 @@ import {
   instantiateRho,
   run,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
 
@@ -492,13 +492,7 @@ describe("std/hash", () => {
     // Resolve relative to the importing file, the loader's own law: hash
     // imports std/hex for the digit helpers, so the resolver has to land
     // sibling imports on their real files.
-    const readStd = (p, from) => {
-      try {
-        return readFileSync(resolverTarget(p, from), "utf8");
-      } catch {
-        return null;
-      }
-    };
+    const readStd = diskResolver();
     const unused = compileProject(
       'import "std/hash";\n\nfn main() -> i32 {\n  0\n}\n',
       {
@@ -676,13 +670,7 @@ describe("std/securerandom", () => {
     const project = compileProject(src, {
       path: join(testsDir, "securerandom_api.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true);
     // The import section names exactly the pair, under the qualified field
@@ -717,13 +705,7 @@ describe("std/securerandom", () => {
   });
 
   it("importing the unit without drawing names no import; drawing names exactly one", async () => {
-    const readStd = (p, from) => {
-      try {
-        return readFileSync(resolverTarget(p, from), "utf8");
-      } catch {
-        return null;
-      }
-    };
+    const readStd = diskResolver();
     const silent = compileProject(
       'import "std/securerandom";\n\nfn draw(n: i32) -> i32 {\n  securerandom.secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
       { path: join(root, "main.rho"), resolve: readStd },

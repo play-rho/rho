@@ -27,6 +27,7 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+import { diskResolver } from "./import-resolver.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const mpDir = join(root, "showcase", "mathpaper");
@@ -51,14 +52,7 @@ async function runDriver(source, entryPath) {
         ],
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -141,14 +135,7 @@ describe("showcase/mathpaper pipeline", () => {
           ],
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     const b = compileProject(src, {
       path: driver("golden_svg.rho"),
@@ -161,14 +148,7 @@ describe("showcase/mathpaper pipeline", () => {
           ],
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(a.result.ok, true);
     assert.equal(b.result.ok, true);

@@ -12,7 +12,7 @@
 //     position with the last value.
 import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { resolverTarget, diskResolver, stdScopes } from "./import-resolver.mjs";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,13 +29,7 @@ async function runDriver(source, entryPath) {
   const project = compileProject(source, {
     path: entryPath,
     scopes: [{ dir: root, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,

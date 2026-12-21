@@ -57,6 +57,7 @@ import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { BOUND_HOST_GROUPS } from "@play-rho/playground/core";
 import { listExamples } from "../../tools/examples.mjs";
+import { diskResolver } from "../../tools/import-resolver.mjs";
 import { repoDependencyTable } from "../../tools/package-catalog.mjs";
 import { ENGINE_GRID, playgroundMarking, unitCapabilities } from "../../tools/capabilities-page.mjs";
 import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
@@ -207,14 +208,7 @@ async function renderMathCards() {
         ],
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   if (!project.result.ok) {
     throw new Error(
@@ -276,14 +270,7 @@ async function renderImgkitCards() {
         dependencies: repoDependencyTable(),
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   if (!project.result.ok) {
     throw new Error(
