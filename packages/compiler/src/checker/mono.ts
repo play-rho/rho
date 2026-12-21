@@ -51,7 +51,8 @@ import {
   pubOverloadMessage,
 } from "./names.js";
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
-import { moduleOfName } from "./records.js";
+import { ConstValue, moduleOfName } from "./records.js";
+import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
 
 /**
@@ -1599,13 +1600,17 @@ return class extends Base {
 
   /**
    * Top-level constants: the merged names register, the annotations resolve,
-   * and each initializer is checked ONCE against its annotation under the
-   * scalar-literal law (E0217). Runs after the type and fn collections and
-   * before any body check, so every function body sees every constant. A
-   * constant collides with nothing else in the value namespace: functions,
-   * overload sets and other constants refuse a shared name (one name, one
-   * value answer at every site), while type names are a different namespace
-   * the value lookup never consults.
+   * and each initializer is checked ONCE against its annotation. The
+   * scalar-literal family keeps the source-inlining law (the initializer
+   * expression copies to every use site); every other accepted shape — an
+   * array, struct, enum or tuple literal of the declared type, nested, or a
+   * constant expression over other constants of scalar type — EVALUATES here
+   * into the def's compile-time value (E0217 refuses the rest). Runs after
+   * the type and fn collections and before any body check, so every function
+   * body sees every constant. A constant collides with nothing else in the
+   * value namespace: functions, overload sets and other constants refuse a
+   * shared name (one name, one value answer at every site), while type names
+   * are a different namespace the value lookup never consults.
    */
   collectConsts(module: Module): void {
     for (const item of module.items) {
@@ -1614,8 +1619,8 @@ return class extends Base {
       const prevModule = this.currentModule;
       this.currentModule = moduleOfName(decl.name);
       // The initializer's check needs a scope to resolve against; constants
-      // never reference bindings (the literal law below refuses anything but
-      // literals), so one empty scope suffices.
+      // never reference bindings (a name resolves to another constant or
+      // refuses), so one empty scope suffices.
       this.pushScope();
       const type = this.resolveTypeExpr(decl.type);
       const initType = this.checkExpr(decl.init, type);
@@ -1628,6 +1633,10 @@ return class extends Base {
       this.popScope();
       this.currentModule = prevModule;
 
+      // The folded family evaluates only when the initializer's own check
+      // came back clean: a site the checker already refused keeps its one
+      // diagnostic (the same poison-or-answer law the annotation follows).
+      let folded: ConstValue | undefined;
       if (decl.name.startsWith("rho_")) {
         this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
       } else if (
@@ -1648,11 +1657,14 @@ return class extends Base {
         // The first declaration owns the name and is already registered.
         continue;
       } else if (!this.constInitShape(decl.init)) {
-        this.error(
-          `constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding`,
-          decl.init.span,
-          "E0217",
-        );
+        if (type.kind !== "error" && initType.kind !== "error") {
+          const outcome = foldConstInit(this, decl.init, type);
+          if (outcome.ok) {
+            folded = outcome.value;
+          } else if (!outcome.reported) {
+            this.error(CONST_INIT_LAW_MESSAGE, decl.init.span, "E0217");
+          }
+        }
       }
       // Every non-colliding declaration registers, its initializer refused or
       // not: a refused one still answers its declared annotation at the use
@@ -1668,18 +1680,18 @@ return class extends Base {
         type,
         init: decl.init,
         isPub: decl.isPub,
+        ...(folded !== undefined ? { value: folded } : {}),
         ...(stated.length > 0 ? { requires: stated } : {}),
       });
     }
   }
 
   /**
-   * The E0216 initializer law's shape test: a scalar literal — int, float,
+   * The constant initializer law's shape test: a scalar literal — int, float,
    * bool, char or string — or a leading `-` over an int or float literal.
-   * This is the same compile-time-value notion the fixed-array index law
-   * evaluates (E0215's literal-only rule): the lowering copies the expression
-   * to the use site, so only forms that lower to a constant, effect-free
-   * value sequence qualify.
+   * These take the source-inlining path (the lowering copies the expression
+   * to the use site); every other shape the wider law accepts folds through
+   * `foldConstInit` instead.
    */
   constInitShape(init: Expr): boolean {
     switch (init.kind) {
@@ -1699,5 +1711,16 @@ return class extends Base {
     }
   }
 
+
 };
+
 }
+
+/**
+ * The E0217 refusal for an initializer shape the constant law does not
+ * accept. The message states the whole accepted set: the literals of the
+ * declared type (scalars and aggregates, nested) and the constant
+ * expressions over other constants of scalar type.
+ */
+
+/** The fold's outcome: a value, a refusal that already reported, or a plain refusal. */

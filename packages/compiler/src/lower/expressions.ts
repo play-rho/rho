@@ -34,6 +34,7 @@ import {
 } from "../ir.js";
 import {
   WasmVal,
+  RhoType,
   groupTypeMembers,
   isGroupType,
   isHeap,
@@ -41,6 +42,7 @@ import {
   valueStructFieldSpan,
   wasmOf,
 } from "../types.js";
+import { ConstDef, ConstValue } from "../checker/records.js";
 import { narrowLawOf } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
@@ -165,13 +167,18 @@ return class extends Base {
         return;
 
       case "IdentExpr": {
-        // A top-level constant use: the constant was inlined at its use site
-        // by design, so lower the initializer literal right here — the value
-        // sequence the literal would have produced, RC included (a string
-        // constant allocates exactly where the written string would have).
+        // A top-level constant use. The scalar-literal family keeps the
+        // source-inlining law: lower the initializer literal right here —
+        // the value sequence the literal would have produced, RC included
+        // (a string constant allocates exactly where the written string
+        // would have). Every other accepted shape is the constant's
+        // compile-time value: a heap aggregate reads its static pool object
+        // (an `i32.const` address, patched after the pool assembles), a
+        // value-shaped group assembles from leaf constants, a folded scalar
+        // is the constant instruction — all zero-allocation reads.
         const cnst = this.check.constUses.get(expr);
         if (cnst !== undefined) {
-          this.evalExpr(cnst.init, dst);
+          this.emitConstMention(cnst, dst);
           return;
         }
         const ctor = this.check.enumCtors.get(expr);
@@ -562,6 +569,134 @@ return class extends Base {
       payloads,
       ...(site !== undefined ? { site } : {}),
     });
+  }
+
+  /**
+   * One mention of a top-level constant. The scalar-literal family (no
+   * folded value) keeps the source-inlining law — the initializer evaluates
+   * right here. Every other accepted shape is the constant's compile-time
+   * value, read with zero allocations: a heap aggregate (an `Array`, a heap
+   * struct or tuple, a boxed enum) names its static pool object — a
+   * `constAddr` the emitter resolves against the pruned pool — a folded
+   * scalar is the constant instruction, a folded string the pool pointer,
+   * and a value-shaped group (a value struct, a fixed array, an inline
+   * enum) assembles from leaf constants at the site.
+   */
+  emitConstMention(cnst: ConstDef, dst: IrLocal | undefined): void {
+    const value = cnst.value;
+    if (value === undefined) {
+      // The scalar-literal family: the source-inlining law, unchanged.
+      this.evalExpr(cnst.init, dst);
+      return;
+    }
+    if (dst === undefined) return; // aggregates carry no effects to keep
+    if (value.k === "string") {
+      const entry = this.addString(value.value);
+      this.emit({ k: "loadStaticString", dst: dst.index, dataOffset: entry.offset, len: entry.len });
+      return;
+    }
+    if (isHeap(cnst.type)) {
+      // The static pool object's address, resolved at emit time against the
+      // pruned pool (an unused constant's object emits no bytes).
+      this.emit({ k: "constAddr", dst: dst.index, name: cnst.name });
+      this.pendingConstMentions.push({ instr: this.emitList[this.emitList.length - 1]!, name: cnst.name });
+      return;
+    }
+    this.emitConstValueInto(value, cnst.type, dst, "cnst");
+  }
+
+  /**
+   * Emit one folded constant value into `dst` under its static type: the
+   * scalar leaves as constant instructions, a string as its pool pointer,
+   * a value struct or fixed array as one groupInit of leaf constants, an
+   * inline enum as one enumInit. Group members cannot be heap-typed (the
+   * eligibility law), so the recursion terminates in scalars and strings.
+   */
+  emitConstValueInto(value: ConstValue, type: RhoType, dst: IrLocal, label: string): void {
+    switch (value.k) {
+      case "string": {
+        const entry = this.addString(value.value);
+        this.emit({ k: "loadStaticString", dst: dst.index, dataOffset: entry.offset, len: entry.len });
+        return;
+      }
+      case "int":
+      case "char": {
+        const wasm = wasmOf(type);
+        if (wasm === "none") return;
+        this.emit({ k: "const", dst: dst.index, wasm, value: value.value as number | bigint });
+        return;
+      }
+      case "float": {
+        const wasm = wasmOf(type);
+        if (wasm === "none") return;
+        this.emit({ k: "const", dst: dst.index, wasm, value: value.value });
+        return;
+      }
+      case "bool": {
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: value.value ? 1 : 0 });
+        return;
+      }
+      case "enum": {
+        // The inline layout: tag word, then each slot's words — the exact
+        // shape `emitAllocEnum` assembles for a runtime variant value.
+        const variant = value.type.def.variants[value.variantIndex]!;
+        const temps: IrLocal[] = [];
+        for (let i = 0; i < variant.slots.length; i++) {
+          const slot = variant.slots[i]!;
+          const payload = value.payloads[i];
+          if (payload === undefined || wasmOf(slot.type) === "none") continue;
+          const temp = this.newTemp(slot.type, `${label}.ctor${i}`);
+          this.emitConstValueInto(payload, slot.type, temp, `${label}.ctor${i}`);
+          temps.push(temp);
+        }
+        this.emit({
+          k: "enumInit",
+          dst: dst.index,
+          tag: value.variantIndex,
+          payloads: temps.map((t) => ({ src: t.index, wasm: t.wasm as WasmVal })),
+        });
+        return;
+      }
+      case "struct":
+      case "array": {
+        // The constant group: every member's leaf evaluates into its own
+        // temp first, the member list assembles afterwards — the struct
+        // literal's written-order law, all leaves constant. A nested group
+        // member builds into a sub-temp and splices member-wise.
+        const parts: { value: ConstValue | undefined; type: RhoType }[] = [];
+        if (type.kind === "struct" && type.def.fixArray !== undefined) {
+          const elems = value.k === "array" ? value.elems : [];
+          for (let i = 0; i < type.def.fixArray.n; i++) {
+            parts.push({ value: elems[i], type: type.def.fixArray.elem });
+          }
+        } else if (type.kind === "struct") {
+          for (let i = 0; i < type.def.fields.length; i++) {
+            parts.push({
+              value: value.k === "struct" ? value.fields[i] : undefined,
+              type: type.def.fields[i]!.type,
+            });
+          }
+        } else {
+          return; // error recovery: not a group shape
+        }
+        const members: { src: number; wasm: WasmVal }[] = [];
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i]!;
+          if (part.value === undefined || wasmOf(part.type) === "none") continue;
+          if (isGroupType(part.type)) {
+            const sub = this.newTemp(part.type, `${label}.${i}`);
+            this.emitConstValueInto(part.value, part.type, sub, `${label}.${i}`);
+            this.pushGroupMembers(sub, part.type, members, `${label}.${i}`);
+          } else {
+            const temp = this.newTemp(part.type, `${label}.${i}`);
+            this.emitConstValueInto(part.value, part.type, temp, `${label}.${i}`);
+            members.push({ src: temp.index, wasm: wasmOf(part.type) as WasmVal });
+          }
+        }
+        this.emit({ k: "groupInit", dst: dst.index, fields: members });
+        return;
+      }
+    }
   }
 
   /** Block in value position: tail expression goes into `dst`. */

@@ -266,8 +266,20 @@ export function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal:
  * block anyway), so the push is skipped — the block is abandoned like a
  * bump-only allocation. `raw` picks the raw buffers' table in a gc build
  * (see `freeListHeadsBase`).
+ *
+ * Static immortal memory never enters the free lists: a pointer below the
+ * heap base (a string-pool object, an aggregate-constant pool object or its
+ * inline data area) is memory the allocator never handed out — the RC
+ * bookkeeping's own range check is the law — and a mutating grow that
+ * recycled such an address would hand constant data to a later allocation.
+ * The guard is one compare per free; ordinary heap frees pass untouched.
  */
 export function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: number, headL: number, raw = false): void {
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_I32_CONST).s32(heapBase);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_BR_IF).u32(0); // a static immortal: skip the push, keep the caller's shape
   w.byte(OP_LOCAL_GET).u32(sizeL);
   w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
   w.byte(OP_LOCAL_SET).u32(idxL);
@@ -284,6 +296,7 @@ export function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idx
   w.byte(OP_LOCAL_GET).u32(headL);
   w.byte(OP_LOCAL_GET).u32(ptrL);
   w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
   w.byte(OP_END);
 }
 
@@ -956,6 +969,15 @@ export function emitRhoAllocLogPutBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_LOCAL_GET).u32(6);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  // A tombstone is not a live entry: the walk skips it here, so the fresh
+  // array carries real addresses only — a copied tombstone would sit
+  // uncounted (the tomb cell resets below) and every later reuse of it
+  // would drop the tomb count below zero, under-firing the growth law
+  // until a probe ran past the last empty slot.
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMBSTONE);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_BR_IF).u32(0);
   // probe: j = hash(key, newCap); while *(newBase + j*12) != 0: j = (j+1) & (newCap-1)
   emitAllocLogHash(w, 6, 10, 4);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);

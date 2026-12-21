@@ -485,7 +485,15 @@ describe("drop hooks: the byte-identity law", () => {
   // pre-escape) − 259 (escape's documented delta) = 5146, re-recorded on
   // the composite after the behavior run stayed clean and the other three
   // pins stayed byte-exact — no universal codegen drift, the move is the
-  // section's arithmetic.
+  // section's arithmetic. The aggregate-constant landing then moved every
+  // pin whose module pulls a runtime helper with a free-list push: the
+  // allocator's static-immortal guard (a pointer below the heap base never
+  // enters the free lists — one compare per push) rode every push body.
+  // Re-measured on the ABI v8 composite: structs +198 (5148 → 5346), weak
+  // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
+  // more push sites) — each pin's code delta is the guard's own bytes, the
+  // hashes recomputed over the same sources. trivial stays byte-exact (no
+  // helper, no push).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
@@ -507,8 +515,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5148,
-      sha256: "78944dbab0a63e7d99686466ae47f5f1b83e4a2c0a29c09b08cc686cd9bfc1b9",
+      bytes: 5346,
+      sha256: "4985d2d009069e122b7d2a48f808ad1861f6a55bde679bce5b46607a1ff92c85",
     },
     {
       name: "weak",
@@ -522,8 +530,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3737,
-      sha256: "d6fc43ea6d2e1633458d481a2aafd973afad0c669cb13f36d806f78671c650c3",
+      bytes: 3935,
+      sha256: "4ff5f7f9a9bf4929fb23d338a8717f88934f668b07a796ad0853be865497711d",
     },
     {
       name: "strings",
@@ -552,8 +560,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7295,
-      sha256: "13275ad9e8dece24090efe24ee570b5fd726d031e79cd3ae8bc6c60b28213df6",
+      bytes: 7515,
+      sha256: "acfa1be67e786a2238608eec6f1c277fd40b10345df2d5ce3c170b11fca4435b",
     },
   ];
 

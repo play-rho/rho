@@ -405,6 +405,20 @@ export interface EmitOptions {
    * construction because `compile` passes the option to both.
    */
   poolBase?: number;
+  /**
+   * The run/test exit check's opt-out, recorded into the module's `rho_abi`
+   * section (default false): true writes the `allow-leaks` name into the
+   * section's capability list — the module's own statement that its build is
+   * ALLOWED to leave heap objects alive at exit (a daemon that never drops
+   * its state, a fixture that leaks on purpose) — and a conforming host
+   * reads the record and skips the exit check it would otherwise fail the
+   * module with. The flag shapes no emitted byte beyond the recorded name:
+   * the leak counter, the allocation machinery and every other instrument
+   * compile exactly as the plain shape, so turning the opt-out on or off
+   * changes the module's self-description alone. Absent (the default): the
+   * module records nothing and every host's exit check applies.
+   */
+  allowLeaks?: boolean;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */
@@ -458,6 +472,13 @@ export interface EmitReport {
   /** Distinct string literals and their total weight in the static data. */
   stringPoolEntries: number;
   stringPoolBytes: number;
+  /**
+   * The aggregate-constant pool's total weight when the program mentions at
+   * least one heap-shaped `const` (an `Array`, a heap struct or tuple, a
+   * boxed enum): the one static segment those objects ride, 8-aligned above
+   * the string pool. Absent on every other build.
+   */
+  constPoolBytes?: number;
   /** The module's imports, in section order, as `module.name`. */
   imports: string[];
   /** Reachable extern declarations that became imports (IR names, in order). */

@@ -271,6 +271,18 @@ export let closurePoolEmit: Map<IrInstr, number> | undefined;
  */
 export let poolBaseEmit: number = 4096;
 
+/**
+ * The aggregate-constant pool's root constants (`IrModule.constPool`), each
+ * mapped to its object's linear-memory address. The instruction emitter
+ * folds a `constAddr` mention to `i32.const <address>` — no allocation, and
+ * the RC twins range-check the address out (it sits below `heapStart`, the
+ * string-literal pool's immortal law). The map carries only the constants
+ * the kept functions mention: the pool prunes with the tree shaking, so an
+ * unused aggregate constant costs no segment bytes. `emitWasm` sets it
+ * after the reachability walk, before any body is emitted.
+ */
+export let constPoolEmit: Map<string, number> | undefined;
+
 // The state writers. Only emitWasm reassigns these variables (the state
 // cells, import indices and build flags above); ESM imports are read-only,
 // so each reassignment goes through one setter in the variable's own module.
@@ -303,3 +315,4 @@ export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
 export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
 export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }
 export function setPoolBaseEmit(v: number): void { poolBaseEmit = v; }
+export function setConstPoolEmit(v: Map<string, number> | undefined): void { constPoolEmit = v; }

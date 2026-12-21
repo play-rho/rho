@@ -67,21 +67,42 @@ single-member edge (ms4), and `get` over the closed large object (ms6);
 the driver's goldens in `tools/std-tests-core.test.mjs` carry the exact
 lines.
 
-### Examined and kept: the per-call table/blob rebuilds (unicode, hyphen, case)
+### Fixed after the aggregate-constants landing: the per-call table/blob rebuilds (unicode, hyphen, case)
 
-`unicode.isWideChar(c)` parses the ~19.5k-char wide-char blob into three
-arrays on EVERY call — per character, ~25k ops per query (the kernel: 564
-ms for 32k chars; one `columnWidth` call over the same 32k chars — the
-table built once — answers in 1.6 ms, a 351x gap that grows only with the
-constant). The same family: `unicode.nfd`/`nfc`/`graphemeStarts`/
-`graphemeCount` rebuild their blobs per call, `case.upper`/`lower` rebuild
-their 394/405-entry tables per call, `hyphen.hyphenate` materializes the
-full pattern blob + bucket ends per WORD. Refused, honestly: rho 0.1 has
-no aggregate constants (`ConstDecl`'s initializer is scalar-literal-only
-by law, `packages/compiler/src/ast.ts`) and no module-level state, so no
-function body can carry a table across calls. The fix is a compiler lever
-(aggregate consts or lazy statics lowering to data segments), not a std
-rewrite; the per-char `isWideChar` shape is the lever's headline witness.
+The census refused this family "honestly": rho 0.1 had no aggregate
+constants (`ConstDecl`'s initializer was scalar-literal-only by law) and no
+module-level state, so no function body could carry a table across calls,
+and the fix was named a compiler lever. The lever landed — a `const` whose
+initializer is a literal (nested) or a constant expression folds once in
+the checker and lowers to a static data segment below the heap start
+(every mention reads the segment; an unused constant emits nothing) — and
+the family converted:
+
+- `std/unicode.rho` — the generated tables (`CCC`/`GCB`/`PICT`/`INCB`/
+  `WIDE` ranges, `DECOMP`, `PAIRS`) are module constants now; the parse
+  machinery that rebuilt them per call is gone. The wide kernel (32k
+  characters through `unicode.isWideChar`, the census's headline witness)
+  reads 1283 ms on the pre-conversion tree against 5.5 ms now, and the
+  allocation working set drops from 6 recycled slots to 1 (`lab/stdalg/
+  consts-ab.mjs`, best-of-8 interleaved, both sides gated on the same
+  answer and leak-free).
+- `std/case.rho` — `UP_KEYS`/`LOW_KEYS` and the four value strings are
+  constants; the case kernel (32k characters through `upper` + `lower`)
+  reads 2.03 ms against 1.61 ms, working set 17 → 15 slots: the two
+  per-call table builds are the difference.
+- `graphics/hyphen.rho` — `BUCKET_ENDS` is a constant behind the
+  `bucketEnds()` accessor. The accessor micro: 15.92 ms → 1.66 ms over
+  200k calls. The word kernel (`lab/stdalg/hyphen-ab.mjs`, 10 words
+  per tick, best-of-8 interleaved): 120.8 µs per hyphenate call against
+  88.5 µs, stable at 100/500/2000 ticks; the control kernel
+  (`blob().chars()` alone, the blob staying a per-call string) is
+  unchanged at ~12.7 ms, so the win is the table leaving the per-call
+  allocation path, not the char build.
+
+The census's original `isWideChar` numbers (564 ms for 32k chars, the
+351x gap to one `columnWidth` call) were measured on an earlier tree;
+the pre/post pair above re-measured both sides on the current compiler
+under load (best pass of eight interleaved, so the ratio travels).
 
 ### Examined and kept: ini's section/key scans (std/ini `findSection`/`findKey`)
 
@@ -125,7 +146,8 @@ text's split/replace/search family materializes `.chars()` once per call;
 the search family's naive O(n*m) scans are the documented deliberate
 choice ("plenty for the text sizes rho programs handle", std/text.rho);
 sort.rho is a stable merge; unicode's lookups are binary searches over
-per-call tables; inflate's table builds are once-per-block; csv, base64,
+the static constant tables (the per-call rebuilds are gone, see above);
+inflate's table builds are once-per-block; csv, base64,
 hex, crypto, hash, codec, bytesio, the utf8 feed state machine, dsp, nn,
 image's pixel loops, svg/pdf/font per-glyph walks are linear in their
 inputs.
@@ -141,3 +163,18 @@ inputs.
   against (a byte copy of the fork point's file, kept so the before side
   stays compilable after the lane merges).
 - `lab/results/stdalg.json` — the committed record.
+
+The aggregate-constants additions:
+
+- `std/case.rho`, `std/unicode.rho`, `packages/rho-libs/graphics/hyphen.rho`
+  — the per-call tables became constants (the parse machinery the
+  regeneration deleted is where the census's refused verdicts sat).
+- `lab/stdalg/consts-ab.mjs` — the wide/case/hyphen A/B runner (resolves
+  the three units to the pre-conversion snapshots or the current tree per
+  variant; wall is best-of-8 interleaved, allocation working set from the
+  alloc-log build).
+- `lab/stdalg/hyphen-ab.mjs` — the focused hyphen word kernel at three
+  call counts, plus the accessor micro.
+- `lab/stdalg/before-unicode.rho`, `before-case.rho`, `before-hyphen.rho`
+  — the pre-conversion snapshots the A/B compiles against (byte copies of
+  the fork point's files).
