@@ -1110,7 +1110,9 @@ export class LspServer {
    */
   private docUriOfRequest(method: string, params: unknown): string | undefined {
     const p = params as { textDocument?: { uri?: string }; item?: { uri?: string } } | undefined;
-    if (p === undefined || typeof p !== "object") return undefined;
+    // `shutdown` carries `params: null`, and `typeof null` is "object" — the
+    // guard must refuse it before the field reads below.
+    if (p === undefined || p === null || typeof p !== "object") return undefined;
     if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
       return typeof p.item?.uri === "string" ? p.item.uri : undefined;
     }

@@ -76,6 +76,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reference table keep their owned ABI, and the trap-parity and
   RC-balance verifiers judge the rewrite. The rcborrow A/B record
   (lab/results/rcborrow.json) gains the read-only row.
+- **the const-receiver refusal completes the mut place law** — a mut call
+  whose receiver's root is a constant now refuses under `E0218` for every
+  receiver carrier: the value-struct and inline-enum group ABI (whose
+  place walk answered no error for a constant root, so
+  `const p: Point = …; p.bump()` compiled and silently lost the write)
+  joins the heap-pointer and builtin-mutator walks that already refused
+  it, all three with the identical message and the bind-first fix
+  (`let mut c = <the constant>; c.bump();`). The immutable-`let` and
+  parameter roots of a group receiver keep their own voices beside it,
+  the `docs/errors.md` E0218 row names the constant root and its fix, and
+  a value-struct fixture's constant binds into a `let mut` to take the
+  write while the constant's own reads stay at the static value.
 - **the wall-pin load guard** — the fast suite never asserts wall-clock
   against a loaded machine, on three layers, every guard's decision law
   pinned by tests that drive it with synthetic numbers (no real sleeping,
