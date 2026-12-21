@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/realhw",
   "version": "0.1.0",
-  "description": "The real-hardware embedders behind rho's host replay groups: a WebGLRenderingContext behind rho_webgl, the Web Serial API's USB half behind rho_serial, and the real WebCodecs encoder/decoder circuit behind rho_webcodecs. Each implements the same host interface the recorded replay engine implements, so a binding's replay contract — the round-trip and lifetime-law answers — runs unchanged against real hardware and must meet the replay engine's answers byte for byte. The browser test leg rides the repo's headless-Chrome harness; without a browser it skips and says so.",
+  "description": "The real-hardware embedders behind rho's host replay groups: a WebGLRenderingContext behind rho_webgl, the Web Serial API's USB half behind rho_serial, the real WebCodecs encoder/decoder circuit behind rho_webcodecs, and a real GPUAdapter/GPUDevice behind rho_webgpu (the write-mapped half of buffer mapping included). Each implements the same host interface the recorded replay engine implements, so a binding's replay contract \u2014 the round-trip and lifetime-law answers \u2014 runs unchanged against real hardware and must meet the replay engine's answers byte for byte. The browser test leg rides the repo's headless-Chrome harness; without a browser it skips and says so. The drivers' replay oracles pin in Node (the fast leg).",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -33,8 +33,9 @@
   "scripts": {
     "build": "tsc -b && node build-page.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/browser.test.mjs",
+    "test": "node --test test/driver.test.mjs test/browser.test.mjs",
     "test:browser": "node --test test/browser.test.mjs",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "test:fast": "node --test test/driver.test.mjs"
   }
 }
