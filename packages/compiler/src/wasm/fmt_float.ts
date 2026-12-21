@@ -497,7 +497,7 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec, forceSci: boolean, upper: b
   /** Allocate a short fixed text such as "nan" into `ptr`. */
   const makeLiteral = (text: string) => {
     b.i32(STR_DATA + text.length).i32(STRING_TYPE_TAG);
-    b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+    b.allocSiteArg();
     b.call(indexOf("rho_alloc"));
     b.set("ptr");
     b.get("ptr").i32(text.length).i32Store(STR_LEN);
@@ -837,8 +837,8 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec, forceSci: boolean, upper: b
   b.get("sign").get("len").i32Add().set("len");
 
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-    b.call(indexOf("rho_alloc"));
+  b.allocSiteArg();
+  b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
   b.get("ptr").get("len").i32Store(STR_CAP);

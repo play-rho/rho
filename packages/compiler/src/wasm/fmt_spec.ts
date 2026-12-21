@@ -284,7 +284,7 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   /** Allocate and return a short literal such as "nan". */
   const returnLiteral = (text: string): void => {
     b.i32(STR_DATA + text.length).i32(STRING_TYPE_TAG);
-    b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").i32(text.length).i32Store(STR_LEN);
@@ -507,8 +507,8 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   );
   b.get("len").i32Add().set("len");
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-    call("rho_alloc");
+  b.allocSiteArg();
+  call("rho_alloc");
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
   b.get("ptr").get("len").i32Store(STR_CAP);
@@ -802,7 +802,7 @@ function intSpecBody(indexOf: IndexOf, wide: boolean, unsigned: boolean): Uint8A
     b.get("len").get("need").i32Add().set("len");
   });
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
@@ -1070,7 +1070,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   b.i64GtU();
   b.if_(() => {
     b.i32(STR_DATA + 3).i32(STRING_TYPE_TAG);
-    b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").i32(3).i32Store(STR_LEN);
@@ -1091,8 +1091,8 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
     b.get("sign").if_(
       () => {
         b.i32(STR_DATA + 4).i32(STRING_TYPE_TAG);
-        b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-    call("rho_alloc");
+        b.allocSiteArg();
+        call("rho_alloc");
         b.set("ptr");
         b.get("ptr").i32(4).i32Store(STR_LEN);
         b.get("ptr").i32(4).i32Store(STR_CAP);
@@ -1103,8 +1103,8 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
       },
       () => {
         b.i32(STR_DATA + 3).i32(STRING_TYPE_TAG);
-        b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-    call("rho_alloc");
+        b.allocSiteArg();
+        call("rho_alloc");
         b.set("ptr");
         b.get("ptr").i32(3).i32Store(STR_LEN);
         b.get("ptr").i32(3).i32Store(STR_CAP);
@@ -1124,7 +1124,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
     b.i32(3).set("len");
     b.get("p").i32(0).i32GtS().if_(() => b.get("len").get("p").i32Add().set("len"));
     b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
-    b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").get("len").i32Store(STR_LEN);
@@ -1418,8 +1418,8 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   b.get("sign").if_(() => b.get("len").i32(1).i32Add().set("len"));
 
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-    call("rho_alloc");
+  b.allocSiteArg();
+  call("rho_alloc");
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
   b.get("ptr").get("len").i32Store(STR_CAP);
@@ -1635,8 +1635,8 @@ function padBody(indexOf: IndexOf): Uint8Array {
     b.get("digits").i32(1).i32Sub().i32(3).i32DivS().set("commas");
     b.get("commas").i32(0).i32GtS().if_(() => {
       b.get("len").get("commas").i32Add().i32(STR_DATA).i32Add().i32(STRING_TYPE_TAG);
-      b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
-  b.call(indexOf("rho_alloc"));
+      b.allocSiteArg();
+      b.call(indexOf("rho_alloc"));
       b.set("ptr");
       b.get("ptr").get("len").get("commas").i32Add().i32Store(STR_LEN);
       b.get("ptr").get("len").get("commas").i32Add().i32Store(STR_CAP);
@@ -1728,7 +1728,7 @@ function padBody(indexOf: IndexOf): Uint8Array {
     b.get("outLen").get("need").i32Add().set("outLen");
   });
   b.i32(STR_DATA).get("outLen").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("outLen").i32Store(STR_LEN);
@@ -2039,7 +2039,7 @@ function strSpecBody(indexOf: IndexOf): Uint8Array {
     b.get("outLen").get("need").i32Add().set("outLen");
   });
   b.i32(STR_DATA).get("outLen").i32Add().i32(STRING_TYPE_TAG);
-  b.i32(0); // the allocation-site argument: a shared runtime helper has no source site
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("outLen").i32Store(STR_LEN);

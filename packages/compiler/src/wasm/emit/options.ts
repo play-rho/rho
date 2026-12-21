@@ -410,6 +410,20 @@ export interface EmitOptions {
    * construction because `compile` passes the option to both.
    */
   poolBase?: number;
+  /**
+   * The run/test exit check's opt-out, recorded into the module's `rho_abi`
+   * section (default false): true writes the `allow-leaks` name into the
+   * section's capability list — the module's own statement that its build is
+   * ALLOWED to leave heap objects alive at exit (a daemon that never drops
+   * its state, a fixture that leaks on purpose) — and a conforming host
+   * reads the record and skips the exit check it would otherwise fail the
+   * module with. The flag shapes no emitted byte beyond the recorded name:
+   * the leak counter, the allocation machinery and every other instrument
+   * compile exactly as the plain shape, so turning the opt-out on or off
+   * changes the module's self-description alone. Absent (the default): the
+   * module records nothing and every host's exit check applies.
+   */
+  allowLeaks?: boolean;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */

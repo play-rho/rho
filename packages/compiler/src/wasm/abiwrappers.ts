@@ -84,6 +84,7 @@
 
 import { ByteWriter, encodeLocals, ValType } from "./encoder.js";
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG } from "../types.js";
+import { emitAllocSiteArg } from "./emit/alloc.js";
 
 // Wasm opcodes (spec bytes; the emitter keeps its own private copies).
 const OP_END = 0x0b;
@@ -145,7 +146,9 @@ export function emitRhoAbiAllocObjBody(indexOf: (name: string) => number): Uint8
   w.raw(encodeLocals([]));
   get(w, 0);
   get(w, 1);
-  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
+  // The boundary allocators are runtime helpers — no source site — so the
+  // alloc-log build's third argument is the constant 0.
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   w.byte(OP_END);
   return w.bytes;
@@ -198,7 +201,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   get(w, 0);
   w.byte(OP_I32_ADD);
   cst(w, STRING_TYPE_TAG);
-  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   set(w, 2);
   // *(obj + LEN) = len; *(obj + CAP) = len.
@@ -226,7 +229,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   cst(w, KIND_BYTES);
   w.byte(OP_I32_EQ);
   w.byte(OP_SELECT);
-  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   set(w, 2);
   // stride = (kind == ARRAY_I64 || kind == ARRAY_F64) ? 8
