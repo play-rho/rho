@@ -8,6 +8,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`@play-rho/core` — the runtime extracted as a package, the emitted
+  bytes identical (todo 52 phase 2)** — the runtime the compiler emits
+  into every module (allocator, reference counting, object headers,
+  container layouts, string encoding, template formatting, the trap
+  record, the shadow stack, and the collection and text primitives the
+  lowered code calls) becomes a documented interface with a package
+  identity: `packages/core` ships at the toolchain's version with the
+  placement law as its README (what the compiler emits calls to is core;
+  the environment provides nothing there) and a generated surface record,
+  `packages/core/SURFACE.md`, rendered by `tools/gen-core-surface.mjs`
+  from the emitter's own tables — the fixed runtime's signatures and call
+  graph (`RUNTIME_DEPS`), the demand-included families (text, wide-slot,
+  borrowed-receiver, inline-enum, group-array), the boundary membership
+  four fixture compiles read off real artifacts, and the fixed low-memory
+  constants. The record cannot drift: `packages/core/test/surface.test.mjs`
+  re-renders it and fails the suite on a stale file, and the one-version
+  law's audit lists the package (`tools/versions.test.mjs`). The
+  extraction is organizational — no emitter byte moved, the compiler's
+  standing byte pins (the Drop-free trivial/structs/weak/strings hashes)
+  hold unchanged — and the conformance leg (a) grew the application-build
+  proof with it: `tools/abi-conformance.test.mjs` now also builds the
+  spec's fixture with `rho build` as a manifest project, asserts the
+  import section names the WASI streams subset alone, loads it with the
+  hand-written shims, and holds two builds of the one source
+  byte-identical. spec/abi.md states the extraction (chapter 1's identity,
+  chapter 3's layer note, chapter 10's conformance law); spec/versions.md
+  gains the package's version rule. No loader exists, none is planned in
+  the package — loading is the host's job (spec/abi.md chapter 9); the
+  emitter's move to rho source stays phase 3's core.builtins and phase 6's
+  `no_core`.
+
 - **the `tail-call` tier's codegen: the emitter's `return_call` at the
   lowered direct tail shapes (todo 20, the Codegen row)** — `tail-call`
   moves out of the reserved tiers into an opt-in codegen tier: a build

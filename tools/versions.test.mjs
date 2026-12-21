@@ -37,7 +37,7 @@ function compilerVersion() {
   return match[1];
 }
 
-const PACKAGES = ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", "site"];
+const PACKAGES = ["compiler", "core", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", "site"];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
@@ -53,7 +53,7 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "core", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
       assert.ok(manifest_.name === `@play-rho/${pkg}` || manifest_.name === `@rho-libs/${pkg.slice("rho-libs/".length)}`, `packages/${pkg}: scope name`);
@@ -84,7 +84,12 @@ describe("release metadata", () => {
               ? // The std package ships sources at the package root (the npm
                 // layout law), not a build.
                 ["*.rho", "README.md", "LICENSE"]
-              : ["dist/src", "README.md", "LICENSE"];
+              : pkg === "core"
+                ? // The core package ships its generated surface record — the
+                  // runtime registry the compiler embeds — beside the docs;
+                  // no build exists to ship (item 52 phase 2).
+                  ["SURFACE.md", "README.md", "LICENSE"]
+                : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
       assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);
     }
@@ -110,13 +115,13 @@ describe("release metadata", () => {
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
     // packages/site is private (built static files, never published) and carries no LICENSE copy.
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "core", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
 
   it("each publishable package has a README", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "core", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
       const name = pkg.startsWith("rho-libs/")
         ? `@rho-libs/${pkg.slice("rho-libs/".length)}`

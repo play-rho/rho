@@ -168,6 +168,13 @@ post-1.0 meaning; under 0.x, read "major" as "minor".
     removal or rename, a change to the emitted module's contract (the
     memory model, the runtime export surface, the ABI), or a diagnostics
     code's meaning changing.
+- **`@play-rho/core`.** The runtime package's version is the toolchain's
+  by the one-version law; it declares no independent version of its own.
+  Its surface — the runtime the compiler emits into every module, recorded
+  in the package's generated `SURFACE.md` — moves only under the ABI's own
+  law (spec/abi.md chapters 1–3): the record regenerates with the emitter's
+  tables in the same change, and any byte an emitted module gains or loses
+  is a compiler-major change by the rule above, never a core-only bump.
 - **`@play-rho/cli`.** The `rho` binary's commands and flags, and the
   subpath exports (`./glue`, `./manifest`, `./doc`, `./std`), follow the
   same triple: patch = fixes and output polish, minor = new
