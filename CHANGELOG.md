@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **aggregate constants** — a `const`'s initializer may be any literal of
+  its declared type (array, struct, enum, tuple, nested) or a constant
+  expression over scalar constants; the checker folds it once and the
+  lowering emits heap-shaped constants as static immortal pool objects
+  below the heap with baked pointers and emit-time pruning over the kept
+  mentions, while value shapes assemble at the mention with zero
+  allocation. A constant is still not addressable for writing: whole,
+  indexed and field writes through a constant name refuse naming the
+  bind-first fix, and an alias is an ordinary shared reference. The std's
+  per-call table rebuilders become build-time pools — `std/unicode`'s
+  range blob parses into pools when the compiler builds, `std/case` and
+  hyphen's tables with it — and the census record holds the delta: the
+  wide-char kernel answers 1283 ms with 5.5 ms (×233 at record, ×464 on
+  the landed tree), hyphen's accessor 15.9 ms to 1.7 ms per 200k calls,
+  with `rho doc` rendering the initializer value.
 - **the real WebGPU embedder completes the real-hardware halves** —
   `RealGpuSession` implements the recorded replay engine's device interface
   over the platform adapter: the creation laws answer by name before any
