@@ -320,7 +320,7 @@ export interface RhoAbi {
    * The module's capability set (v6): the `features` list's wasm tiers plus
    * every built-in host group (`rho_clock`, `rho_canvas`, `rho_webaudio`,
    * `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`, `rho_securerandom`,
-   * `rho_log`, `rho_stream`, `rho_debug`) among the
+   * `rho_log`, `rho_stream`, `rho_env`, `rho_debug`) among the
    * import table's namespaces, in canonical order — tiers first, then host
    * groups — then any build-policy names the build states (today only
    * `allow-leaks`, the exit-check opt-out the manifest's

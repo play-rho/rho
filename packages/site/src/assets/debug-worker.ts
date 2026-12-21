@@ -23,10 +23,12 @@
 
 import { browserCanvasSurfaceMaker } from "@play-rho/playground/core";
 import {
+  emptyEnvSnapshot,
   instantiateRho,
   readTraceStack,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
   rhoWebAudioGroupFor,
   softwareCanvasMaker,
   RhoExit,
@@ -214,12 +216,15 @@ scope.onmessage = (event: MessageEvent<StartMessage>) => {
     let fresh: WebAssembly.Instance;
     try {
       // The host groups, exactly as the plain run binds them (see
-      // run-worker.ts): clock, canvas and audio, each only when declared.
+      // run-worker.ts): clock, canvas, audio and the program environment
+      // (the page's own program — the bare name, no environment), each only
+      // when declared.
       const clock = rhoClockGroupFor(msg.wasm);
       const canvas = rhoCanvasGroupFor(msg.wasm, (w, h) =>
         browserCanvasSurfaceMaker(w, h) ?? softwareCanvasMaker(w, h),
       );
       const audio = rhoWebAudioGroupFor(msg.wasm);
+      const env = rhoEnvGroupFor(msg.wasm, emptyEnvSnapshot());
       fresh = await instantiateRho(msg.wasm, (text) => {
         post({ type: "output", text });
       }, () => {
@@ -232,6 +237,7 @@ scope.onmessage = (event: MessageEvent<StartMessage>) => {
           ...(clock ?? {}),
           ...(canvas?.imports ?? {}),
           ...(audio?.imports ?? {}),
+          ...(env ?? {}),
         },
       });
       canvas?.attach(fresh);
