@@ -268,9 +268,13 @@ return class extends Base {
   }
 
   /**
-   * Dispatch a binary operator whose left operand is a user struct/enum to the
-   * operator trait impl (`impl Add for Vec2` for `+`, `impl Cmp for T` for the
-   * ordering operators).
+   * Dispatch a binary operator whose left operand is a user struct/enum (or
+   * a tuple, for the structural walks) to the operator trait impl (`impl Add
+   * for Vec2` for `+`, `impl Cmp for T` for the ordering operators). When no
+   * user impl resolves for `Eq`/`Cmp` and the type's members all carry the
+   * law, the compiler-provided structural walk is the impl, synthesized on
+   * demand exactly as a Show printer is — a user impl declared anywhere in
+   * the module registered before any body check, so it always wins.
    */
   checkOperatorBinary(
     expr: BinaryExpr,
@@ -280,13 +284,17 @@ return class extends Base {
   ): RhoType {
     const dispatch = BINARY_OPERATOR_TRAITS[op]!;
     const tName = typeName(leftType);
-    const sig = this.resolveOperatorImpl(leftType, op, expr.span);
+    let sig = this.resolveOperatorImpl(leftType, op, expr.span);
+    if (
+      sig === undefined &&
+      (leftType.kind === "struct" || leftType.kind === "enum") &&
+      (dispatch.trait === "Eq" || dispatch.trait === "Cmp")
+    ) {
+      const r = leftType as StructType | EnumType;
+      sig = dispatch.trait === "Eq" ? this.ensureEqDefault(r, expr.span) : this.ensureCmpDefault(r, expr.span);
+    }
     if (sig === undefined) {
-      this.error(
-        `operator '${op}' is not defined for '${tName}'; write 'impl ${dispatch.trait} for ${tName}'`,
-        expr.span,
-        "E0206",
-      );
+      this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0206");
       this.checkExpr(expr.right, undefined);
       return { kind: "error" };
     }
@@ -297,6 +305,45 @@ return class extends Base {
     }
     this.operatorCalls.set(expr, sig.name);
     return sig.returnType;
+  }
+
+  /**
+   * The refusal when neither a user impl nor a synthesized structural walk
+   * carries the operator: the generic "write the impl" wording, or — when
+   * the walk failed on a named member — the member the fix names. The
+   * member refusal is the wording the item's law spells: a field (or enum
+   * payload) of a type with no `Eq`/`Cmp` is why the owner's `==`/`<`
+   * refuses, and the message says so with the member and its type. A user
+   * impl remains the fix in every case: the impl defines the comparison and
+   * may compare whatever it likes.
+   */
+  operatorRefusal(
+    op: BinaryOp,
+    trait: string,
+    tName: string,
+    leftType: RhoType,
+    _span: Span,
+  ): string {
+    if (
+      (trait !== "Eq" && trait !== "Cmp") ||
+      (leftType.kind !== "struct" && leftType.kind !== "enum")
+    ) {
+      return `operator '${op}' is not defined for '${tName}'; write 'impl ${trait} for ${tName}'`;
+    }
+    const r = leftType as StructType | EnumType;
+    const refusal = trait === "Eq" ? this.firstEqRefusal(r) : this.firstCmpRefusal(r);
+    if (refusal === undefined) {
+      return `operator '${op}' is not defined for '${tName}'; write 'impl ${trait} for ${tName}'`;
+    }
+    const law = trait === "Eq" ? "equality" : "ordering";
+    const memberDesc = refusal.variant
+      ? `the payload of variant '${refusal.member}' of type '${typeName(refusal.memberType)}'`
+      : `field '${refusal.member}' of type '${typeName(refusal.memberType)}'`;
+    const stringHint =
+      trait === "Cmp" && refusal.memberType.kind === "prim" && refusal.memberType.name === "string"
+        ? ` — strings order with 'text.compare(a, b)' (import "std/text")`
+        : "";
+    return `operator '${op}' is not defined for '${tName}': ${memberDesc} does not support ${law}, so no '${trait}' is synthesized — write 'impl ${trait} for ${tName}' to define the comparison${stringHint}`;
   }
 
   checkUnaryExpr(expr: UnaryExpr, expected: RhoType | undefined): RhoType {
@@ -362,7 +409,11 @@ return class extends Base {
         return { kind: "error" };
       }
       // Tuple structural equality: same tuple type, every element type itself
-      // supporting == (primitives except unit, and nested tuples).
+      // supporting == — the builtin element walk (primitives except unit, and
+      // nested tuples) when it can answer, the structural impl walk (each
+      // struct/enum element dispatching through its own impl, synthesized on
+      // demand) when an element carries `Eq` that way. Neither: the element
+      // wording names the offender.
       if (leftType.kind === "struct" && leftType.def.isTuple) {
         if (!typesEqual(rightType, leftType)) {
           this.error(
@@ -373,11 +424,14 @@ return class extends Base {
         }
         const unsupported = firstUnsupportedTupleElem(leftType.def);
         if (unsupported !== undefined) {
-          this.error(
-            `cannot compare '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality`,
-            resultSpan,
-          );
-          return { kind: "error" };
+          if (this.ensureEqDefault(leftType, resultSpan) === undefined) {
+            this.error(
+              `cannot compare '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality`,
+              resultSpan,
+            );
+            return { kind: "error" };
+          }
+          return this.checkOperatorBinary(expr, leftType, op, expected);
         }
         return this.ctx.bool;
       }
@@ -462,11 +516,17 @@ return class extends Base {
         return this.ctx.bool;
       }
       // User-type ordering dispatches to `impl Cmp for T`: `a < b` compares
-      // `a.cmp(b)` against zero. Tuples stay equality-only — no tuple Cmp
-      // dispatch, so they fall through to the plain rejection below.
+      // `a.cmp(b)` against zero. A tuple with no user impl orders through the
+      // synthesized structural walk (elements pairwise, lexicographic) when
+      // every element carries `Cmp`; otherwise it falls through to the plain
+      // rejection below.
       if (
         leftType.kind === "enum" ||
-        (leftType.kind === "struct" && !leftType.def.isTuple)
+        (leftType.kind === "struct" && !leftType.def.isTuple) ||
+        (leftType.kind === "struct" &&
+          leftType.def.isTuple &&
+          (this.methods.get(typeName(leftType))?.get("cmp") !== undefined ||
+            this.canCmp(leftType, new Set())))
       ) {
         const res = this.checkOperatorBinary(expr, leftType, op, expected);
         // The Cmp trait's method returns i32; the ordering operators read

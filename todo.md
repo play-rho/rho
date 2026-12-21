@@ -61,7 +61,6 @@ column is the memory of the alternative, for the implementer only.
 | --- | --- | --- |
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
-| Derive | compiler-synthesized impls, as `Show` is: structural `Eq`/`Hash`, `ToJson`/`FromJson`; `#[derive]` only ever as a way to pin a synthesized impl (item 60 makes `derive` a reserved word — the lexer does not carry it today) | an expansion system — parser, expansion and LSP interplay for one use case |
 | Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
@@ -422,47 +421,33 @@ and the same method written as an `ext` compiles; two overlapping trait
 impls are E0200 naming both; `ext` methods appear in completion and in
 `rho doc`.
 
-### 60. Synthesized `Eq` and `Cmp`, and `derive` as a reserved word
+### 60. Synthesized `Clone` — the deep copy (the item's Eq, Cmp and `derive` work is landed)
 
-**Why.** `P { x: 1 } == P { x: 1 }` is E0206 ("write `impl Eq for P`") while
-the same struct is a valid map key through the compiler's synthesized
-walk — a user can hash a value and not compare it. `Show`, `ToJson` and
-`FromJson` are synthesized; `Eq`, `Cmp` and `Hash` are not. And the
-decisions table says `derive` stays reserved, but the lexer carries no
-such keyword (`let derive = 1` compiles).
+**Why.** The item's first half landed with the eqcmp60 lane: the compiler
+synthesizes the structural `==`/`!=` and the lexicographic `Cmp` walk for
+structs, enums, tuples and value structs, the map/set key law and the
+`==` walk agree by construction, and `derive` is a reserved word. What
+the item still owes is `Clone`: assignment is the retain — `let y = x`
+binds the same object and raises its count — so a composite value has no
+way to answer an independent copy, and `x.clone()` does not exist.
 
-**Change.** The compiler synthesizes structural `Eq` and `Cmp` (and `Hash`
-where a map key needs it) for structs, enums, tuples and value structs
-whose fields are themselves comparable, exactly as `Show` is synthesized;
-a user `impl` overrides the synthesized one; a field of a type with no
-`Eq` makes the owner's `==` an error naming the field. `Ord`/`Clone`
-join the synthesized set under the same law (ordering by declaration
-order, lexicographic; enums by tag then payload). `Clone` is the **deep
-copy**: `x.clone()` answers a value that shares no heap object with `x`
-(assignment is the retain — `let y = x` binds the same object and raises
-its count); it is synthesized for every type whose fields are all `Clone`,
-recursively — `string` is retained rather than copied (immutable, so
-sharing *is* a deep copy), `Array`, `Map`, `Set` and `Bytes` clone their
-elements; a `dyn` is `Clone` only when its trait has `Clone` as a
-supertrait; closures, handles (item 80), `Weak` and slices are never
-`Clone`; a field whose type is not makes the owner's `clone` an error
-naming the field and the two ways out (a user `impl Clone`, or another
-field type). A struct with a `f32`/`f64` field is refused as a map key —
-`NaN != NaN` breaks the equality a map relies on — naming the field.
-`derive` becomes a reserved keyword now, with the message "reserved for a
-future `#[derive]` pin"; the attribute `#[derive]` itself stays unwired
-until a synthesized impl needs pinning. The `Clone` and key laws land in
+**Change.** `Clone` is the **deep copy**: `x.clone()` answers a value
+that shares no heap object with `x`; it is synthesized for every type
+whose fields are all `Clone`, recursively — `string` is retained rather
+than copied (immutable, so sharing *is* a deep copy), `Array`, `Map`,
+`Set` and `Bytes` clone their elements; a `dyn` is `Clone` only when its
+trait has `Clone` as a supertrait; closures, handles (item 80), `Weak`
+and slices are never `Clone`; a field whose type is not makes the
+owner's `clone` an error naming the field and the two ways out (a user
+`impl Clone`, or another field type). A user `impl Clone` overrides the
+synthesized one, as a user `impl Eq` does. The `Clone` law lands in
 `spec/reference/types.md`.
 
-**Acceptance.** `==`, `!=`, `<` and the map/set laws agree on a struct, an
-enum with payloads and a tuple, pinned in the checker suite and the
-example suite; a user `impl Eq` overrides and the synthesized walk is
-not emitted; `P.clone()` shares no heap object with `P` (the alloc log
-counts the copies, and a write to one leaves the other unchanged); a
-struct with a closure field is refused as `Clone` naming the field, and a
-user `impl Clone` makes it pass; `P { x: 1.5 }` is refused as a map key
-naming `x`; `let derive = 1` is a reserved-word error; the versions audit
-records the keyword.
+**Acceptance.** `P.clone()` shares no heap object with `P` (the alloc
+log counts the copies, and a write to one leaves the other unchanged);
+a struct with a closure field is refused as `Clone` naming the field,
+and a user `impl Clone` makes it pass; a deep copy of a Map or Array
+clones its elements, pinned in the checker suite and the example suite.
 
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
@@ -801,19 +786,19 @@ recorded on the std build and the compile-speed pin holds.
 
 ### 77. Housekeeping before anything else lands on it
 
-**Why.** Three inconsistencies: four bare constructors (`array_new`,
+**Why.** Two inconsistencies left: four bare constructors (`array_new`,
 `map_new`, `set_new`, `bytes_new`) are deprecated with a lint (W0202) and
 seventeen `Deprecated` doc marks in std — in a pre-release with nothing
-published there is nothing to deprecate; the decisions table reserves
-`derive` but the lexer does not (item 60 fixes it); and float literals
+published there is nothing to deprecate; and float literals
 have no fit law — `1e999` prints `inf` and `1e-400` prints `0.0`
 silently, where an integer literal out of range is a compile error.
 
 **Change.** Remove the four constructors, W0202 and the `Deprecated`
 marks (the codemod rewrites the tree; item 124's third sweep takes
-whatever remains); reserve `defer`, `derive`, `use`, `ext`, `async` and
-`await` in the lexer (items 74, 60, 69, 58, 83 — the inflate codec's two
-`ext` locals are renamed); the float literal fit law: a literal that rounds
+whatever remains); reserve `defer`, `use`, `ext`, `async` and
+`await` in the lexer (items 74, 69, 58, 83 — the inflate codec's two
+`ext` locals are renamed; `derive`, item 60's word, is already reserved);
+the float literal fit law: a literal that rounds
 to infinity, or a non-zero literal that rounds to zero, is a compile
 error naming the nearest representable neighbors — `inf` and `0.0` are
 spelled explicitly.
@@ -821,7 +806,7 @@ spelled explicitly.
 **Acceptance.** The constructors are gone from the builtins reference and
 the examples; `rho lint --list` no longer carries W0202; `1e999` and
 `1e-400` are pinned errors while `1e308` and `1e-308` compile; the
-reserved-word pins name all six keywords.
+reserved-word pins name the five remaining keywords.
 
 ### 130. Packed layout, zero-copy views, and the 16-bit float storage types
 
@@ -2269,9 +2254,9 @@ Now — before anything else touches `rho_abi`
   to the positional layout.
 
 In flight (lanes)
-  78 the runtime package (runtime78) · 52 (4) the dynamic shape (abi52p4)
-  and (6) the bootstrap module (stdwasm52) · 60 Eq/Cmp (eqcmp60) ·
-  90 IO traits (io90)
+  78 the runtime package (runtime78) · 52 (4) the dynamic shape
+  (abi52p4) and (6) the bootstrap module (stdwasm52) · 90 IO traits
+  (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·

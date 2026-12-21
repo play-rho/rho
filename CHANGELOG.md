@@ -84,6 +84,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sentences stay tied to the sections they point at, and the style rule's
   cited records still state what they are cited for. The site's style page
   regenerates from the same `spec/style.md` through the site's build.
+- **synthesized `Eq` and `Cmp`, and `derive` as a reserved word** — a
+  struct, enum (payloads included, `Option`/`Result` and the inline and
+  value layouts with them), tuple and value struct whose members themselves
+  carry the law now compare and order with no source impl: the compiler
+  synthesizes the structural walks on demand exactly as it synthesizes a
+  Show printer. `==`/`!=` compare member-wise; the ordering operators
+  compare lexicographic in declaration order, enums by tag then payload;
+  a member with no law (a map or set field, a string under `<`, a function
+  value) refuses the owner's operator naming the member, and a user impl
+  declared anywhere in the module replaces the walk outright. The map/set
+  key law and `==` agree: the key table's field-walk hash and the
+  synthesized equality spell the same member sequence, so a value that can
+  key a table is a value `==` can compare (the E0231 user-`impl Eq` wall
+  stays — a user equality and the table walk could disagree). Tuples order
+  now (they were equality-only); a tuple element carrying an impl
+  dispatches to it under `==`, while `Array[T]` keeps the inline element
+  law and still refuses struct/enum elements. `derive` is a reserved
+  keyword — the lexer carries it and every identifier position refuses it
+  with the pin the word is saved for ("reserved for a future `#[derive]`
+  pin"; the attribute itself is not wired yet). The language server offers
+  `eq`/`cmp` on types whose walk it materialized, hovers the walk's law
+  signature, and colors the keyword; the grammar and the playground
+  highlighter color it with the keywords.
 
 - **the ergonomics batch** — the eight small walls a user hit in the first
   week come down. Collections built without any type information refuse

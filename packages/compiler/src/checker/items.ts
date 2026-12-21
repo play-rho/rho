@@ -602,6 +602,14 @@ return class extends Base {
         // after any user impl had its chance to register.
         if (trait.name === "Show") {
           this.ensureShowDefault(concrete, span);
+        } else if (trait.name === "Eq" || trait.name === "Cmp") {
+          // The structural walks materialize for their bounds exactly as a
+          // printer does for `T: Show` — the bound is a reachability site.
+          if (trait.name === "Eq") {
+            this.ensureEqDefault(concrete, span);
+          } else {
+            this.ensureCmpDefault(concrete, span);
+          }
         } else {
           const toJson = this.toJsonTraitInfo();
           if (toJson !== undefined && trait.name === toJson.name) {
@@ -1098,10 +1106,16 @@ return class extends Base {
     }
     if (t.kind === "struct" || t.kind === "enum") {
       const tName = typeName(t);
-      // The user-Eq wall: a type with `impl Eq` compares by the impl, while
-      // the table would hash it by the field walk — the two could disagree
-      // (hash-equal fields, impl-unequal values), so the type is not a key.
-      if (this.resolveOperatorImpl(t, "==", span) !== undefined) {
+      // The user-Eq wall: a type with a USER `impl Eq` compares by the impl,
+      // while the table would hash it by the field walk — the two could
+      // disagree (hash-equal fields, impl-unequal values), so the type is
+      // not a key. A compiler-synthesized structural `Eq` (see
+      // `ensureEqDefault`) is the same member walk the table spells, so it
+      // is no wall: the type compares and keys by the same law, and the
+      // synthesized walk's set (`eqDefaults`) is how the two synthesis
+      // machines tell each other's impls from a user's.
+      const eqImpl = this.resolveOperatorImpl(t, "==", span);
+      if (eqImpl !== undefined && !this.eqDefaults.has(tName)) {
         return `'${tName}' cannot be hashed — it carries a user 'impl Eq', so the table's field-walk hash and the impl's equality could disagree`;
       }
       if (visiting.has(tName)) {

@@ -410,8 +410,10 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
-      // args/env landing's greet example is the newest card.
-      "docs/examples/index.html": 85,
+      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
+      // 86 collided with the greet example env89 landed) is the newest
+      // card.
+      "docs/examples/index.html": 86,
       "docs/interop/index.html": 3,
     };
 
@@ -825,10 +827,12 @@ describe("built website", () => {
     // std unit joins or an example joins the gallery: env, the 32nd unit,
     // joined with the args/env landing (its ?std= arrival, its two
     // module-intro fences and the gallery's greet example are the new
-    // payloads) — 381 unique payloads, 32 ?std= arrivals, 34 multi-file
+    // payloads), and the eqcmp60 merge's renumbered eq-cmp example
+    // (87-eq-cmp.rho) joins the gallery with one more card payload —
+    // 382 unique payloads, 32 ?std= arrivals, 34 multi-file
     // arrivals (2 project cards + the 32 unit arrivals).
     assert.equal(stdPayloads, 32, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 381, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 382, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 34, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
