@@ -1,7 +1,7 @@
 // The type checker, field expressions, method values and their receiver consumption — Checker members moved verbatim from checker.ts.
 
 import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
-import { FnSignature, RhoType, isHeap, isSlice, typeName } from "../types.js";
+import { FnSignature, RhoType, isHeap, isInlineEnum, isSlice, isValueStruct, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { BUILTIN_METHOD_NAMES, SLICE_METHOD_NAMES } from "./surfaces.js";
@@ -136,17 +136,66 @@ return class extends Base {
    * original stays usable.
    */
   makeMethodValue(expr: FieldExpr, recvType: RhoType, sig: FnSignature): RhoType {
-    // A mut method has no method-value form: a method value is a closure over
-    // a COPY of the receiver (the `mval$` thunk loads that copy from the env),
-    // so the mutation would land in the copy and be silently lost. Call the
-    // method directly on a `let mut` binding instead.
+    // A mut method's value form is a closure over the PLACE: the receiver
+    // root must be a mutable `let mut` binding, whose capture is the shared
+    // cell (the ordinary let-mut capture law — noteLocalUse boxed it when
+    // the object expression checked). Calling the value later reads the
+    // cell as a borrowed view and dispatches the mut method through it, so
+    // every mutation lands in the cell the binding still names — the same
+    // rooting law a mut call lives by. Every other receiver shape refuses:
+    // a place whose root is not a binding (the fresh value dies), an
+    // immutable root, and a value-struct receiver (the group has no cell to
+    // capture — the closure over its members' copy would lose the write).
     if (sig.mutSelf === true) {
-      this.error(
-        `method values of a mut method are not supported: '${expr.field}' mutates 'mut self', and a method value is a closure over a COPY of the receiver — the mutation would be lost — call '${expr.field}' directly on a 'let mut' binding instead`,
-        expr.fieldSpan,
-        "E0218",
+      if (isValueStruct(recvType) || isInlineEnum(recvType)) {
+        this.error(
+          `a method value of a mut method needs a heap receiver: '${expr.field}' mutates 'mut self', and a group receiver's members have no cell to capture — a closure over the members' copy would lose the write — call '${expr.field}' directly on the 'let mut' binding instead`,
+          expr.fieldSpan,
+          "E0218",
+        );
+        return { kind: "error" };
+      }
+      const rootName = expr.object.kind === "IdentExpr" ? (expr.object as IdentExpr).name : undefined;
+      const root = rootName !== undefined ? this.lookupLocal(rootName) : undefined;
+      if (root === undefined || root.moved) {
+        this.error(
+          `receiver of a mut method value must be a mutable place: the receiver's root is not a binding, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>;' and take '${expr.field}' from the binding`,
+          expr.fieldSpan,
+          "E0218",
+        );
+        return { kind: "error" };
+      }
+      if (!root.mutable) {
+        this.error(
+          `receiver of a mut method value must be a mutable place: '${rootName}' is immutable, and '${expr.field}' writes through the receiver — ${this.mutableBindingHint(rootName!, root)}`,
+          expr.fieldSpan,
+          "E0218",
+        );
+        return { kind: "error" };
+      }
+      if (root.letStmt === undefined) {
+        this.error(
+          `receiver of a mut method value must be a mutable place: '${rootName}' is a parameter, and a closure cannot hold a parameter's cell — bind it first: 'let mut c = ${rootName};' and take '${expr.field}' from the binding`,
+          expr.fieldSpan,
+          "E0218",
+        );
+        return { kind: "error" };
+      }
+      // Root the value at the shared cell: boxing the binding converts it
+      // to the `let mut` capture form (idempotent — a method value created
+      // inside a closure body was already boxed by the capture), so the
+      // lowerer stores the binding in a cell and the method value's env
+      // holds that cell. Nothing moves, and the binding stays fully usable.
+      this.boxBinding(root);
+      const fnType = this.ctx.internFn(
+        sig.params.slice(1).map((p) => p.type),
+        sig.returnType,
       );
-      return { kind: "error" };
+      // Taking a method as a value is a use of it (the stated #[requires]
+      // contract, E0213 — the same law a call lives by).
+      this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
+      this.methodValues.set(expr, { fnName: sig.name, fnType, recvType, mut: true });
+      return fnType;
     }
     this.consumeMethodValueReceiver(expr.object, recvType);
     // The method value's function type is the method's signature without the

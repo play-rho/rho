@@ -424,23 +424,27 @@ fn main() -> i32 { 0 }
     );
   });
 
-  it("refuses `dyn Drop` — a mut requirement has no trait-object form", () => {
-    const errs = errorsOf(`struct S { n: i32 }
+  it("boxes `dyn Drop` — the mut requirement keeps the trait-object form", () => {
+    // A mut requirement's dispatch is the borrowed shape (the box is read,
+    // the thunk hands the hook the borrowed receiver it declares), so the
+    // trait-object form exists — and the dispatching binding is a mutable
+    // place, the one mutability law's root. The explicit call and the
+    // walk's own release stay the object's life paths — the box drops at
+    // scope end, the hook fires once, nothing leaks.
+    const source = `struct S { n: i32 }
 impl Drop for S {
   fn drop(mut self) {
-    println("\${self.n}");
+    println("drop \${self.n}");
   }
 }
 fn main() -> i32 {
-  let d: dyn Drop = S { n: 1 } as dyn Drop;
+  let mut d: dyn Drop = S { n: 1 } as dyn Drop;
+  d.drop();
   0
 }
-`);
-    assert.ok(errs.length >= 1);
-    for (const err of errs) {
-      assert.equal(err.code, "E0206");
-      assert.match(err.message, /'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self'/);
-    }
+`;
+    const compiled = compile(source, { path: "t-dyn-drop.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("accepts a concrete impl of a generic struct instance and runs it", async () => {

@@ -201,6 +201,16 @@ export interface ProjectOptions {
    */
   elementGetBorrowOpt?: boolean;
   /**
+   * Internal switch for the read-only user call's borrowed rewrite (default
+   * on): the callee whose first parameter the escape analysis proves never
+   * stored enters `borrowedRecv` and every dup-shaped call site names the
+   * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
+   * a mut body costs no retain/release pair. Test code and the lab A/B
+   * harness pass false to keep the owned pairs, so both sides of the record
+   * ride one compiler.
+   */
+  readOnlyCallOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and

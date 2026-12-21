@@ -9,7 +9,7 @@ import { boundaryAbiValue } from "../../abi.js";
 import { concatShapeKey, concatShapeKinds } from "./reach.js";
 import { emitBoundsCheck, emitWindowBoundsCheck } from "./traps.js";
 import { emitSlotLoad, emitSlotStore } from "./collections.js";
-import { flattenWasmResults } from "../../types.js";
+import { flattenWasmResults, groupTypeMembers } from "../../types.js";
 import { rt, sharedRegionEmit } from "./state.js";
 
 export function WithAccess<TBase extends FuncEmitterCtor>(Base: TBase) {
@@ -462,7 +462,16 @@ return class extends Base {
     const fn = this.allFuncs?.get(name);
     if (fn === undefined) return 0;
     if (fn.extern !== undefined) return fn.wasmRet === "none" ? 0 : 1;
-    return flattenWasmResults(fn.retType).length;
+    // A value-struct `mut self` method's writeback channel: the extra
+    // results (the final self members) ride every answer, a discarded one
+    // included — the dropped-operand count must cover them.
+    let extra = 0;
+    if (fn.extraResult !== undefined) {
+      const p = fn.locals[fn.extraResult];
+      const members = p !== undefined ? groupTypeMembers(p.type) : undefined;
+      if (members !== undefined) extra = members.length;
+    }
+    return flattenWasmResults(fn.retType).length + extra;
   }
 
   /**

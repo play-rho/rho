@@ -530,6 +530,13 @@ export const SYNTAX_INVENTORY = [
     sections: ["Mutating methods: `mut self`"],
   },
   {
+    file: "mut-self-places.rho",
+    group: "memory",
+    spellings: ["holder[1].bump()", "items.get(i).bump()", "grid.rows[r].cells[c].bump()", "fn scale(mut self)", "self = Lamp.Lit(7)", "fn stampTwice[T: Stamp](mut x: T)", "let mut d: dyn Writer = l", "let m = mc.bump"],
+    spec: ["mut self", "borrowed receiver", "place"],
+    sections: ["Mutating methods: `mut self`"],
+  },
+  {
     file: "weak.rho",
     group: "memory",
     spellings: ["Weak[T]", "weak_new(x)", "weak_upgrade(w)"],

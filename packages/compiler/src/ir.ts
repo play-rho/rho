@@ -550,6 +550,20 @@ export type IrInstr =
        */
       resultBorrowsArg?: number[];
       /**
+       * The writeback destination of a value-struct `mut self` call: a group
+       * local of the receiver's own type collecting the EXTRA results the
+       * callee's flattened signature appends after the declared ones — the
+       * method's final `self` members, one wasm value per scalar, pushed by
+       * every return path (IrFunc.extraResult names the parameter the words
+       * come from). The caller then writes the group back through the
+       * receiver place member-wise (groupSet / storeField), the field-wise
+       * in-and-out the pointer-less receiver rides. Group locals are
+       * untracked scalars, so the RC pass and the balance verifier see
+       * nothing new; the planner never defers or folds a call that carries
+       * `dst2` (the extra results must land in their slots at the site).
+       */
+      dst2?: number;
+      /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
@@ -711,6 +725,19 @@ export interface IrFunc {
    */
   wasmRet: WasmVal | "none";
   body: IrInstr[];
+  /**
+   * The extra-result channel of a value-struct `mut self` method: the index
+   * of the `self` parameter whose FINAL member values the body must push
+   * after the declared result at every `return` — the flattened extra
+   * results the signature appends (module.ts reads the parameter's member
+   * widths into the function type) and the writeback source every call
+   * site's `dst2` collects. Group members are untracked scalars, so the RC
+   * pass, the balance verifier and the tail's operand-stack accounting see
+   * an ordinary function; only the signature builder, the return emission
+   * and the call-result collection read the channel. The tail-call fold and
+   * the inliner refuse every function and site that carries it.
+   */
+  extraResult?: number;
   /**
    * True for a root-module function that is one of the compiled module's
    * exports (the default mode's `pub fn`s, or the `#[export]`-annotated ones

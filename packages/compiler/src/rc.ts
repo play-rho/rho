@@ -1372,6 +1372,15 @@ class RcInserter {
           break;
         }
 
+        case "dropField": {
+          // A lowering-time release (the boxed enum's whole-variant replace
+          // drops the old variant's heap payloads before it writes the new
+          // words): the position is the lowerer's deliberate order, so the
+          // instruction passes through untouched.
+          out.push(instr);
+          break;
+        }
+
         case "storeField": {
           this.consumeSlot(instr.src, state);
           // Overwriting a heap field drops the old value first.
@@ -1985,11 +1994,19 @@ class RcVerifier {
           if (fs === "owned" && field?.heap) {
             this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
           }
-          this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap ? "owned" : "consumed");
+          // A base with no struct def (an enum's borrowed receiver receiving a
+          // whole-variant replace, a closure cell) has no per-offset law to
+          // check: its slot discipline is its producer's own sequence — the
+          // offsets stay untracked so a second cycle at the same offset is
+          // judged on its own drops, never on a stale key.
+          if (def !== undefined) {
+            this.fieldState.set(this.fieldKey(instr.local, instr.offset), field?.heap ? "owned" : "consumed");
+          }
           break;
         }
 
         case "dropField": {
+          if (this.structDefOfSlot(instr.local) === undefined) break;
           const fs = this.fieldState.get(this.fieldKey(instr.local, instr.offset));
           if (fs === "consumed") {
             this.error(`double dropField on '${this.slotName(instr.local)}'`);

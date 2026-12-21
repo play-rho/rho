@@ -166,6 +166,14 @@ return class extends Base {
     // instruction that reads one — is a shape the plain path cannot even
     // emit; bail rather than guess.
     if (this.folds(instr).second !== -1) return false;
+    // A value-struct `mut self` call carries the writeback channel: its
+    // extra results land in `dst2`'s slots at the site, so the tail form's
+    // stack discipline (which keeps only the declared result riding) cannot
+    // express it.
+    if (instr.dst2 !== undefined) return false;
+    // The enclosing function's own writeback channel: a tail call would skip
+    // the extra results every plain return path pushes.
+    if (this.fn.extraResult !== undefined) return false;
     const deferred = this.plan.deferSet.has(instr);
     // Every expansion the plain call path can take instead of the bare
     // call is out of scope here.
@@ -1301,6 +1309,25 @@ return class extends Base {
         if (this.counters !== undefined && this.counters.allocating.has(calleeIdx)) {
           this.bumpCounters(0);
         }
+        // The value-struct `mut self` call's writeback: the extra results —
+        // the method's final `self` members — sit on TOP of the operand
+        // stack (the callee pushed them after the declared ones), so they
+        // collect FIRST, one local.set per member, last member first. The
+        // writeback destination's member slots then hold the fresh group;
+        // the lowerer's store sequence writes it through the receiver place.
+        const dst2Members = instr.dst2 !== undefined ? this.groupMembers(instr.dst2) : undefined;
+        if (dst2Members !== undefined) {
+          const dst2 = this.wIdx(instr.dst2!);
+          if (dst2 !== undefined) {
+            for (let k = dst2Members.length - 1; k >= 0; k--) {
+              w.byte(OP_LOCAL_SET).u32(dst2 + k);
+            }
+          } else if (dst2Members.length > 0) {
+            for (let k = 0; k < dst2Members.length; k++) {
+              w.byte(OP_DROP);
+            }
+          }
+        }
         // A value-struct result collects member-wise: the call answers N wasm
         // values laid on the operand stack FIRST member at the BOTTOM (the
         // flattened order the callee's signature spelled), so the sets pop
@@ -1371,8 +1398,10 @@ return class extends Base {
           // If callee returned values that caller ignored, drop them from
           // the stack — one per flattened result (1 or 0 for every runtime
           // helper, extern and scalar callee; N only for a discarded
-          // value-struct result).
-          const slots = this.calleeResultSlots(instr.func);
+          // value-struct result). The extra self members a `dst2` site
+          // already collected above do not drop again.
+          let slots = this.calleeResultSlots(instr.func);
+          if (dst2Members !== undefined) slots -= dst2Members.length;
           for (let k = 0; k < slots; k++) {
             w.byte(OP_DROP);
           }
@@ -1541,6 +1570,20 @@ return class extends Base {
             } else {
               this.pushOperand(instr, instr.src, false);
               this.zeroIfHeap(instr.src);
+            }
+          }
+        }
+        // The value-struct `mut self` method's writeback channel: the self
+        // parameter's final member values push after the declared results —
+        // the extra results the signature spelled and every call site's
+        // `dst2` collects member-wise. A discarded call (no dst2) drops them
+        // at the site like any unused result.
+        if (this.fn.extraResult !== undefined) {
+          const extra = this.wIdx(this.fn.extraResult);
+          const members = extra !== undefined ? this.groupMembers(this.fn.extraResult) : undefined;
+          if (extra !== undefined && members !== undefined) {
+            for (let k = 0; k < members.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(extra + k);
             }
           }
         }
