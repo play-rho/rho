@@ -252,7 +252,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that shape's fix, with the shadow-stack emitter hooks named). Final-IR
   dup/drop: 40-image-pipeline 1057/1805 -> 486/1234, 48-compress 557/944 ->
   389/776, json 514/1087 -> 452/1025. See lab/notes/escape-analysis.md and
-  lab/results/escape-proto.json.
+  lab/results/escape-proto.json. The landed lever re-measures through its
+  own off switch (`borrowSandwichOpt: false`, one compiler for both sides,
+  era-free): lab/results/rcborrow.json carries the walls, the final-IR
+  table and the honest structChurn regression beside its committed harness
+  (lab/rcborrow-ab.mjs).
 - **the loop-invariant hoist resolves the compound-index form's dup-temp
   receiver to its invariant source** — `counts[b] += 1` in a loop lowers the
   receiver to a per-iteration `dup` of the outer table, and the hoist scan

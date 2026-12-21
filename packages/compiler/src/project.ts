@@ -184,6 +184,14 @@ export interface ProjectOptions {
    */
   tailCallOpt?: boolean;
   /**
+   * Internal switch for the borrow-sandwich IR pass (default on): the paired
+   * increment/decrement elision around borrow-only reads of heap locals
+   * (rcborrow.ts). Test code and the lab A/B harness pass false to keep the
+   * `dup`/`drop` pairs the pass would delete, so both sides of the record
+   * ride one compiler.
+   */
+  borrowSandwichOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and

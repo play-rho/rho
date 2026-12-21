@@ -328,6 +328,7 @@ function compileChecked(
   checked: CheckResult,
   opts: {
     tailCallOpt?: boolean;
+    borrowSandwichOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -408,7 +409,11 @@ function compileChecked(
   // reads of heap locals (field/tag reads, storeField bases, borrowed call
   // arguments) — pure RC traffic the read never needed. The balance
   // verifier re-checks the module after it, like after every IR pass.
+  // Default on; the off switch exists for the lab A/B harness and the
+  // off-build pin (rcborrow.test.ts), not as a user feature.
+  if (opts?.borrowSandwichOpt !== false) {
     elideBorrowSandwiches(ir);
+  }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {
