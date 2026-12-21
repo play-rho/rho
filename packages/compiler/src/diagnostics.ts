@@ -828,8 +828,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "fn main() -> i32 {\n  let m: Map[f64, i32] = Map.new();\n  return 0;\n}",
+    },
+  },
   {
-        code: "E0232",
+    code: "E0232",
     name: "collection-type-info",
     phase: "type checker",
     family: "collection construction without type information",
@@ -843,7 +845,6 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')",
     repro: {
       source: "fn main() -> i32 { let xs = Array.new(); return 0; }",
- (the ergonomics batch: collections without any type information refuse naming the fix with an LSP quick fix that compiles (nothing defaults to i32), a tuple bound with let mut has writable elements, byte and the narrow integers widen into generic and collection element positions and push, Map.getOrInit takes a closure evaluated only on a miss, Map.set of an existing key during iteration replaces in place while new-key insertion still traps, the E0218 fix points at the declaration — and the formatter bug the destructuring fixture exposed (both printers dropped the binding's mut, silently changing the AST) is fixed with a regression pin, with the std migration the new laws require carried through and ten now-redundant widening casts removed)
     },
   },
   {

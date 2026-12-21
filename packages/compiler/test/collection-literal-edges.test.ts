@@ -81,14 +81,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("[] under no annotation refuses with the type-information error (E0229)", async () => {
+  it("[] under no annotation refuses with the type-information error (E0232)", async () => {
     // Nothing defaults silently to i32: the empty literal needs the
     // annotation (or the constructor spellings' type arguments) to build.
     const diag = reject(
       `fn main() -> i32 { let mut a = []; return 0; }`,
       "an empty array literal has no element type",
     );
-    assert.equal(diag.code, "E0229", JSON.stringify(diag));
+    assert.equal(diag.code, "E0232", JSON.stringify(diag));
     // The annotation names it, and the push then takes an i32 and refuses a
     // string — the spelled type is the law, not a fallback.
     await runMain(
@@ -138,14 +138,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("{} under no annotation refuses with the type-information error (E0229)", async () => {
+  it("{} under no annotation refuses with the type-information error (E0232)", async () => {
     // The empty braces are the empty map once an annotation types it — and
     // nothing is chosen for the author without one.
     const diag = reject(
       `fn main() -> i32 { let mut m = {}; return 0; }`,
       "an empty map literal has no key or value type",
     );
-    assert.equal(diag.code, "E0229", JSON.stringify(diag));
+    assert.equal(diag.code, "E0232", JSON.stringify(diag));
     await runMain(
       `fn main() -> i32 {
         let mut m: Map[i32, i32] = {};

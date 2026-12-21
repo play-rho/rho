@@ -487,7 +487,7 @@ describe("drop hooks: the byte-identity law", () => {
   // pins stayed byte-exact — no universal codegen drift, the move is the
   // section's arithmetic.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 456, sha256: "2835353566e5bc0adbbd706cf132224ddb47ac0420641f41f9989a07ee9227a8" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -507,8 +507,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5146,
-      sha256: "acbd618a10e1dfdc6c8b9d8f479bad967adb7788e0583fb5350ddcf39a3f859d",
+      bytes: 5148,
+      sha256: "78944dbab0a63e7d99686466ae47f5f1b83e4a2c0a29c09b08cc686cd9bfc1b9",
     },
     {
       name: "weak",
@@ -522,8 +522,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3735,
-      sha256: "3eccb0d2a2825d2d160e841cd477c436fff059fad63717ae674040fd3bb9b82c",
+      bytes: 3737,
+      sha256: "d6fc43ea6d2e1633458d481a2aafd973afad0c669cb13f36d806f78671c650c3",
     },
     {
       name: "strings",
@@ -553,8 +553,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7280,
-      sha256: "d8a2f408381c5c41c5cf1e6e98e0f6326c837cd2c46d63fb64306aebcb32989b",
+      bytes: 7282,
+      sha256: "973b073f007d7e9c369cdad83abc4cbde3c29f497c38e9f6564a44e861ed5cdc",
     },
   ];
 

@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0231 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0232` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0232 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0233` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1033,11 +1033,11 @@ receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' wr
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let xs = Array.new(); xs.push(1); 0 }
+fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }
 ```
 
 ```text
-main.rho:1:45: error[E0218]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
+main.rho:1:24: error[E0218]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
 ```
 
 <a id="E0219"></a>
@@ -1446,6 +1446,34 @@ fn main() -> i32 {
 main.rho:2:10: error[E0231]: Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)
 ```
 
+<a id="E0232"></a>
+
+### E0232 — collection-type-info
+
+`E0232` · type checker · collection construction without type information
+
+a collection is built with no type information anywhere at the site: `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new[K, V]()`-less `Map.new()` / `Map.new(n)`, `Set.new()` / `Set.new(n)`, an empty array literal `[]`, or an empty map literal `{}` — nothing names the element (or key and value) type, so nothing can be allocated. Nothing defaults silently to i32: the type arguments, a fill value, or an annotation must name the type
+
+**Cause.** the constructor or empty literal sits where no expectation types it — the binding carries no annotation, the call position names no `Array[T]`/`Map[K, V]`/`Set[T]`, and no fill value or explicit type-argument list spells the element type
+
+**Fix.** name the type at the site: write the explicit type arguments (`Array.new[i32]()`, `Map.new[string, i32]()`), build the array from a fill value (`Array.new(count, fill)` — the fill's type decides), or annotate the binding (`let xs: Array[i32] = Array.new();`, `let m: Map[string, i32] = {};`)
+
+**Example message.**
+
+```text
+Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 { let xs = Array.new(); return 0; }
+```
+
+```text
+main.rho:1:29: error[E0232]: Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
+```
+
 <a id="E0900"></a>
 
 ### E0900 — rc-balance-tripwire
@@ -1544,11 +1572,11 @@ a deprecated builtin alias: the legacy bare constructor spellings array_new/map_
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let a = array_new(); 0 }
+fn main() -> i32 { let a: Array[i32] = array_new(); 0 }
 ```
 
 ```text
-main.rho:1:28: warning[W0202]: 'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
+main.rho:1:40: warning[W0202]: 'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
 ```
 
 <a id="W0203"></a>

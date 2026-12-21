@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0233 for the checker", () => { (the ergonomics batch: collections without any type information refuse naming the fix with an LSP quick fix that compiles (nothing defaults to i32), a tuple bound with let mut has writable elements, byte and the narrow integers widen into generic and collection element positions and push, Map.getOrInit takes a closure evaluated only on a miss, Map.set of an existing key during iteration replaces in place while new-key insertion still traps, the E0218 fix points at the declaration — and the formatter bug the destructuring fixture exposed (both printers dropped the binding's mut, silently changing the AST) is fixed with a regression pin, with the std migration the new laws require carried through and ten now-redundant widening casts removed)
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0233 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -112,7 +112,7 @@ describe("diagnostics numbering law", () => {
     // family (E0229), closure inference (E0230), the Map/Set key-type law
     // (E0231) and the type-less collection construction family (E0232 —
     // nothing defaults silently to i32) — so its next family takes E0233 —
-    // and the reserved E03xx/E04xx blocks (the ergonomics batch: collections without any type information refuse naming the fix with an LSP quick fix that compiles (nothing defaults to i32), a tuple bound with let mut has writable elements, byte and the narrow integers widen into generic and collection element positions and push, Map.getOrInit takes a closure evaluated only on a miss, Map.set of an existing key during iteration replaces in place while new-key insertion still traps, the E0218 fix points at the declaration — and the formatter bug the destructuring fixture exposed (both printers dropped the binding's mut, silently changing the AST) is fixed with a regression pin, with the std migration the new laws require carried through and ten now-redundant widening casts removed)
+    // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
       DIAGNOSTIC_BLOCKS.filter((b) => b.next !== undefined).map((b) => [b.prefix, b.next!]),
@@ -138,7 +138,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0233"); (the ergonomics batch: collections without any type information refuse naming the fix with an LSP quick fix that compiles (nothing defaults to i32), a tuple bound with let mut has writable elements, byte and the narrow integers widen into generic and collection element positions and push, Map.getOrInit takes a closure evaluated only on a miss, Map.set of an existing key during iteration replaces in place while new-key insertion still traps, the E0218 fix points at the declaration — and the formatter bug the destructuring fixture exposed (both printers dropped the binding's mut, silently changing the AST) is fixed with a regression pin, with the std migration the new laws require carried through and ten now-redundant widening casts removed)
+    assert.equal(documented.get("E02"), "E0233");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {
