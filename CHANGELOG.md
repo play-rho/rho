@@ -8,6 +8,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/parallel — the threads tier's data-parallel lane with a
+  deterministic reduction order (todo item 20's Parallelism lever,
+  phase 2)** — the library shape phase 1's note sketched, over the same
+  primitives, with no new language syntax and no new compiler surface:
+  every item `#[cfg(threads)]`-gated (the off build compiles the unit to
+  nothing — byte-identical, pinned — and stays pure in the capability
+  matrix like std/atomic). The unit packages the chunked lane the heap's
+  single-threadedness forces: the program stages heap-array slices
+  through the 4 KiB shared region as raw words (`copyInI32`/`F32`/`F64`
+  and the `copyOut` twins, each element riding its bit pattern), the
+  workers map disjoint slices per chunk with std/parallel's
+  allocation-free helpers (`sliceStart`/`sliceLen`, the overflow-free
+  contiguous split whose answer is a pure function of (len, workers);
+  `currentCount` for the partial tail; the `waitGo` park between chunks),
+  main parks per chunk on the last arrival (`publishChunk` resets the
+  barrier BEFORE publishing — a worker that observes the new sequence
+  observes the fresh barrier — and `waitChunk` answers once per publish),
+  and per-worker partials fold in WORKER-ID ORDER (`foldI32`/`I64`/`F32`/
+  `F64` — the deterministic reduction order: a non-commutative combine
+  pins the order itself, and a float total is bit-identical per (len,
+  workers) instead of per scheduler mood). The shutdown is a protocol,
+  not a leap: `shutdown` publishes the negative sequence, the worker
+  stores its partial cell and then `signalDone`s its flag (the store
+  before the signal is the law), and main `waitDone`s every flag before
+  the fold — the race a first draft of the recipe has, owned by the unit
+  so a program cannot spell it. The proofs ride the suite
+  (tools/parallel.test.mjs, 6 checks, beside tools/threads.test.mjs in
+  the fast suite): two workers mapping disjoint chunk slices produce
+  exactly the serial answer (the split leaves the scheduler nothing to
+  reorder), and the fold-order proof holds a non-commutative combine to
+  the worker-id order's answer — 126, not the swapped cells' 270, three
+  rounds each — beside the API driver (every function at its documented
+  boundary, single-threaded, leak-free, RC-verified) and the gate/shape
+  pins. The measured cost of the shape lives in the committed record
+  (lab/threads2/, lab/results/threads2-parallel.json, the design note's
+  phase-2 section): every pooled checksum matched its JavaScript replica
+  of the program's exact association bit for bit; at a trivial kernel the
+  copy protocol dominates (three atomic-word crossings per element plus a
+  handshake per chunk — 3.55x / 5.54x serial's wall at one Horner step,
+  two and four workers), and the record's `ratio_vs_serial` ladder over
+  the per-element kernel cost states where the lane breaks even: between
+  16 and 128 multiply-adds per element — at 128 steps the two-worker lane
+  is at parity (1.013x) and the four-worker lane answers 1.5x FASTER than
+  the serial loop (0.670x), while the reduce shape (one crossing, a
+  trivially cheap kernel) pays 5.8x and 14.3x from the other side.
+  `[build].max-pages` is the shared memory's grow ceiling, NOT the region:
+  the record's `max_pages_leg` pins the ceiling path at 512 pages while
+  the region stays the emitter constant. Worker-side allocation stayed at
+  zero throughout — nothing in the useful shape needed it, so the
+  design note's per-worker-heap clause remains a decision for a future
+  revision, not a silent workaround.
+
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers

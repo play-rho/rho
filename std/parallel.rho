@@ -1,0 +1,451 @@
+// version: 1.0.0
+/// parallel — the threads tier's data-parallel surface over the shared
+/// region: the deterministic split, the chunk handshake, and the
+/// worker-id-order fold. Written over std/atomic's primitives — no new
+/// language syntax, no new compiler surface; the unit compiles to nothing
+/// under a build whose `[build].features` omits `threads`, exactly like
+/// std/atomic.
+///
+/// THE SHAPE (what a data-parallel lane is here). Rho heap objects are
+/// single-threaded (RC never crosses a thread), so a worker cannot walk a
+/// heap array. What CAN cross is raw memory: the program copies a slice of
+/// its data into the shared region as plain words, the workers map their
+/// own disjoint part of each chunk, main copies the chunk back out, and
+/// per-worker partials ride cells main folds in worker-id order. The lane
+/// is chunked: the region is 4 KiB (the emitter's constant — see the
+/// capacity note at the bottom), so an array bigger than the data area
+/// moves through it chunk by chunk under one protocol.
+///
+/// THE LAWS (why the answer is deterministic). The split is a pure
+/// function of (len, workers): worker id w always owns exactly the same
+/// slice of every chunk, whatever the scheduler does — `sliceStart` /
+/// `sliceLen` are the overflow-free contiguous split, first id first. The
+/// fold reads the partial cells in worker-id order and combines left to
+/// right, so a floating-point reduction has ONE bit-identical answer per
+/// (len, workers, cell contents) — the deterministic reduction order. The
+/// handshake adds no reorder freedom: each chunk's copy-in happens before
+/// its publish, each worker's kernel before its arrival, and main's
+/// copy-out only after every worker arrived.
+///
+/// THE PROTOCOL (who waits for whom — the recipe this unit packages).
+/// Main, per chunk: copy the chunk in (`copyIn*`), call `publishChunk`
+/// (it resets the arrival barrier, publishes the chunk sequence and count,
+/// and wakes the pool), park in `waitChunk`, copy the chunk back out
+/// (`copyOut*`). After the last chunk: `shutdown` (the workers exit and
+/// the CLI's join reaps them), one `waitDone` per worker's flag, then the
+/// fold. Workers, whole run (the gate is part of the surface, so the
+/// recipe compiles under every build the way the fence below does — the
+/// two-worker spelling):
+///
+/// ```rho
+/// import "std/parallel";
+///
+/// #[cfg(threads)]
+/// pub fn workerMain(workerId: i32) -> i32 {
+///   let mut seen = 0;
+///   let mut running = true;
+///   while running {
+///     let seq = parallel.waitGo(seen);
+///     if seq < 0 {
+///       running = false;
+///     } else {
+///       let count = parallel.currentCount();
+///       let start = parallel.sliceStart(count, 2, workerId);
+///       // ... the kernel: allocation-free, over the region bytes ...
+///       parallel.arrive(2);
+///       seen = seq;
+///     }
+///   }
+///   0
+/// }
+/// ```
+///
+/// At the shutdown: store this worker's partial cell, publish its flag
+/// with `signalDone`, return 0. Main folds only after waiting on every
+/// flag, so the cells are complete when read.
+///
+/// THE WORKER LAW is std/atomic's, unchanged: a worker body never
+/// allocates, never prints, never reads input — the kernel is pure
+/// arithmetic over the region's raw words plus this unit's helpers (every
+/// one of them allocation-free, so a worker could call any of them).
+/// Partials are stored as raw words into cells the program laid out (an
+/// 8-byte stride per worker keeps i64/f64 atomics unexceptional), and main
+/// folds them only after `shutdown` and every worker's `waitDone` flag.
+///
+/// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
+/// whose features omit `threads` compiles this unit to nothing, and a use
+/// of one of its names is the ordinary undefined-name error naming the
+/// `#[cfg(threads)]` variant. The tier is opt-in and engine-declared (see
+/// std/atomic's module doc); `rho run --workers N` provides the pool this
+/// unit's protocol choreographs. A program that states
+/// `#![requires(threads)]` refuses cleanly on a threads-off build with
+/// E0213 at the attribute.
+///
+/// CAPACITY AND THE MEASURED CROSSOVER. The region is 4 KiB; the
+/// coordination block below `dataBase()` leaves 4080 bytes — 1020 i32/f32
+/// slots or 508 i64/f64 slots per chunk. The lab record
+/// (lab/results/threads2-parallel.json, the probe behind this unit)
+/// measures the chunked lane against the serial loop: at a trivial
+/// per-element kernel the copy protocol dominates (the pooled run is
+/// slower than serial at every pool size); the lane breaks even once the
+/// kernel costs enough per element, and the record's `ratio_vs_serial`
+/// fields state where. `[build].max-pages` raises the shared memory's
+/// grow ceiling (not the region); the region's size is the emitter
+/// constant and grows only with the compiler.
+///
+/// Deterministic behavior: `regionPlan` / `sliceStart` / `sliceLen` /
+/// `chunkCount` / `chunkLen` are pure functions of their arguments; the
+/// fold's answer is a pure function of the cells read in worker-id order;
+/// the handshake's answers are the protocol's own (a publish makes exactly
+/// one `waitChunk` return; a shutdown makes every `waitGo` answer -1).
+/// Nothing allocates inside a worker; main-side allocations are the plan
+/// array and the caller's own data.
+///
+/// # Example
+///
+/// The gate is part of the surface, so the example shows the dual-arm
+/// shape a program offers (the same law std/atomic's fence keeps): the
+/// threads arm under `#[cfg(threads)]`, the baseline arm under
+/// `#[cfg(not(threads))]`. It compiles and runs under EVERY build — the
+/// threads arm folds three region cells in worker-id order through this
+/// unit's own helpers (answering the same 6 under either build), while
+/// the two-worker proofs that drive the real pool live in tests/threads/,
+/// run by tools/parallel.test.mjs.
+///
+/// ```rho
+/// import "std/atomic";
+/// import "std/parallel";
+///
+/// #[cfg(threads)]
+/// fn foldAnswer() -> i64 {
+///   let base = atomic.regionBase();
+///   atomic.storeI64(base + 16, 1);
+///   atomic.storeI64(base + 24, 2);
+///   atomic.storeI64(base + 32, 3);
+///   parallel.foldI64(base + 16, 3, fn(acc, v) => acc + v)
+/// }
+///
+/// #[cfg(not(threads))]
+/// fn foldAnswer() -> i64 {
+///   6
+/// }
+///
+/// fn main() -> i32 {
+///   (foldAnswer() - 6) as i32
+/// }
+/// ```
+
+import "atomic";
+
+// ---------------------------------------------------------------- plan ---
+
+/// One worker's contiguous slice of a `len`-element workload: the split
+/// `regionPlan` answers, `sliceStart` / `sliceLen` compute per id. The
+/// first `len % workers` ids carry one extra element.
+#[cfg(threads)]
+pub struct Slice {
+  start: i32,
+  len: i32,
+}
+
+/// The deterministic contiguous split of `len` elements over `workers`
+/// worker ids: element 0 to worker 0, no gaps, no overlap, first ids first
+/// when the split is uneven. The main thread's ergonomic mirror of
+/// `sliceStart` / `sliceLen` — a worker computes its own slice with those
+/// two instead (no allocation), and a program uses the plan to reproduce a
+/// worker's slice serially (the reference a proof compares against).
+/// `workers` below 1 answers an empty plan.
+#[cfg(threads)]
+pub fn regionPlan(len: i32, workers: i32) -> Array[Slice] {
+  let mut plan: Array[Slice] = Array.new();
+  let w = if workers < 1 { 0 } else { workers };
+  let mut id = 0;
+  while id < w {
+    plan.push(Slice { start: sliceStart(len, w, id), len: sliceLen(len, w, id) });
+    id += 1;
+  }
+  plan
+}
+
+/// Worker id `id`'s first index of a `len`-element workload split over
+/// `workers` workers — the overflow-free contiguous split (`id * base`
+/// never leaves the workload). Allocation-free, so a worker body calls it.
+#[cfg(threads)]
+pub fn sliceStart(len: i32, workers: i32, id: i32) -> i32 {
+  let base = len / workers;
+  let rem = len % workers;
+  let floor = if id < rem { id } else { rem };
+  id * base + floor
+}
+
+/// Worker id `id`'s slice length of the split (see `sliceStart`): the base
+/// share, plus one for each of the first `len % workers` ids.
+#[cfg(threads)]
+pub fn sliceLen(len: i32, workers: i32, id: i32) -> i32 {
+  let base = len / workers;
+  let extra = if id < len % workers { 1 } else { 0 };
+  base + extra
+}
+
+/// How many chunks of `cap` elements a `len`-element workload moves
+/// through the region: the ceiling of the division (a partial tail counts).
+#[cfg(threads)]
+pub fn chunkCount(len: i32, cap: i32) -> i32 {
+  (len + cap - 1) / cap
+}
+
+/// Chunk `chunk`'s element count: `cap`, except the last chunk, which
+/// carries the workload's remainder.
+#[cfg(threads)]
+pub fn chunkLen(len: i32, cap: i32, chunk: i32) -> i32 {
+  let off = chunk * cap;
+  let rest = len - off;
+  if rest < cap { rest } else { cap }
+}
+
+// ------------------------------------------------------ region layout ---
+
+/// The first address of the program's data area in the shared region: the
+/// sixteen bytes below it are this unit's coordination block (the chunk
+/// sequence, the arrival count, the done flag, the published count), so a
+/// program's own cells and chunk payload start here. The region holds 4096
+/// bytes in all, leaving 4080 per program; an address taken once is valid
+/// for the module's whole life (the region is immortal, std/atomic's law).
+#[cfg(threads)]
+pub fn dataBase() -> i32 {
+  atomic.regionBase() + 16
+}
+
+// -------------------------------------------------------- copy kernels ---
+
+/// Copy `count` i32 words from heap array `src` (from index `srcStart`)
+/// into the region at `addr`. Main thread, before `publishChunk`. No
+/// allocation; the region addresses are the program's discipline.
+#[cfg(threads)]
+pub fn copyInI32(addr: i32, src: Array[i32], srcStart: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    atomic.storeI32(addr + i * 4, src[srcStart + i]);
+    i += 1;
+  }
+}
+
+/// Copy `count` i32 words from the region at `addr` back into heap array
+/// `dst` (from index `dstStart`). Main thread, after `waitChunk`.
+#[cfg(threads)]
+pub fn copyOutI32(mut dst: Array[i32], dstStart: i32, addr: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    dst[dstStart + i] = atomic.loadI32(addr + i * 4);
+    i += 1;
+  }
+}
+
+/// The f32 spelling of `copyInI32`: each element rides as its raw bit
+/// pattern (`toBits`), so the bytes that cross are exactly the values.
+#[cfg(threads)]
+pub fn copyInF32(addr: i32, src: Array[f32], srcStart: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    atomic.storeI32(addr + i * 4, src[srcStart + i].toBits());
+    i += 1;
+  }
+}
+
+/// The f32 spelling of `copyOutI32`: the bits come back as values through
+/// the f32 constructor (`fromBits`) on the way out.
+#[cfg(threads)]
+pub fn copyOutF32(mut dst: Array[f32], dstStart: i32, addr: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    dst[dstStart + i] = f32.fromBits(atomic.loadI32(addr + i * 4));
+    i += 1;
+  }
+}
+
+/// The f64 spelling of `copyInI32`: 8-byte words at `addr` (`storeI64`) —
+/// `addr` must be 8-aligned (the program's layout law).
+#[cfg(threads)]
+pub fn copyInF64(addr: i32, src: Array[f64], srcStart: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    atomic.storeI64(addr + i * 8, src[srcStart + i].toBits());
+    i += 1;
+  }
+}
+
+/// The f64 spelling of `copyOutI32` (8-aligned `addr`).
+#[cfg(threads)]
+pub fn copyOutF64(mut dst: Array[f64], dstStart: i32, addr: i32, count: i32) {
+  let mut i = 0;
+  while i < count {
+    dst[dstStart + i] = f64.fromBits(atomic.loadI64(addr + i * 8));
+    i += 1;
+  }
+}
+
+// ------------------------------------------------------------ handshake ---
+
+/// Publish one chunk to the pool: reset the arrival barrier, store `count`
+/// (the chunk's element count, what a worker's `currentCount` reads), store
+/// the chunk sequence `seq`, and wake the pool. `seq` counts 1, 2, 3, ...
+/// through the whole run WITHOUT restarting — a worker parked on the last
+/// sequence it saw must never see that value again — and the resets land
+/// BEFORE the publish, so a worker that observes the new sequence observes
+/// the fresh barrier (the atomics are sequentially consistent). Main calls
+/// this after the chunk's copy-in, once per chunk.
+#[cfg(threads)]
+pub fn publishChunk(seq: i32, count: i32) {
+  let base = atomic.regionBase();
+  atomic.storeI32(base + 4, 0);
+  atomic.storeI32(base + 8, 0);
+  atomic.storeI32(base + 12, count);
+  atomic.storeI32(base + 0, seq);
+  atomic.notifyI32(base + 0, 64);
+}
+
+/// The current chunk's published element count (the last chunk of a
+/// workload can be partial). Worker-safe: one load, no allocation.
+#[cfg(threads)]
+pub fn currentCount() -> i32 {
+  atomic.loadI32(atomic.regionBase() + 12)
+}
+
+/// Park the calling worker until main publishes a chunk sequence past
+/// `lastSeen`, answering the new sequence (`currentCount` then reads the
+/// chunk's count). The pool's park, not a spin: between chunks a worker
+/// holds no core. A negative answer is the shutdown (see `shutdown`) —
+/// the worker stores its partial and returns.
+#[cfg(threads)]
+pub fn waitGo(lastSeen: i32) -> i32 {
+  let go = atomic.regionBase();
+  atomic.pollI32(go, lastSeen);
+  atomic.loadI32(go)
+}
+
+/// Report one worker's arrival for the current chunk: the last of the
+/// `workers` arrivals sets the done flag and wakes main's `waitChunk`.
+/// Every worker calls this exactly once per chunk, after its kernel wrote
+/// the region.
+#[cfg(threads)]
+pub fn arrive(workers: i32) {
+  let base = atomic.regionBase();
+  let old = atomic.addI32(base + 4, 1);
+  if old == workers - 1 {
+    atomic.storeI32(base + 8, 1);
+    atomic.notifyI32(base + 8, 1);
+  }
+}
+
+/// Park the main thread until every worker reported this chunk (the last
+/// arrival wakes it). Returns once per `publishChunk`; the chunk's region
+/// bytes are complete for the copy-out.
+#[cfg(threads)]
+pub fn waitChunk() {
+  atomic.pollI32(atomic.regionBase() + 8, 0);
+}
+
+/// End the run: publish the shutdown sequence and wake the pool. Every
+/// worker's `waitGo` answers a negative sequence and the worker exits, so
+/// `rho run --workers N`'s join reaps the pool cleanly. Main calls this
+/// after the last chunk's copy-out. A worker that keeps a partial cell
+/// stores it when the shutdown answers, then publishes the cell with
+/// `signalDone` — main waits on every flag (`waitDone`) before the fold,
+/// because the shutdown's wake and the worker's store are two different
+/// moments and the fold may not read a cell whose store has not landed.
+#[cfg(threads)]
+pub fn shutdown() {
+  let base = atomic.regionBase();
+  atomic.storeI32(base + 0, -1);
+  atomic.notifyI32(base + 0, 64);
+}
+
+/// Publish one flag cell: store 1 at `addr`, then wake whoever parks in
+/// `waitDone` on it. The worker-side half of the partials recipe — the
+/// store BEFORE the signal is the law (the waiter reads the cell only
+/// after the flag answers, and the atomics are sequentially consistent).
+/// A flag cell is a once-per-run cell in the program's data area: a fresh
+/// region reads zero, which is what `waitDone` waits past.
+#[cfg(threads)]
+pub fn signalDone(addr: i32) {
+  atomic.storeI32(addr, 1);
+  atomic.notifyI32(addr, 1);
+}
+
+/// Park until the flag at `addr` holds 1 (see `signalDone`). Main calls
+/// this once per worker flag after `shutdown`, before reading any partial
+/// cell — the parked form, so an unhurried worker costs no core.
+#[cfg(threads)]
+pub fn waitDone(addr: i32) {
+  atomic.pollI32(addr, 0);
+}
+
+// ----------------------------------------------------------------- fold ---
+
+/// Fold the `workers` i32 cells at `addr` (a 4-byte stride) in WORKER-ID
+/// order: the answer is combine(combine(cell 0, cell 1), cell 2) ... left
+/// to right. This order is the deterministic reduction: the same cells
+/// always fold to the same bits, and a non-commutative combine pins the
+/// order itself. `workers` below 1 answers 0.
+#[cfg(threads)]
+pub fn foldI32(addr: i32, workers: i32, combine: (i32, i32) -> i32) -> i32 {
+  if workers < 1 {
+    return 0;
+  }
+  let mut acc = atomic.loadI32(addr);
+  let mut w = 1;
+  while w < workers {
+    acc = combine(acc, atomic.loadI32(addr + w * 4));
+    w += 1;
+  }
+  acc
+}
+
+/// The i64 spelling of `foldI32` (an 8-byte stride — `addr` 8-aligned).
+#[cfg(threads)]
+pub fn foldI64(addr: i32, workers: i32, combine: (i64, i64) -> i64) -> i64 {
+  if workers < 1 {
+    return 0;
+  }
+  let mut acc = atomic.loadI64(addr);
+  let mut w = 1;
+  while w < workers {
+    acc = combine(acc, atomic.loadI64(addr + w * 8));
+    w += 1;
+  }
+  acc
+}
+
+/// The f32 spelling of `foldI32`: each cell rides as its bit pattern and
+/// comes back through the f32 constructor (`fromBits`), the combine runs
+/// in f32, and the worker-id order
+/// makes the float total bit-identical per run — the deterministic
+/// reduction order's whole point.
+#[cfg(threads)]
+pub fn foldF32(addr: i32, workers: i32, combine: (f32, f32) -> f32) -> f32 {
+  if workers < 1 {
+    return 0.0;
+  }
+  let mut acc = f32.fromBits(atomic.loadI32(addr));
+  let mut w = 1;
+  while w < workers {
+    acc = combine(acc, f32.fromBits(atomic.loadI32(addr + w * 4)));
+    w += 1;
+  }
+  acc
+}
+
+/// The f64 spelling of `foldI64` (an 8-byte stride — `addr` 8-aligned).
+#[cfg(threads)]
+pub fn foldF64(addr: i32, workers: i32, combine: (f64, f64) -> f64) -> f64 {
+  if workers < 1 {
+    return 0.0;
+  }
+  let mut acc = f64.fromBits(atomic.loadI64(addr));
+  let mut w = 1;
+  while w < workers {
+    acc = combine(acc, f64.fromBits(atomic.loadI64(addr + w * 8)));
+    w += 1;
+  }
+  acc
+}

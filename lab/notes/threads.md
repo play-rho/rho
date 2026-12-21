@@ -174,22 +174,121 @@ limitation here instead of paying bytes for it.
 - The refusals: `--workers` on a non-threads module names the tier;
   `--workers 0` names the constraint.
 
+## Phase 2 — the data-parallel lane (landed)
+
+Todo item 20's second stage: the chunked map/reduce lane over phase 1's
+primitives, packaged as **std/parallel**. The design question the phase
+plan left open — library shape or a `par for` — closed the library way:
+the lane needs nothing from the compiler (no new primitive, no new
+keyword, no new emit option; every item is `#[cfg(threads)]`-gated and
+the off build compiles the unit to nothing), and the probe confirmed the
+shape's worth honestly, including where it loses.
+
+### The shape, and the one design change from the sketch
+
+The sketch said "the program partitions an index range with the
+cas-claim loop"; the landed lane **replaced the claim loop with a fixed
+split**, and that is the whole determinism story: the fold's order can
+only be pinned if the partition itself never depends on who claimed
+when. `sliceStart`/`sliceLen` are the overflow-free contiguous split —
+a pure function of (len, workers), worker 0 first — so worker id w owns
+the same slice of every chunk of every run, and main's fold reads the
+per-worker partial cells in worker-id order. A float reduction then has
+one bit-identical answer per (len, workers); a non-commutative combine
+pins the order itself. The cas cursor remains phase 1's exactly-once
+distribution shape for work that does not need an order; the fixed
+split is the ordered shape.
+
+Everything else follows the laws phase 1 wrote. The heap is not shared,
+so the data moves: main copies a chunk of its heap array into the
+region as raw words (`copyIn*`, each element riding its bit pattern),
+the workers map their own disjoint slice of the chunk in place over the
+region bytes (allocation-free — every std/parallel helper is), main
+copies back out (`copyOut*`), and the next chunk follows. Coordination
+parks instead of spins: workers wait in `pollI32` between chunks
+(`waitGo`), main parks per chunk on the last arrival (`publishChunk` →
+`arrive` → `waitChunk`), and the go sequence counts 1, 2, 3, ... without
+restarting so a parked worker can never see its own last value again.
+The shutdown is a protocol, not a leap: `shutdown` publishes the
+negative sequence, the worker stores its partial cell and THEN
+`signalDone`s its flag, and main `waitDone`s every flag before the fold
+— a first draft of the recipe had main folding right after the
+shutdown's notify, a read that races the workers' stores; the race is
+owned by the unit so a program cannot spell it.
+
+### The probe (lab/threads2/, the record lab/results/threads2-parallel.json)
+
+The kernel: 2M LCG f32 elements mapped in place (`y = y*ka + kb`,
+Horner steps at 1/16/128 for the crossover ladder) and summed as f32
+squares into f64 partials (the reduce shape), at 1, 2 and 4 workers,
+each variant held to a bit-exact JavaScript replica of its exact
+instruction association. Verdicts:
+
+- **Exact.** Every pooled checksum matched its replica bit for bit —
+  the map at every kernel cost and both pools equals the serial answer
+  element for element, and the pooled reduce's total equals the
+  worker-id-order fold's, run to run.
+- **Cheap kernels lose; the crossover sits between 16 and 128
+  multiply-adds per element.** Each element crosses the region three
+  times (copy-in, kernel, copy-out — all atomic words) plus a handshake
+  per chunk. The measured ladder (`ratio_vs_serial`, pooled best over
+  serial best): at 1 Horner step per element the pooled run is 3.55x
+  (two workers) and 5.54x (four) slower than serial; at 16 steps it is
+  3.30x and 2.56x slower; at 128 steps the two-worker lane breaks even
+  (1.013x) and the four-worker lane WINS — 0.670x, about 1.5x faster
+  than the serial loop. The reduce shape (one crossing per element, but
+  a trivially cheap kernel) pays 5.8x and 14.3x — the same lesson from
+  the other side. A lane only pays for this protocol when the kernel
+  costs on the order of a hundred multiply-adds per element.
+- **max-pages is the ceiling, not the region.** The mission's guess
+  that `[build].max-pages` grows the sharing lane is wrong in a useful
+  way: it raises the shared memory's DECLARED maximum (the grow ceiling
+  the importing host creates the Memory with — the module's heap grows
+  into it at run time), while the 4 KiB region stays the emitter
+  constant `SHARED_REGION_BYTES`. The record's `max_pages_leg` pins the
+  ceiling path at 512 pages with the run exact under it. Growing the
+  REGION for real data-parallel lanes is a deliberate compiler change
+  (the constant, or a manifest knob) that phase 3 may take if the
+  workloads ask; this lane measured the chunked lane instead and left
+  the constant alone.
+- **No worker allocation was needed.** The map and the reduce shapes
+  both fit the no-allocation worker law exactly (partials ride region
+  cells; the f64 accumulator is a local), so the design note's
+  per-worker-heap clause stays a decision for a future revision, not a
+  silent workaround.
+
+The record was taken under load (the ten-lane machine; the record's
+`load_note` names the load and the calibration reading) — its own law is
+that the within-record `ratio_vs_serial` fields are the only claims, and
+the walls ledger row carries the quiet re-take plan.
+
+### The proofs (tools/parallel.test.mjs, in the fast suite)
+
+- **The map equals the serial answer** (`tests/threads/map-parallel.rho`):
+  two workers mapping disjoint slices of a 500-element workload chunked
+  at 64 (the last chunk partial) compare element for element against the
+  serial loop in the same run, three rounds through the real pool.
+- **The fold's order is pinned** (`tests/threads/fold-order.rho`): the
+  workers' i64 partials fold with `acc*10 + partial` — the program
+  computes the swapped order's answer through the same closure, refuses
+  itself if the two ever agree, and holds the fold to the worker-id
+  order's value (126, not 270), three rounds.
+- **The API driver** (`std/tests/parallel_api.rho`, the atomic driver's
+  dual-arm shape): the split/chunk laws, the copy kernels round-tripping
+  through the region, the folds' order over cells written through the
+  kernels, and the handshake's fast paths — leak-free, RC-verified,
+  single-threaded.
+- The gate pins: the off build imports the unit clean at zero bytes, a
+  use names the `#[cfg(threads)]` variant, a threads build runs it.
+
 ## The phase plan (what the follow-up lanes build)
 
-- **Phase 2 — data-parallel loops.** A rho-side shape over the same
-  primitives: the program partitions an index range with the cas-claim
-  loop the second proof pins, workers write partial results into their
-  own cells, and the reduction order is DETERMINISTIC BY CONSTRUCTION —
-  fold the per-cell partials in worker-id order on the main thread, so
-  a float reduction has one bit-identical answer per run (the task's
-  "deterministic reduction order"). The open design question: whether
-  the loop shape stays library-level (std/parallel over std/atomic) or
-  grows a `par for` — the library shape needs nothing from the
-  compiler, and phase 1's primitives are already everything it needs.
+- **Phase 2 — landed** (the section above).
 - **Phase 2.5 — the futex patterns.** `pollI32`/`notifyI32` work end to
   end (the probe matrix's last rows); the patterns worth writing down
   are the handoff (store-then-notify), the generation counter, and the
-  barrier — all library shapes over the same two primitives. A
+  barrier — all library shapes over the same two primitives, and the
+  landed lane already leans on the handoff and the barrier shapes. A
   `wait64` twin is a small emitter addition if a wide cell ever needs
   to park directly.
 - **Phase 3 — the playground's worker story.** The browser embedding of

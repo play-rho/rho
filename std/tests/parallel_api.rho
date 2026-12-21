@@ -1,0 +1,79 @@
+// std/parallel test driver: every function at its documented boundary,
+// single-threaded — the plan/split laws, the chunk helpers, the copy
+// kernels round-tripping through the region, the folds' worker-id order
+// over cells written through the kernels, and the handshake's fast paths
+// on the caller's own thread (publish then the not-equal waitGo answer,
+// arrive-as-last-then-waitChunk, signalDone then waitDone, shutdown then
+// the negative waitGo, the empty fold's zero).
+//
+// The dual-arm shape: the real driver is the #[cfg(threads)] arm (run by
+// tools/parallel.test.mjs under the tier's declaration); a default build
+// — which drops the unit whole — compiles the fallback arm, so this file
+// lints and formats under every build like the rest of the tree.
+import "../atomic";
+import "../parallel";
+
+#[cfg(not(threads))]
+fn main() -> i32 {
+  0
+}
+
+#[cfg(threads)]
+fn main() -> i32 {
+  // The plan: a deterministic contiguous split, first ids first, and the
+  // scalar helpers agree with it.
+  let plan = parallel.regionPlan(10, 3);
+  println("plan=${plan[0].start},${plan[0].len} ${plan[1].start},${plan[1].len} ${plan[2].start},${plan[2].len}");
+  println("sliceOk=${plan[0].start == parallel.sliceStart(10, 3, 0) && plan[2].len == parallel.sliceLen(10, 3, 2)}");
+  println("chunks=${parallel.chunkCount(100, 64)} tail=${parallel.chunkLen(100, 64, 1)}");
+  // The copy kernels: i32/f32/f64 round trips through the region.
+  let data = parallel.dataBase();
+  let words: Array[i32] = [3, 1, 4, 1, 5];
+  parallel.copyInI32(data, words, 0, 5);
+  let back: Array[i32] = [0, 0, 0, 0, 0];
+  parallel.copyOutI32(back, 0, data, 5);
+  println("i32RoundTrip=${back[0] == 3 && back[4] == 5}");
+  let fs: Array[f32] = [0.5, -1.25];
+  parallel.copyInF32(data + 32, fs, 0, 2);
+  let fback: Array[f32] = [0.0, 0.0];
+  parallel.copyOutF32(fback, 0, data + 32, 2);
+  println("f32RoundTrip=${fback[0] == 0.5 && fback[1] == -1.25}");
+  let ds: Array[f64] = [6.5, -2.25];
+  parallel.copyInF64(data + 64, ds, 0, 2);
+  let dback: Array[f64] = [0.0, 0.0];
+  parallel.copyOutF64(dback, 0, data + 64, 2);
+  println("f64RoundTrip=${dback[0] == 6.5 && dback[1] == -2.25}");
+  // The folds: worker-id order over the cells just written — the non-
+  // commutative combine names the order in the printed digits.
+  println("foldI32=${parallel.foldI32(data, 3, fn(acc, v) => acc * 10 + v)}");
+  let four: i64 = 4;
+  let five: i64 = 5;
+  atomic.storeI64(data + 96, four);
+  atomic.storeI64(data + 104, five);
+  println("foldI64=${parallel.foldI64(data + 96, 2, fn(acc, v) => acc * 10 + v)}");
+  let hf: f32 = 0.5;
+  let hq: f32 = 0.25;
+  atomic.storeI32(data + 128, hf.toBits());
+  atomic.storeI32(data + 132, hq.toBits());
+  println("foldF32=${parallel.foldF32(data + 128, 2, fn(acc, v) => acc + v) == 0.75}");
+  let hd: f64 = 0.5;
+  let he: f64 = 0.25;
+  atomic.storeI64(data + 160, hd.toBits());
+  atomic.storeI64(data + 168, he.toBits());
+  println("foldF64=${parallel.foldF64(data + 160, 2, fn(acc, v) => acc + v) == 0.75}");
+  println("foldEmpty=${parallel.foldI32(data, 0, fn(acc, v) => acc + v) == 0 && parallel.foldF64(data + 160, 0, fn(acc, v) => acc + v) == 0.0}");
+  // The handshake's fast paths, all on the caller's own thread.
+  parallel.publishChunk(7, 64);
+  let seq = parallel.waitGo(0);
+  println("publish=${seq == 7 && parallel.currentCount() == 64}");
+  parallel.arrive(1);
+  parallel.waitChunk();
+  println("arrived=true");
+  parallel.signalDone(data + 192);
+  parallel.waitDone(data + 192);
+  println("signaled=true");
+  parallel.shutdown();
+  let end = parallel.waitGo(7);
+  println("shutdown=${end < 0}");
+  0
+}

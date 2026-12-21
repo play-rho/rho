@@ -1,0 +1,291 @@
+{
+  "date": "2026-12-21",
+  "machine": "Darwin arm64 12 cores",
+  "node": "v26.15.0",
+  "method": "per variant: 1 untimed pilot (the functional leg: the printed checksum is held against the JS replica of the program's exact association), then 3 warm-up spawns and 9 timed spawns of `rho run` on the prebuilt module (min reported), then a churn re-check of 3 spawns whose min must stay within 1.5x of the batch min; the timed unit includes one CLI process spawn, measured separately as spawn_baseline_ms — it cancels in the within-record ratios",
+  "calibration": {
+    "ratio": 1.063,
+    "verdict": "healthy",
+    "band": 2.5
+  },
+  "load_1m": 64.77,
+  "load_15m": 86.82,
+  "quiet": false,
+  "load_note": "TAKEN UNDER LOAD — the ten-lane machine was busy (load named above, calibration reading named above); the ONLY claims this record makes are the within-record ratio_vs_serial fields, and a quiet re-take should precede quoting any absolute wall",
+  "spawn_baseline_ms": 180.883,
+  "exactness": {
+    "map_bit_exact_vs_serial": true,
+    "note": "map: pooled checksum == serial checksum == the JS replica (bit-exact, all niter, both pools); reduce: pooled total == the JS replica of the worker-id-order fold, serial total == the JS replica of the element-order loop (different associations, each bit-pinned)"
+  },
+  "max_pages_leg": {
+    "declared_pages": {
+      "initial": 1,
+      "maximum": 512
+    },
+    "checksum": "2651659294320426",
+    "checksum_matches": true,
+    "note": "[build].max-pages raises the shared memory's DECLARED maximum (the grow ceiling the importing host creates the Memory with), NOT the 4 KiB shared region — the region's size is the emitter constant SHARED_REGION_BYTES (packages/compiler/src/wasm/emit/layout.ts); this leg pins the ceiling path at 512 pages (32 MiB) and the run's exactness under it"
+  },
+  "kernels": {
+    "map:serial:niter1": {
+      "pool": 0,
+      "niter": 1,
+      "reps": 30,
+      "checksum": "79549778829612780",
+      "best_ms": 370.6183749999909,
+      "median_ms": 400.02195799999754,
+      "batch_ms": [
+        448.376,
+        466.01,
+        426.245,
+        421.769,
+        385.443,
+        385.836,
+        370.618,
+        400.022,
+        377.379
+      ],
+      "churn_re_min_ms": 364.59587499999907,
+      "churn_guard": "pass"
+    },
+    "map:w2:niter1": {
+      "pool": 2,
+      "niter": 1,
+      "reps": 30,
+      "checksum": "79549778829612780",
+      "best_ms": 1314.4830420000071,
+      "median_ms": 1507.0329999999958,
+      "batch_ms": [
+        1355.862,
+        1314.483,
+        1507.033,
+        1705.418,
+        1385.512,
+        1494.509,
+        1603.205,
+        1861.052,
+        2200.145
+      ],
+      "churn_re_min_ms": 1855.3227919999918,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 3.547
+    },
+    "map:w4:niter1": {
+      "pool": 4,
+      "niter": 1,
+      "reps": 30,
+      "checksum": "79549778829612780",
+      "best_ms": 2052.8808340000105,
+      "median_ms": 2630.9097500000207,
+      "batch_ms": [
+        2574.573,
+        2543.081,
+        2090.118,
+        2052.881,
+        3692.3,
+        2882.754,
+        2630.91,
+        5748.678,
+        5917.258
+      ],
+      "churn_re_min_ms": 2661.783791999973,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 5.539
+    },
+    "map:serial:niter16": {
+      "pool": 0,
+      "niter": 16,
+      "reps": 30,
+      "checksum": "64982813276930070",
+      "best_ms": 1069.9684999999881,
+      "median_ms": 1271.4209170000104,
+      "batch_ms": [
+        1069.968,
+        1209.773,
+        1312.503,
+        1441.987,
+        1529.794,
+        1230.864,
+        1085.69,
+        1341.382,
+        1271.421
+      ],
+      "churn_re_min_ms": 1100.5626249999914,
+      "churn_guard": "pass"
+    },
+    "map:w2:niter16": {
+      "pool": 2,
+      "niter": 16,
+      "reps": 30,
+      "checksum": "64982813276930070",
+      "best_ms": 3531.1143339999835,
+      "median_ms": 4107.141541999998,
+      "batch_ms": [
+        4382.167,
+        5319.738,
+        5457.224,
+        4107.142,
+        4059.83,
+        4504.877,
+        3758.364,
+        3531.114,
+        3748.102
+      ],
+      "churn_re_min_ms": 4155.714290999982,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 3.3
+    },
+    "map:w4:niter16": {
+      "pool": 4,
+      "niter": 16,
+      "reps": 30,
+      "checksum": "64982813276930070",
+      "best_ms": 2737.870791000023,
+      "median_ms": 3119.171250000014,
+      "batch_ms": [
+        3253.468,
+        3119.171,
+        3793.977,
+        3300.342,
+        3146.125,
+        2792.773,
+        2737.871,
+        2925.625,
+        2798.445
+      ],
+      "churn_re_min_ms": 2733.7087499999907,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 2.559
+    },
+    "map:serial:niter128": {
+      "pool": 0,
+      "niter": 128,
+      "reps": 12,
+      "checksum": "26577861425458884",
+      "best_ms": 5372.756875000021,
+      "median_ms": 5463.485916000034,
+      "batch_ms": [
+        5463.486,
+        5411.337,
+        5425.833,
+        5372.757,
+        5376.144,
+        5603.986,
+        5891.671,
+        5777.393,
+        5598.312
+      ],
+      "churn_re_min_ms": 5432.578750000044,
+      "churn_guard": "pass"
+    },
+    "map:w2:niter128": {
+      "pool": 2,
+      "niter": 128,
+      "reps": 12,
+      "checksum": "26577861425458884",
+      "best_ms": 5442.591707999993,
+      "median_ms": 6733.465124999988,
+      "batch_ms": [
+        6174.932,
+        5442.592,
+        5757.031,
+        6210.146,
+        12679.606,
+        18278.61,
+        14934.905,
+        16105.516,
+        6733.465
+      ],
+      "churn_re_min_ms": 5545.289375000051,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 1.013
+    },
+    "map:w4:niter128": {
+      "pool": 4,
+      "niter": 128,
+      "reps": 12,
+      "checksum": "26577861425458884",
+      "best_ms": 3597.526708999998,
+      "median_ms": 3900.709208000102,
+      "batch_ms": [
+        4148.752,
+        4321.491,
+        4262.118,
+        3612.824,
+        3597.527,
+        3743.166,
+        3914.661,
+        3848.734,
+        3900.709
+      ],
+      "churn_re_min_ms": 3678.451000000001,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 0.67
+    },
+    "reduce:serial": {
+      "pool": 0,
+      "niter": null,
+      "reps": 30,
+      "checksum": "-6641180263103967698",
+      "best_ms": 239.34766700002365,
+      "median_ms": 253.21220800001174,
+      "batch_ms": [
+        239.348,
+        240.617,
+        248.561,
+        252.466,
+        279.637,
+        277.667,
+        254.085,
+        263.083,
+        253.212
+      ],
+      "churn_re_min_ms": 254.07308299990837,
+      "churn_guard": "pass"
+    },
+    "reduce:w2": {
+      "pool": 2,
+      "niter": null,
+      "reps": 30,
+      "checksum": "4719964059074744394",
+      "best_ms": 1385.2685830000555,
+      "median_ms": 2880.7571250000037,
+      "batch_ms": [
+        1385.269,
+        2044.012,
+        2913.498,
+        2574.562,
+        2880.757,
+        2802.262,
+        3904.626,
+        4822.119,
+        3064.76
+      ],
+      "churn_re_min_ms": 3388.2433329999913,
+      "churn_guard": "fail",
+      "ratio_vs_serial": 5.788
+    },
+    "reduce:w4": {
+      "pool": 4,
+      "niter": null,
+      "reps": 30,
+      "checksum": "4719964059074745060",
+      "best_ms": 3429.9116249999497,
+      "median_ms": 3928.883125000051,
+      "batch_ms": [
+        3807.945,
+        4163.136,
+        5059.087,
+        3928.883,
+        3429.912,
+        3794.948,
+        4305.971,
+        3876.928,
+        4342.426
+      ],
+      "churn_re_min_ms": 2020.141624999931,
+      "churn_guard": "pass",
+      "ratio_vs_serial": 14.33
+    }
+  }
+}
