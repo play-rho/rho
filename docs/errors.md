@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0232 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 the build-time constant override family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0233` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0234` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1019,11 +1019,11 @@ main.rho:2:16: error[E0217]: constant initializer must be a literal of the decla
 
 `E0218` · type checker · the one mutability law (writes through a binding)
 
-a write through a binding whose root is not mutable. Mutability is a property of the binding, and every write through one requires `let mut` (or a `mut` parameter): a `mut self` call whose receiver is not a mutable place (a `let mut` binding, or a chain of field, index and `get` steps over one) — call results and literals (the fresh value's only reference dies at the statement end), a step through a slice view's element read (a view hands out fresh references into a frozen region), a step into a moved value, and immutable roots; a builtin mutator (`push`, `pop`, `set`, `setUnchecked`, `insert`, `removeAt`, `clear`, `truncate`, `add`, `remove`, the SIMD `store*` windows) or an index write (`a[i] = v`) whose receiver's root binding is a `let`, or a fresh temporary the write would die in — the same law as `mut self`, with the offending method named; the operator-trait impl methods (the operator laws pin by-value `self`); a method value of a mut method whose receiver breaks the place law (a root that is not a `let mut` binding, an immutable root, a parameter root, or a group receiver — a value struct's or inline enum's members have no cell to capture, so the closure over the copy would lose the write); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut method of a heap struct (the borrowed view is never moveable) and a computed whole-variant assignment inside a boxed enum's mut method (the borrowed pointer must not move — spell the constructor form); a trait impl whose method's receiver mutability disagrees with the requirement it implements (`mut self` missing where the trait spells the mutating receiver, or spelled where the trait spells the plain by-value `self` — the dispatcher's ABI and the impl's must agree); and a mut call on a bare type parameter (the method must come from a bound)
+a write through a binding whose root is not mutable. Mutability is a property of the binding, and every write through one requires `let mut` (or a `mut` parameter): a `mut self` call whose receiver is not a mutable place (a `let mut` binding, or a chain of field, index and `get` steps over one) — call results and literals (the fresh value's only reference dies at the statement end), a step through a slice view's element read (a view hands out fresh references into a frozen region), a step into a moved value, immutable roots, and constant roots (a constant's name answers its static value and is not addressable for writing — over a value struct or inline enum the members ride back out through the receiver's place, which the constant cannot be); a builtin mutator (`push`, `pop`, `set`, `setUnchecked`, `insert`, `removeAt`, `clear`, `truncate`, `add`, `remove`, the SIMD `store*` windows) or an index write (`a[i] = v`) whose receiver's root binding is a `let`, or a fresh temporary the write would die in — the same law as `mut self`, with the offending method named; the operator-trait impl methods (the operator laws pin by-value `self`); a method value of a mut method whose receiver breaks the place law (a root that is not a `let mut` binding, an immutable root, a parameter root, or a group receiver — a value struct's or inline enum's members have no cell to capture, so the closure over the copy would lose the write); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut method of a heap struct (the borrowed view is never moveable) and a computed whole-variant assignment inside a boxed enum's mut method (the borrowed pointer must not move — spell the constructor form); a trait impl whose method's receiver mutability disagrees with the requirement it implements (`mut self` missing where the trait spells the mutating receiver, or spelled where the trait spells the plain by-value `self` — the dispatcher's ABI and the impl's must agree); and a mut call on a bare type parameter (the method must come from a bound)
 
-**Cause.** a write goes through a binding whose root is immutable — a `mut self` call, a builtin mutator, or an index write over a `let` binding (or a fresh temporary, a slice element or a moved value the write would be lost through) — or a mut-method surface breaks its place law (a method value whose receiver is not a mutable binding root, a capture of `self`, a whole-`self` assignment that is not a constructor form, an impl whose receiver mutability disagrees with its trait, or a mut call on a bare type parameter)
+**Cause.** a write goes through a binding whose root is immutable — a `mut self` call, a builtin mutator, or an index write over a `let` binding (or a fresh temporary, a slice element, a moved value or a constant the write would be lost through) — or a mut-method surface breaks its place law (a method value whose receiver is not a mutable binding root, a capture of `self`, a whole-`self` assignment that is not a constructor form, an impl whose receiver mutability disagrees with its trait, or a mut call on a bare type parameter)
 
-**Fix.** declare the binding the write goes through mutable — the message names it: a local changes its declaration line to `let mut x`, a parameter spells `mut xs: T` on the header, a `for` variable spells `for mut x`; bind a refused receiver step first (`let mut it = ...; it.bump();`); spell the whole-variant assignment as the constructor form (`self = Lamp.Lit(7);`); make the impl's receiver agree with the trait's spelling; or take the method value from a `let mut` binding root — the message names the shape and its fix
+**Fix.** declare the binding the write goes through mutable — the message names it: a local changes its declaration line to `let mut x`, a parameter spells `mut xs: T` on the header, a `for` variable spells `for mut x`; bind a refused receiver step or a constant receiver first (`let mut c = <the constant>; c.bump();`); spell the whole-variant assignment as the constructor form (`self = Lamp.Lit(7);`); make the impl's receiver agree with the trait's spelling; or take the method value from a `let mut` binding root — the message names the shape and its fix
 
 **Example message.**
 
@@ -1034,11 +1034,11 @@ receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' wr
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let xs = Array.new(); xs.push(1); 0 }
+fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }
 ```
 
 ```text
-main.rho:1:45: error[E0218]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
+main.rho:1:24: error[E0218]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
 ```
 
 <a id="E0219"></a>
@@ -1449,9 +1449,37 @@ main.rho:2:10: error[E0231]: Map keys: 'f64' cannot be hashed — a float's bit 
 
 <a id="E0232"></a>
 
-### E0232 — build-define-mismatch
+### E0232 — collection-type-info
 
-`E0232` · type checker · build-time constant overrides
+`E0232` · type checker · collection construction without type information
+
+a collection is built with no type information anywhere at the site: `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new[K, V]()`-less `Map.new()` / `Map.new(n)`, `Set.new()` / `Set.new(n)`, an empty array literal `[]`, or an empty map literal `{}` — nothing names the element (or key and value) type, so nothing can be allocated. Nothing defaults silently to i32: the type arguments, a fill value, or an annotation must name the type
+
+**Cause.** the constructor or empty literal sits where no expectation types it — the binding carries no annotation, the call position names no `Array[T]`/`Map[K, V]`/`Set[T]`, and no fill value or explicit type-argument list spells the element type
+
+**Fix.** name the type at the site: write the explicit type arguments (`Array.new[i32]()`, `Map.new[string, i32]()`), build the array from a fill value (`Array.new(count, fill)` — the fill's type decides), or annotate the binding (`let xs: Array[i32] = Array.new();`, `let m: Map[string, i32] = {};`)
+
+**Example message.**
+
+```text
+Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 { let xs = Array.new(); return 0; }
+```
+
+```text
+main.rho:1:29: error[E0232]: Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
+```
+
+<a id="E0233"></a>
+
+### E0233 — build-define-mismatch
+
+`E0233` · type checker · build-time constant overrides
 
 a build-time constant override whose value does not fit the constant's declared type — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` naming a `const` whose type is not the one the value spells (an int constant takes an integer in its range, a float constant a decimal number, a bool constant true or false, a string constant any text; a char or aggregate constant takes no override)
 
@@ -1462,7 +1490,7 @@ a build-time constant override whose value does not fit the constant's declared 
 **Example message.**
 
 ```text
-build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0232); spell a value the declared type accepts, or drop the override
+build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0233); spell a value the declared type accepts, or drop the override
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1473,7 +1501,7 @@ fn main() -> i32 { RELEASE }
 ```
 
 ```text
-main.rho:1:7: error[E0232]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0232); spell a value the declared type accepts, or drop the override
+main.rho:1:7: error[E0233]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0233); spell a value the declared type accepts, or drop the override
 ```
 
 <a id="E0900"></a>
@@ -1574,11 +1602,11 @@ a deprecated builtin alias: the legacy bare constructor spellings array_new/map_
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let a = array_new(); 0 }
+fn main() -> i32 { let a: Array[i32] = array_new(); 0 }
 ```
 
 ```text
-main.rho:1:28: warning[W0202]: 'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
+main.rho:1:40: warning[W0202]: 'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
 ```
 
 <a id="W0203"></a>

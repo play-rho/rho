@@ -260,7 +260,7 @@ export interface RhoPluginOptions {
    * text the compiler parses against the constant's declared type at
    * compile time: an int, float or bool constant takes the matching literal
    * spelling, a string constant takes the text verbatim, a mismatch is a
-   * compile error naming both (E0232), and a key naming no declared
+   * compile error naming both (E0233), and a key naming no declared
    * constant is a warning (W0214). The defines are identity inputs: two
    * builds of one source with the same table are byte-identical, and two
    * builds with different values differ exactly where the values reach.

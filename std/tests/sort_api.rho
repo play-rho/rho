@@ -57,7 +57,7 @@ fn main() -> i32 {
   let mut ns: Array[i32] = [3, 1, 2];
   let d = sort.sortBy(ns, lessDesc);
   println("desc=${d[0]}${d[1]}${d[2]}");
-  let de = sort.sortBy(Array.new(), lessDesc);
+  let de = sort.sortBy(Array.new[i32](), lessDesc);
   println("desc-empty=${de.len()}");
   let one: Array[i32] = [7];
   let d1 = sort.sortBy(one, lessDesc);
@@ -71,7 +71,7 @@ fn main() -> i32 {
   println("lb20=${sort.lowerBound(sorted, 20, lt)} ub20=${sort.upperBound(sorted, 20, lt)}");
   println("lb25=${sort.lowerBound(sorted, 25, lt)} ub20miss=${sort.upperBound(sorted, 25, lt)}");
   println("lb5=${sort.lowerBound(sorted, 5, lt)} ub35=${sort.upperBound(sorted, 35, lt)}");
-  println("lb-empty=${sort.lowerBound(Array.new(), 1, lt)} ub-empty=${sort.upperBound(Array.new(), 1, lt)}");
+  println("lb-empty=${sort.lowerBound(Array.new[i32](), 1, lt)} ub-empty=${sort.upperBound(Array.new[i32](), 1, lt)}");
 
   // binarySearch: the first index of an equal element; a miss (a value
   // between elements, below all, above all) and the empty array answer none.
@@ -79,7 +79,7 @@ fn main() -> i32 {
   println("bs25=${showOpt(sort.binarySearch(sorted, 25, lt))}");
   println("bs5=${showOpt(sort.binarySearch(sorted, 5, lt))}");
   println("bs35=${showOpt(sort.binarySearch(sorted, 35, lt))}");
-  println("bs-empty=${showOpt(sort.binarySearch(Array.new(), 1, lt))}");
+  println("bs-empty=${showOpt(sort.binarySearch(Array.new[i32](), 1, lt))}");
   let mut ones: Array[i32] = [5, 5, 5];
   println("ones=${sort.lowerBound(ones, 5, lt)}..${sort.upperBound(ones, 5, lt)}");
   println("bs-ones=${showOpt(sort.binarySearch(ones, 5, lt))}");
@@ -91,7 +91,7 @@ fn main() -> i32 {
   let mut dups: Array[i32] = [1, 1, 2, 2, 2, 3];
   let dd = sort.dedupAdjacent(dups, eq);
   println("dedup=${dd[0]}${dd[1]}${dd[2]} len=${dd.len()}");
-  println("dedup-empty=${sort.dedupAdjacent(Array.new(), eq).len()}");
+  println("dedup-empty=${sort.dedupAdjacent(Array.new[i32](), eq).len()}");
   println("dedup-single=${sort.dedupAdjacent(one, eq)[0]}");
   let ddd = sort.dedupAdjacent(ones, eq);
   println("dedup-all=${ddd[0]} len=${ddd.len()}");
@@ -101,7 +101,7 @@ fn main() -> i32 {
   println("rev=${r[0]}${r[1]}${r[2]}");
   let r1 = sort.reverse(one);
   println("rev-single=${r1[0]}");
-  println("rev-empty=${sort.reverse(Array.new()).len()}");
+  println("rev-empty=${sort.reverse(Array.new[i32]()).len()}");
 
   // fill: full, partial, clamped, inverted -> 0 writes.
   let mut f: Array[i32] = [0, 0, 0];
@@ -122,7 +122,7 @@ fn main() -> i32 {
   let mut al: Array[i32] = [9, 8, 7];
   let alias = al;
   println("retain-alias=${sort.retain(al, keepOdd)} alias-len=${alias.len()}");
-  println("retain-empty=${sort.retain(Array.new(), keepOdd)}");
+  println("retain-empty=${sort.retain(Array.new[i32](), keepOdd)}");
   let keepEven = fn(v: i32) -> bool {
     v % 2 == 0
   };
@@ -148,7 +148,7 @@ fn main() -> i32 {
   let asc = sort.byCmp(bs, fn(a, b) => a - b);
   let desc = sort.byCmp(bs, fn(a, b) => b - a);
   println("bycmp-asc=${asc[0]}${asc[1]}${asc[2]} desc=${desc[0]}${desc[1]}${desc[2]}");
-  println("bycmp-empty=${sort.byCmp(Array.new(), fn(a: i32, b: i32) -> i32 { a - b }).len()}");
+  println("bycmp-empty=${sort.byCmp(Array.new[i32](), fn(a: i32, b: i32) -> i32 { a - b }).len()}");
   // Stability holds through the sign form: equal keys keep input order.
   println("bycmp-stable=${tagsOf(sort.byCmp(xs, fn(a, b) => a.key - b.key))}");
 

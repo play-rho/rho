@@ -533,6 +533,77 @@ describe("mut methods: the formatter and the E0218 refusal family", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("a const root of a value struct refuses the mut call with the bind-first fix (E0218)", () => {
+    // The group walker's root laws are the pointer walker's: a constant is
+    // not a place, so the write-back through the receiver's name would be
+    // silently lost. The pointed fix binds the constant into a `let mut`
+    // and calls through the binding.
+    expectE0218(
+      `value struct P { x: i32, y: i32 }
+       impl P { fn bump(mut self, k: i32) { self.x = self.x + k; } }
+       const P0: P = P { x: 1, y: 2 };
+       fn main() -> i32 { P0.bump(10); return 0; }`,
+      "receiver of a mut call must be a mutable place: 'P0' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = P0; c.bump();')",
+    );
+  });
+
+  it("a const root of an inline enum refuses the mut call with the bind-first fix (E0218)", () => {
+    // The same walker carries the inline-enum receiver, so the const law
+    // refuses it identically.
+    expectE0218(
+      `enum St { Idle, Run(i32) }
+       impl St { fn advance(mut self) { self = St.Run(7); } }
+       const S0: St = St.Idle;
+       fn main() -> i32 { S0.advance(); return 0; }`,
+      "receiver of a mut call must be a mutable place: 'S0' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = S0; c.advance();')",
+    );
+  });
+
+  it("an immutable root of a value struct refuses with the let-mut fix (E0218)", () => {
+    // The group walker's immutable-root voice, beside the const one: the
+    // neighboring root laws hold for the group ABI exactly as for the
+    // pointer.
+    expectE0218(
+      `value struct P { x: i32, y: i32 }
+       impl P { fn bump(mut self, k: i32) { self.x = self.x + k; } }
+       fn main() -> i32 { let p = P { x: 1, y: 2 }; p.bump(10); return 0; }`,
+      "receiver of a mut call must be a mutable place: 'p' is immutable, and the method writes through the caller's object — change its declaration to 'let mut p'",
+    );
+  });
+
+  it("a const receiver's method value keeps the group refusal: no cell to capture (E0218)", () => {
+    // The method-value law refuses every group receiver before the root
+    // check runs, so a const root rides the same voice — the law's
+    // agreement holds without a const-specific branch there.
+    expectE0218(
+      `value struct P { x: i32, y: i32 }
+       impl P { fn bump(mut self) { self.x = self.x + 1; } }
+       const P0: P = P { x: 1, y: 2 };
+       fn main() -> i32 { let f = P0.bump; return 0; }`,
+      "a method value of a mut method needs a heap receiver: 'bump' mutates 'mut self', and a group receiver's members have no cell to capture — a closure over the members' copy would lose the write — call 'bump' directly on the 'let mut' binding instead",
+    );
+  });
+
+  it("the const root's pointed fix compiles: the binding takes the write, the constant's reads stay static", async () => {
+    const { ret, liveObjects } = await run(`
+      value struct P { x: i32, y: i32 }
+      impl P {
+        fn bump(mut self, k: i32) { self.x = self.x + k; }
+        fn sum(self) -> i32 { return self.x + self.y; }
+      }
+      const P0: P = P { x: 1, y: 2 };
+      fn main() -> i32 {
+        let mut p = P0;
+        p.bump(10);
+        return p.sum() * 10 + P0.sum();
+      }
+    `);
+    // The binding takes the write (13); the constant's own reads answer its
+    // static value (3).
+    assert.equal(ret, 133);
+    assert.equal(liveObjects, 0);
+  });
+
   it("accepts a method value of a mut method: the closure roots at the binding's cell", async () => {
     const { ret, liveObjects } = await run(`
       struct C { n: i32 }

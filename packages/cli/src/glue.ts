@@ -2007,7 +2007,6 @@ export function generateGlue(
     emit("      };");
   }
   emit("    } else if (module === \"rho\" && field === \"oom\") {");
-  emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
   // The hook receives the refused byte count and the allocation site — the
   // same two facts the trap-mode record carries — and the error carries both,
   // so a host that compiled the source can resolve `site` to file:line:col.
@@ -2030,6 +2029,7 @@ export function generateGlue(
     emit("        constructor(bytes, site) { super(\"out of memory (\" + bytes + \" bytes)\"); this.name = \"RhoOOM\"; this.bytes = bytes; this.site = site; }");
     emit("      }");
   }
+  emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
   if (hasEnvImports) {
     emit("    } else if (module === \"rho_env\") {");
     emit("      imports.rho_env = imports.rho_env ?? {};");

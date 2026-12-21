@@ -117,7 +117,7 @@ export interface RegisterOptions {
    * run — the same seam the bundler plugins' `define` and the CLI's
    * `--set` spell, layered OVER the manifest's `[build.define]` per key.
    * Each value is the raw text the compiler parses against the constant's
-   * declared type at compile time (E0232 on a mismatch, W0214 for a name
+   * declared type at compile time (E0233 on a mismatch, W0214 for a name
    * nothing declares); the defines are identity inputs, so two runs of one
    * source with the same table compile byte-identical modules.
    */

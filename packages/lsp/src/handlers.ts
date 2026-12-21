@@ -1110,9 +1110,8 @@ export class LspServer {
    */
   private docUriOfRequest(method: string, params: unknown): string | undefined {
     const p = params as { textDocument?: { uri?: string }; item?: { uri?: string } } | undefined;
-    // Requests without parameters ride the protocol as an explicit JSON
-    // `null` (`shutdown`), and `typeof null` is `"object"` — guard it beside
-    // undefined or the lookup below throws and the server dies mid-session.
+    // `shutdown` carries `params: null`, and `typeof null` is "object" — the
+    // guard must refuse it before the field reads below.
     if (p === undefined || p === null || typeof p !== "object") return undefined;
     if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
       return typeof p.item?.uri === "string" ? p.item.uri : undefined;

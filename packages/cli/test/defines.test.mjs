@@ -97,12 +97,12 @@ describe("build --set and [build.define]", () => {
     });
   });
 
-  it("a mismatched --set value is a compile error naming both sides (E0232), exit 1", async () => {
+  it("a mismatched --set value is a compile error naming both sides (E0233), exit 1", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "demo");
       const run = rhoIn(project, "build", "--set", "SCALE=true");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /E0232/);
+      assert.match(run.stderr, /E0233/);
       assert.match(run.stderr, /'SCALE'/);
       assert.match(run.stderr, /'true'/);
     });

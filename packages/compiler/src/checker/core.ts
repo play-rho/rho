@@ -209,6 +209,13 @@ export interface LocalVar {
   isParameter?: boolean | undefined;
   /** The `let` statement that declared this binding; undefined for parameters. */
   letStmt?: LetStmt | undefined;
+  /**
+   * Set once the mutable-capture refusal fired for this binding (a mutable
+   * binding with no `let` statement has no cell to box, so its capture is
+   * refused). The flag makes the refusal idempotent per binding — one report
+   * for one root cause — the same once-only law `boxed` gives boxBinding.
+   */
+  captureRefused?: boolean | undefined;
 }
 
 export interface FnContext {
@@ -701,7 +708,7 @@ export class Checker {
    * keyed by the constant's merged name, valued by the raw override text.
    * The const collection consults it: a key naming a declared constant
    * replaces that constant's initializer with the parsed literal (a
-   * mismatch is E0232, naming both), and a key naming nothing declared is
+   * mismatch is E0233, naming both), and a key naming nothing declared is
    * the W0214 warning after the collection. Absent: every constant keeps
    * its source initializer.
    */
@@ -1059,6 +1066,7 @@ export interface Checker {
   captureOf(binding: LocalVar, name: string): ClosureCapture;
   capturedByActiveChain(binding: LocalVar): boolean;
   boxBinding(binding: LocalVar): void;
+  refuseUnboxableMutableCapture(binding: LocalVar, name: string, span: Span): boolean;
   checkTypeItemContracts(module: Module): void;
   collectTypeNames(module: Module): void;
   isGenericDecl(typeParams?: string[]): boolean;
@@ -1135,6 +1143,8 @@ export interface Checker {
     span: Span,
     what: string,
     pinned?: ReadonlySet<string>,
+    expr?: Expr,
+    binders?: Map<string, { expr: Expr; type: RhoType }>,
   ): void;
   partialFnExpected(
     te: TypeExpr,
@@ -1387,8 +1397,8 @@ export interface Checker {
   ): RhoType | undefined;
   genericFirstParamMayAccept(decl: FnDecl, recvType: RhoType, arity: number): boolean;
   replaySafeReceiver(recv: Expr): boolean;
-  mutReceiverPlaceError(recv: Expr, methodName: string): string | undefined;
-  mutatorReceiverError(recv: Expr, methodName: string): string | undefined;
+  mutReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
+  mutatorReceiverError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutableBindingHint(name: string, local: LocalVar): string;
   checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType;
   checkEnumMethodCall(

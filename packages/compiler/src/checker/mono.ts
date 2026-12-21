@@ -23,11 +23,39 @@ import {
   UnaryExpr,
 } from "../ast.js";
 import { statedRequires } from "../capabilities.js";
+
+/**
+ * Whether `expr` is the builtin collection constructor sugar spelled with no
+ * explicit type arguments and at most the capacity argument — the shapes
+ * whose element type only an expectation can name (`Array.new()`,
+ * `Array.new(n)`, `Map.new()`, `Map.new(n)`, `Set.new()`, `Set.new(n)`).
+ * The generic-call and overload paths defer such an argument the way they
+ * defer an empty literal: a later argument (or the resolved member's
+ * parameter) names the type, and the real check reads it.
+ */
+export function isTypelessCollectionCtor(expr: Expr): boolean {
+  if (expr.kind !== "CallExpr" || expr.typeArgs !== undefined || expr.args.length > 1) return false;
+  const callee = expr.callee;
+  // The parser spells `Array.new` as a two-segment path; the checker's sugar
+  // desugar may already have rewritten it into the field chain, so both
+  // shapes answer.
+  if (callee.kind === "PathExpr") {
+    return (
+      callee.segments.length === 2 &&
+      (callee.segments[0] === "Array" || callee.segments[0] === "Map" || callee.segments[0] === "Set") &&
+      callee.segments[1] === "new"
+    );
+  }
+  if (callee.kind !== "FieldExpr" || callee.field !== "new") return false;
+  const head = callee.object;
+  return head.kind === "IdentExpr" && (head.name === "Array" || head.name === "Map" || head.name === "Set");
+}
 import { formatConstDefault } from "../format.js";
 import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
   FnSignature,
+  PrimType,
   RhoType,
   StructType,
   displayTypeName,
@@ -36,6 +64,7 @@ import {
   layoutStructFields,
   typeName,
   typesEqual,
+  wideningTarget,
 } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -52,7 +81,7 @@ import {
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
 import { ConstValue, moduleOfName } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
-import { DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
+import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
 
 /**
@@ -681,12 +710,24 @@ return class extends Base {
     // becomes the closure's expected fn type (`(T) -> U` reads `(i32) -> ?`),
     // and the closure's inferred return binds the still-open parameter (U).
     const deferred: number[] = [];
+    // The argument expression that pinned each type parameter (scalar
+    // binders only): the widening join reads it to convert the narrower
+    // argument when a later, wider one lifts the binding.
+    const binders = new Map<string, { expr: Expr; type: RhoType }>();
     for (let i = 0; i < allArgs.length; i++) {
       const arg = allArgs[i]!;
       const paramDecl = decl.params[i];
       const te = paramDecl?.type;
       const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
-      if (mentions && arg.kind === "ClosureExpr" && arg.light !== undefined) {
+      // An empty collection literal — or the type-less constructor sugar
+      // call — defers like the light closure: context-free it names no
+      // element type (E0229), and a later argument binds the parameter the
+      // real check reads.
+      const typelessCollection =
+        (arg.kind === "ArrayLitExpr" && arg.elems.length === 0) ||
+        (arg.kind === "MapLitExpr" && arg.entries.length === 0) ||
+        isTypelessCollectionCtor(arg);
+      if (mentions && ((arg.kind === "ClosureExpr" && arg.light !== undefined) || typelessCollection)) {
         // Deferred even when the parameters are not resolvable yet: a later
         // non-closure argument may still bind what this closure needs (the
         // array may follow the closure), and phase two answers honestly
@@ -714,7 +755,7 @@ return class extends Base {
       }
       const argType = this.checkExpr(arg, expectation);
       if (te !== undefined) {
-        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, pinned);
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, pinned, arg, binders);
       } else {
         this.checkExpr(arg, undefined);
       }
@@ -726,12 +767,21 @@ return class extends Base {
     for (const i of deferred) {
       const arg = expr.args[i]!;
       const te = decl.params[i]!.type!;
+      if (arg.kind !== "ClosureExpr") {
+        // The deferred empty literal or type-less constructor reads the
+        // substituted parameter type whole (a bound T names its element
+        // type; an unbound one leaves the ordinary E0229, and the
+        // cannot-infer valve right after names the valve).
+        const argType = this.checkExpr(arg, this.resolveTypeExprPartial(te, bindings));
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders);
+        continue;
+      }
       // The parameters-only expectation (`ret` the error marker): the closure
       // body infers its own type, and the answer binds the open parameter —
       // exactly the argument-inference contract, fed by the closure instead
       // of a concrete type.
       const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
-      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`);
+      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders);
     }
 
     for (const [name, bound] of bindings) {
@@ -784,6 +834,8 @@ return class extends Base {
     span: Span,
     what: string,
     pinned?: ReadonlySet<string>,
+    expr?: Expr,
+    binders?: Map<string, { expr: Expr; type: RhoType }>,
   ): void {
     if (actual === undefined || actual.kind === "error") return;
     if (te.kind === "ErrorType" || te.kind === "UnitType") {
@@ -802,9 +854,9 @@ return class extends Base {
       }
       const count = Math.min(te.params.length, actual.params.length);
       for (let i = 0; i < count; i++) {
-        this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what);
+        this.inferFromArg(te.params[i]!, actual.params[i], bindings, span, what, pinned, undefined, binders);
       }
-      this.inferFromArg(te.ret, actual.ret, bindings, span, what);
+      this.inferFromArg(te.ret, actual.ret, bindings, span, what, pinned, undefined, binders);
       return;
     }
     // A trait object type mentions no type parameters (traits cannot be
@@ -825,7 +877,7 @@ return class extends Base {
       }
       const count = Math.min(te.elems.length, actual.def.fields.length);
       for (let i = 0; i < count; i++) {
-        this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what);
+        this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what, pinned, undefined, binders);
       }
       return;
     }
@@ -840,17 +892,54 @@ return class extends Base {
         this.unify(actual, this.resolveTypeExpr(te), span, what);
         return;
       }
-      this.inferFromArg(te.elem, actual.def.fixArray.elem, bindings, span, what);
+      this.inferFromArg(te.elem, actual.def.fixArray.elem, bindings, span, what, pinned, undefined, binders);
       return;
     }
-    // A type parameter: bind it, or check it stays consistent.
+    // A type parameter: bind it, or check it stays consistent — through the
+    // lossless widening when one candidate joins the other (the widening the
+    // language already applies at call boundaries; a generic call is one).
+    // The join pins the WIDER type and records the conversion on the
+    // narrower argument's own expression, so the lowering emits it where the
+    // value flows. Only a DIRECT scalar argument can be re-widened after the
+    // fact: a structurally bound parameter (an `Array[T]` element, a closure
+    // return) has no expression to convert — and an `Array[byte]` argument
+    // under a later `i32` join would need an element copy, not a widening —
+    // so those keep the conflict error.
     if (te.typeArgs.length === 0 && bindings.has(te.name)) {
       const bound = bindings.get(te.name);
       if (bound === undefined) {
         bindings.set(te.name, actual);
+        if (binders !== undefined && expr !== undefined) {
+          binders.set(te.name, { expr, type: actual });
+        }
         return;
       }
       if (!typesEqual(bound, actual)) {
+        if (pinned === undefined || !pinned.has(te.name)) {
+          const up = wideningTarget(actual, bound);
+          if (up !== undefined && expr !== undefined && actual.kind === "prim") {
+            // The current argument widens into the binding already pinned
+            // (wider) by an earlier argument.
+            this.recordWidening(expr, actual, up);
+            return;
+          }
+          const lift = wideningTarget(bound, actual);
+          if (lift !== undefined && actual.kind === "prim" && bound.kind === "prim") {
+            const prev = binders?.get(te.name);
+            if (prev !== undefined && prev.type.kind === "prim") {
+              // The earlier scalar binder widens into the current (wider)
+              // type: the binding lifts, the earlier argument converts. The
+              // current argument needs no conversion — its own type IS the
+              // new binding (a scalar with its expression at hand, or the
+              // structurally carried type an `Array[T]` descent named).
+              bindings.set(te.name, actual);
+              this.recordWidening(prev.expr, prev.type, lift);
+              if (expr !== undefined) binders!.set(te.name, { expr, type: actual });
+              else binders!.delete(te.name);
+              return;
+            }
+          }
+        }
         this.error(
           pinned !== undefined && pinned.has(te.name)
             ? `type parameter '${te.name}' is pinned to '${typeName(bound)}' by the explicit type arguments, but ${what} gives '${typeName(actual)}'`
@@ -874,7 +963,7 @@ return class extends Base {
     // Structural descent for the built-in generic shapes.
     if (te.name === "Array" && te.typeArgs.length === 1) {
       if (actual.kind !== "array") return mismatch();
-      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
+      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what, pinned, undefined, binders);
       return;
     }
     if (te.name === "Slice" && te.typeArgs.length === 1) {
@@ -882,23 +971,23 @@ return class extends Base {
       // T from the argument slice's element (`first(v: Slice[T])` over a
       // Slice[i32] binds T = i32).
       if (!(actual.kind === "struct" && actual.def.slice !== undefined)) return mismatch();
-      this.inferFromArg(te.typeArgs[0]!, actual.def.slice.elem, bindings, span, what);
+      this.inferFromArg(te.typeArgs[0]!, actual.def.slice.elem, bindings, span, what, pinned, undefined, binders);
       return;
     }
     if (te.name === "Set" && te.typeArgs.length === 1) {
       if (actual.kind !== "set") return mismatch();
-      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
+      this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what, pinned, undefined, binders);
       return;
     }
     if (te.name === "Weak" && te.typeArgs.length === 1) {
       if (actual.kind !== "weak") return mismatch();
-      this.inferFromArg(te.typeArgs[0]!, actual.inner, bindings, span, what);
+      this.inferFromArg(te.typeArgs[0]!, actual.inner, bindings, span, what, pinned, undefined, binders);
       return;
     }
     if (te.name === "Map" && te.typeArgs.length === 2) {
       if (actual.kind !== "map") return mismatch();
-      this.inferFromArg(te.typeArgs[0]!, actual.key, bindings, span, what);
-      this.inferFromArg(te.typeArgs[1]!, actual.val, bindings, span, what);
+      this.inferFromArg(te.typeArgs[0]!, actual.key, bindings, span, what, pinned, undefined, binders);
+      this.inferFromArg(te.typeArgs[1]!, actual.val, bindings, span, what, pinned, undefined, binders);
       return;
     }
     if ((te.name === "Option" || te.name === "Result") && actual.kind === "enum") {
@@ -907,7 +996,7 @@ return class extends Base {
         return mismatch();
       }
       te.typeArgs.forEach((argTe, i) => {
-        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what);
+        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what, pinned, undefined, binders);
       });
       return;
     }
@@ -926,7 +1015,7 @@ return class extends Base {
         return;
       }
       te.typeArgs.forEach((argTe, i) => {
-        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what);
+        this.inferFromArg(argTe, actual.def.typeArgs![i]!, bindings, span, what, pinned, undefined, binders);
       });
       return;
     }
@@ -1614,7 +1703,7 @@ return class extends Base {
       // check, so both const families read the build's value — the
       // scalar-literal family inlines the literal at every use site and the
       // folded family evaluates it here. A value that does not fit the
-      // declared type refuses with E0232 naming both sides, and the source
+      // declared type refuses with E0233 naming both sides, and the source
       // initializer stays (the compile fails anyway; the diagnostic keeps
       // the const's own site pointed).
       const overrideRaw = this.define?.[decl.name];
@@ -1629,9 +1718,9 @@ return class extends Base {
           this.error(
             `build-time override '${decl.name}' = '${overrideRaw}' does not fit the declared type '${typeName(
               type,
-            )}' — ${overridden.message} (E0232); spell a value the declared type accepts, or drop the override`,
+            )}' — ${overridden.message} (E0233); spell a value the declared type accepts, or drop the override`,
             decl.nameSpan,
-            "E0232",
+            DEFINE_MISMATCH_CODE,
           );
         }
       }

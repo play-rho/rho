@@ -66,7 +66,7 @@ fn main() -> i32 {
 `;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
+const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "prettier-plugin-rho"];
 
 /** packages that must never ship to the npm registry. */
 const PRIVATE = ["site", "vscode", "realhw"];
@@ -89,7 +89,7 @@ describe("publish gate", () => {
   it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "register", "std", "vite-plugin", "webpack-plugin"],
+      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "prettier-plugin-rho", "register", "std", "vite-plugin", "webpack-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -175,7 +175,7 @@ describe("publish gate", () => {
         // builtin dependencies resolve to; a library package ships its
         // modules at its root.
         const distRoot =
-          pkg === "cli" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin"
+          pkg === "cli" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? "package/dist/"
             : pkg === "std" || pkg.startsWith("rho-libs/")
               ? "package/"

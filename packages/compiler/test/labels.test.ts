@@ -331,7 +331,7 @@ describe("for with index", () => {
   expectMain(`
     fn main() -> i32 {
       // The index form composes with tuple destructuring over a map.
-      let mut m = Map.new();
+      let mut m: Map[i32, i32] = Map.new();
       m.set(1, 10);
       m.set(2, 20);
       let mut sum = 0;
@@ -532,7 +532,7 @@ describe("labels: ranges and match arms under a label", () => {
       fn main() -> i32 {
         let mut hit = 0;
         outer: while true {
-          let mut m = Map.new();
+          let mut m: Map[i32, i32] = Map.new();
           m.set(1, 11);
           for k, kv in m {
             match kv {
@@ -553,7 +553,7 @@ describe("labels: formatter", () => {
   it("labels, labeled jumps and for-index print as written and round-trip", () => {
     const src = `fn main() -> i32 {
   let mut sum = 0;
-  outer: for i, v in Array.new() {
+  outer: for i, v in Array.new[i32]() {
     let mut j = 0;
     while j < 3 {
       j += 1;

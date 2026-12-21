@@ -506,9 +506,13 @@ describe("drop hooks: the byte-identity law", () => {
   // dropped two-argument type outweighs its one call's constant), strings
   // +8 (7515 → 7523) — the hashes recomputed over the same sources.
   // trivial stays byte-exact: the module allocates nothing, so no alloc
-  // call or signature ever reaches it. Every pin re-pinned again (+1) when
-  // ABI v9 appended the build identity — an empty name, one length byte —
-  // the hashes recomputed the same way.
+  // call or signature ever reaches it. The ergonomics batch's
+  // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
+  // module is the one that sets an existing key, so rho_map_set's
+  // modification-counter bump sequence leaves it; the other pins never
+  // overwrite and hold. Every pin re-pinned again (+1) when ABI v9
+  // appended the build identity — an empty name, one length byte — the
+  // hashes recomputed the same way.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 459, sha256: "9fd60d76f5dbd00b622a68a1e867ae0c5f121f6e96523f7e39e5adb0e5a62586" },
     {
@@ -553,12 +557,15 @@ fn main() -> i32 {
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes. All four
-      // re-pinned (+2) when ABI v8 appended the core version pair to the
-      // rho_abi section — two u32s, one LEB byte each — with the hashes
-      // recomputed over the same sources, and re-pinned again (+1) when
-      // ABI v9 appended the build identity — an empty name, one length
-      // byte — the hashes recomputed the same way.
+      // compiler). Every other pin stays at its pre-hook bytes. The
+      // ergonomics batch's replace-in-place law moved this module (−13,
+      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
+      // modification counter and the counter's bump sequence leaves the
+      // module). All four re-pinned (+2) when ABI v8 appended the core
+      // version pair to the rho_abi section — two u32s, one LEB byte each —
+      // with the hashes recomputed over the same sources, and re-pinned
+      // again (+1) when ABI v9 appended the build identity — an empty
+      // name, one length byte — the hashes recomputed the same way.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -577,8 +584,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7524,
-      sha256: "8f0420984ebac10e76657022fcdb09ef3180f5c541af5a8902c94dc567a4ec10",
+      bytes: 7511,
+      sha256: "e82e09f05055cf3d7623c610c85eafdbe2ebdb481e9c5d8f034042fc7819029f",
     },
   ];
 

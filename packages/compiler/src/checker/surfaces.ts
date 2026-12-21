@@ -217,7 +217,8 @@ export const BUILTIN_METHOD_NAMES = new Set([
  * receiver references (an element write, a table entry, the byte buffer),
  * so a `let` root binding refuses exactly like a `mut self` call (E0218):
  * mutability is a property of the binding, and "immutable by default" must
- * be true for collections the way it already is for fields. The readers of
+ * be true for collections the way it already is for fields. `getOrInit`
+ * rides the map's set: it inserts on a miss, so a `let` map refuses it too. The readers of
  * the same surfaces (`get`, `len`, `keys`, `has`, `values`, snapshots) stay
  * free on `let` — iteration snapshots and copies are reads, not writes.
  * The `store*` names are the SIMD window stores over `Array[f32|i32]` and
@@ -254,7 +255,7 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI32x4Unchecked",
     ]),
   ],
-  ["map", new Set(["set", "remove"])],
+  ["map", new Set(["set", "remove", "getOrInit"])],
   ["set", new Set(["add", "remove"])],
   ["slice", new Set(["setUnchecked"])],
 ]);

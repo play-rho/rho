@@ -4,9 +4,9 @@
 // std/test form whose exit status is the verdict: the string loop decodes in
 // place with the chars() law, Set and Map loops walk the live table in slot
 // order, the index bindings count yielded elements, the modification rule
-// trips on nothing but a real change (a no-op add, an absent remove and
-// another table's writes all complete the walk), and a table is re-iterable
-// after an earlier loop is done.
+// trips on nothing but a real change (a no-op add, an absent remove, an
+// existing key's overwrite and another table's writes all complete the walk),
+// and a table is re-iterable after an earlier loop is done.
 
 import "std/test";
 
@@ -183,6 +183,44 @@ fn main() -> i32 {
     skipSum += v;
   }
   let s = test.eqI32(s, "a continue in a flat Map loop still walks every slot", 2, skipSum);
+
+  // An overwrite of an existing key changes no slot the walk visits: the
+  // loop completes, visits each entry exactly once, and the untouched entry
+  // reads its original value. The new value answers every read after the
+  // walk (and any iteration that reaches the overwritten slot after the
+  // write). An insertion of a NEW key is the refused shape — the kind-11
+  // trap the trap-record suite pins.
+  let mut ow: Map[i32, i32] = Map.new();
+  ow.set(1, 10);
+  ow.set(2, 20);
+  let mut visits = 0;
+  let mut seenTwo = 0;
+  for (k, v) in ow {
+    visits += 1;
+    if k == 2 {
+      seenTwo = v;
+    }
+    ow.set(1, 100);
+  }
+  let s = test.eqI32(
+    s,
+    "an overwrite during the loop completes it with one visit per entry",
+    2,
+    visits,
+  );
+  let s = test.eqI32(
+    s,
+    "the untouched entry keeps its value through the overwrite's loop",
+    20,
+    seenTwo,
+  );
+  let s = test.eqI32(
+    s,
+    "the overwrite stored under its existing key reads back",
+    100,
+    ow.get(1).unwrapOr(0),
+  );
+  let s = test.eqI32(s, "the overwrite changed no key count", 2, ow.len());
   let mut keepCount = 0;
   for c in "héllo" {
     if c == 'é' {
