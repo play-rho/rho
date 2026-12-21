@@ -1,0 +1,994 @@
+/**
+ * Element-wise loop vectorization — the auto-vectorizer for the shapes the
+ * language's own laws can prove, riding the std/simd tier's emitter machinery:
+ *
+ *   let n = a.len();                    (or `for i in 0..a.len()`, whose
+ *   let mut i = 0;                       lowering hoists the same len call)
+ *   while i < n { c[i] = a[i] + b[i]; i += 1 }
+ *     ==>  while i + 4 <= n { 4-wide window load/op/store; i += 4 }
+ *          while i < n     { the original scalar body; i += 1 }
+ *
+ * The rewrite emits exactly the IR a hand-spelled std/simd loop produces —
+ * `rho_simd_load_*`/`rho_simd_store_*` calls (the emitter expands each in
+ * place: bounds check + one 0xFD window move) and the `wasm: "v128"` lane
+ * binops — so every downstream pass (rc-insert's borrowed variants, the loop
+ * hoist, address strength reduction, coalescing) sees ordinary std/simd code.
+ * No emitter change rides this pass, and the pass runs only where the SIMD
+ * tier is on (the caller gates it on `simdSurfaceEnabled`); an off-tier build
+ * is untouched, byte for byte.
+ *
+ * WHY THE FIRING LAW IS THIS NARROW. A checked element access traps with its
+ * own span and index when the index leaves range; a 4-wide window at `i`
+ * needs `i + 4 <= len`, so a windowed rewrite of a CHECKED loop traps up to
+ * three iterations earlier than the scalar's first out-of-range element —
+ * with a different record and different pre-trap side effects. Trap parity
+ * is a pillar, so the pass fires only where nothing it emits can trap:
+ *
+ * - The bound `end` must be produced by `rho_array_len`/`rho_bytes_len` on
+ *   one receiver X (the counting-loop law's own spelling, the shape the
+ *   bounds elision proves): `end == len(X)` at loop entry, the stretch
+ *   between the len call and the loop admits nothing that could change a
+ *   length, and the body admits nothing but the recognized accesses and pure
+ *   lane-mappable computation. The main loop's own condition `i + 4 <= end`
+ *   then proves every window it executes in range, and the tail (`i < end`)
+ *   is the original body with the original check profile — the proof
+ *   transfers because the tail's counter range is a subset of the original's.
+ * - Every OTHER receiver Y in the body needs `len(Y) >= end`. The only proof
+ *   this pass takes is the build law: Y was produced by `rho_array_fill_val`
+ *   (Array.new(count, value)) whose count traces — through write-once copies
+ *   — to the same constant or the same source local as X's own build's count
+ *   (X must be build-proven too: a parameter's length is known only equal to
+ *   the bound, never to Y's). Two parameters could alias, so a body whose
+ *   receivers are two parameters never fires. The same-window argument
+ *   (same-index windows, loads before stores) would keep even aliased
+ *   receivers' VALUES equal, but the windowed stores' bounds need the length
+ *   law regardless, so the build law is carried in full.
+ * - Every access site's index is EXACTLY the counter — no offsets, no second
+ *   induction — and every get precedes every set (the map shape; a body that
+ *   reads a slot it already wrote this iteration refuses). The body writes
+ *   nothing but the counter's step: an accumulator (`total += a[i]`) is a
+ *   cross-iteration reduction the lane vocabulary cannot express without a
+ *   horizontal add std/simd does not have, so it refuses.
+ *
+ * THE SCANS. Both the stretch before the loop (every executed prefix down
+ * the container chain, the knowledge-walk's regions) and the loop's own body
+ * are the elision's exhaustiveness argument, re-derived: plain scalar
+ * computation, the length-preserving element accesses (reads, writes, length
+ * reads — any receiver: they never change any length), the builds and the
+ * negative-count trap guards, and nothing else. Pushes, pops, user calls,
+ * allocations, field stores all refuse: rho has no mutable globals, but the
+ * scan refuses anything that could reach a candidate through an alias rather
+ * than track aliases. A grow-by-push kernel therefore keeps its scalar loop
+ * (its pushes sit in the scanned stretch) — the honest ceiling of this pass,
+ * pinned in the tests. The instrumented debug build's step calls and the
+ * overflow-stamped add/sub/mul refuse the same way: their per-statement
+ * effects must stay with the statement.
+ *
+ * THE OPS. Exactly the std/simd vocabulary, mapped 1:1: f32 add/sub/mul/div
+ * and the min/max/abs/neg/sqrt method spellings over f32 windows; wrapping
+ * i32 add/sub/mul and the lane-blind and/or/xor over i32 windows; and/or/xor
+ * ONLY over Bytes windows (a byte add wraps at 8 bits where the lane add
+ * wraps at 32 — refuse; xor/and/or are lane-width-agnostic, and a constant
+ * operand must be byte-uniform so every lane's byte op equals the scalar's
+ * masked byte op). Integer division and remainder refuse (no per-lane trap
+ * exists); casts and bit reinterpretations refuse (no convert op in the
+ * tier's vocabulary). Loop-invariant scalar operands splat per iteration —
+ * the same shape the hand-spelled loop produces.
+ *
+ * The rewrite doubles the body (main + tail), so the size budget and the
+ * per-function cap mirror the unroll passes'. Candidates are collected for
+ * the whole function before any rewrite applies (the new main/tail nodes are
+ * never re-recognized — the tail keeps the original scalar shape by
+ * construction and must not re-fire).
+ *
+ * Deterministic like every pass: same IR in, same IR out.
+ */
+
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
+import { collectWrites, writerOf, walkInstrs } from "./irwalk.js";
+import type { SimdLanes } from "./types.js";
+
+/** Largest whole-body subtree (in instructions) the rewrite duplicates. */
+const MAX_BODY = 96;
+
+/** Most loops one function may vectorize (the module-bytes guard). */
+const MAX_VECTORIZES_PER_FUNC = 8;
+
+/** Numeric headroom for every constant that enters the trip arithmetic. */
+const NUM_LIMIT = 1 << 30;
+
+/**
+ * The length-preserving element accesses the strict scans admit (the same
+ * family bounds.ts's SAFE_CALLS classifies): reads, writes and length reads.
+ * The std/simd window twins are length-preserving too (a candidate's own
+ * rewrite, or hand-written code, sitting in a later candidate's scanned
+ * stretch). Everything else — pushes, pops, user calls, allocations — kills
+ * the proof: the length stability ends where they begin.
+ */
+const LENGTH_PRESERVING =
+  /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4)(_unchecked)?(_b)?$/;
+
+/**
+ * The builds whose length law the chase takes: Array.new(count, value) —
+ * `rho_array_fill_val[_h] args [tag, value, count]` — builds a `count`-length
+ * array. The empty `rho_array_new` and the capacity-only `rho_bytes_new_cap`
+ * prove no length (Bytes grows by push), so they refuse the chase; a Bytes
+ * receiver is therefore provable only as X itself (the bound's receiver).
+ */
+const BUILD_FILL = /^rho_array_fill_val(_h)?$/;
+/** Index of the count argument in the fill call's args. */
+const FILL_COUNT_ARG = 2;
+
+/** The element flavor a recognized site carries. */
+type Flavor = "f32" | "i32" | "bytes";
+
+function isArrayGet(func: string): boolean {
+  return /^rho_array_get(_unchecked)?(_b)?$/.test(func);
+}
+function isArraySet(func: string): boolean {
+  return /^rho_array_set(_unchecked)?(_b)?$/.test(func);
+}
+function isBytesGet(func: string): boolean {
+  return /^rho_bytes_get(_unchecked)?(_b)?$/.test(func);
+}
+function isBytesSet(func: string): boolean {
+  return /^rho_bytes_set(_unchecked)?(_b)?$/.test(func);
+}
+
+/** The flavor of a recognized get call (undefined = not a recognized get). */
+function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
+  if (isArrayGet(instr.func)) return instr.resultConv === "bitsf32" ? "f32" : "i32";
+  if (isBytesGet(instr.func)) return "bytes";
+  return undefined;
+}
+
+/** The flavor of a recognized set call (undefined = not a recognized set). */
+function flavorOfSet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
+  if (isArraySet(instr.func)) return instr.argConv?.[2] === "f32bits" ? "f32" : "i32";
+  if (isBytesSet(instr.func)) return "bytes";
+  return undefined;
+}
+
+/** The v128 lane op a scalar body op maps onto, or undefined = refuse. */
+function laneOpOf(op: string, wasm: string, flavor: Flavor): string | undefined {
+  if (flavor === "f32") {
+    if (wasm !== "f32") return undefined;
+    switch (op) {
+      case "add":
+        return "f32x4_add";
+      case "sub":
+        return "f32x4_sub";
+      case "mul":
+        return "f32x4_mul";
+      case "div":
+        return "f32x4_div";
+      case "fmin":
+        return "f32x4_min";
+      case "fmax":
+        return "f32x4_max";
+      default:
+        return undefined;
+    }
+  }
+  // i32 and Bytes windows: the wrapping integer ops. Bytes refuses
+  // add/sub/mul — the scalar byte op wraps at 8 bits, the lane op at 32.
+  if (wasm !== "i32") return undefined;
+  switch (op) {
+    case "add":
+      return flavor === "i32" ? "i32x4_add" : undefined;
+    case "sub":
+      return flavor === "i32" ? "i32x4_sub" : undefined;
+    case "mul":
+      return flavor === "i32" ? "i32x4_mul" : undefined;
+    case "and":
+      return "i32x4_and";
+    case "or":
+      return "i32x4_or";
+    case "xor":
+      return "i32x4_xor";
+    default:
+      return undefined;
+  }
+}
+
+/** The v128 unop name a scalar body unop maps onto, or undefined = refuse. */
+function laneUnopOf(op: string, wasm: string, flavor: Flavor): string | undefined {
+  if (flavor !== "f32" || wasm !== "f32") return undefined;
+  switch (op) {
+    case "abs":
+      return "abs";
+    case "neg":
+      return "neg";
+    case "sqrt":
+      return "sqrt";
+    default:
+      return undefined;
+  }
+}
+
+/** A byte-uniform constant: all four bytes equal, so a lane-wide bitwise op
+ * with it computes the masked byte op on every element. */
+function byteUniformConst(v: number): boolean {
+  const b0 = v & 0xff;
+  return b0 === ((v >>> 8) & 0xff) && b0 === ((v >>> 16) & 0xff) && b0 === ((v >>> 24) & 0xff);
+}
+
+export function vectorizeElementwiseLoops(module: IrModule, simdOn: boolean): void {
+  if (!simdOn) return;
+  for (const fn of module.funcs) {
+    rewriteFunc(fn);
+  }
+}
+
+/**
+ * What the recognizer decided about one scalar slot the main loop consumes:
+ * the window load of a get's result, a splat of a constant, a splat of a
+ * loop-invariant scalar local, or the result of a lane op. Keyed by the slot
+ * the scalar producer wrote.
+ */
+type VectorPlan =
+  | { kind: "load"; call: Extract<IrInstr, { k: "call" }>; recv: number }
+  | { kind: "splatConst"; wasm: "f32" | "i32"; value: number | bigint }
+  | { kind: "splatLocal"; local: number }
+  | { kind: "op"; instr: Extract<IrInstr, { k: "binop" | "unop" }> };
+
+/** One candidate loop's full rewrite plan. */
+interface Plan {
+  loop: Extract<IrInstr, { k: "while" }>;
+  list: IrInstr[];
+  /** The counter slot. */
+  k: number;
+  /** The bound slot (the len call's hoisted local). */
+  end: number;
+  /** Bytes sites step 16 bytes; array sites step 4 elements. */
+  step: number;
+  flavor: Flavor;
+  /** Vector image per scalar slot, in body order of the producers. */
+  vectors: Map<number, VectorPlan>;
+  /** The window stores, in body order: receiver slot + value slot + span. */
+  stores: { recv: number; value: number; span: { start: number; end: number } | undefined }[];
+}
+
+function rewriteFunc(fn: IrFunc): void {
+  // One walk collects every candidate's plan; the rewrites then apply by
+  // node identity (positions re-found per rewrite), so the main/tail nodes a
+  // rewrite introduces are never re-recognized.
+  const plans: Plan[] = [];
+  collect(fn, plans);
+  let applied = 0;
+  for (const plan of plans) {
+    if (applied >= MAX_VECTORIZES_PER_FUNC) break;
+    const pos = plan.list.indexOf(plan.loop);
+    if (pos < 0) continue; // unreachable: loops never leave their list
+    plan.list.splice(pos, 1, ...buildRewrite(fn, plan));
+    applied++;
+  }
+}
+
+function collect(fn: IrFunc, plans: Plan[]): void {
+  const visit = (list: IrInstr[], path: { list: IrInstr[]; index: number }[]): void => {
+    for (let pos = 0; pos < list.length; pos++) {
+      const instr = list[pos]!;
+      if (instr.k === "while") {
+        visit(instr.condInstrs, [...path, { list, index: pos }]);
+        visit(instr.body, [...path, { list, index: pos }]);
+        if (plans.length < MAX_VECTORIZES_PER_FUNC) {
+          const plan = recognize(fn, instr, list, pos, path);
+          if (plan !== undefined) plans.push(plan);
+        }
+      } else if (instr.k === "if") {
+        visit(instr.then, [...path, { list, index: pos }]);
+        visit(instr.else, [...path, { list, index: pos }]);
+      } else if (instr.k === "blockScope") {
+        visit(instr.body, [...path, { list, index: pos }]);
+      }
+    }
+  };
+  visit(fn.body, []);
+}
+
+/**
+ * The recognition half: counting shape, len-call bound, flat element-wise
+ * body, receiver laws. Every refusal is silent (the loop stays scalar), like
+ * the bulk rewrite's. Returns the full rewrite plan, or undefined. Pure: no
+ * local allocation happens here — the build half allocates.
+ */
+function recognize(
+  fn: IrFunc,
+  loop: Extract<IrInstr, { k: "while" }>,
+  list: IrInstr[],
+  pos: number,
+  path: { list: IrInstr[]; index: number }[],
+): Plan | undefined {
+  const counts: number[] = [];
+  const producers = new Map<number, IrInstr>();
+  walkInstrs(fn.body, (instr) => {
+    const dst = writerOf(instr);
+    if (dst === undefined) return;
+    counts[dst] = (counts[dst] ?? 0) + 1;
+    if (!producers.has(dst)) producers.set(dst, instr);
+  });
+
+  /** The single writer of a slot, when the slot is write-once. */
+  const producerOfSlot = (slot: number): IrInstr | undefined => {
+    if (counts[slot] !== 1) return undefined;
+    return producers.get(slot);
+  };
+
+  /**
+   * The identity root of a slot: chase write-once copies (loadLocal plumbing,
+   * declareLocal/storeLocal of another slot's load) to the slot whose content
+   * the value IS. A param, a multi-write local, or a slot defined from
+   * computed data answers itself; a computed value answers its own temp slot
+   * (the receiver law then refuses it — no identity to prove).
+   */
+  const resolveSlot = (slot: number): number => {
+    let node = slot;
+    for (let d = 0; d < 64; d++) {
+      const p = producerOfSlot(node);
+      if (p === undefined) return node;
+      if (p.k === "loadLocal") {
+        node = p.src;
+        continue;
+      }
+      if (p.k === "declareLocal" || p.k === "storeLocal") {
+        const v = p.k === "declareLocal" ? p.init : p.src;
+        if (v === undefined) return node;
+        const pv = producerOfSlot(v);
+        if (pv !== undefined && pv.k === "loadLocal") {
+          node = pv.src;
+          continue;
+        }
+        return node;
+      }
+      return node;
+    }
+    return node;
+  };
+
+  /** The i32 constant a counter-init write spells, through every init
+   * spelling the lowerer produces (const, loadLocal of a const temp,
+   * declareLocal/storeLocal of one). */
+  const constOfWrite = (ins: IrInstr): number | undefined => {
+    if (ins.k === "const" && ins.wasm === "i32") {
+      const v = Number(ins.value);
+      return Number.isInteger(v) ? v : undefined;
+    }
+    const val =
+      ins.k === "loadLocal"
+        ? ins.src
+        : ins.k === "declareLocal"
+          ? ins.init
+          : ins.k === "storeLocal"
+            ? ins.src
+            : undefined;
+    if (val === undefined) return undefined;
+    const p = producerOfSlot(val);
+    if (p === undefined || p.k !== "const" || p.wasm !== "i32") return undefined;
+    const v = Number(p.value);
+    return Number.isInteger(v) ? v : undefined;
+  };
+
+  // -- the condition: exactly `k < end` over plain loads (the two-input
+  //    spelling the lowerer and the for-range lowering both produce
+  //    pre-coalesce).
+  const cond = loop.condInstrs;
+  if (
+    cond.length !== 3 ||
+    cond[0]!.k !== "loadLocal" ||
+    cond[1]!.k !== "loadLocal" ||
+    cond[2]!.k !== "binop" ||
+    cond[2]!.op !== "lt" ||
+    cond[2]!.wasm !== "i32" ||
+    cond[2]!.lhs !== cond[0]!.dst ||
+    cond[2]!.rhs !== cond[1]!.dst
+  ) {
+    return undefined;
+  }
+  const k = cond[0]!.src;
+  const end = cond[1]!.src;
+  if (k === end) return undefined;
+  const kLocal = fn.locals[k];
+  const endLocal = fn.locals[end];
+  if (kLocal === undefined || endLocal === undefined) return undefined;
+  if (kLocal.heap || kLocal.wasm !== "i32" || endLocal.heap || endLocal.wasm !== "i32") return undefined;
+
+  // -- the bound: one `rho_array_len`/`rho_bytes_len` call — either the cond
+  //    loads the call's own dst temp (the for-range lowering) or a write-once
+  //    local defined from it (`let n = a.len()`). Its receiver traces to a
+  //    heap local X.
+  const endProducer = producerOfSlot(end);
+  let lenCall: Extract<IrInstr, { k: "call" }> | undefined;
+  if (endProducer !== undefined && endProducer.k === "call") {
+    lenCall = endProducer;
+  } else {
+    const endDef = writerOfLocal(end, producerOfSlot);
+    const endInit = endDef?.k === "declareLocal" ? endDef.init : endDef?.k === "storeLocal" ? endDef.src : undefined;
+    const p = endInit !== undefined ? producerOfSlot(endInit) : undefined;
+    lenCall = p !== undefined && p.k === "call" ? p : undefined;
+  }
+  if (lenCall === undefined || lenCall.args.length !== 1) return undefined;
+  const lenMatch = /^rho_(array|bytes)_len(_unchecked)?(_b)?$/.exec(lenCall.func);
+  if (!lenMatch) return undefined;
+  const x = resolveSlot(lenCall.args[0]!);
+  const xLocal = fn.locals[x];
+  if (xLocal === undefined || !xLocal.heap || xLocal.wasm !== "i32") return undefined;
+  const overBytes = lenMatch[1] === "bytes";
+  // X write-once or a parameter: a re-binding between the len call and the
+  // loop would invalidate `end` (the gap scan refuses the re-binding too —
+  // this is the shape law that keeps the chase's producers meaningful).
+  if (!xLocal.isParam && producerOfSlot(x) === undefined) return undefined;
+
+  // -- the counter: a non-negative constant start written before the loop,
+  //    nothing between that can touch it (the unroll passes' hazard law).
+  let start: number | undefined;
+  for (let p = pos - 1; p >= 0; p--) {
+    const ins = list[p]!;
+    if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") {
+      const nested = new Set<number>();
+      collectWrites([ins], nested);
+      if (nested.has(k)) return undefined;
+      continue;
+    }
+    if (writerOf(ins) !== k) continue;
+    const v = constOfWrite(ins);
+    if (v !== undefined && v >= 0 && Math.abs(v) < NUM_LIMIT) start = v;
+    break;
+  }
+  if (start === undefined) return undefined;
+
+  // -- the step: exactly +1, in the body's last flat position (the shape
+  //    that makes the condition's range the body's counter range).
+  const body = loop.body;
+  let kWrites = 0;
+  let stepPos = -1;
+  for (let p = 0; p < body.length; p++) {
+    const ins = body[p]!;
+    if (ins.k === "storeLocal" && ins.dst === k) {
+      kWrites++;
+      stepPos = p;
+    } else if (writerOf(ins) === k) {
+      return undefined;
+    }
+  }
+  if (kWrites !== 1 || stepPos !== body.length - 1) return undefined;
+  const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
+  const stepBin = producerOfSlot(stepWrite.src);
+  if (stepBin === undefined || stepBin.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") {
+    return undefined;
+  }
+  const stepSelf = [stepBin.lhs, stepBin.rhs].some((side) => side === k || resolveSlot(side) === k);
+  const stepOne = [stepBin.lhs, stepBin.rhs].some((side) => {
+    const p = producerOfSlot(side);
+    return p !== undefined && p.k === "const" && p.wasm === "i32" && Number(p.value) === 1;
+  });
+  if (!stepSelf || !stepOne) return undefined;
+
+  // -- the size budget: the rewrite duplicates the whole body.
+  if (body.length > MAX_BODY) return undefined;
+
+  // -- the body: flat, gets before sets, every site's index exactly the
+  //    counter, no local written but the step, every op lane-mappable, every
+  //    operand rooted in recognized dataflow. The vector plan builds here;
+  //    any surprise refuses.
+  const vectors = new Map<number, VectorPlan>();
+  const stores: Plan["stores"] = [];
+  let sawSet = false;
+  for (let p = 0; p < body.length; p++) {
+    const ins = body[p]!;
+    if (p === stepPos) continue;
+    switch (ins.k) {
+      case "call": {
+        const getFlavor = flavorOfGet(ins);
+        const setFlavor = flavorOfSet(ins);
+        if (getFlavor !== undefined) {
+          if (sawSet) return undefined; // a get after a set refuses
+          if (ins.dst === undefined) return undefined;
+          const recv = resolveSlot(ins.args[0]!);
+          if (!isHeapRecv(fn, recv)) return undefined;
+          if (resolveSlot(ins.args[1]!) !== k) return undefined; // index == counter
+          vectors.set(ins.dst, { kind: "load", call: ins, recv });
+          continue;
+        }
+        if (setFlavor !== undefined) {
+          sawSet = true;
+          const recv = resolveSlot(ins.args[0]!);
+          if (!isHeapRecv(fn, recv)) return undefined;
+          if (resolveSlot(ins.args[1]!) !== k) return undefined;
+          const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor, loop, producerOfSlot);
+          if (value === undefined) return undefined;
+          stores.push({ recv, value: ins.args[2]!, span: ins.span });
+          continue;
+        }
+        return undefined; // any other call refuses (debug step calls included)
+      }
+      case "binop":
+      case "unop": {
+        // An op nobody consumes is dead pure computation — it stays scalar
+        // in the tail; the main loop's dataflow carries only consumed values.
+        if (!consumedInBody(ins.dst, body, stepPos)) continue;
+        const flavor = flavorFromOperands(ins, vectors);
+        if (flavor === undefined) return undefined; // no load underneath: an
+        // invariant scalar computation — the source hoists it, this pass
+        // refuses (v1 ceiling, pinned).
+        if (ins.k === "binop") {
+          // The debug build stamps source-level + - * with an overflow-check
+          // site; the stamped op must keep its per-iteration check.
+          if (isOverflowCheckedBinop(ins)) return undefined;
+          // Byte windows: the binop's byte mask must be the 8-bit one
+          // (identity for the values the law admits) — or absent.
+          if (flavor === "bytes" && ins.mask !== undefined && ins.mask.bits !== 8) return undefined;
+          if (laneOpOf(ins.op, ins.wasm, flavor) === undefined) return undefined;
+          const lhs = vectorOperandOf(ins.lhs, fn, vectors, flavor, loop, producerOfSlot);
+          const rhs = vectorOperandOf(ins.rhs, fn, vectors, flavor, loop, producerOfSlot);
+          if (lhs === undefined || rhs === undefined) return undefined;
+        } else {
+          if (laneUnopOf(ins.op, ins.wasm, flavor) === undefined) return undefined;
+          const src = vectorOperandOf(ins.src, fn, vectors, flavor, loop, producerOfSlot);
+          if (src === undefined) return undefined;
+        }
+        vectors.set(ins.dst, { kind: "op", instr: ins });
+        continue;
+      }
+      case "const":
+      case "loadLocal":
+      case "declareLocal":
+        break; // plumbing (the for-range lowering declares the loop variable
+        // per iteration — a fresh copy of the counter, no cross-iteration
+        // state); each reader's operand walk validates its own chain
+      default:
+        // storeLocal (an accumulator or any other cross-iteration state),
+        // nested control, allocs, casts — everything else refuses.
+        return undefined;
+    }
+  }
+  if (stores.length === 0) return undefined;
+  if (![...vectors.values()].some((v) => v.kind === "load") && ![...vectors.values()].some((v) => v.kind === "op")) {
+    return undefined; // pure per-iteration stores carry no computation to widen
+  }
+
+  // -- one window family per candidate: all sites' flavors must agree. The
+  //    flavor rides the loads; a pure-constant candidate takes the sets'.
+  let flavor: Flavor | undefined;
+  for (const plan of vectors.values()) {
+    if (plan.kind === "load") {
+      flavor = flavorOfGet(plan.call);
+      break;
+    }
+  }
+  if (flavor === undefined) {
+    for (const store of stores) {
+      const p = producerOfSlot(store.value);
+      if (p !== undefined && p.k === "call") {
+        flavor = flavorOfGet(p);
+        if (flavor !== undefined) break;
+      }
+    }
+  }
+  if (flavor === undefined) {
+    for (const ins of body) {
+      if (ins.k !== "call") continue;
+      const f = flavorOfSet(ins);
+      if (f !== undefined) {
+        flavor = f;
+        break;
+      }
+    }
+  }
+  if (flavor === undefined) return undefined;
+  if (overBytes !== (flavor === "bytes")) return undefined;
+
+  // -- the receivers: X plus the build-chase-proven others. The strict scan
+  //    runs for EVERY candidate: the counting law needs len(X) stable from
+  //    the len call to the loop (else `end` over-shoots and an unchecked
+  //    window traps), and the chase needs every other length stable too.
+  const receivers = new Set<number>([x]);
+  for (const plan of vectors.values()) {
+    if (plan.kind === "load") receivers.add(plan.recv);
+  }
+  for (const store of stores) receivers.add(store.recv);
+  if (!gapClean(list, pos, path, receivers)) return undefined;
+  const proven = new Set<number>(receivers);
+  for (const recv of receivers) {
+    if (recv === x) continue;
+    if (!proveReceiver(fn, recv, x, overBytes, producerOfSlot)) return undefined;
+    proven.add(recv);
+  }
+
+  return { loop, list, k, end, step: overBytes ? 16 : 4, flavor, vectors, stores };
+}
+
+function isHeapRecv(fn: IrFunc, local: number): boolean {
+  const l = fn.locals[local];
+  return l !== undefined && l.heap && l.wasm === "i32";
+}
+
+/** Whether anything in the body (outside the step) reads the slot this op
+ * wrote — the main loop's dataflow only carries consumed values. */
+function consumedInBody(dst: number, body: IrInstr[], stepPos: number): boolean {
+  for (let p = 0; p < body.length; p++) {
+    if (p === stepPos) continue;
+    const ins = body[p]!;
+    const reads: number[] =
+      ins.k === "binop"
+        ? [ins.lhs, ins.rhs]
+        : ins.k === "unop"
+          ? [ins.src]
+          : ins.k === "call"
+            ? ins.args
+            : [];
+    if (reads.includes(dst)) return true;
+  }
+  return false;
+}
+
+/** The flavor an op's window must carry, from the loads it (transitively)
+ * reads. Undefined = no load underneath. */
+function flavorFromOperands(
+  op: Extract<IrInstr, { k: "binop" | "unop" }>,
+  vectors: Map<number, VectorPlan>,
+): Flavor | undefined {
+  const stack = op.k === "binop" ? [op.lhs, op.rhs] : [op.src];
+  const seen = new Set<number>();
+  while (stack.length > 0) {
+    const slot = stack.pop()!;
+    if (seen.has(slot)) continue;
+    seen.add(slot);
+    const plan = vectors.get(slot);
+    if (plan === undefined) continue;
+    if (plan.kind === "load") return flavorOfGet(plan.call);
+    if (plan.kind === "op") {
+      const inner = plan.instr;
+      if (inner.k === "binop") stack.push(inner.lhs, inner.rhs);
+      else stack.push(inner.src);
+    }
+  }
+  return undefined;
+}
+
+/** Build (or find) the vector plan of one scalar operand slot. Constants and
+ * invariant locals gain splat plans on demand; computed slots must already
+ * carry one (body order guarantees their producers were walked first). */
+function vectorOperandOf(
+  slot: number,
+  fn: IrFunc,
+  vectors: Map<number, VectorPlan>,
+  flavor: Flavor,
+  loop: Extract<IrInstr, { k: "while" }>,
+  producerOfSlot: (slot: number) => IrInstr | undefined,
+): number | undefined {
+  if (vectors.has(slot)) return slot;
+  const p = producerOfSlot(slot);
+  if (p === undefined) return undefined;
+  if (p.k === "const") {
+    if (flavor === "bytes") {
+      if (p.wasm !== "i32" || !byteUniformConst(Number(p.value))) return undefined;
+    } else if (flavor === "f32" && p.wasm !== "f32") {
+      return undefined;
+    } else if (flavor === "i32" && p.wasm !== "i32") {
+      return undefined;
+    }
+    vectors.set(slot, { kind: "splatConst", wasm: p.wasm === "f32" ? "f32" : "i32", value: p.value });
+    return slot;
+  }
+  if (p.k === "loadLocal") {
+    const src = p.src;
+    const l = fn.locals[src];
+    if (l === undefined || l.heap) return undefined;
+    // Loop-invariance: no writer anywhere in the loop subtree. (The body law
+    // already refused every write but the step's; this is the belt to that
+    // brace — it also refuses the counter itself as an operand.)
+    const writes = new Set<number>();
+    collectWrites([loop], writes);
+    if (writes.has(src)) return undefined;
+    if (flavor === "f32" ? l.wasm !== "f32" : l.wasm !== "i32") return undefined;
+    vectors.set(slot, { kind: "splatLocal", local: src });
+    return slot;
+  }
+  return undefined;
+}
+
+/** The single writer instruction of a local, when the local is write-once. */
+function writerOfLocal(
+  local: number,
+  producerOfSlot: (slot: number) => IrInstr | undefined,
+): Extract<IrInstr, { k: "declareLocal" | "storeLocal" }> | undefined {
+  const p = producerOfSlot(local);
+  if (p === undefined) return undefined;
+  return p.k === "declareLocal" || p.k === "storeLocal" ? p : undefined;
+}
+
+/**
+ * The build chase: prove `len(Y) >= end` for a non-X receiver. Y's definition
+ * must be a fill call whose count traces to the same constant or the same
+ * source local as X's own build's count (X must be build-proven too). The
+ * strict scan (gapClean) has already run for every receiver — this is only
+ * the count-source identity.
+ */
+function proveReceiver(
+  fn: IrFunc,
+  y: number,
+  x: number,
+  overBytes: boolean,
+  producerOfSlot: (slot: number) => IrInstr | undefined,
+): boolean {
+  if (overBytes) return false;
+  const ySrc = countSource(fn, y, producerOfSlot);
+  const xSrc = countSource(fn, x, producerOfSlot);
+  if (ySrc === undefined || xSrc === undefined) return false;
+  return (
+    (ySrc.kind === "const" && xSrc.kind === "const" && ySrc.value === xSrc.value) ||
+    (ySrc.kind === "local" && xSrc.kind === "local" && ySrc.slot === xSrc.slot)
+  );
+}
+
+/** The count source of a receiver's build: a constant or a source local. */
+type CountSource = { kind: "const"; value: number } | { kind: "local"; slot: number };
+
+function countSource(fn: IrFunc, recv: number, producerOfSlot: (slot: number) => IrInstr | undefined): CountSource | undefined {
+  const local = fn.locals[recv];
+  if (local === undefined || !local.heap || local.isParam) return undefined;
+  const p = producerOfSlot(recv);
+  if (p === undefined || p.k !== "declareLocal" || p.init === undefined) return undefined;
+  const call = producerOfSlot(p.init);
+  if (call === undefined || call.k !== "call" || !BUILD_FILL.test(call.func) || call.args.length !== 3) {
+    return undefined;
+  }
+  return valueSource(call.args[FILL_COUNT_ARG]!, fn, producerOfSlot);
+}
+
+/** The source of a value: a constant, or the first local a load chain
+ * settles on (write-once copies chase through their definitions). */
+function valueSource(slot: number, fn: IrFunc, producerOfSlot: (slot: number) => IrInstr | undefined): CountSource | undefined {
+  let node = slot;
+  for (let s = 0; s < 64; s++) {
+    const p = producerOfSlot(node);
+    if (p === undefined) {
+      // A multi-write local or a param's slot: the value IS that local.
+      const l = fn.locals[node];
+      if (l === undefined || l.heap || l.wasm !== "i32") return undefined;
+      return { kind: "local", slot: node };
+    }
+    if (p.k === "const" && p.wasm === "i32") {
+      const v = Number(p.value);
+      if (Number.isInteger(v) && v >= 0 && Math.abs(v) < NUM_LIMIT) return { kind: "const", value: v };
+      return undefined;
+    }
+    if (p.k === "loadLocal") {
+      const l = fn.locals[p.src];
+      if (l === undefined || l.heap || l.wasm !== "i32") return undefined;
+      const def = producerOfSlot(p.src);
+      if (def === undefined || (def.k !== "declareLocal" && def.k !== "storeLocal")) {
+        return { kind: "local", slot: p.src };
+      }
+      node = p.src;
+      continue;
+    }
+    if (p.k === "declareLocal" || p.k === "storeLocal") {
+      node = p.k === "declareLocal" ? (p.init ?? -1) : p.src;
+      if (node < 0) return undefined;
+      continue;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The strict scan over the instructions executed before the loop — every
+ * region down the container chain (the knowledge-walk's prefix shape): plain
+ * scalar computation, the length-preserving element accesses, the builds and
+ * trap guards themselves, and nested control carrying the same law, writing
+ * no candidate slot anywhere. Everything else refuses.
+ */
+function gapClean(
+  list: IrInstr[],
+  pos: number,
+  path: { list: IrInstr[]; index: number }[],
+  candidates: Set<number>,
+): boolean {
+  const clean = (instrs: IrInstr[]): boolean => {
+    for (const ins of instrs) {
+      switch (ins.k) {
+        case "const":
+        case "loadLocal":
+        case "binop":
+        case "unop":
+        case "convert":
+        case "convertInt":
+        case "reinterpret":
+          break;
+        case "declareLocal":
+          break; // a definition creates a slot; it rebinds nothing
+        case "storeLocal":
+          if (candidates.has(ins.dst)) return false;
+          break;
+        case "if": {
+          const writes = new Set<number>();
+          collectWrites([ins], writes);
+          for (const c of candidates) if (writes.has(c)) return false;
+          if (!clean(ins.then) || !clean(ins.else)) return false;
+          break;
+        }
+        case "while": {
+          const writes = new Set<number>();
+          collectWrites([ins], writes);
+          for (const c of candidates) if (writes.has(c)) return false;
+          if (!clean(ins.condInstrs) || !clean(ins.body)) return false;
+          break;
+        }
+        case "call": {
+          if (ins.func === "__rho_trap") break;
+          if (BUILD_FILL.test(ins.func) && ins.args.length === 3) break;
+          if (LENGTH_PRESERVING.test(ins.func)) break;
+          return false;
+        }
+        default:
+          return false;
+      }
+    }
+    return true;
+  };
+  // The executed stretch: each ancestor list's prefix down to the container
+  // the next level descended through, then this list's prefix to the loop.
+  for (let i = 0; i < path.length; i++) {
+    const region = path[i]!;
+    if (!clean(region.list.slice(0, region.index))) return false;
+  }
+  return clean(list.slice(0, pos));
+}
+
+/**
+ * The rewrite: the windowed main loop (step 4 over arrays, 16 over Bytes)
+ * plus the original scalar body as the tail. The main loop emits exactly the
+ * hand-spelled std/simd shape; the tail MOVES the original body (no clone —
+ * the original loop node is discarded), so the tail's check profile, spans
+ * and debug stamps are the original loop's own.
+ */
+function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
+  const { k, end, step, flavor, vectors, stores } = plan;
+  const lanes: SimdLanes = flavor === "f32" ? "f32x4" : "i32x4";
+  const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
+  const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
+
+  const newLocal = (name: string, wasm: "i32" | "f32" | "v128"): number => {
+    const idx = fn.locals.length;
+    fn.locals.push({
+      index: idx,
+      name,
+      type: { kind: "prim", name: wasm, wasm, heap: false },
+      wasm,
+      heap: false,
+      isParam: false,
+      isTemp: true,
+    });
+    return idx;
+  };
+
+  /** Attach a source span only when there is one (exactOptionalPropertyTypes). */
+  const withSpan = (instr: IrInstr, span: { start: number; end: number } | undefined): IrInstr => {
+    if (span === undefined) return instr;
+    return { ...instr, span } as IrInstr;
+  };
+
+  const body: IrInstr[] = [];
+  /** The v128 slot each planned scalar slot's image landed in (memoized —
+   * shared operands emit their producers once). */
+  const images = new Map<number, number>();
+
+  /** The receiver/index arg temps a window call takes (the hand shape's
+   * loadLocal plumbing). */
+  const recvIdxArgs = (recv: number): [number, number] => {
+    const rT = newLocal("$vec.r", "i32");
+    const iT = newLocal("$vec.i", "i32");
+    body.push({ k: "loadLocal", dst: rT, src: recv, wasm: "i32" });
+    body.push({ k: "loadLocal", dst: iT, src: k, wasm: "i32" });
+    return [rT, iT];
+  };
+
+  const imageOf = (slot: number): number | undefined => {
+    const cached = images.get(slot);
+    if (cached !== undefined) return cached;
+    const p = vectors.get(slot);
+    if (p === undefined) return undefined;
+    let v: number | undefined;
+    switch (p.kind) {
+      case "load": {
+        v = newLocal("$vec.load", "v128");
+        const [rT, iT] = recvIdxArgs(p.recv);
+        body.push(withSpan({ k: "call", dst: v, func: loadName, args: [rT, iT] }, p.call.span));
+        break;
+      }
+      case "splatConst": {
+        const cT = newLocal("$vec.c", p.wasm);
+        body.push({ k: "const", dst: cT, wasm: p.wasm, value: p.value });
+        v = newLocal("$vec.splat", "v128");
+        body.push({ k: "simdSplat", dst: v, src: cT, lanes });
+        break;
+      }
+      case "splatLocal": {
+        v = newLocal("$vec.splat", "v128");
+        body.push({ k: "simdSplat", dst: v, src: p.local, lanes });
+        break;
+      }
+      case "op": {
+        const ins = p.instr;
+        if (ins.k === "binop") {
+          const l = imageOf(ins.lhs);
+          const r = imageOf(ins.rhs);
+          if (l === undefined || r === undefined) return undefined;
+          const lane = laneOpOf(ins.op, ins.wasm, flavor)!;
+          v = newLocal("$vec.op", "v128");
+          body.push({ k: "binop", dst: v, op: lane as never, wasm: "v128", lhs: l, rhs: r });
+        } else {
+          const s = imageOf(ins.src);
+          if (s === undefined) return undefined;
+          const lane = laneUnopOf(ins.op, ins.wasm, flavor)!;
+          v = newLocal("$vec.op", "v128");
+          body.push({ k: "unop", dst: v, op: lane as never, wasm: "v128", src: s });
+        }
+        break;
+      }
+    }
+    images.set(slot, v!);
+    return v;
+  };
+
+  // -- the window loads first, then the lane ops (vectors maps preserve the
+  //    body's producer order), then the window stores.
+  for (const [slot, p] of vectors) {
+    if (p.kind !== "load") continue;
+    if (imageOf(slot) === undefined) return [plan.loop]; // unreachable
+  }
+  for (const [slot, p] of vectors) {
+    if (p.kind !== "op") continue;
+    if (imageOf(slot) === undefined) return [plan.loop]; // unreachable
+  }
+  for (const store of stores) {
+    const v = imageOf(store.value);
+    if (v === undefined) return [plan.loop]; // unreachable
+    const [rT, iT] = recvIdxArgs(store.recv);
+    body.push(withSpan({ k: "call", func: storeName, args: [rT, iT, v] }, store.span));
+  }
+
+  // -- the step: k += step.
+  {
+    const aT = newLocal("$vec.k", "i32");
+    const sT = newLocal("$vec.s", "i32");
+    const sumT = newLocal("$vec.k2", "i32");
+    body.push({ k: "loadLocal", dst: aT, src: k, wasm: "i32" });
+    body.push({ k: "const", dst: sT, wasm: "i32", value: step });
+    body.push({ k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: aT, rhs: sT });
+    body.push({ k: "storeLocal", dst: k, src: sumT, wasm: "i32" });
+  }
+
+  // -- the main loop: while k + step <= end.
+  const kT = newLocal("$vec.k", "i32");
+  const stepT = newLocal("$vec.s", "i32");
+  const sumT = newLocal("$vec.k3", "i32");
+  const endT = newLocal("$vec.n", "i32");
+  const condT = newLocal("$vec.c", "i32");
+  const main: Extract<IrInstr, { k: "while" }> = {
+    k: "while",
+    condInstrs: [
+      { k: "loadLocal", dst: kT, src: k, wasm: "i32" },
+      { k: "const", dst: stepT, wasm: "i32", value: step },
+      { k: "binop", dst: sumT, op: "add", wasm: "i32", lhs: kT, rhs: stepT },
+      { k: "loadLocal", dst: endT, src: end, wasm: "i32" },
+      { k: "binop", dst: condT, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
+    ],
+    cond: condT,
+    body,
+  };
+
+  // -- the tail: the original loop, moved whole (its own cond, body and +1
+  //    step — exactly the scalar semantics for the elements the windows do
+  //    not cover).
+  const tail: Extract<IrInstr, { k: "while" }> = {
+    k: "while",
+    condInstrs: plan.loop.condInstrs,
+    cond: plan.loop.cond,
+    body: plan.loop.body,
+  };
+  return [main, tail];
+}

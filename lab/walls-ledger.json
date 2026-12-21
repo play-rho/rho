@@ -1,5 +1,5 @@
 {
-  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
+  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes — date, machine, method, gate, kernels.<name>.best_ms — with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) — the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
   "rows": [
     {
       "record": "baseline.json",
@@ -179,7 +179,7 @@
           "walls.argNocap.min_ms"
         ]
       },
-      "note": "the consumed-env era side of the borrowed-env A/B; the script was added with the lever's landing (bfb2398c), so the era run happens inside the era worktree with the current tree's script overlaid \u2014 its relative dist import then resolves to the era compiler"
+      "note": "the consumed-env era side of the borrowed-env A/B; the script was added with the lever's landing (bfb2398c), so the era run happens inside the era worktree with the current tree's script overlaid — its relative dist import then resolves to the era compiler"
     },
     {
       "record": "nocap-after.json",
@@ -201,7 +201,7 @@
           "walls.argNocap.min_ms"
         ]
       },
-      "note": "the borrowed-env era is master itself now (the lever landed at bfb2398c); this side rides the repo dist directly; the original pair was recorded under load 104/86 \u2014 the quiet pair is the honest re-take of both sides"
+      "note": "the borrowed-env era is master itself now (the lever landed at bfb2398c); this side rides the repo dist directly; the original pair was recorded under load 104/86 — the quiet pair is the honest re-take of both sides"
     },
     {
       "record": "strascii.json",
@@ -259,7 +259,7 @@
           "kernels.fnv.rho_ms"
         ]
       },
-      "note": "the 2026-12-13 access-hoist era snapshot (hoist.ts landed d05bd32f); the refreshed row states what master measures now \u2014 the lever-era claim stays in the original record"
+      "note": "the 2026-12-13 access-hoist era snapshot (hoist.ts landed d05bd32f); the refreshed row states what master measures now — the lever-era claim stays in the original record"
     },
     {
       "record": "bounds-elision-before.json",
@@ -680,14 +680,14 @@
       "record": "receiver-length-ops.json",
       "kind": "census",
       "harness": "count-ops.mjs (session tooling, never committed)",
-      "reason": "instruction-count census (wasm2wat loop bodies) \u2014 load-independent by construction; there is no wall to re-take",
+      "reason": "instruction-count census (wasm2wat loop bodies) — load-independent by construction; there is no wall to re-take",
       "note": "the record's wall claims ride lab/results/rcvlen-dup-temp.json, which carries the re-take row"
     },
     {
       "record": "chain-ride-ops.json",
       "kind": "census",
       "harness": "count-ops.mjs (session tooling, never committed)",
-      "reason": "instruction-count census \u2014 load-independent by construction",
+      "reason": "instruction-count census — load-independent by construction",
       "note": "no walls in the file"
     },
     {
@@ -725,13 +725,13 @@
           "microbench.ns_per_dispatch"
         ]
       },
-      "note": "the typed-funcrefs verdict's record (call_ref flavor vs call_indirect); the flavor A/B rewrites the emitted bytes itself, so both sides re-run on the current tree \u2014 no era worktree; the wasmtime side rides the same run (funcref-wasmtime.json) and needs wasmtime with -W function-references, recorded per row end"
+      "note": "the typed-funcrefs verdict's record (call_ref flavor vs call_indirect); the flavor A/B rewrites the emitted bytes itself, so both sides re-run on the current tree — no era worktree; the wasmtime side rides the same run (funcref-wasmtime.json) and needs wasmtime with -W function-references, recorded per row end"
     },
     {
       "record": "funcref-wasmtime.json",
       "kind": "absolute",
       "harness": "lab/funcref-ab.mjs",
-      "engines": "wasmtime 40.0.0 with -W function-references (min-of-15 whole-process) \u2014 the flagged engine the ABI's plain-wasmtime contract forbids, so the row records the proposal's ceiling, not a shippable number",
+      "engines": "wasmtime 40.0.0 with -W function-references (min-of-15 whole-process) — the flagged engine the ABI's plain-wasmtime contract forbids, so the row records the proposal's ceiling, not a shippable number",
       "retake": {
         "command": [
           "node",
@@ -747,7 +747,7 @@
           "walls.argNocap.ref"
         ]
       },
-      "note": "one run of lab/funcref-ab.mjs serves both sides \u2014 this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
+      "note": "one run of lab/funcref-ab.mjs serves both sides — this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
     },
     {
       "record": "unswitch.json",
@@ -767,7 +767,7 @@
           "wasmtime"
         ]
       },
-      "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants \u2014 era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
+      "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants — era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
     },
     {
       "record": "stdalg.json",
@@ -790,7 +790,7 @@
           "inisec.sizes.4.parseMs"
         ]
       },
-      "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
+      "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge — checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
     },
     {
       "record": "rcborrow.json",
@@ -842,6 +842,47 @@
         ]
       },
       "note": "the escape-promotion lever's record (the lever landed with it); the v8/wasmtime blocks carry the per-kernel churn/vec3/named ratios, the three refusal controls (boxed-enum churn, array-stored structs, the no-struct control) are byte-identical across the compilers and read as the parity band, the traffic block carries the per-run allocation/dup/drop counts each side's module moves, and the compile_speed block the many-instances whole-compile ratio"
+    },
+    {
+      "record": "vec-prize.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs (default --mode=hand)",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes — the churn_ok flags are the validity instrument, load_note carries the load"
+    },
+    {
+      "record": "vec-autovec.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs --mode=autovec",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--mode=autovec",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler — the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) — so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
     }
   ]
 }

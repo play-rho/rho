@@ -142,6 +142,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   server shows the same diagnostics while typing, with the fixes "add
   `#[export]` to 'T'" and "make 'T' pub". `.d.ts` and `abi.json` generate
   only after these pass.
+- **Element-wise loop vectorization over the BASELINE simd tier (item 20's
+  Codegen row)** — an auto-vectorizer for the element-wise shapes the
+  language's own laws can prove. A counting loop whose bound is a receiver's
+  length (`let n = a.len(); while i < n { c[i] = a[i] + b[i]; i += 1 }` — the
+  `for i in 0..a.len()` spelling included) and whose body is pure same-index
+  element-wise computation rewrites into a 4-wide windowed main loop
+  (`while i + 4 <= end`, unchecked `rho_simd_*` window calls, the `wasm:
+  "v128"` lane ops) plus the original scalar body as the tail — exactly the
+  IR a hand-spelled std/simd loop produces, so every downstream pass sees
+  ordinary std/simd code; no emitter change rides the pass, and it runs only
+  where the SIMD tier is on (the off-tier build is untouched, byte for byte).
+  The firing law is trap-parity-first: a checked loop's windowed rewrite
+  would trap up to three iterations earlier than its scalar twin's first
+  out-of-range element, so the pass fires only where nothing it emits can
+  trap — the counting law proves `end == len(X)` at loop entry, the build law
+  proves every sibling receiver's length from same-sized `Array.new` builds,
+  and the strict scan admits nothing that could change a length between the
+  builds and the loop. Two parameters could alias, so the two-parameter
+  library shape stays scalar (pinned); an accumulator stays scalar (no
+  horizontal add in std/simd — pinned); the debug build's overflow-stamped
+  ops and the instrumented build's step calls stay scalar (pinned). Proofs:
+  the 1..257 exactness sweep (every odd size drives the scalar tail) for the
+  f32 add/wide and i32 add/bitwise bodies, in-program and across separate
+  compilations, leak-free, bit-identical (`packages/compiler/test/
+  vec.test.ts`). Measured (the committed A/B, `lab/results/vec-autovec.json`;
+  method and the engine-prize probe in `lab/notes/vec.md`): the pass's output
+  runs the big element-wise kernels 5.7-10x faster than the scalar spelling
+  on both engines (V8 and wasmtime 40, kernel-only ratios, churn-guarded) and
+  the L1-resident shapes 7.4-13x — the scalar twin's per-element bounds
+  checks are most of the gap. The engine-prize probe
+  (`lab/results/vec-prize.json`, `lab/vec-ab.mjs`) answered the go/no-go
+  before any compiler complexity landed: the scalar loop does not auto-tier
+  to SIMD on either engine, and the hand-spelled std/simd shape is already
+  1.4-7.8x faster than the scalar spelling on both engines.
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
