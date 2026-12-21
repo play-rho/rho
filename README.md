@@ -214,7 +214,11 @@ The npm story splits the project in two, on purpose: **`@play-rho/compiler`
 is the toolchain** (browser-safe, zero Node-only APIs in its main entry —
 everything a program needs to compile) and **`@play-rho/std` is the library**
 (the `.rho` units as npm-packageable sources — everything a program needs to
-import). Kept separate, each consumer depends on exactly what it uses.
+import). Beside the compiler sits **`@play-rho/core`**, the toolchain's
+runtime package: the allocator, reference counting, container layouts and
+primitives the compiler emits into every module, documented as an interface
+by its generated surface record. Kept separate, each consumer depends on
+exactly what it uses.
 
 The packages are not on a registry yet. A checkout consumes them as tarballs:
 `pnpm pack` rewrites the inter-package `workspace:^` ranges to plain

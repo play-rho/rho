@@ -25,8 +25,13 @@
  * they ride this file only as the spec's pending rows.
  */
 
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   compile,
   instantiateRho,
@@ -814,6 +819,75 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // The bound extern answers through the call; the run ends clean.
     assert.equal(instance.exports.main(), 0);
     assert.equal(host.text(1), "clock 1234.5\n");
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The application-build leg (item 52 phase 2): the same law against the
+// artifact an application actually ships — `rho build`'s manifest-project
+// output — plus the phase's byte-identity law held at that level: two
+// builds of the one source, in separate scratch trees, are byte-identical.
+// ---------------------------------------------------------------------------
+
+/** Run the repo's built CLI from inside `dir`. */
+function rhoIn(dir, ...args) {
+  const cli = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
+  const proc = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Scaffold the spec's fixture as a manifest project under a fresh root. */
+function scaffoldFixture(root) {
+  const project = join(root, "abifixture");
+  mkdirSync(join(project, "src"), { recursive: true });
+  writeFileSync(
+    join(project, "rho.toml"),
+    '[package]\nname = "abifixture"\nversion = "0.1.0"\n',
+  );
+  writeFileSync(join(project, "src", "main.rho"), FIXTURE);
+  return project;
+}
+
+describe("abi conformance: the application build (rho build)", () => {
+  const work = mkdtempSync(join(tmpdir(), "rho-abi-conformance-"));
+  after(() => rmSync(work, { recursive: true, force: true }));
+
+  /** The wasm of a fresh `rho build` of the fixture project under `root`. */
+  function buildFixture(root) {
+    const project = scaffoldFixture(root);
+    const built = rhoIn(project, "build");
+    assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
+    return readFileSync(join(project, "target", "abifixture", "abifixture.wasm"));
+  }
+
+  it("two builds of one source are byte-identical, across separate trees", () => {
+    const first = buildFixture(join(work, "one"));
+    const second = buildFixture(join(work, "two"));
+    assert.ok(first.length > 0, "the build produced a module");
+    assert.deepEqual(
+      [...first],
+      [...second],
+      "two rho builds of one source must be byte-identical",
+    );
+  });
+
+  it("the built artifact loads from the hand-written WASI shims alone", async () => {
+    const wasm = buildFixture(join(work, "three"));
+    // The import section names the WASI functions only — the load below may
+    // not need a fourth key, and nothing rho-specific may be named.
+    const mod = new WebAssembly.Module(wasm);
+    const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
+    assert.deepEqual(
+      imports,
+      ["wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.fd_read", "wasi_snapshot_preview1.proc_exit"],
+    );
+    const host = wasiShims({ stdin: new TextEncoder().encode("rho rules\n") });
+    const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+    host.attach(instance);
+    assert.equal(instance.exports.main(), 0);
+    assert.equal(host.text(1), "hello abi\nlen=9\n");
     assert.equal(instance.exports.__rho_live_objects(), 0);
   });
 });

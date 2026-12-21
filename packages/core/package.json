@@ -1,0 +1,38 @@
+{
+  "name": "@play-rho/core",
+  "version": "0.1.0",
+  "description": "The rho runtime as a package identity: the allocator, reference counting, object headers, container layouts, string encoding, template formatting, trap record and shadow stack the compiler emits into every module. What the compiler emits calls to is core; the environment provides nothing here.",
+  "keywords": [
+    "rho",
+    "runtime",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/core"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./surface": "./SURFACE.md"
+  },
+  "files": [
+    "SURFACE.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm test"
+  }
+}

@@ -62,6 +62,8 @@ importers:
 
   packages/compiler: {}
 
+  packages/core: {}
+
   packages/esbuild-plugin:
     dependencies:
       '@play-rho/cli':

@@ -51,12 +51,19 @@ edition, and they are not the same number.
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law). The
-runtime package this ABI's core layer becomes (`@play-rho/core`) is not
-extracted yet — the runtime bodies ride every module today (chapter 3) —
-and when it is, its version is the toolchain's, the same number the
-compiler and the CLI carry. *In flight:* the core extraction is item 52's
-phase 2; this chapter's law states the destination, the artifact still
-carries the runtime embedded.
+runtime package this ABI's core layer documents (`@play-rho/core`,
+`packages/core`) exists at the toolchain's version since item 52's phase 2:
+the package's law is the placement law — what the compiler emits calls to
+is core, and the environment provides nothing there — and its generated
+surface record (`packages/core/SURFACE.md`, rendered by
+`tools/gen-core-surface.mjs` from the emitter's registry tables) enumerates
+the runtime the emitter embeds, so the surface cannot drift from what the
+compiler ships. The extraction is organizational: the bodies still ride
+every module (chapter 3), the bytes are unchanged, and a loader does not
+exist. *In flight:* the emitter's source of truth moving to rho (the
+reference implementation stays the emitter's tables until item 52's phase 3
+ships core.builtins in rho source; the dynamic `rho.core` shape is phases
+4–5).
 
 **The section.** Every compiled module carries one wasm custom section
 (section id 0) named `rho_abi` — the metadata block a host reads first.
@@ -156,6 +163,20 @@ memory wrong. The version guards the whole binary contract: trap-record
 layout, heap header shape, export signatures.
 
 ## 3 · Memory and heap {#memory}
+
+**The layer this chapter describes is core's.** Every function, layout and
+region below is `@play-rho/core`'s surface: the compiler emits calls to
+these names and embeds their bodies in every module it builds, and the
+package's generated surface record (`packages/core/SURFACE.md`) enumerates
+the registry — the fixed runtime's call graph, the demand-included helper
+families, the boundary membership the exports follow, the fixed
+low-memory constants — rendered from the emitter's own tables so the
+record cannot drift from the artifact. Inclusion is demand-driven: a
+module carries the smallest subset of the registry its own shape closes
+over, never more; what a given program's module actually carries is
+readable from its `name` section. Nothing in this chapter changed with the
+package's extraction (item 52 phase 2) — the extraction moved no byte, and
+the compiler's standing byte pins hold.
 
 **Linear memory.** A non-threads module defines one wasm linear memory and
 exports it as `memory`; a threads build defines none and imports the shared
@@ -621,7 +642,14 @@ phases 4–5 owe this document.
   disagree, the spec is fixed to the artifact and the drift reported. The
   fixture is a default-mode module (it carries no `#[export]`), so its
   table is the empty count and its entry-file `pub fn`s cross verbatim —
-  the default rule chapter 7 states.
+  the default rule chapter 7 states. The leg runs against both producers:
+  the compiler API's compile of the fixture source and the CLI's own
+  `rho build` of the same fixture as a manifest project — the artifact an
+  application actually ships — with the import section asserted to name
+  the WASI subset alone before the shims bind, and two `rho build` runs of
+  one source held byte-identical (the build is a pure function of its
+  inputs; item 52 phase 2's extraction is organizational and moves no
+  byte).
 - **(b) The dynamic module loads against a core instance from plain
   JavaScript** *(pending, phase 4)*: load a `--lib` artifact with
   `{ "rho.core": coreExports, wasi_snapshot_preview1 }` and no rho package
@@ -635,5 +663,12 @@ phases 4–5 owe this document.
   exist.
 
 *In flight:* core compiles under `wasi = "none"` (the placement law's own
-proof) is phase 2's acceptance, not today's — the runtime is embedded in
-every module and no core-only artifact exists to test.
+proof) — the runtime performs no environment I/O except through the WASI
+subset (leg (a)'s import-section assertion is the artifact-level form of
+that law today), but the `wasi = "none"` build tier itself and a
+core-only artifact to compile are later phases' landings ([host] is item
+52 C; the rho-source core is phase 3's core.builtins and phase 6's
+`no_core`). Phase 2 landed what this document's identity chapter states:
+`@play-rho/core` exists at the toolchain's version, the embedded runtime
+is its documented surface (`packages/core/SURFACE.md`, generated from the
+emitter's registry), and the extraction moved no byte.
