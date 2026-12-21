@@ -69,7 +69,9 @@ extension starts and talks to over stdio)
   never loses a comment: when a comment would have to move, formatting
   refuses and the document is left alone. Selection formatting (Format a
   Range) formats the enclosing declaration, spliced only when proven
-  byte-identical to a whole-document format.
+  byte-identical to a whole-document format. The
+  [prettier plugin](https://github.com/play-rho/rho/tree/master/packages/prettier-plugin-rho)
+  answers the same bytes — both call the same canonical formatter.
 - Format on save is on by default for rho documents (see `rho.format.onSave`).
 - Editing an imported-but-closed `.rho` file on disk republishes every open
   importer's diagnostics (the extension watches `**/*.rho`).

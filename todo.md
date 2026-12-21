@@ -2101,7 +2101,7 @@ In flight (lanes)
   89 args/env (env89) · 72 ergonomics (ergo72) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
   (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
-  guard (loadguard)
+  guard (loadguard) · 113 the prettier plugin (prettier113)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
