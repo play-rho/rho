@@ -22,6 +22,7 @@
     "clean": "pnpm -r clean"
   },
   "devDependencies": {
+    "@play-rho/prettier-plugin-rho": "workspace:*",
     "@play-rho/std": "workspace:*",
     "@rho-libs/audio": "workspace:*",
     "@rho-libs/binary": "workspace:*",
@@ -36,6 +37,7 @@
     "@rho-libs/xml": "workspace:*",
     "@types/node": "^22.15.0",
     "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
     "typescript": "^5.8.0"
   }
 }

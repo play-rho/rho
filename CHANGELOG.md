@@ -30,6 +30,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refusals point at the declaration — the `E0218` mutator, index-write and
   field-write spans name the `let` the fix edits, where the diagnostic's
   own "change its declaration" note lives.
+- **the prettier plugin** (`packages/prettier-plugin-rho`) — `.rho`
+  formatting through prettier: the plugin declares the `rho` language
+  (extension `.rho`, editor language id `rho`) and is a thin client over the
+  canonical formatter — a parser that runs the compiler's `formatResult` and
+  a printer that emits exactly that text, so its output is `rho fmt`'s byte
+  for byte and formatting it again changes nothing. The unplacedComments law
+  holds at the plugin boundary as it does for `rho fmt`: a parse error or a
+  comment the printer cannot place hands the source back untouched, never
+  dropped. The repository carries a `.prettierrc` naming the plugin, and
+  `prettier --check examples` is a fast-suite leg
+  (`tools/prettier.test.mjs`) alongside the VS Code agreement leg — the
+  language server's `textDocument/formatting`, the formatter the extension
+  drives, answering the plugin's bytes. Both old contracts (fixpoint,
+  parity) are pinned over every `examples/` and `std/` `.rho` file in the
+  package's own suite, through real prettier invocations, with the parity
+  leg also taken through the real `rho fmt` command. The plugin rides the
+  publish gate's public list; the root README's tarball recipe packs ten.
 - **the borrowed-receiver surface** — a mut method's receiver generalizes
   from a plain binding to a place: a chain of field, heap-index and `get`
   steps over a `let mut` root (`grid.rows[r].cells.get(c).bump()`), the

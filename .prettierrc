@@ -1,0 +1,3 @@
+{
+  "plugins": ["@play-rho/prettier-plugin-rho"]
+}

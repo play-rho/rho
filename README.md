@@ -259,6 +259,7 @@ that command:
 pnpm --filter @play-rho/compiler --filter @play-rho/cli --filter @play-rho/vite-plugin \
     --filter @play-rho/register --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
     --filter @play-rho/lsp --filter @play-rho/playground --filter @play-rho/std \
+    --filter @play-rho/prettier-plugin-rho \
     pack --pack-destination /tmp/rho-packs
 mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
 npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
@@ -269,16 +270,19 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-webpack-plugin-<version>.tgz \
             /tmp/rho-packs/play-rho-lsp-<version>.tgz \
             /tmp/rho-packs/play-rho-playground-<version>.tgz \
-            /tmp/rho-packs/play-rho-std-<version>.tgz
+            /tmp/rho-packs/play-rho-std-<version>.tgz \
+            /tmp/rho-packs/play-rho-prettier-plugin-rho-<version>.tgz
 ```
 
-Every workspace package declares the compiler's `VERSION`, so the nine
+Every workspace package declares the compiler's `VERSION`, so the ten
 tarballs share one `<version>` (`rho version` prints it). What each package
 is: `compiler`, `cli` (the `rho` command), `std`, `lsp` (the language
 server), `playground`, the three bundler plugins (`vite-plugin`,
 `esbuild-plugin`, `webpack-plugin` — import `.rho` files directly at build
-time) and `register` (`node --import @play-rho/register app.mjs` runs `.rho`
-files from Node) are the nine the recipe packs; `packages/vscode` (the `rho`
+time), the prettier plugin (`prettier-plugin-rho` — `.rho` formatting
+through prettier, answering the same canonical bytes `rho fmt` writes) and
+`register` (`node --import @play-rho/register app.mjs` runs `.rho`
+files from Node) are the ten the recipe packs; `packages/vscode` (the `rho`
 extension, not on the Marketplace yet) and `packages/site` (the website) are
 workspace-only. The third-party dependencies — vite, esbuild, webpack, the
 CodeMirror packages — come from the registry as usual.
@@ -323,7 +327,7 @@ rewrites `lab/results/baseline.json`, the committed record the page renders.
 examples/          Showcased rho programs; multi-file ones live in examples/projects/
 demo/              The runnable demos, by kind (demo/README.md indexes them)
 std/               The standard library: units the toolchain ships as the builtin `std` dependency
-packages/          compiler, cli, std, lsp, playground, vite/esbuild/webpack plugins, register, vscode, site
+packages/          compiler, cli, std, lsp, playground, vite/esbuild/webpack plugins, the prettier plugin, register, vscode, site
 lab/               The performance lab: kernels, benchmark runners, committed results
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              The language overview, the charter, the roadmap, the style guide

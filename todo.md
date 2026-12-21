@@ -1682,23 +1682,6 @@ note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
 
-### 113. The prettier plugin
-
-**Why.** The formatter is canonical and good, and the one editor
-integration most teams already run — prettier — has no plugin; the
-repository has no prettier file at all.
-
-**Change.** `prettier-plugin-rho`: `languages.rho`, a parser that runs
-`formatResult` and returns the canonical text, a printer that emits it —
-"a thin client, never a second formatter"; the `unplacedComments` law
-kept (the plugin returns the source untouched, as `rho fmt` does). The
-old repository's two contracts move over: fixpoint (`fmt∘fmt` is `fmt`)
-and parity (the plugin's output is `rho fmt`'s, byte for byte).
-
-**Acceptance.** Both contracts as tests over the examples and the std;
-a `.prettierrc` in the repository runs it on `examples/` in CI; the VS
-Code extension's formatter and the plugin agree.
-
 ### 114. The bundler plugins: locations, HMR, a compile cache, declarations before type-checking
 
 **Why.** esbuild carries a `.rho` error's `file:line:column` only inside
@@ -2348,8 +2331,7 @@ Now — before anything else touches `rho_abi`
 In flight (lanes)
   78 the runtime package (runtime78) · 86 --set and --build-id
   (setbuild86) · 52 (4) the dynamic shape (abi52p4) and (6) the bootstrap
-  module (stdwasm52) · 60 Eq/Cmp (eqcmp60) · 90 IO traits (io90) ·
-  113 prettier (prettier113)
+  module (stdwasm52) · 60 Eq/Cmp (eqcmp60) · 90 IO traits (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
