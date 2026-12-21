@@ -13,13 +13,16 @@ import {
   closeStdUnits,
   declaredImports,
   ensureStdImports,
+  fetchStdUnit,
   planStdImports,
   STD_UNITS,
   stdImportsOf,
   stdUnitFileName,
 } from "../src/assets/std-units.ts";
 
-/** The fake `assets/std/` directory the stubbed fetch serves from. */
+/** The fake `assets/std/` directory the stubbed fetch serves from, keyed by
+ * the path under the assets root — `json.rho` (a std unit) and
+ * `graphics/image.rho` (a @rho-libs module) alike. */
 const UNITS = new Map([
   // A unit whose own import names a bare sibling (the in-std spelling).
   ["json.rho", 'import "parse";\n\npub fn peek() -> i32 {\n  1\n}\n'],
@@ -29,13 +32,25 @@ const UNITS = new Map([
   ["bits.rho", "pub fn flip() -> i32 {\n  4\n}\n"],
   // A leaf unit, for the plain one-import case.
   ["hex.rho", "pub fn digitVal(c: i32) -> i32 {\n  c\n}\n"],
+  // A @rho-libs module: its bare sibling joins its package's directory, its
+  // other-package import spells the dependency key, its std import the
+  // builtin one.
+  [
+    "graphics/image.rho",
+    'import "geom";\nimport "binary/inflate";\nimport "std/json";\n\npub fn dot() -> i32 {\n  5\n}\n',
+  ],
+  ["graphics/geom.rho", "pub fn area() -> i32 {\n  6\n}\n"],
+  ["binary/inflate.rho", "pub fn inflate() -> i32 {\n  7\n}\n"],
 ]);
 
 let requested = [];
 const realFetch = globalThis.fetch;
 
 globalThis.fetch = async (input) => {
-  const name = new URL(String(input)).pathname.split("/").at(-1);
+  const url = new URL(String(input));
+  const name = url.pathname.includes("/std/")
+    ? url.pathname.slice(url.pathname.lastIndexOf("/std/") + "/std/".length)
+    : url.pathname.split("/").at(-1);
   requested.push(name);
   if (!UNITS.has(name)) return { ok: false, status: 404, text: async () => "" };
   return { ok: true, status: 200, text: async () => UNITS.get(name) };
@@ -199,6 +214,40 @@ const EMBEDDED = {
   hex: "pub fn digitVal(c: i32) -> i32 {\n  c\n}\n",
 };
 
+describe("fetchStdUnit: the @rho-libs tier", () => {
+  it("fetches a library module under its package path and walks its package tier", async () => {
+    const files = new Map([["main.rho", ""]]);
+    await fetchStdUnit("graphics/image", files);
+    assert.ok(files.has("graphics/image.rho"), "the module registers under its package path");
+    assert.ok(files.has("graphics/geom.rho"), "a bare sibling joins the package's directory");
+    assert.ok(files.has("binary/inflate.rho"), "another package's import spells its key");
+    assert.ok(files.has("std/json.rho"), "a std import joins the std root");
+    assert.deepEqual(requested, [
+      "graphics/image.rho",
+      "graphics/geom.rho",
+      "binary/inflate.rho",
+      "json.rho",
+      "parse.rho",
+    ]);
+  });
+
+  it("a library misspelling reports a plain failure, no std suggestions", async () => {
+    const files = new Map([["main.rho", ""]]);
+    await assert.rejects(
+      fetchStdUnit("graphics/images", files),
+      (error) => error.kind === "loadFailed" && error.close.length === 0,
+    );
+  });
+
+  it("an unknown package's spelling refuses as notStd", async () => {
+    const files = new Map([["main.rho", ""]]);
+    await assert.rejects(
+      fetchStdUnit("no-such-pkg/widget", files),
+      (error) => error.kind === "notStd",
+    );
+  });
+});
+
 describe("declaredImports", () => {
   it("answers every import path as written, in order", () => {
     assert.deepEqual(declaredImports('import "a";\nimport "std/b";\nimport "std/c";\n'), [
@@ -272,7 +321,7 @@ describe("closeStdUnits", () => {
 
   it("matches by prefix in either direction, best distance first", () => {
     assert.deepEqual(closeStdUnits("std/js"), ["std/json"]);
-    assert.ok(closeStdUnits("std/bitsetx").includes("std/bitset"));
+    assert.ok(closeStdUnits("std/jsonx").includes("std/json"));
     // Two candidates at the same distance arrive in the list's own order.
     const close = closeStdUnits("std/txt");
     assert.ok(close.includes("std/text"));
@@ -291,7 +340,7 @@ describe("closeStdUnits", () => {
 
 describe("STD_UNITS", () => {
   it("is the lawed list: non-empty, unique, no .rho suffixes", () => {
-    assert.ok(STD_UNITS.length >= 30, "the library's units are all listed");
+    assert.ok(STD_UNITS.length >= 29, "the library's units are all listed");
     assert.deepEqual([...new Set(STD_UNITS)], [...STD_UNITS], "no duplicates");
     for (const unit of STD_UNITS) {
       assert.match(unit, /^[\w-]+$/, `${unit} must be a bare stem`);

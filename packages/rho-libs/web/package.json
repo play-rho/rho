@@ -1,0 +1,43 @@
+{
+  "name": "@rho-libs/web",
+  "version": "0.1.0",
+  "description": "The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph and the serial port, through the rho_canvas, rho_webaudio and rho_serial extern groups.",
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/web"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^"
+  },
+  "exports": {
+    "./*": "./*"
+  },
+  "files": [
+    "canvas.rho",
+    "serial.rho",
+    "webaudio.rho",
+    "webgl.rho",
+    "webcodecs.rho",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

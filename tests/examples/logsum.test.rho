@@ -101,7 +101,7 @@ fn main() -> i32 {
     ),
   );
   s.eqStr(
-    "the CSV refusal names the row, std/csv's numbering",
+    "the CSV refusal names the row, csv/csv's numbering",
     "line 3:1: row 3 has 2 fields, header has 3",
     csvRefusal(["ts,level,msg", "2026-12-19T09:00:04Z,info,one", "2026-12-19T09:00:19Z,info"]),
   );

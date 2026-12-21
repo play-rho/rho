@@ -75,12 +75,12 @@ where the law says so.
 Serial (`std/serial` — the recorded-transcript pattern the remaining
 bindings follow: JSON replay fixtures, the round-trip and lifetime-law
 tests, the capability page's host-group row), WebCodecs
-(`std/webcodecs` — frames in and out with sizes, strides and pixel
+(`web/webcodecs` — frames in and out with sizes, strides and pixel
 formats stated at construction, copyTo's plane law naming needed vs
 given, frame pools with strict ownership (released twice, the wrong pool,
 the close naming the count, the drop hook's wholesale close), and the
 encoder surface over recorded chunk transcripts under its key-frame
-flags) and WebGL (`std/webgl` — the GL pipeline over the same
+flags) and WebGL (`web/webgl` — the GL pipeline over the same
 recorded-transcript pattern: JSON command-stream fixtures, the
 round-trip and lifetime-law tests, the capability page's host-group
 row), each with its built-in host group and its pinned deterministic
@@ -364,6 +364,31 @@ is basic, what is pure, what needs a host; and std's own files import each
 other in a third spelling (`import "text.rho";`, 36 units) that exists
 nowhere else. Each unit also carries a `// version:` line that no tool
 reads while the package holds the only real version.
+
+**Landed (the packages wave).** The cut and the migration: `@play-rho/std`
+ships at the package root — 29 units, the default set with `simd` and the
+system services (the `rho_stream` adapter stayed among them as `std/io`;
+`binary/io` carries the pure `Bytes` Reader and Writer) — and nine
+`@rho-libs` packages hold every other unit in exactly one package
+(`web` carries `canvas`, `webaudio` and the moved `serial`; `webgl` and
+`webcodecs` are still std units). The manifests and npm metadata name the
+catalog's dependencies and nothing else (graphics: std and binary; the
+rest: std — pinned by `tools/packages.test.mjs` with the acceptance
+projects), the scoped npm spelling (`"@rho-libs/graphics" = { npm =
+"^0.1.0" }`) routes imports under the unscoped name, every `// version:`
+line is gone (spec/versions.md and spec/style.md carry the law), the
+helper census's real duplicates consolidated (`bitLen`/`divmodBig` in
+`bigint` for fmt, json and parse; `pow2` and `isFin` in `math`; `hex`'s
+digit table under `parse`; `nn`'s `tanh` already routing through
+`math.tanh`; ini's byte-range skimmers took their own names), every
+harness enumerates packages (the CLI's fmt/lint walk the whole library,
+the LSP's dependency units and rename law, claimcheck's unit list,
+`copy-std`), and the site splits its `std-sources` chunk per package and
+module. **Remains.** The sub-module and file splits (`linalg/{vec,mat,
+quat,transform}`, `image/{png,resample,yuv,histogram}`, the big-unit file
+splits — another wave; the acceptance's `graphics/linalg/vec` clause turns
+on them) and the `webgl`/`webcodecs` placement the catalog's web row
+anticipated.
 
 **Change.**
 1. *One package = one install reason* — a dependency footprint, a release

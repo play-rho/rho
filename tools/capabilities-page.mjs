@@ -43,6 +43,7 @@ import {
   WASM_FEATURES,
   hostGroupLabel,
 } from "../packages/compiler/dist/src/index.js";
+import { LIBRARIES, libRoot } from "./package-catalog.mjs";
 
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 
@@ -124,23 +125,58 @@ export function stdUnits() {
 }
 
 /** One unit's inferred capability row: { unit, features, hostGroups }. */
-export function unitCapabilities(unit) {
-  const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+export function unitCapabilities(unit, dir = STD_DIR) {
+  const source = readFileSync(join(dir, `${unit}.rho`), "utf8");
   const inferred = inferSourceCapabilities(parse(source).module, SIMD_SURFACE_METHOD_NAMES);
   return { unit, features: inferred.features, hostGroups: inferred.hostGroups };
 }
 
-/**
- * The whole page as one markdown string, deterministic in stem order.
- * Columns: pure (spelled when the set is empty), the six wasm tiers, then
- * the seven host groups — the canonical order both `features.ts` and
- * `capabilities.ts` write.
- */
-export function renderCapabilitiesPage(units = stdUnits()) {
-  const rows = units.map(unitCapabilities);
+/** One @rho-libs package's unit rows, read from the package's own root. */
+export function libUnitRows(lib) {
+  const dir = libRoot(lib.pkg);
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".rho"))
+    .map((name) => unitCapabilities(name.slice(0, -".rho".length), dir));
+}
 
+/**
+ * One matrix section: the rows in stem order under the column header the
+ * page's tables share. Columns: pure (spelled when the set is empty), the
+ * six wasm tiers, then the seven host groups — the canonical order both
+ * `features.ts` and `capabilities.ts` write.
+ */
+function matrixSection(rows) {
   const tierColumns = [...WASM_FEATURES];
   const groupColumns = [...HOST_GROUP_NAMES];
+  const lines = [];
+  lines.push(
+    `| Unit | pure | ${tierColumns.concat(groupColumns.map(hostGroupLabel)).join(" | ")} |`,
+  );
+  lines.push(
+    `| --- | --- | ${tierColumns.concat(groupColumns).map(() => ":---:").join(" | ")} |`,
+  );
+  for (const row of rows) {
+    const cells = tierColumns.map((tier) =>
+      row.features.includes(tier) ? "**yes**" : "·",
+    );
+    const groups = groupColumns.map((group) =>
+      row.hostGroups.includes(group) ? "**yes**" : "·",
+    );
+    const pure = row.features.length === 0 && row.hostGroups.length === 0 ? "**pure**" : "·";
+    lines.push(`| \`${row.unit}\` | ${pure} | ${cells.concat(groups).join(" | ")} |`);
+  }
+  return lines;
+}
+
+/**
+ * The whole page as one markdown string, deterministic in stem order: the
+ * std matrix first, then the @rho-libs packages' rows under their package
+ * headings — every library unit of the packages law, each marked as
+ * outside the browser playground (the playground serves @play-rho/std
+ * only; its std picker never lists a unit these rows carry).
+ */
+export function renderCapabilitiesPage(units = stdUnits()) {
+  const rows = units.map((unit) => unitCapabilities(unit));
   const cross = engineCross(rows);
   const lines = [];
   lines.push("# The capability matrix");
@@ -160,23 +196,25 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("unit — `tools/capabilities.test.mjs` fails when this file and the");
   lines.push("tree disagree, so the page cannot drift from the sources.");
   lines.push("");
-  lines.push(
-    `| Unit | pure | ${tierColumns.concat(groupColumns.map(hostGroupLabel)).join(" | ")} |`,
-  );
-  lines.push(
-    `| --- | --- | ${tierColumns.concat(groupColumns).map(() => ":---:").join(" | ")} |`,
-  );
-  for (const row of rows) {
-    const cells = tierColumns.map((tier) =>
-      row.features.includes(tier) ? "**yes**" : "·",
-    );
-    const groups = groupColumns.map((group) =>
-      row.hostGroups.includes(group) ? "**yes**" : "·",
-    );
-    const pure = row.features.length === 0 && row.hostGroups.length === 0 ? "**pure**" : "·";
-    lines.push(`| \`${row.unit}\` | ${pure} | ${cells.concat(groups).join(" | ")} |`);
-  }
+  lines.push(...matrixSection(rows));
   lines.push("");
+  lines.push("## The @rho-libs packages");
+  lines.push("");
+  lines.push("The library packages beyond std — installed only when a program needs");
+  lines.push("them, each versioned with the toolchain (`spec/versions.md`) — carry");
+  lines.push("units under the same inference. The import spells the dependency key");
+  lines.push('(`import "graphics/image";`); the capability reading is the unit\'s own');
+  lines.push("source, exactly as above. **None of these units ride the browser");
+  lines.push("playground** — it serves @play-rho/std only — so a program that needs");
+  lines.push("one compiles with the toolchain's CLI or any manifest project");
+  lines.push("declaring the package.");
+  lines.push("");
+  for (const lib of LIBRARIES) {
+    lines.push(`### @rho-libs/${lib.pkg}`);
+    lines.push("");
+    lines.push(...matrixSection(libUnitRows(lib)));
+    lines.push("");
+  }
   lines.push("## The columns");
   lines.push("");
   lines.push(
@@ -186,10 +224,10 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- The wasm tiers (`simd`, the opt-in `threads` tier, and the reserved `relaxed-simd`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes. A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
   );
   lines.push(
-    "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The `std/host`-bound units say which; every other unit reads none.",
+    "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
   );
   lines.push(
-    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are std/image's row copies (`copyRow16`, `addPrevRow16`) and std/nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
+    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
   );
   lines.push("");
   lines.push("## The engines");

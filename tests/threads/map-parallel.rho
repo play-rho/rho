@@ -21,6 +21,7 @@ fn workers() -> i32 {
 }
 
 const LEN: i32 = 500;
+
 const CAP: i32 = 64;
 
 #[cfg(threads)]

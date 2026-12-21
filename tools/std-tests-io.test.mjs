@@ -14,6 +14,7 @@ import {
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.mjs";
 
 // -------------------------------------------------------------- inflate --
@@ -707,10 +708,11 @@ describe("std/io", () => {
       new Uint8Array(memory.buffer).set(chunk, at);
       return p;
     };
-    const src = `import "../io";
+    const src = `import "std/io" as hostIo;
+import "binary/io";
 
 fn main() -> i32 {
-  let mut r = io.overHost(1);
+  let mut r = io.overFill(hostIo.hostFill(1));
   match r.read(4) {
     Result.Ok(Option.Some(b)) => println("a=\${b.len()}:\${b[0]},\${b[3]}"),
     _ => println("a=BAD"),
@@ -727,7 +729,7 @@ fn main() -> i32 {
     Result.Ok(Option.None) => println("d=none"),
     _ => println("d=BAD"),
   }
-  let mut r2 = io.overHost(2);
+  let mut r2 = io.overFill(hostIo.hostFill(2));
   match r2.read(10) {
     Result.Err(e) => println("e=\${io.errMsg(e)}@\${io.errPos(e)}"),
     _ => println("e=BAD"),
@@ -745,6 +747,7 @@ fn main() -> i32 {
 `;
     const project = compileProject(src, {
       path: join(testsDir, "io_host_gen.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try {
           return readFileSync(resolverTarget(p, importingFile), "utf8");
@@ -785,10 +788,12 @@ fn main() -> i32 {
       ["a=4:1,4", "b=4:5", "c=1:9", "d=none", "e=truncated@0", "f=3:9,8,7", "g=none", ""].join("\n"),
     );
     // The buffered law's other half: a program whose readers are all
-    // buffered carries no rho_stream import at all (the closure lives in
-    // overHost only).
+    // buffered carries no rho_stream import at all (the extern is named
+    // only inside std/io's hostFill closure, and this driver never
+    // imports the adapter).
     const plain = compileProject(readFileSync(join(testsDir, "io_api.rho"), "utf8"), {
       path: join(testsDir, "io_api.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try {
           return readFileSync(resolverTarget(p, importingFile), "utf8");

@@ -1,0 +1,49 @@
+{
+  "name": "@rho-libs/graphics",
+  "version": "0.1.0",
+  "description": "The image and geometry kit: PNG/PPM images and the RGBA toolkit, the 2D geometry surface, the 3D linear algebra, color spaces, fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting kernel and the PDF writer.",
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/graphics"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/binary": "workspace:^"
+  },
+  "exports": {
+    "./*": "./*"
+  },
+  "files": [
+    "image.rho",
+    "geom.rho",
+    "linalg.rho",
+    "color.rho",
+    "font.rho",
+    "svg.rho",
+    "design.rho",
+    "hyphen.rho",
+    "tex.rho",
+    "pdf.rho",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

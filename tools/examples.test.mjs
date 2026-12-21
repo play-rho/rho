@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -91,7 +92,9 @@ function resolveExampleImport(path, importingFile) {
  * `import "std/fmt";` routes there exactly as it does under `rho run`.
  */
 function builtinStdScopes(projectDir) {
-  return [{ dir: projectDir, dependencies: [{ name: "std", root: STD_DIR }] }];
+  // The whole repo table: the builtin std plus every @rho-libs package —
+  // the resolver pulls only the modules an example actually imports.
+  return [{ dir: projectDir, dependencies: repoDependencyTable() }];
 }
 
 async function run(text, file) {
@@ -195,7 +198,7 @@ function loadProject(manifestPath) {
   // The builtin `std` dependency, exactly as the CLI registers it: on the
   // root scope's table, unless the manifest declares a `std` of its own.
   if (!scopes[0].dependencies.some((dep) => dep.name === "std")) {
-    scopes[0].dependencies.push({ name: "std", root: STD_DIR });
+    scopes[0].dependencies.push(...repoDependencyTable());
   }
   return {
     name: manifest.name,

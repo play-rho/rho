@@ -1,11 +1,11 @@
-// std/inflate test driver 2: the two biggest fixtures, on their own module
+// binary/inflate test driver 2: the two biggest fixtures, on their own module
 // (the base64 text lives in the string pool, one pool per compiled module).
 // gzip-headers carries FEXTRA + FNAME + FCOMMENT + FHCRC and a hand-built
 // trailer; zlib-prose is 60 KB of low-redundancy prose, the heavy
 // dynamic-Huffman workload.
 import "../base64";
 import "../hash";
-import "../inflate";
+import "binary/inflate";
 
 fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
   match r {

@@ -1,0 +1,12 @@
+# The @rho-libs/audio package's deliberate lint keeps: findings the sweep
+# judged and chose to leave, one [keep.<label>] table each. `rho lint`
+# suppresses exactly these findings and refuses a stale entry, so this list
+# stays every keep's honest home: `rho lint std` (which walks every package)
+# exits 0 only while every entry names a real finding at its recorded
+# position. The reasons quote the diagnostic's own refusal clause.
+
+[keep.dsp-ifft-normalize]
+code = "W0210"
+path = "dsp.rho"
+line = 189
+reason = "the body touches the sequence by name: ifft's normalize calls re.set/im.set on the walked arrays, so the for form's cached bound would not be the same loop"

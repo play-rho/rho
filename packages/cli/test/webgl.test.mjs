@@ -43,7 +43,7 @@ async function inScratch(body) {
 
 /** The round-trip program: the pipeline built, the draw made, the pinned frame read back. */
 const ROUNDTRIP = [
-  'import "std/webgl";',
+  'import "web/webgl";',
   "",
   "fn main() -> i32 {",
   '  let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {',
@@ -263,7 +263,7 @@ describe("rho run: the built-in host WebGL contexts", () => {
       writeFileSync(
         join(dir, "webgl.test.rho"),
         [
-          'import "std/webgl";',
+          'import "web/webgl";',
           'import "std/test";',
           "",
           "fn main() -> i32 {",

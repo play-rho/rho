@@ -21,7 +21,7 @@
 // two control points then the end). Rects, ngons, stars and point runs
 // are all-Ln; the ELLIPSE IS FOUR CUBICS through the kappa constant
 // 4/3(sqrt(2)-1), the classical quarter-arc approximation — so curves
-// reach both the rasterizer (which flattens them with std/geom's own
+// reach both the rasterizer (which flattens them with graphics/geom's own
 // adaptive flattener) and the SVG emitter (which writes them as C
 // commands) as real curve data, not a pre-flattened polygon.
 //
@@ -29,7 +29,7 @@
 // fixed pipeline about the shape's center point: scale, then rotate,
 // then translate by (dx, dy) —
 //   T(cx+dx, cy+dy) * R(rot) * S(sx, sy) * T(-cx, -cy)
-// — composed through std/geom's `matCompose` (outer * inner, the SVG
+// — composed through graphics/geom's `matCompose` (outer * inner, the SVG
 // convention: the innermost applies first). A POINTS shape's center is
 // its raw points' bbox center, so a rotation turns a polygon about its
 // own box. The attrs may be written in any order on the line; the
@@ -37,9 +37,9 @@
 //
 // THE DEVICE PATH. `devicePath` transforms the outline's points into
 // canvas coordinates and flattens the cubics THERE, at the caller's
-// tolerance — the same order std/svg renders with (its width and
+// tolerance — the same order graphics/svg renders with (its width and
 // tolerance live in device pixels), which is what makes the cross-render
-// law exact: the painter's flat points and std/svg's parse-then-flatten
+// law exact: the painter's flat points and graphics/svg's parse-then-flatten
 // of the emitted `d` are the same numbers through the same flattener.
 // The painter paints through `fillRings` (the fill's own implicit
 // closing), the emitter through `dOf`, and both read the SAME device
@@ -53,7 +53,7 @@
 // version: 1.0.0
 
 import "color";
-import "std/geom";
+import "graphics/geom";
 import "std/math";
 
 // ------------------------------------------------------------ the model --
@@ -305,7 +305,7 @@ pub fn transformPath(m: geom.Mat2d, p: Path) -> Path {
 }
 
 /// A path flattened for the rasterizer: the start point, then every
-/// segment's end — lines directly, cubics through std/geom's adaptive
+/// segment's end — lines directly, cubics through graphics/geom's adaptive
 /// flattener at `tol` (its own chord law; the first point of each arc is
 /// the previous point and is not repeated). A `Cv` whose flatten refuses
 /// propagates the refusal — the caller's Result, no silent drop.

@@ -281,7 +281,7 @@ describe("csvjson programs", () => {
   });
 
   it("csvjson sources are formatter-clean", () => {
-    // csv.rho moved to std/csv.rho; the std suite formatter-checks it.
+    // csv.rho moved to csv/csv.rho; the std suite formatter-checks it.
     for (const file of ["main.rho", "csvjson.test.rho"]) {
       const source = readFileSync(join(demoDir, "tools", "csvjson", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
@@ -459,7 +459,7 @@ describe("csvjson through the real CLI", () => {
 // ---------------------------------------------------- BOM + UTF-8 decoding --
 
 describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one char each", () => {
-  it("a BOM-led CSV header parses once the decoder and std/csv's bomSkip agree", async () => {
+  it("a BOM-led CSV header parses once the decoder and csv/csv's bomSkip agree", async () => {
     // Formerly a describe.skip for a real compiler gap: the runtime
     // decoder's three-byte branch spelled its surrogate exclusion
     // `(lead < 0xED) | (cont1 < 0xA0)`, wrongly rejecting the whole
@@ -467,7 +467,7 @@ describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one cha
     // The decoder now tests the ED lead by equality (`b != 0xED`,
     // pinned in packages/compiler/test/e2e.test.ts and
     // strings.test.ts), the BOM arrives as the one scalar U+FEFF, and
-    // std/csv's leading-BOM law (bytesio.bomSkip) drops it — so a
+    // csv/csv's leading-BOM law (bytesio.bomSkip) drops it — so a
     // BOM-led document parses to the clean header below.
     const encoder = new TextEncoder();
     const project = compileProject(

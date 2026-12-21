@@ -1,0 +1,41 @@
+{
+  "name": "@rho-libs/binary",
+  "version": "0.1.0",
+  "description": "The byte-level kit: the pure Bytes Reader/Writer cursors, the wire-format codec (varints, tagged fields, COBS, CRC-32) and the DEFLATE/GZIP inflate.",
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/binary"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^"
+  },
+  "exports": {
+    "./*": "./*"
+  },
+  "files": [
+    "io.rho",
+    "codec.rho",
+    "inflate.rho",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

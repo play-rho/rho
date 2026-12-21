@@ -1,27 +1,27 @@
 // imgkit — a layered vector-design program written in rho: a scene DSL
-// (scene.rho), a shape/layer document model over std/geom's Mat2d and
+// (scene.rho), a shape/layer document model over graphics/geom's Mat2d and
 // fill/stroke machinery (shapes.rho), a source-over compositor onto
-// std/image canvases with an exact integer alpha model (paint.rho,
-// color.rho), and an SVG twin emitted through the subset std/svg accepts
+// graphics/image canvases with an exact integer alpha model (paint.rho,
+// color.rho), and an SVG twin emitted through the subset graphics/svg accepts
 // (svgout.rho). This driver renders the gallery (scenes.rho) through the
 // whole pipeline and reports every artifact honestly: the PNG's byte
 // count and checksums, the ASCII thumbnail, the SVG twin's size and
 // checksum, and the per-path round-trip proof that every emitted `d`
-// parses back, through std/svg's own parser, to the exact device points
+// parses back, through graphics/svg's own parser, to the exact device points
 // the painter rasterized.
 //
 // The determinism claim is pinned here too: the dunes render twice and
 // encode twice, and both replays must be byte-identical — the whole
 // pipeline reads no clocks and walks no maps.
 import "color";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "paint";
 import "scene";
 import "scenes";
 import "shapes";
-import "std/geom";
 import "std/hash";
-import "std/image";
-import "std/svg";
 import "svgout";
 
 fn main() -> i32 {
@@ -81,7 +81,7 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
         match svg.pathPoly(paths[i].d, geom.matIdentity(), 0.25) {
           Result.Err(e) => {
             return Result.Err(
-              "emitted path ${i} refused by std/svg: ${svg.errMsg(e)} @${svg.errPos(e)}",
+              "emitted path ${i} refused by graphics/svg: ${svg.errMsg(e)} @${svg.errPos(e)}",
             );
           },
           Result.Ok(poly) => {

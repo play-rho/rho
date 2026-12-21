@@ -5,8 +5,8 @@
 // update the totals in place, and the final table is one stable sort —
 // ties stay in roster order, which the sort's left-half-first merge
 // guarantees and the printed tie line shows.
+import "collections/omap";
 import "std/fmt";
-import "std/omap";
 import "std/sort";
 import "std/text";
 

@@ -1,17 +1,17 @@
-// std/font test driver: the builder-built fixture (std/font/tools/mkfont.mjs —
+// graphics/font test driver: the builder-built fixture (graphics/font/tools/mkfont.mjs —
 // the base64 constants below are its exact output, kept in sync by the
 // fixture pin in tools/std-tests-tex.test.mjs) walked through faceNew, metrics,
 // advance, kern and glyphPath: the 'A' triangle with its implied
 // on-curve midpoint, the composite 'B' under its two-by-two transform,
 // the two-ring 'C' with the hole, both cmap spellings (format 4 and
 // format 12), both loca forms (short and long), the outline -> flatten
-// -> fill chain onto a std/image canvas, and the pointed errors. One
+// -> fill chain onto a graphics/image canvas, and the pointed errors. One
 // line per case; every number recomputed on the JS side
 // (tools/std-tests-tex.test.mjs). Zero live objects on exit.
 import "../base64";
-import "../font";
-import "../geom";
-import "../image";
+import "graphics/font";
+import "graphics/geom";
+import "graphics/image";
 
 // The three fixture builds: the default (short loca, format 4 cmap, a
 // kern table), the long-loca build, and the format-12-cmap build.

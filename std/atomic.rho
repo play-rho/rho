@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// atomic — the threads tier's coordination surface: typed operations over
 /// raw words in the shared memory region, one wasm atomic instruction each.
 ///
@@ -54,7 +53,7 @@
 ///
 /// The gate is part of the surface, so the example shows the dual-arm
 /// shape a program offers: the threads arm under `#[cfg(threads)]`, the
-/// baseline arm under `#[cfg(not(threads))]` — the same law std/image's
+/// baseline arm under `#[cfg(not(threads))]` — the same law graphics/image's
 /// row copies keep. This fence compiles and runs under EVERY build
 /// (under a default build the threads arm drops and the baseline answers
 /// 1; under the tier's declaration it answers 1 through the shared

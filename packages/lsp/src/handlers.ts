@@ -26,13 +26,14 @@ import {
   type ProjectCheck,
   type ProjectModuleInfo,
   type ProjectOptions,
+  type ProjectScope,
   type Span,
   type TraitDecl,
   type TraitMethodSig,
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
-import { builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
+import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
@@ -2327,6 +2328,12 @@ export class LspServer {
    * a qualified target, else the open document itself. Null when the document
    * is not a real file.
    */
+  /** The scopes the open document's analysis compiles with (null path: none). */
+  private docScopesFor(doc: DocumentState): ProjectScope[] | undefined {
+    const filePath = uriToFilePath(doc.uri);
+    return filePath !== null ? projectScopesFor(filePath) : undefined;
+  }
+
   private declaringFilePath(doc: DocumentState, target: RenameTarget): string | null {
     if (target.qualifiedName !== undefined && target.moduleIndex !== undefined) {
       const module = doc.project?.modules[target.moduleIndex];
@@ -2344,14 +2351,32 @@ export class LspServer {
    * manifest entry, which steps the builtin aside — is the project's own
    * file and renames like any other.
    */
-  private inBuiltinDependencyRoot(filePath: string): boolean {
-    const scopes = projectScopesFor(filePath);
+  private inBuiltinDependencyRoot(filePath: string, docScopes?: ProjectScope[]): boolean {
     const resolved = resolvePath(filePath);
-    const root = scopes[0];
-    if (root === undefined) return false;
-    for (const dep of root.dependencies) {
-      if (dep.builtin !== true) continue;
-      const depRoot = resolvePath(dep.root);
+    const underBuiltinRoot = (scopes: ProjectScope[]): boolean => {
+      const root = scopes[0];
+      if (root === undefined) return false;
+      for (const dep of root.dependencies) {
+        if (dep.builtin !== true) continue;
+        const depRoot = resolvePath(dep.root);
+        if (resolved === depRoot || resolved.startsWith(`${depRoot}/`)) return true;
+      }
+      return false;
+    };
+    // The open document's own scopes: the roots its compile routed through —
+    // the declaring path arrived by that routing, so this answers it exactly,
+    // and a vendored std (a declared, non-builtin dep) renames.
+    if (docScopes !== undefined && underBuiltinRoot(docScopes)) return true;
+    // The declaring file's own neighborhood: a std unit opened as the
+    // document resolves its project from inside the tree, and the
+    // resolution order answers the same toolchain copies for it.
+    if (underBuiltinRoot(projectScopesFor(filePath))) return true;
+    // The copies this toolchain ships beside its dist: the workspace's own
+    // node_modules can shadow the walk-up above (a contributor opening the
+    // bundled copy inside the repo), and the shipped surface stays read-only.
+    for (const root of [builtinStdRoot(), ...builtinLibRoots().map((lib) => lib.root)]) {
+      if (root === null) continue;
+      const depRoot = resolvePath(root);
       if (resolved === depRoot || resolved.startsWith(`${depRoot}/`)) return true;
     }
     return false;
@@ -2377,7 +2402,7 @@ export class LspServer {
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
     const declaringPath = this.declaringFilePath(doc, target);
-    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) return null;
+    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath, this.docScopesFor(doc))) return null;
     // A trait method's rename box is offered only where the reverse walk can
     // ground itself (the declaring file on disk — see `onRename`'s coverage
     // law); an in-memory declaring file keeps the old no-box refusal.
@@ -2432,7 +2457,7 @@ export class LspServer {
     // the same channel as an unusable new name — a client-recoverable input
     // problem, with the vendored escape hatch spelled out.
     const declaringPath = this.declaringFilePath(doc, target);
-    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) {
+    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath, this.docScopesFor(doc))) {
       return "the toolchain's std cannot be renamed — declare the unit in the project (vendored std) to rename it";
     }
     // A trait method renames only when the reverse walk can ground itself:

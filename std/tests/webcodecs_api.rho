@@ -1,4 +1,4 @@
-// The std/webcodecs driver: the stated-layout laws under the built-in
+// The web/webcodecs driver: the stated-layout laws under the built-in
 // frames-and-encoders group — the rgba/bgra/i420 constructions (strides,
 // plane geometry, the needed-vs-given numbers), the copyTo plane law
 // (packed rows back, strides applied, the view-sized refusals), the pool's
@@ -12,10 +12,10 @@
 // transcript's end refuses at the cursor). JS asserts the exact lines
 // and, host-side, that every frame, pool and encoder the run built the
 // drop hooks released.
-import "../codec";
 import "../hex";
-import "../io";
-import "../webcodecs";
+import "binary/codec";
+import "binary/io";
+import "web/webcodecs";
 
 // The chunk the fixtures record for (seq, key) at the baseline canvas:
 // the payload codec frames — the byte-equality oracle for what the

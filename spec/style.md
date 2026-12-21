@@ -183,9 +183,10 @@ through `rho build --web`.
   contract: arguments, the return, the error members, the bounds. What
   `rho doc` renders is this contract, so write it for the reader of the
   API, not the reader of the file.
-- A module opens with its unit-version header, `// version: X.Y.Z` (the
-  line spec/versions.md audits), and its first `///` doc comment names the
-  module — `/// sort — stable merge sort and ordered-array helpers, …`.
+- A module opens with its first `///` doc comment naming the module —
+  `/// sort — stable merge sort and ordered-array helpers, …`. Sources
+  carry no version lines: a module's version is its package's `[package]`
+  version (spec/versions.md, the packages law).
   Where a module has laws worth pinning, CAPS section headers (`// SIZE
   LAW.`, `// DETERMINISM.`, `// LAW (pinned by std/tests/…)`) state the
   law. Comments state law, not mechanics — the code shows the mechanics.

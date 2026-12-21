@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -192,7 +193,7 @@ async function runFile(file) {
   const compiled = compileProject(source, {
     path: join(SYNTAX_DIR, file),
     resolve: resolveImport,
-    scopes: [{ dir: SYNTAX_DIR.replace(/[/\\]+$/, ""), dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }] }],
+    scopes: [{ dir: SYNTAX_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
   });
   assert.equal(
     compiled.result.ok,

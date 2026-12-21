@@ -19,73 +19,140 @@ tree disagree, so the page cannot drift from the sources.
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `bigint` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `bits` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `bytesio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
 | `case` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `checked` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `clock` | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · |
-| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `io` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
 | `iter` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · |
-| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `props` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `random` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `regex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `securerandom` | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · |
-| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
 | `simd` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `sort` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `test` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+## The @rho-libs packages
+
+The library packages beyond std — installed only when a program needs
+them, each versioned with the toolchain (`spec/versions.md`) — carry
+units under the same inference. The import spells the dependency key
+(`import "graphics/image";`); the capability reading is the unit's own
+source, exactly as above. **None of these units ride the browser
+playground** — it serves @play-rho/std only — so a program that needs
+one compiles with the toolchain's CLI or any manifest project
+declaring the package.
+
+### @rho-libs/collections
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/binary
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/crypto
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/decimal
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/csv
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/ini
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/xml
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/graphics
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/audio
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `video` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `wav` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/web
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
+| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
 | `webaudio` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · |
 | `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · |
 | `webgl` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · |
-| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+
+### @rho-libs/nn
+
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | crypto | console | stream | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The columns
 
 - **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.
 - The wasm tiers (`simd`, the opt-in `threads` tier, and the reserved `relaxed-simd`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes. A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
-- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The `std/host`-bound units say which; every other unit reads none.
-- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are std/image's row copies (`copyRow16`, `addPrevRow16`) and std/nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.
+- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
 
 ## The engines
 

@@ -5,7 +5,7 @@
  * a full TOML library — a manifest needs very little. Supported:
  *
  *   [table] and dotted [a.b] headers
- *   bare keys (A-Z a-z 0-9 _ -), `key = value` pairs
+ *   bare keys (A-Z a-z 0-9 _ -) and quoted keys (the scoped npm names), `key = value` pairs
  *   basic strings "…" with \\ \" \n \r \t \uXXXX escapes
  *   literal strings '…' (no escapes)
  *   integers (with _ separators) and the booleans true/false
@@ -110,6 +110,14 @@ export function parseToml(text: string): TomlResult {
   };
 
   const parseBareKey = (): { ok: false; error: TomlError } | { ok: true; key: string } => {
+    // A quoted key: the basic-string spelling TOML allows wherever a bare
+    // key stands — the scoped npm dependency names need it
+    // (`"@rho-libs/graphics" = { npm = "..." }`).
+    if (here() === '"') {
+      const str = parseString();
+      if (!str.ok) return str;
+      return { ok: true, key: str.value };
+    }
     let key = "";
     while (here() !== "" && BARE_KEY.test(here())) {
       key += here();

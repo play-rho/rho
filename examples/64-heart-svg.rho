@@ -1,8 +1,8 @@
-// title: A heart from path data — std/svg renders a bezier heart onto a canvas
+// title: A heart from path data — graphics/svg renders a bezier heart onto a canvas
 
 // An honest SVG-subset heart: the `d` attribute below uses the two bezier
 // command families only — six C curves, no arcs, no text, no transform
-// attribute. std/svg walks it through std/geom (the flatteners cut each
+// attribute. graphics/svg walks it through graphics/geom (the flatteners cut each
 // cubic into chords within a quarter-pixel of the true curve; the scanline
 // fill rasterizes at pixel centers) onto a 56x50 RGB8 canvas: a navy field,
 // then the heart in red via the scale(2, 2) then translate(3, 4) pipeline
@@ -10,9 +10,9 @@
 // the bytes decode back to the same pixels, the mask prints itself as
 // ASCII (the heart is right there in the output), and the counts and
 // checksum pin the whole pipeline.
-import "std/geom";
-import "std/image";
-import "std/svg";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 
 fn main() -> i32 {
   let w = 56;

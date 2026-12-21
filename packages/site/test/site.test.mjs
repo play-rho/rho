@@ -17,6 +17,7 @@ import { startStaticServer } from "../serve.mjs";
 import { SHARED_COPY, registerCopy, tf } from "../src/assets/i18n.ts";
 import { LABELS } from "../app/chrome/labels.ts";
 import { STD_UNITS } from "../src/assets/std-units.ts";
+import { LIB_MODULES } from "../app/data/generated/std-lib-modules.ts";
 import { LANDING_COPY } from "../src/assets/landing-copy.ts";
 import { BENCH_COPY } from "../src/assets/bench-copy.ts";
 import { PG_COPY } from "../src/assets/pg-copy.ts";
@@ -80,12 +81,25 @@ const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")
 // probes join against the importing unit's directory onto the same key.
 const STD_LAYER = new Map();
 for (const [stem, source] of Object.entries(STD_SOURCES)) {
-  const key = `std/${stem}.rho`;
+  // The route-key law the runtime's stdLayerOf spells: std's own record
+  // keys stay bare stems; a @rho-libs record keys its import route
+  // (`binary/io`). The canonical key is the route's `.rho` form either way.
+  const key = stem.includes("/") ? `${stem}.rho` : `std/${stem}.rho`;
   if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
 }
-const DEPENDENCY_UNITS = new Map([
-  ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
-]);
+const DEPENDENCY_UNITS = (() => {
+  const byDep = new Map();
+  for (const key of STD_LAYER.keys()) {
+    const withoutExt = key.replace(/\.rho$/, "");
+    const cut = withoutExt.lastIndexOf("/");
+    const dep = cut === -1 ? "std" : withoutExt.slice(0, cut);
+    const stem = cut === -1 ? withoutExt : withoutExt.slice(cut + 1);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) continue;
+    if (!byDep.has(dep)) byDep.set(dep, []);
+    byDep.get(dep).push(stem);
+  }
+  return new Map([...byDep]);
+})();
 
 // The resolver's contract (the module law): a candidate arrives AS WRITTEN
 // for a probe under the importing file's directory — the host joins it
@@ -258,27 +272,22 @@ describe("built website", () => {
     // the same table tools/doc-links.test.mjs holds honest); a span that
     // is not a reference shape — `Json.Int`, an enum-constructor mention
     // — stays a plain code span.
-    const omap = readFileSync(join(DIST, "std", "omap", "index.html"), "utf8");
+    const bench = readFileSync(join(DIST, "std", "bench", "index.html"), "utf8");
     assert.ok(
-      omap.includes('<a class="api-doc-link" href="../sort/#fn-lowerBound"><code>sort.lowerBound</code></a>'),
-      "std/omap's module doc does not link sort.lowerBound",
+      bench.includes('<a class="api-doc-link" href="../clock/#fn-now"><code>clock.now</code></a>'),
+      "std/bench's module doc does not link clock.now",
     );
     assert.ok(
-      omap.includes('href="#fn-omapPairs"'),
-      "std/omap's bare same-item mentions do not link the page's own anchors",
+      bench.includes('href="#fn-benchBatches"'),
+      "std/bench's bare same-item mentions do not link the page's own anchors",
     );
     const json = readFileSync(join(DIST, "std", "json", "index.html"), "utf8");
     assert.ok(
       json.includes("<code>Json.Int</code>") && !json.includes("<code>Json.Int</code></a>"),
       "`Json.Int` must render as a plain code span, not a link",
     );
-    const csv = readFileSync(join(DIST, "std", "csv", "index.html"), "utf8");
     assert.ok(
-      csv.includes('<a class="api-doc-link" href="../bytesio/#fn-bomSkip"><code>bytesio.bomSkip</code></a>'),
-      "std/csv's module doc does not link bytesio.bomSkip",
-    );
-    assert.ok(
-      api.includes('href="../std/wav/#fn-write"'),
+      api.includes('href="../std/arrays/#fn-flatten"'),
       "the api page's doc cells do not resolve cross-references to the unit pages",
     );
 
@@ -287,20 +296,15 @@ describe("built website", () => {
     // list on the item entry (the doc-examples law pins the examples; this
     // pins the contract rows).
     for (const [unit, fields] of [
-      ["omap", 1],
-      ["bitset", 1],
-      ["csv", 1],
-      ["ini", 1],
+      ["io", 1],
+      ["log", 1],
+      ["random", 1],
     ]) {
       const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
       assert.ok(html.includes('<dl class="api-fields">'), `std/${unit}'s item entries render no field lists`);
       const count = html.split('<dl class="api-fields">').length - 1;
       assert.ok(count >= fields, `std/${unit}'s field lists dropped to ${count}`);
     }
-    assert.ok(
-      omap.includes('<dt><code>sample</code></dt>'),
-      "omapNew's Params entry lost its named field row",
-    );
   });
 
   it("every runnable code card links the playground, and every link round-trips its card's source", () => {
@@ -588,7 +592,7 @@ describe("built website", () => {
     // examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 175, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 85, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -809,9 +813,9 @@ describe("built website", () => {
     // still compiles on arrival. The webcodecs and webgl landings each
     // added their unit's arrival and fences, then parallel (the data-
     // parallel lane) — 62 ?std= arrivals now (one per shipped unit).
-    assert.equal(stdPayloads, 62, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 620, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 64, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 30, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 373, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 32, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1209,17 +1213,28 @@ describe("built website", () => {
     // the size budget below) — the same units by the same list.
     const manifest = JSON.parse(readFileSync(join(SITE, "app/data/generated/std-units.json"), "utf8")).units;
     assert.deepEqual([...STD_UNITS], manifest, "std-units.ts's list drifted from the build manifest");
-    const embedded = readFileSync(join(SITE, "app/data/generated/std-sources.ts"), "utf8");
     for (const unit of STD_UNITS) {
       assert.ok(existsSync(join(SITE, "../../std", `${unit}.rho`)), `repo std/${unit}.rho is missing`);
       assert.ok(
         existsSync(join(DIST, "assets/std", `${unit}.rho`)),
         `the build did not ship assets/std/${unit}.rho`,
       );
+      // The embedded record carries the unit under its bare stem, and —
+      // the @rho-libs embedding — every library module under its import
+      // route, so a deep link into a library surface compiles like a std
+      // import does.
       assert.ok(
-        embedded.includes(`"${unit}":`),
+        typeof STD_SOURCES[unit] === "string",
         "the embedded std sources must carry every unit the manifest lists",
       );
+    }
+    for (const [pkg, mods] of LIB_MODULES) {
+      for (const mod of mods) {
+        assert.ok(
+          typeof STD_SOURCES[`${pkg}/${mod}`] === "string",
+          `the embedded sources must carry the library module ${pkg}/${mod}`,
+        );
+      }
     }
   });
 
@@ -1271,10 +1286,10 @@ describe("built website", () => {
       }
     }
     // One impl-block entry, spelled the way the source spells the heading
-    // (bitset is the unit that carries impl blocks).
-    const bitsetImpls = entries.filter((entry) => entry.u.startsWith("std/bitset/#impl-"));
-    assert.ok(bitsetImpls.length > 0, "std/bitset's impl blocks are not searchable");
-    assert.match(bitsetImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
+    // (iter is the std unit that carries impl blocks).
+    const iterImpls = entries.filter((entry) => entry.u.startsWith("std/iter/#impl-"));
+    assert.ok(iterImpls.length > 0, "std/iter's impl blocks are not searchable");
+    assert.match(iterImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
     // An item entry leads with the item's signature: a query naming a
     // parameter or a return type matches the entry, and the exact-title
     // rule (the client ranks exact matches first) has exactly one entry to
@@ -1963,9 +1978,9 @@ describe("built website", () => {
     // host binding, todo 35) made it 61; parallel (the data-parallel lane,
     // todo 20 phase 2) makes it 62.
     const units = [
-      "arrays", "atomic", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
-      "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap", "parallel",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "webcodecs", "webgl", "xml",
+      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
+      "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
+      "test", "text", "time", "unicode",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2037,13 +2052,18 @@ describe("built website", () => {
         `std/${unit}'s page has its own title`,
       );
       const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
-      const version = /^\/\/ version: (\d+\.\d+\.\d+)$/m.exec(source)?.[1];
-      assert.ok(version !== undefined, `std/${unit}.rho carries no version line`);
+      // The packages law flipped the version line: a module's version is
+      // its package's `[package]` version (spec/versions.md), the sources
+      // carry none, and every page shows the one version the toolchain
+      // releases.
+      const versionLine = /^\/\/ version: \d+\.\d+\.\d+$/m.exec(source);
+      assert.equal(versionLine, null, `std/${unit}.rho still carries a version line`);
+      const version = JSON.parse(readFileSync(join(SITE, "..", "..", "packages/std/package.json"), "utf8")).version;
       versions.set(unit, version);
-      // The version the source declares is the version the page shows.
+      // The version the package declares is the version the page shows.
       assert.ok(
         html.includes(`<b>v${version}</b>`),
-        `std/${unit}'s page does not surface its declared version v${version}`,
+        `std/${unit}'s page does not surface the package version v${version}`,
       );
       const text = html.replace(/<[^>]+>/g, "");
       let fnCount = 0;
@@ -2527,25 +2547,20 @@ describe("built website", () => {
     // and the lint landing moved 43 units' examples into their header runs
     // — the header fences render on the unit pages, so the unit chunks
     // gained what the api page's per-item tables dropped (874.60 at 52
-    // units); canvas plus fill40b's log, lru and xml bring four more unit
-    // chunks (canvas 8.37, log 12.58, lru 9.10, xml 11.99); the json
-    // byte-cursor restructure re-measured the total at 951.22; webcodecs'
-    // chunk (24.4, the frames-and-encoders laws) and webgl's chunk (25.3,
-    // the replay law's docs) joined the 61-unit set — the union measures
-    // 1027.50.
+    // units); the packages law's cut moved the split-out units to their
+    // own packages, so the api page's chunks are @play-rho/std's 30 units
+    // alone — the union measures 442.6 (the library modules' sources ship
+    // in their own per-package chunks beside these).
     assert.ok(
-      unitChunkTotal < 1064,
+      unitChunkTotal < 480,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
       // Per-unit ceilings for the reference's heaviest payloads (tripwires,
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
-      // geom: the drawing surface's source with its coverage/stroking docs.
-      ["geom", 34],
-      // nn: the training half's source and docs; the cfg(simd) pairs landing
-      // grew the highlighted source the chunk carries (measures 31.32).
-      ["nn", 33],
+      // parallel: the threads tier's data-parallel surface (measures 12.92).
+      ["parallel", 16],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns; the lint landing moved its examples into the
       // header run, growing the rendered body (measures 45.97).
@@ -2553,11 +2568,6 @@ describe("built website", () => {
       // unicode: the property/escape tables and the header-run examples of
       // the lint landing (measures 41.01).
       ["unicode", 44],
-      // linalg: the vector/matrix/quaternion surface's source, its header
-      // laws and the WebGL upload-order docs (measures 40.46).
-      ["linalg", 44],
-      // inflate: the decompressor's source and docs.
-      ["inflate", 22],
       // json: the parser/writer surface with its law docs, serializeText
       // and obj included; the ToJson/FromJson landing added the
       // synthesized-machinery docs, then the byte-cursor restructure grew
@@ -3119,7 +3129,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 62, "one card per std unit");
+      assert.equal(cards.length, 30, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3133,7 +3143,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 62, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 30, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3246,9 +3256,8 @@ describe("website in a real browser", () => {
         "the signatures must stay English",
       );
       // The back link reaches the index relatively, and the sibling row
-      // carries the manifest-order neighbors (json's prev is iter since the
-      // iter unit joined between ini and json; next is linalg since the
-      // linalg unit joined between json and math).
+      // carries the manifest-order neighbors (json's prev is iter; next is
+      // log in the 30-unit manifest's sorted order).
       assert.equal(
         await page.evaluate(
           "document.querySelector('.actions a[data-i18n=\"std-unit.back\"]').getAttribute('href')",
@@ -3260,7 +3269,7 @@ describe("website in a real browser", () => {
         await page.evaluate(
           "[...document.querySelectorAll('.actions a')].filter((a) => a.getAttribute('href') !== '../' && !a.getAttribute('href').startsWith('#')).map((a) => a.getAttribute('href'))",
         ),
-        ["../iter/", "../linalg/"],
+        ["../iter/", "../log/"],
         "the sibling links must be json's manifest-order neighbors",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -3277,13 +3286,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 62 units ship now (atomic, todo 20's threads phase 1;
-      // webcodecs and webgl, todo 35's bindings; and parallel, todo 20's
-      // data-parallel surface, joined the set), so 63 sections render
-      // with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 30 units on
+      // the api page (parallel, todo 20's data-parallel surface, is the
+      // newest), so 31 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        63,
+        31,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3334,7 +3342,7 @@ describe("website in a real browser", () => {
       // fill40b's log, lru and xml, then webaudio35's audio graph, then
       // serial, then atomic's threads phase 1, then webcodecs, webgl and
       // parallel); builtins ships none.
-      assert.equal(sourceLinks.length, 62, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 30, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3874,31 +3882,31 @@ describe("website in a real browser", () => {
       assert.equal(await page.evaluate("document.querySelector('.search-dialog')?.open ?? false"), false, "the dialog closed behind the navigation");
 
       // From the same dialog, a query answered by another page lands there:
-      // the std test convention lives on the guide's Tests card and the api
-      // page's test unit, so search for a std-only name and take the api hit.
+      // the encoding examples live on the guide's cards and the api page's
+      // hex unit, so search for a std-only name and take the api hit.
       await openSearch(cmdK);
-      await page.type(".search-input", "pqueue");
+      await page.type(".search-input", "hex");
       await page.waitFor(
-        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'api/#u-pqueue')",
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'api/#u-hex')",
         30000,
       );
       await page.evaluate(
-        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'api/#u-pqueue'); row.click(); return true; })()",
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'api/#u-hex'); row.click(); return true; })()",
       );
-      await page.waitFor("location.pathname.endsWith('/api/') && location.hash === '#u-pqueue'");
+      await page.waitFor("location.pathname.endsWith('/api/') && location.hash === '#u-hex'");
       // A fresh page load: wait for its chrome to hydrate before driving it.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // A std unit's name finds the unit's own generated reference page.
       await openSearch(cmdK);
-      await page.type(".search-input", "bitset");
+      await page.type(".search-input", "props");
       await page.waitFor(
-        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'std/bitset/')",
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'std/props/')",
         30000,
       );
       await page.evaluate(
-        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'std/bitset/'); row.click(); return true; })()",
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'std/props/'); row.click(); return true; })()",
       );
-      await page.waitFor("location.pathname.endsWith('/std/bitset/') && location.hash === ''");
+      await page.waitFor("location.pathname.endsWith('/std/props/') && location.hash === ''");
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
 
       // An example's title lands on the example itself.
@@ -5387,11 +5395,11 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The real path a visitor would write: std/wav builds the file, the
+      // The real path a visitor would write: the audio package's wav unit builds the file, the
       // byte-to-character cast puts it on stdout, and the view mounts a
       // player over the recovered bytes.
       const wavProgram = [
-        'import "std/wav";',
+        'import "audio/wav";',
         "",
         "fn main() -> i32 {",
         "  let mut samples: Array[i32] = Array.new();",
@@ -7341,20 +7349,20 @@ describe("website in a real browser", () => {
       );
       assert.deepEqual(
         await page.evaluate("window.rhoPlayground.std.units()"),
-        ["json", "bytesio", "text"],
-        "the reached units are tracked — the units' own sibling imports close too",
+        ["json", "bigint", "bytesio", "text"],
+        "the reached units are tracked — the units' own sibling imports close too (json's limb toolkit consolidated into bigint)",
       );
 
       // A unit whose own imports reach siblings resolves transitively, and
       // the run answers through the whole chain.
       await page.evaluate(
         `window.rhoPlayground.editor.setText(${JSON.stringify(
-          'import "std/bitset";\n\nfn main() -> i32 {\n  let s = bitset.set(bitset.set(bitset.new(), 3), 9);\n  bitset.count(s)\n}\n',
+          'import "std/math";\n\nfn main() -> i32 {\n  math.abs(0 - 3)\n}\n',
         )})`,
       );
       await page.click("#run");
       await page.waitFor(
-        "document.querySelector('#output .value').textContent.trim() === 'main() → 2'",
+        "document.querySelector('#output .value').textContent.trim() === 'main() → 3'",
         30000,
       );
       assert.deepEqual(

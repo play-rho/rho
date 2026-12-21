@@ -1,254 +1,80 @@
-// version: 1.0.0
-/// io — the byte-cursor objects: a `Reader` whose source is a `Bytes`, an
-/// `Array[byte]` or a host stream, and a `Writer` over a growable `Bytes`.
-/// Written in rho; the endian byte-twiddling stays in std/bytesio (one home
-/// per function), this unit adds the cursor the caller no longer carries.
+/// io — the host-facing system service: the `rho_stream` adapter. Every
+/// supported host supplies a `rho_stream` group (Node, the browser, the
+/// playground; `rho run` binds none by default — `--extern
+/// rho_stream=<module>` does). The byte-cursor objects the adapter feeds
+/// live in the `binary` package's `io` module (`import "binary/io";`) —
+/// the pure `Reader`/`Writer` whose pulled source reads through any pull
+/// function — because the cursor must stay host-free for the wire-format
+/// decoders; this unit stays the one place `rho_stream` is named, so a
+/// program whose readers are all buffered drags no host group in.
 ///
-/// THE CURSOR AS AN OBJECT. std/bytesio's readers answer `(value, pos)` and
-/// the caller threads the `pos` by hand; every decoder in the tree grew its
-/// own position variable for it. Here the position lives IN the reader: the
-/// `impl Reader` methods take `mut self`, advance the cursor in place (the
-/// receiver roots in a `let mut` binding) and answer just the value. A
-/// decode reads as a chain of calls with no position to thread:
+/// THE ADAPTER. `hostFill(id)` answers the pull function of the HOST
+/// STREAM named by the opaque handle `id`: the host answers
+/// `streamRead(id, max)` with the next chunk (`Bytes`, possibly short) or
+/// the empty buffer at end-of-stream. Compose it with binary's cursor:
 ///
-///   let magic = r.readU32BE()?;
-///   let size = r.readU32LE()?;
+///   import "std/io" as hostIo;
+///   import "binary/io";
 ///
-/// A copied reader (`let s = r;`) is another view of the SAME cursor — one
-/// storage, one position — not a snapshot.
+///   let mut r = io.overFill(hostIo.hostFill(1));
 ///
-/// THE END IS AN OPTION. `read(n)` answers `Result[Option[Bytes], IoErr]`:
-/// `Ok(None)` is the end of the source reached cleanly — nothing was
-/// buffered and nothing is left — while `Ok(Some(bytes))` is exactly `n`
-/// bytes and `Err` a read the source could not satisfy, positioned. The
-/// typed reads (`readU32LE` and friends) never answer `Option`: at their
-/// width the end is always a failure, positioned.
+/// (the two modules share the name `io` — one import alias distinguishes
+/// them, exactly the clash the module law settles). A reader built over
+/// `hostFill` pulls lazily — only when a read would otherwise fail — and
+/// keeps what it pulled, so a short chunk is never lost; the end-of-stream
+/// laws (the clean end as `Ok(None)`, a mid-chunk shortfall as a
+/// positioned `Truncated`) are the cursor's own, stated on the binary
+/// module.
 ///
-/// THE LOCATED-ERROR LAW. Every failure is a positioned `IoErr` — the
-/// payload is the cursor position the failed call was ASKED at (never the
-/// first missing byte, the bytesio rule), and no function on this module
-/// ever traps. A failed call consumes nothing: every typed read checks
-/// its whole width before taking a byte, so the cursor stays where the
-/// call found it, and what a host stream pre-pulled into its buffer stays
-/// buffered for the next read. `errMsg`/`errPos` read a failure's text and position
-/// without a `match`.
-///
-/// SOURCES. `overBytes` reads a `Bytes` (a reference to the caller's
-/// buffer, not a copy — writes through the original show), `overArray`
-/// copies an `Array[byte]` once at construction (later writes to the array
-/// never show), and `overHost(id)` reads a HOST STREAM through the
-/// `rho_stream` extern namespace: the host answers `streamRead(id, max)`
-/// with the next chunk (`Bytes`, possibly short) or the empty buffer at
-/// end-of-stream. A host reader pulls lazily — only when a read would
-/// otherwise fail — and keeps what it pulled, so a short chunk is never
-/// lost. The end of a host stream reports through the same laws: once a
-/// pull answers empty, a read at the drained buffer answers `Ok(None)`,
-/// and a read that outruns the stream mid-chunk is `Truncated` at the
-/// asking position. THE EXTERN'S REACH: the pull rides a function value
-/// stored IN the reader (the `fill` field, type `(i32) -> Bytes`), and the
-/// extern is named only inside `overHost`'s closure — so a program whose
-/// readers are all buffered carries no `rho_stream` import at all (dead
-/// code is eliminated by reachability), and the buffered sources run on
-/// hosts that supply no stream.
-///
-/// THE WRITER. `writer()` builds a `Writer` over an empty growable
-/// `Bytes`; the write methods are bytesio's endian writers advanced in
-/// place (the receiver roots in a `let mut` binding), and nothing on the
-/// Writer can fail — a growable buffer has no error path, so the Writer
-/// carries no error type. `intoBytes` hands out the buffer itself (rho
-/// objects are references: the writer still points at the same storage,
-/// and later writes show through what you hold). Writers are append-only,
-/// so `len()` IS the write position.
+/// THE EXTERN'S REACH: `streamRead` is named only inside `hostFill`'s
+/// returned closure, so dead-code elimination drops the `rho_stream` import
+/// entirely from a program that never calls `hostFill` — the same
+/// reachability law every host-facing std unit rides.
 ///
 /// # Example
 ///
 /// ```rho
-/// import "std/io";
-/// import "std/bytesio";
+/// import "std/io" as hostIo;
+/// import "binary/io" as cursor;
 ///
 /// fn main() -> i32 {
-///   // Write a little-endian pair and a byte, read them back through the
-///   // cursor: the reads answer just the value, no position threaded.
-///   let mut w = io.writer();
-///   w.writeU16LE(0x0102);
-///   w.writeByte(0x7F);
-///   let mut r = io.overBytes(w.intoBytes());
-///   if let Result.Ok(v) = r.readU16LE() {
-///     println("pair ${v}");
+///   // A program whose readers are all buffered names both modules and
+///   // drags no host group: the composition
+///   // `cursor.overFill(hostIo.hostFill(id))` is the one call site the
+///   // rho_stream import reaches — a program that never spells it never
+///   // declares the extern, and instantiates from the empty import object.
+///   // On a host that binds no rho_stream group, a program whose closure
+///   // RUNS refuses at instantiate naming the import — the
+///   // system-service contract.
+///   let mut r = cursor.overBytes("".intoBytes());
+///   if r.remaining() == 0 {
+///     0
+///   } else {
+///     1
 ///   }
-///   if let Result.Ok(v) = r.readByte() {
-///     println("byte ${v} left ${r.remaining()}");
-///   }
-///   0
 /// }
 /// ```
 ///
-/// Prints `pair 258`, then `byte 127 left 0` — one object holding the
-/// cursor, no index arithmetic.
+/// Compiles everywhere, instantiates from the empty import object when no
+/// call site reaches the extern; the closure runs only where a stream
+/// exists.
 ///
-/// Deterministic behavior: the buffered sources are pure functions of
-/// their source and cursor; a host read is as deterministic as the host's
+/// Deterministic behavior: the adapter is as deterministic as the host's
 /// stream; no input traps.
-
-import "bytesio";
-
+///
 // The host stream's next chunk: up to `max` bytes of the stream named by
 // the opaque handle `id`, the empty buffer at end-of-stream. Supplied by
 // the host (`rho run` binds no `rho_stream` group by default —
-// `--extern rho_stream=<module>` does). Named ONLY inside overHost's
-// closure (the reader's `fill` field carries it as a function value), so
-// dead-code elimination drops the import entirely from programs whose
-// readers are all buffered.
+// `--extern rho_stream=<module>` does). Named ONLY inside hostFill's
+// returned closure, so dead-code elimination drops the import entirely
+// from programs that never call hostFill.
 extern "rho_stream" fn streamRead(id: i32, max: i32) -> Bytes;
 
-// ------------------------------------------------------------- errors --
-
-/// One failed read, seek or skip. The payload is the cursor position the
-/// failed call was ASKED at — never the first missing byte (the module
-/// header's rule); a failed call consumes nothing.
-pub enum IoErr {
-  /// A read outran the source: bytes were asked past the end (or a
-  /// delimiter never arrived before it).
-  Truncated(i32),
-  /// A seek landed outside the readable window (the end itself is legal —
-  /// that is the exhausted cursor the next `read` reports as `Ok(None)`).
-  OutOfRange(i32),
-  /// A length, count or skip was negative — a caller bug, reported at the
-  /// asking position.
-  NegativeLength(i32),
-}
-
-/// The failure's short text: "truncated", "out of range" or "negative
-/// length" — display text, not an API; match the variants.
-pub fn errMsg(e: IoErr) -> string {
-  match e {
-    IoErr.Truncated(_) => "truncated",
-    IoErr.OutOfRange(_) => "out of range",
-    IoErr.NegativeLength(_) => "negative length",
-  }
-}
-
-/// The position the failed call was asked at.
-pub fn errPos(e: IoErr) -> i32 {
-  match e {
-    IoErr.Truncated(p) => p,
-    IoErr.OutOfRange(p) => p,
-    IoErr.NegativeLength(p) => p,
-  }
-}
-
-// ------------------------------------------------------------- reader --
-
-/// Which source a reader reads. `Content` holds the buffered source's
-/// bytes (`overBytes` stores the caller's reference, `overArray` a copy —
-/// both read through `src`); `Stream` reads the host through the reader's
-/// `fill` function value. The field is module-private by convention: build
-/// readers with `overBytes`/`overArray`/`overHost`.
-pub enum IoSrc {
-  Content(Bytes),
-  Stream,
-}
-
-/// The reader value: see the module header for the cursor and error laws.
-/// The fields are private by convention — the `impl Reader` methods are
-/// the whole surface. `fill` is the pull function: a stream's next chunk
-/// (the empty `Bytes` at end-of-stream), the empty `Bytes` for a buffered
-/// source, where it is never called. A copied reader is another view of
-/// the SAME cursor.
-pub struct Reader {
-  src: IoSrc,
-  fill: (i32) -> Bytes,
-  buf: Bytes,
-  head: i32,
-  pos: i32,
-  atEnd: bool,
-}
-
-/// A reader over `b`: the cursor starts at 0. The source is a REFERENCE
-/// to the caller's buffer, not a copy — writes through the original show.
-///
-/// # Params
-///
-/// - b: the bytes to read
-///
-/// # Returns
-///
-/// - a `Reader` at position 0 over `b`
-///
-/// # Example
-///
-/// ```rho
-/// import "std/io";
-/// import "std/bytesio";
-///
-/// fn main() -> i32 {
-///   let mut b = Bytes.new();
-///   bytesio.writeU16LE(b, 0x0102);
-///   let mut r = io.overBytes(b);
-///   if let Result.Ok(v) = r.readU16LE() {
-///     println("${v}");
-///   }
-///   if let Result.Err(e) = r.readU16LE() {
-///     println("${io.errMsg(e)} at ${io.errPos(e)}");
-///   }
-///   0
-/// }
-/// ```
-///
-/// Prints `258`, then `truncated at 2` — the value, then the end-of-input
-/// failure positioned at the exhausted cursor.
-pub fn overBytes(b: Bytes) -> Reader {
-  Reader { src: IoSrc.Content(b), fill: fn(m: i32) -> Bytes {
-    let _ = m;
-    Bytes.new()
-  }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
-}
-
-/// A reader over a copy of `xs`: the array is copied once at construction,
-/// so later writes to the array never show. The cursor starts at 0.
-///
-/// # Params
-///
-/// - xs: the bytes to read (copied)
-///
-/// # Returns
-///
-/// - a `Reader` at position 0 over the copy
-///
-/// # Example
-///
-/// ```rho
-/// import "std/io";
-///
-/// fn main() -> i32 {
-///   let xs: Array[byte] = [9, 8, 7];
-///   let mut r = io.overArray(xs);
-///   if let Result.Ok(v) = r.readByte() {
-///     println("${v} ${r.remaining()}");
-///   }
-///   0
-/// }
-/// ```
-///
-/// Prints `9 2` — the first byte consumed, two bytes left.
-pub fn overArray(xs: Array[byte]) -> Reader {
-  let mut copy = Bytes.new(xs.len());
-  for i in 0..xs.len() {
-    copy.push(xs[i]);
-  }
-  Reader { src: IoSrc.Content(copy), fill: fn(m: i32) -> Bytes {
-    let _ = m;
-    Bytes.new()
-  }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
-}
-
-/// A reader over the HOST STREAM named by the opaque handle `id`. Chunks
-/// arrive through the `rho_stream` extern (`streamRead(id, max)`, the
-/// empty buffer at end-of-stream) lazily — only when a read would
-/// otherwise fail — and stay in the reader's buffer until consumed. The
-/// extern is named ONLY here (inside the closure the reader carries as
-/// its `fill`), so a program whose readers are all buffered carries no
-/// `rho_stream` import at all.
+/// The pull function of the host stream named by the opaque handle `id`:
+/// each call asks the host for the next chunk of the stream (`streamRead`,
+/// the empty `Bytes` at end-of-stream). Feed it to binary's cursor —
+/// `binary/io`'s `overFill(hostIo.hostFill(id))` — and read it with the
+/// positioned-error laws the cursor states.
 ///
 /// # Params
 ///
@@ -256,761 +82,30 @@ pub fn overArray(xs: Array[byte]) -> Reader {
 ///
 /// # Returns
 ///
-/// - a `Reader` at position 0 over the stream
-pub fn overHost(id: i32) -> Reader {
-  Reader { src: IoSrc.Stream, fill: fn(m: i32) -> Bytes {
-    streamRead(id, m)
-  }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
-}
-
-/// The reader's stateful surface, one home per operation: every read,
-/// skip and seek takes `mut self` and advances the cursor in place (the
-/// receiver roots in a `let mut` binding), the readers (`position`,
-/// `remaining`, `exhausted`) take the plain `self` and only read. See
-/// the module header for the end-is-an-Option law, the located-error
-/// law and the source laws.
-impl Reader {
-  /// The cursor position: bytes consumed so far, `0` at a fresh reader.
-  pub fn position(self) -> i32 {
-    self.pos
-  }
-
-  /// The bytes still unread: the source length minus the cursor for a
-  /// buffered source, the buffered remainder for a host stream (a
-  /// stream's true end is unknown until a read reports it).
-  pub fn remaining(self) -> i32 {
-    self.unread()
-  }
-
-  /// True exactly when nothing is left to read (or the cursor is past
-  /// the end).
-  pub fn exhausted(self) -> bool {
-    self.unread() == 0
-  }
-
-  // The bytes still unread for the active source.
-  fn unread(self) -> i32 {
-    match self.src {
-      IoSrc.Content(b) => {
-        let left = b.len() - self.pos;
-        if left < 0 {
-          0
-        } else {
-          left
-        }
-      },
-      IoSrc.Stream => self.buf.len() - self.head,
-    }
-  }
-
-  // Have the source's end actually arrived (as opposed to the cursor
-  // merely sitting at it)? A buffered source: always true (the end is
-  // the length). A host stream: only once a pull answered empty — the
-  // law that keeps `read` from reporting `Ok(None)` before the host has
-  // said so.
-  fn endReached(self) -> bool {
-    match self.src {
-      IoSrc.Content(_) => true,
-      IoSrc.Stream => self.atEnd,
-    }
-  }
-
-  // Bring at least `n` bytes into view: true when they are readable
-  // afterwards. A host stream pulls lazily, keeping every chunk that
-  // lands (even when the read eventually fails); `atEnd` latches the
-  // first empty pull.
-  fn ensure(mut self, n: i32) -> bool {
-    if n < 0 {
-      return false;
-    }
-    if self.unread() >= n {
-      return true;
-    }
-    match self.src {
-      IoSrc.Content(_) => false,
-      IoSrc.Stream => {
-        while !self.atEnd && self.unread() < n {
-          let chunk = self.fill(n - self.unread());
-          if chunk.len() == 0 {
-            self.atEnd = true;
-          } else {
-            bytesio.extendFrom(self.buf, chunk);
-          }
-        }
-        self.unread() >= n
-      },
-    }
-  }
-
-  // One byte off the cursor without the public error plumbing: only ever
-  // called after `ensure` answered true.
-  fn take(mut self) -> i32 {
-    match self.src {
-      IoSrc.Content(b) => {
-        let v = b[self.pos] as i32;
-        self.pos += 1;
-        v
-      },
-      IoSrc.Stream => {
-        let v = self.buf[self.head] as i32;
-        self.head += 1;
-        if self.head == self.buf.len() {
-          self.head = 0;
-          self.buf = Bytes.new();
-        }
-        self.pos += 1;
-        v
-      },
-    }
-  }
-
-  // The byte at absolute position `i` of the active source. Only ever
-  // called in range (the scan and copy loops check).
-  fn byteAt(self, i: i32) -> i32 {
-    match self.src {
-      IoSrc.Content(b) => b[i] as i32,
-      IoSrc.Stream => self.buf[i - self.pos + self.head] as i32,
-    }
-  }
-
-  // Move the cursor past absolute position `n` (in range only), freeing
-  // a drained host buffer.
-  fn consumeTo(mut self, n: i32) {
-    match self.src {
-      IoSrc.Content(_) => {
-        self.pos = n;
-      },
-      IoSrc.Stream => {
-        self.head += n - self.pos;
-        self.pos = n;
-        if self.head == self.buf.len() {
-          self.head = 0;
-          self.buf = Bytes.new();
-        }
-      },
-    }
-  }
-
-  // Try to bring at least one more byte into view: false for a buffered
-  // source (nothing can arrive — the scan already covered everything),
-  // otherwise whether a host pull landed any bytes.
-  fn pullMore(mut self) -> bool {
-    match self.src {
-      IoSrc.Content(_) => false,
-      IoSrc.Stream => {
-        if self.atEnd {
-          return false;
-        }
-        let chunk = self.fill(64);
-        if chunk.len() == 0 {
-          self.atEnd = true;
-          return false;
-        }
-        bytesio.extendFrom(self.buf, chunk);
-        true
-      },
-    }
-  }
-
-  /// Exactly `n` bytes off the cursor. `Ok(None)` is the end reached
-  /// cleanly — nothing is buffered, nothing is left, the host's stream
-  /// has said so. `Ok(Some(bytes))` is a fresh `Bytes` holding exactly
-  /// `n` bytes. `Err(Truncated at pos)` is a read the source could not
-  /// satisfy: some bytes were there but fewer than `n`; the cursor does
-  /// not move and a host stream keeps what it pulled. `n` of zero
-  /// answers the empty buffer at any valid cursor — a zero-length read
-  /// never reports the end. A negative `n` is `NegativeLength` at the
-  /// asking position.
-  ///
-  /// # Params
-  ///
-  /// - n: the exact byte count to read
-  ///
-  /// # Returns
-  ///
-  /// - `Ok(None)` at the clean end, `Ok(Some(bytes))` with exactly `n`
-  ///   bytes, or the positioned `IoErr`
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   b.push(1);
-  ///   b.push(2);
-  ///   let mut r = io.overBytes(b);
-  ///   match r.read(2) {
-  ///     Result.Ok(Option.Some(bytes)) => println("got ${bytes.len()}"),
-  ///     Result.Ok(Option.None) => println("end"),
-  ///     Result.Err(e) => println("err ${io.errMsg(e)}"),
-  ///   }
-  ///   match r.read(1) {
-  ///     Result.Ok(Option.Some(_)) => println("more"),
-  ///     Result.Ok(Option.None) => println("end"),
-  ///     Result.Err(e) => println("err ${io.errMsg(e)}"),
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `got 2`, then `end` — the exact read, then the clean end as
-  /// `Ok(None)`.
-  pub fn read(mut self, n: i32) -> Result[Option[Bytes], IoErr] {
-    if n < 0 {
-      return Result.Err(IoErr.NegativeLength(self.pos));
-    }
-    if n == 0 {
-      return Result.Ok(Option.Some(Bytes.new()));
-    }
-    if !self.ensure(n) {
-      if self.unread() == 0 && self.endReached() {
-        return Result.Ok(Option.None);
-      }
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let mut out = Bytes.new(n);
-    let mut i = 0;
-    while i < n {
-      out.push(self.take());
-      i += 1;
-    }
-    Result.Ok(Option.Some(out))
-  }
-
-  /// Every remaining byte, as a fresh `Bytes`: a drain. An exhausted
-  /// cursor answers the empty buffer — still a value, never the end
-  /// (the drain asked FOR the rest, and "the rest" exists at zero). A
-  /// host stream drains its buffer and pulls to the stream's end.
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   b.push(65);
-  ///   let mut r = io.overBytes(b);
-  ///   let _ = r.readByte();
-  ///   if let Result.Ok(rest) = r.readAll() {
-  ///     println("rest ${rest.len()}");
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `rest 0` — the drain past the consumed byte is empty, still
-  /// a value.
-  pub fn readAll(mut self) -> Result[Bytes, IoErr] {
-    let mut out = Bytes.new(self.unread());
-    match self.src {
-      IoSrc.Content(b) => {
-        let mut i = self.pos;
-        while i < b.len() {
-          out.push(b[i]);
-          i += 1;
-        }
-        self.pos = b.len();
-      },
-      IoSrc.Stream => {
-        while self.head < self.buf.len() {
-          out.push(self.buf[self.head]);
-          self.head += 1;
-          self.pos += 1;
-        }
-        self.head = 0;
-        self.buf = Bytes.new();
-        while !self.atEnd {
-          let chunk = self.fill(64);
-          if chunk.len() == 0 {
-            self.atEnd = true;
-          } else {
-            for i in 0..chunk.len() {
-              out.push(chunk[i]);
-              self.pos += 1;
-            }
-          }
-        }
-      },
-    }
-    Result.Ok(out)
-  }
-
-  /// Bytes up to and including the first `delim` byte, as a fresh
-  /// `Bytes` with the delimiter consumed — the frame reader's primitive
-  /// (COBS frames, length-prefixed line protocols). `delim` is masked to
-  /// its low 8 bits. When the source ends first — or the cursor already
-  /// sits at it — `Err(Truncated at pos)`, the position the scan was
-  /// asked at; the cursor does not move and a host stream keeps what it
-  /// pulled.
-  ///
-  /// # Params
-  ///
-  /// - delim: the byte to read through, masked to 8 bits
-  ///
-  /// # Returns
-  ///
-  /// - the bytes through the delimiter, or the positioned `IoErr`
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   b.push(3);
-  ///   b.push(0);
-  ///   b.push(4);
-  ///   let mut r = io.overBytes(b);
-  ///   if let Result.Ok(frame) = r.readUntil(0) {
-  ///     println("frame ${frame.len()} at ${r.position()}");
-  ///   }
-  ///   if let Result.Err(e) = r.readUntil(0) {
-  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `frame 2 at 2`, then `truncated at 2` — the frame through
-  /// its delimiter, then the exhausted cursor failing the next scan.
-  pub fn readUntil(mut self, delim: i32) -> Result[Bytes, IoErr] {
-    let want = delim & 0xFF;
-    match self.scanPull(want) {
-      Option.Some(end) => {
-        let mut out = Bytes.new(end + 1 - self.pos);
-        let mut i = self.pos;
-        while i <= end {
-          out.push(self.byteAt(i));
-          i += 1;
-        }
-        self.consumeTo(end + 1);
-        Result.Ok(out)
-      },
-      Option.None => Result.Err(IoErr.Truncated(self.pos)),
-    }
-  }
-
-  // The absolute index of the first `want` byte at or after the cursor,
-  // pulling (host streams) until it appears or the source ends.
-  fn scanPull(mut self, want: i32) -> Option[i32] {
-    while true {
-      let total = self.unread();
-      let mut k = 0;
-      while k < total {
-        if self.byteAt(self.pos + k) == want {
-          return Option.Some(self.pos + k);
-        }
-        k += 1;
-      }
-      if !self.pullMore() {
-        return Option.None;
-      }
-    }
-  }
-
-  /// One byte, 0..255. The end is a `Truncated` record at the asking
-  /// position — the typed reads never answer `Option`.
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   b.push(0xAB);
-  ///   let mut r = io.overBytes(b);
-  ///   if let Result.Ok(v) = r.readByte() {
-  ///     println("${v}");
-  ///   }
-  ///   if let Result.Err(e) = r.readByte() {
-  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `171`, then `truncated at 1` — the failure's position is the
-  /// exhausted cursor the read was ASKED at, not the missing byte.
-  pub fn readByte(mut self) -> Result[i32, IoErr] {
-    if !self.ensure(1) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    Result.Ok(self.take())
-  }
-
-  /// One byte sign-extended to i32: 0x80 reads as -128.
-  pub fn readI8(mut self) -> Result[i32, IoErr] {
-    let v = self.readByte()?;
-    let sv = if v >= 0x80 {
-      v - 0x100
-    } else {
-      v
-    };
-    Result.Ok(sv)
-  }
-
-  /// Two bytes little-endian, 0..65535.
-  pub fn readU16LE(mut self) -> Result[i32, IoErr] {
-    if !self.ensure(2) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let b0 = self.take();
-    let b1 = self.take();
-    Result.Ok(b0 | b1 << 8)
-  }
-
-  /// Two bytes big-endian, 0..65535.
-  pub fn readU16BE(mut self) -> Result[i32, IoErr] {
-    if !self.ensure(2) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let b0 = self.take();
-    let b1 = self.take();
-    Result.Ok(b0 << 8 | b1)
-  }
-
-  /// Two bytes little-endian, sign-extended: FF FF is -1, not 65535.
-  pub fn readI16LE(mut self) -> Result[i32, IoErr] {
-    let v = self.readU16LE()?;
-    let sv = if v >= 0x8000 {
-      v - 0x10000
-    } else {
-      v
-    };
-    Result.Ok(sv)
-  }
-
-  /// Two bytes big-endian, sign-extended.
-  pub fn readI16BE(mut self) -> Result[i32, IoErr] {
-    let v = self.readU16BE()?;
-    let sv = if v >= 0x8000 {
-      v - 0x10000
-    } else {
-      v
-    };
-    Result.Ok(sv)
-  }
-
-  /// Four bytes little-endian as the two's-complement i32 the bits spell.
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  /// import "std/bytesio";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   bytesio.writeU32LE(b, 0x01020304);
-  ///   let mut r = io.overBytes(b);
-  ///   if let Result.Ok(v) = r.readU32LE() {
-  ///     println("${v}");
-  ///   }
-  ///   let _ = r.seek(1);
-  ///   if let Result.Err(e) = r.readU32LE() {
-  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `16909060`, then `truncated at 1` — a read asked with three
-  /// bytes left fails at the position it was ASKED at, never a trap.
-  pub fn readU32LE(mut self) -> Result[i32, IoErr] {
-    if !self.ensure(4) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let b0 = self.take();
-    let b1 = self.take();
-    let b2 = self.take();
-    let b3 = self.take();
-    Result.Ok(b0 | b1 << 8 | b2 << 16 | b3 << 24)
-  }
-
-  /// Four bytes big-endian as the two's-complement i32 the bits spell.
-  pub fn readU32BE(mut self) -> Result[i32, IoErr] {
-    if !self.ensure(4) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let b0 = self.take();
-    let b1 = self.take();
-    let b2 = self.take();
-    let b3 = self.take();
-    Result.Ok(b0 << 24 | b1 << 16 | b2 << 8 | b3)
-  }
-
-  /// Signed intent alias of readU32LE: the four bits are already the
-  /// two's-complement i32, so this is the same read; it exists so a
-  /// decoder can spell its types honestly.
-  pub fn readI32LE(mut self) -> Result[i32, IoErr] {
-    self.readU32LE()
-  }
-
-  /// Signed intent alias of readU32BE.
-  pub fn readI32BE(mut self) -> Result[i32, IoErr] {
-    self.readU32BE()
-  }
-
-  /// Eight bytes little-endian as the two's-complement i64 the bits spell.
-  pub fn readU64LE(mut self) -> Result[i64, IoErr] {
-    let mut v: i64 = 0;
-    let mut k = 0;
-    while k < 8 {
-      let b = self.readByte()?;
-      v = v | (b & 0xFF) as i64 << k * 8;
-      k += 1;
-    }
-    Result.Ok(v)
-  }
-
-  /// Eight bytes big-endian as the two's-complement i64 the bits spell.
-  pub fn readU64BE(mut self) -> Result[i64, IoErr] {
-    if !self.ensure(8) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    let mut v: i64 = 0;
-    let mut k = 0;
-    while k < 8 {
-      let b = self.take();
-      v = v << 8 | (b & 0xFF) as i64;
-      k += 1;
-    }
-    Result.Ok(v)
-  }
-
-  /// Signed intent alias of readU64LE (rho's i64 is already signed).
-  pub fn readI64LE(mut self) -> Result[i64, IoErr] {
-    self.readU64LE()
-  }
-
-  /// Signed intent alias of readU64BE.
-  pub fn readI64BE(mut self) -> Result[i64, IoErr] {
-    self.readU64BE()
-  }
-
-  /// Advance the cursor by `n` without reading; answers the new position.
-  /// A negative `n` is `NegativeLength`; a skip past the end is
-  /// `Truncated` at the asking position. The cursor does not move on a
-  /// failure.
-  ///
-  /// # Params
-  ///
-  /// - n: how many bytes to step over
-  ///
-  /// # Returns
-  ///
-  /// - the new cursor position, or the positioned `IoErr`
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut b = Bytes.new();
-  ///   b.push(1);
-  ///   b.push(2);
-  ///   b.push(3);
-  ///   let mut r = io.overBytes(b);
-  ///   if let Result.Ok(at) = r.skip(2) {
-  ///     println("${at} ${r.remaining()}");
-  ///   }
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `2 1` — the cursor after the skip, one byte left.
-  pub fn skip(mut self, n: i32) -> Result[i32, IoErr] {
-    if n < 0 {
-      return Result.Err(IoErr.NegativeLength(self.pos));
-    }
-    if !self.ensure(n) {
-      return Result.Err(IoErr.Truncated(self.pos));
-    }
-    self.consumeTo(self.pos + n);
-    Result.Ok(self.pos)
-  }
-
-  /// Move the cursor to `to` and answer it; `to` outside the readable
-  /// window — `0..len` for a buffered source, the consumed-and-buffered
-  /// window for a host stream — is `OutOfRange` at the current position.
-  /// Seeking exactly to the end is legal: that is the exhausted cursor,
-  /// and the next `read` reports the end.
-  ///
-  /// # Params
-  ///
-  /// - to: the absolute position to seek to
-  ///
-  /// # Returns
-  ///
-  /// - the new position, or the positioned `IoErr`
-  pub fn seek(mut self, to: i32) -> Result[i32, IoErr] {
-    if to < 0 || to > self.pos + self.unread() {
-      return Result.Err(IoErr.OutOfRange(self.pos));
-    }
-    self.consumeTo(to);
-    Result.Ok(to)
-  }
-}
-
-// ------------------------------------------------------------- writer --
-
-/// The writer value: an append-only growable `Bytes` behind the bytesio
-/// write methods, advanced in place. Nothing on `impl Writer` can fail —
-/// the buffer grows — so the Writer carries no error type. The field is
-/// private by convention; build one with `writer`.
-pub struct Writer {
-  buf: Bytes,
-}
-
-/// A writer over a fresh empty `Bytes`.
+/// - the stream's pull: asked with how many bytes the caller still needs,
+///   answering the next chunk (possibly short) or the empty buffer
 ///
 /// # Example
 ///
 /// ```rho
-/// import "std/io";
-/// import "std/hex";
+/// import "std/io" as hostIo;
+/// import "binary/io";
 ///
 /// fn main() -> i32 {
-///   let mut w = io.writer();
-///   w.writeU16LE(0x0102);
-///   w.writeByte(0xFF);
-///   println(hex.encode(w.intoBytes(), false));
+///   let mut r = io.overFill(hostIo.hostFill(1));
+///   match r.read(4) {
+///     Result.Ok(Option.Some(bytes)) => println("got ${bytes.len()}"),
+///     Result.Ok(Option.None) => println("end"),
+///     Result.Err(e) => println("err ${io.errMsg(e)}"),
+///   }
 ///   0
 /// }
 /// ```
 ///
-/// Prints `0201ff` — the little-endian pair, then the byte, appended in
-/// call order.
-pub fn writer() -> Writer {
-  Writer { buf: Bytes.new() }
-}
-
-/// The writer's append surface: every method takes `mut self` and
-/// appends in place (a `let mut` root required), nothing can fail — the
-/// buffer grows — and `len`/`intoBytes` read or hand over the storage.
-impl Writer {
-  /// Append one byte. `v` is masked to its low 8 bits (a negative `v`
-  /// writes its two's-complement low byte, exactly what the language's
-  /// byte store does).
-  pub fn writeByte(mut self, v: i32) {
-    bytesio.writeU8(self.buf, v);
-  }
-
-  /// Append one byte from an i32's low byte — the signed spelling of
-  /// writeByte.
-  pub fn writeI8(mut self, v: i32) {
-    bytesio.writeI8(self.buf, v);
-  }
-
-  /// Append two bytes, low byte first.
-  pub fn writeU16LE(mut self, v: i32) {
-    bytesio.writeU16LE(self.buf, v);
-  }
-
-  /// Append two bytes, high byte first.
-  pub fn writeU16BE(mut self, v: i32) {
-    bytesio.writeU16BE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU16LE (the low 16 bits are the two's
-  /// complement: writeI16LE(-1) appends FF FF).
-  pub fn writeI16LE(mut self, v: i32) {
-    bytesio.writeI16LE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU16BE.
-  pub fn writeI16BE(mut self, v: i32) {
-    bytesio.writeI16BE(self.buf, v);
-  }
-
-  /// Append four bytes, least significant first.
-  pub fn writeU32LE(mut self, v: i32) {
-    bytesio.writeU32LE(self.buf, v);
-  }
-
-  /// Append four bytes, most significant first.
-  pub fn writeU32BE(mut self, v: i32) {
-    bytesio.writeU32BE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU32LE.
-  pub fn writeI32LE(mut self, v: i32) {
-    bytesio.writeI32LE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU32BE.
-  pub fn writeI32BE(mut self, v: i32) {
-    bytesio.writeI32BE(self.buf, v);
-  }
-
-  /// Append eight bytes, least significant first.
-  pub fn writeU64LE(mut self, v: i64) {
-    bytesio.writeU64LE(self.buf, v);
-  }
-
-  /// Append eight bytes, most significant first.
-  pub fn writeU64BE(mut self, v: i64) {
-    bytesio.writeU64BE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU64LE.
-  pub fn writeI64LE(mut self, v: i64) {
-    bytesio.writeI64LE(self.buf, v);
-  }
-
-  /// Signed intent alias of writeU64BE.
-  pub fn writeI64BE(mut self, v: i64) {
-    bytesio.writeI64BE(self.buf, v);
-  }
-
-  /// Append every byte of `src`, copying: the buffers stay independent,
-  /// and later writes to either never affect the other (the bytesio
-  /// `extendFrom` law).
-  pub fn writeBytes(mut self, src: Bytes) {
-    bytesio.extendFrom(self.buf, src);
-  }
-
-  /// Append the UTF-8 bytes of `s` (the exact byte sequence the string
-  /// holds in memory, one code point at a time).
-  pub fn writeStr(mut self, s: string) {
-    bytesio.extendFrom(self.buf, s.intoBytes());
-  }
-
-  /// Bytes written so far. Writers are append-only, so this IS the write
-  /// position.
-  pub fn len(self) -> i32 {
-    self.buf.len()
-  }
-
-  /// The buffer itself — not a copy: rho objects are references, so the
-  /// writer still points at the same storage and later writes show
-  /// through what you hold. The builder's take-out: write, hand over,
-  /// send.
-  ///
-  /// # Example
-  ///
-  /// ```rho
-  /// import "std/io";
-  ///
-  /// fn main() -> i32 {
-  ///   let mut w = io.writer();
-  ///   w.writeU32BE(1);
-  ///   let b = w.intoBytes();
-  ///   w.writeByte(9);
-  ///   println("${b.len()} ${w.len()}");
-  ///   0
-  /// }
-  /// ```
-  ///
-  /// Prints `5 5` — the handed-out buffer grew with the writer, because
-  /// both are the same storage.
-  pub fn intoBytes(self) -> Bytes {
-    self.buf
+/// Reads the stream through the cursor — the pull is the adapter's whole
+/// answer, the reads are the cursor's laws.
+pub fn hostFill(id: i32) -> (i32) -> Bytes {
+  fn(m: i32) -> Bytes {
+    streamRead(id, m)
   }
 }

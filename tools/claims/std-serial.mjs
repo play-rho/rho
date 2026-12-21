@@ -2,9 +2,9 @@
 // the claimcheck host runs against the replay group's probe transcript —
 // one recorded device (/dev/tty.claim-sensor, 9600 8N1), the same exchange
 // std/tests/fixtures/serial carries — and pins the whole law leak-free:
-// the round trip through std/codec's CRC framing (the request written, the
+// the round trip through binary/codec's CRC framing (the request written, the
 // recorded answer byte-equal against the codec's own framing of the
-// recorded payload, the fields decoded through std/io's reader), and the
+// recorded payload, the fields decoded through binary/io's reader), and the
 // lifetime law (closing twice names the state, a read after close refuses
 // positioned, a port dropped mid-exchange releases the path and the fresh
 // open re-arms the transcript).
@@ -27,9 +27,9 @@ export const serialProbeTranscripts = [
 // codec), and the field walk decodes the recorded status and millivolts.
 export const serialRoundTrip = [
   "serial/round-trip-law",
-  "STDDEP " + `import "std/codec";
-import "std/io";
-import "std/serial";
+  "STDDEP " + `import "binary/codec";
+import "binary/io";
+import "web/serial";
 
 fn main() -> i32 {
   let p = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {
@@ -88,8 +88,8 @@ fn main() -> i32 {
 // a stale answer.
 export const serialLifetime = [
   "serial/lifetime-law",
-  "STDDEP " + `import "std/codec";
-import "std/serial";
+  "STDDEP " + `import "binary/codec";
+import "web/serial";
 
 fn dropped() {
   let p = match serial.open("/dev/tty.claim-sensor", serial.settings(9600)) {

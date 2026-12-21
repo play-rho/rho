@@ -2,7 +2,7 @@
 // ladder, one normalized log event, and the timestamp law both readers
 // serve.
 //
-// THE EVENT. Every reader (std/jsonl for JSON lines, std/csvlog for CSV
+// THE EVENT. Every reader (jsonl for JSON lines, csvlog for CSV
 // records) reduces its input shape to the same `Event`: a UTC second +
 // millisecond timestamp, a severity on the fixed six-step ladder, a
 // service name ("- " when the input named none), the message text, and

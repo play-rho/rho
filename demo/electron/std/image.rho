@@ -1,4 +1,3 @@
-// version: 1.2.0
 /// image — PNG (decode + encode, opaque and alpha-preserving), PPM (P6)
 /// reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing
 /// surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).
@@ -26,7 +25,7 @@
 /// (a different chunk between two IDATs is the error libpng also raises),
 /// IEND closes the file and anything after it is refused, like the gzip
 /// wrapper's trailing-data law. The concatenated IDAT payload is one zlib
-/// stream (std/inflate.inflateZlib, which refuses trailing data and verifies
+/// stream (binary/inflate.inflateZlib, which refuses trailing data and verifies
 /// the Adler-32), and its inflated size must equal exactly
 /// height * (rowBytes + 1) — one filter byte per row — before a single output
 /// pixel is produced.
@@ -68,7 +67,7 @@
 /// (`(s*ea + d*(255-ea) + 127) / 255`, exact identity at ea 0 on dst and
 /// ea 255 on src — an opaque paint writes bit for bit). `Mask` is a
 /// per-pixel 0..255 coverage surface (`maskClear`, `maskGet`, `maskSet`,
-/// the `maskOver` max-union, `maskFromAlpha`); std/geom's `fillRingsCov`
+/// the `maskOver` max-union, `maskFromAlpha`); graphics/geom's `fillRingsCov`
 /// fills it exactly from rings, and `maskOnto` turns it into the
 /// soft-alpha paint that is this unit's anti-alias primitive.
 ///
@@ -163,7 +162,7 @@
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // Half opacity quantizes up; stacking a full cover over a partial
@@ -241,7 +240,7 @@ pub fn errPos(e: ImageErr) -> i32 {
   }
 }
 
-/// The zlib boundary, spelled once: `?` carries a std/inflate refusal
+/// The zlib boundary, spelled once: `?` carries a binary/inflate refusal
 /// into this unit's own error type through the compiler's From
 /// conversion (spec/style.md's error convention) — the decompressor's
 /// message and its offset ride the `Corrupt` variant, so a truncated
@@ -350,8 +349,8 @@ pub fn blendChannel(src: i32, mut dst: i32, ea: i32) -> i32 {
 /// pixel, row-major from the top-left pixel — the soft-coverage surface
 /// the anti-aliased paint path runs on. A byte is the fraction of the
 /// pixel the shape covers: 0 none, 255 all. `maskOnto` turns it into an
-/// alpha and blends; std/geom's `fillRingsCov` fills it from rings exactly
-/// (THE COVERAGE in std/geom's header).
+/// alpha and blends; graphics/geom's `fillRingsCov` fills it from rings exactly
+/// (THE COVERAGE in graphics/geom's header).
 pub struct Mask {
   w: i32,
   h: i32,
@@ -383,7 +382,7 @@ pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
 
 /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
 /// surprise). A coordinate outside the mask is ignored. The mask mutates
-/// in place — the paint path's law, std/geom's fills' own.
+/// in place — the paint path's law, graphics/geom's fills' own.
 pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return;
@@ -617,7 +616,7 @@ pub fn erase(img: Rgba, amount: i32) -> Rgba {
 /// and alpha clamp into 0..255 first; a zero-coverage pixel and a pixel
 /// whose effective alpha is 0 write nothing (the fill's degenerate law);
 /// mask pixels past the surface clip off. The surface mutates IN PLACE —
-/// the paint path's law, std/geom's fills' own — and the answer counts
+/// the paint path's law, graphics/geom's fills' own — and the answer counts
 /// the pixels written.
 pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
   let rr = math.clamp(r, 0, 255);
@@ -987,7 +986,7 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   if colorType == 3 && !havePal {
     return Result.Err(ImageErr.BadChunk("missing plte", pos));
   }
-  // The zlib stream: one, whole, Adler-32-verified (std/inflate's law).
+  // The zlib stream: one, whole, Adler-32-verified (binary/inflate's law).
   // The error rides the decoder's own type: the From[InflateErr] bridge
   // turns an InflateErr's message and IDAT-relative offset into Corrupt's
   // payload (module header's law).
@@ -1346,14 +1345,14 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 }
 
 /// Encode one canonical truecolor PNG (color type 2, bit depth 8): the
-/// signature, IHDR, one IDAT carrying a zlib stream of real DEFLATE (std/inflate's zlibCompress)
+/// signature, IHDR, one IDAT carrying a zlib stream of real DEFLATE (binary/inflate's zlibCompress)
 /// blocks with filter type None on every scanline, IEND. Same image in, same
 /// bytes out, bit for bit (module header has the stored-block trade-off).
 ///
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The encoder's bytes are a pure function of the pixels, and the
@@ -1605,7 +1604,7 @@ pub fn writePpm(img: Image) -> Bytes {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // (100*299 + 20*587 + 10*114) / 1000 = 42, truncating, stored in
@@ -1866,7 +1865,7 @@ fn boxRound(sum: i64, count: i64) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // A 1x1 image under radius 1: all nine window samples clamp to the
@@ -2075,7 +2074,7 @@ fn morph3x3(img: Image, dilate: bool) -> Image {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The 3x3 zero field with one bright center pixel: the minimum
@@ -2104,7 +2103,7 @@ pub fn erode3x3(img: Image) -> Image {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The speck the erode killed: the maximum around the corner pixel's
@@ -2133,7 +2132,7 @@ pub fn dilate3x3(img: Image) -> Image {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The 3x3 speck: the erode half kills it, the dilate half finds
@@ -2161,7 +2160,7 @@ pub fn open3x3(img: Image) -> Image {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The dark speck in a bright field: the dilate half floods it, the
@@ -2195,7 +2194,7 @@ pub fn close3x3(img: Image) -> Image {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // One red pixel (luma 76) and one white (luma 255): two occupied
@@ -2244,7 +2243,7 @@ pub fn histogramGray(img: Image) -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The red pixel's green byte is 0 and its blue byte is 0: the
@@ -2295,7 +2294,7 @@ pub fn histogramRgb(img: Image) -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The red primary rides at luma 76 with full chroma; the gray
@@ -2333,7 +2332,7 @@ pub fn yuvFromRgb(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The red primary's own YUV comes back one step off at most — here
@@ -2378,7 +2377,7 @@ pub fn rgbFromYuv(y: i32, u: i32, v: i32) -> (i32, i32, i32) {
 /// # Example
 ///
 /// ```rho
-/// import "std/image";
+/// import "graphics/image";
 ///
 /// fn main() -> i32 {
 ///   // The identity: every destination coordinate lands on its own

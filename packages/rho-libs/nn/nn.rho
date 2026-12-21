@@ -1,0 +1,2010 @@
+/// nn — neural-network operators over f32 matrices, written in rho on
+/// top of std/math's transcendentals.
+///
+/// This unit covers both halves of a neural network: the forward operators
+/// (matmul, elementwise, activations, dense, conv2d, maxpool), the losses
+/// and backward primitives that turn a loss into parameter gradients, and
+/// the optimizers that turn gradients into updated weights — all pure,
+/// state-passing, and seeded-deterministic end to end.
+///
+/// THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
+/// element (r, c) at data[r * cols + c]. The fields are public and are the
+/// hot path — the ops below read and write `data` by index directly — while
+/// the constructors (`ofShape`, `zeros`, `xavierInit`, `heInit`) pin every
+/// matrix this module answers to positive dimensions: an empty or oversized
+/// matrix is an `NnErr`, never a zero-size value. Every operation allocates
+/// a fresh output and never touches its arguments — no in-place forms
+/// (unlike audio/dsp's FFTs, nothing here mutates an input), so partial
+/// results alias nothing.
+///
+/// THE NUMBER LAW. Storage and accumulation are f32: matmul, the elementwise
+/// ops, dense, conv2d and maxpool2d multiply and add in f32 exactly as
+/// written, so a naive reference looping in the same order reproduces them
+/// bit for bit (the test drivers do). The transcendentals — sigmoid, tanh
+/// and softmax's exponentials — are f64 functions in std/math, so each
+/// operand widens, computes, and rounds to f32 once, on store. Xavier's
+/// limit and He's sigma are f64 math for the same reason, rounded once per
+/// weight.
+///
+/// THE SIMD WALK. matmul, matmulBlocked, the conv2d pair, the elementwise
+/// family, the two SGD steps and denseBackward's db walk FOUR output cells
+/// (or four elements) per step through std/simd: each lane carries its own
+/// output through the same f32 operations in the same order as the scalar
+/// loop — one IEEE op per lane for the elementwise family and the steps,
+/// one ascending-row (or ascending-k) accumulator per lane for the walk
+/// kernels — so the vector form is bit-identical to the scalar one for
+/// EVERY input, NaN payloads and signed zeros included: the width comes
+/// from independent outputs, never from reassociating one sum (dense rides
+/// matmul's walk; its own bias row measured slower as a window add and
+/// stays scalar). What stays scalar, on purpose: softmax's and mse's
+/// reductions and every single-chain sum (reassociation would change the
+/// bits — measured on denseBackward's db shape, whose four-column walk
+/// lands only 1.1x because the accumulator chain, not the loads, sets the
+/// pace), and maxpool2d's `if >` chain (f32x4Max carries the wasm
+/// NaN/signed-zero law, not the strict-`>` law, and the surface still has
+/// no lane compare or blend to reproduce it — relu's strict law is refused
+/// for the same reason).
+///
+/// THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
+/// four variants classify the failure and carry a short message (the
+/// arguments are values, so there is no byte position to report):
+///   ShapeMismatch  shapes that disagree — an inner dimension matmul or
+///                  dense cannot bridge, elementwise shapes that differ, a
+///                  data length that does not fill its rows x cols, an
+///                  out-of-bounds at/row/col index, a size no even grid of
+///                  2x2 maxpool windows covers, an upstream gradient whose
+///                  shape is not the op's documented output shape, a
+///                  rows*cols the i32 index math cannot express;
+///   Empty          a matrix claim on non-positive dimensions, or a vector
+///                  claim (argmax, mean, mse) on an empty array;
+///   BadKernel      a conv kernel that is not square, is even where same
+///                  padding needs a center, or is larger than its input;
+///   BadParams      an optimizer hyperparameter outside its documented
+///                  domain (adam's step count below 1, a beta outside
+///                  [0, 1), a negative epsilon).
+/// Claims that need no answer are total: `sum` of an empty vector is 0.0,
+/// relu/sigmoid/tanh/scale/transpose/softmax cannot fail, sgdStep's and the
+/// momentum step's hyperparameters have no invalid value, and trainLoop
+/// answers (0.0, 0.0) for an epoch count below 1 instead of failing.
+///
+/// THE INIT LAW. xavierInit draws Glorot's uniform — limit
+/// sqrt(6 / (rows + cols)), each weight in [-limit, limit); heInit draws
+/// He's normal — sigma sqrt(2 / rows) (the row count is the fan-in), one
+/// Box-Muller pair per weight (two uniforms, the cosine branch). Both draw
+/// from the std/random.Xo stream passed in and returned advanced — the
+/// value-passing shape std/random itself uses — so a fixed seed reproduces
+/// the identical weights forever, on every host.
+///
+/// THE TRAINING LAW. The backward primitives mirror the forward ones one
+/// to one: denseBackward answers dW, db and dX for dense, conv2dBackward
+/// answers dKernel and dInput for conv2dValid, maxpool2x2Backward routes
+/// each window's upstream gradient to its max's first position. Each
+/// element's accumulation order is pinned in the doc header, so a naive
+/// reference written in the same order reproduces the result bit for bit.
+/// The optimizers carry their state as VALUES, never globals (rho has
+/// none): sgdStep needs none and answers the new parameter, sgdMomentumStep
+/// takes the velocity in and answers (parameter, velocity) out, adamStep
+/// takes (m, v, t) in and answers (parameter, m, v) out — the same shape
+/// std/random's streams use, so a saved copy replays the identical
+/// trajectory. Like every op in the unit the optimizers allocate fresh
+/// outputs and never touch their arguments (the dense-style fresh-output
+/// law); the per-step cost is one new Matrix per returned state.
+///
+/// THE LOOP LAW. trainLoop runs a full-batch epoch closure `epochs` times
+/// and answers (first loss, last loss) — the smallest loop that pins a
+/// trajectory's endpoints; every architecture's specifics stay in the
+/// closure the caller writes.
+///
+/// Deterministic behavior: every function is a pure function of its inputs
+/// (the init pair of dimensions and state); no input traps, and every run
+/// is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "nn/nn";
+///
+/// fn main() -> Result[i32, string] {
+///   // (2x2)·(2x1) multiplies and adds in f32 exactly as written; the
+///   // shape guard refuses the mismatched product before touching a cell.
+///   let a = nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   let b = nn.ofShape(2, 1, [5.0, 6.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   let p = nn.matmul(a, b).mapErr(fn(e) => nn.errMsg(e))?;
+///   println("${nn.at(p, 0, 0).mapErr(fn(e) => nn.errMsg(e))?} ${nn.at(p, 1, 0).mapErr(fn(e) => nn.errMsg(e))?}");
+///   let bad = nn.ofShape(1, 3, [1.0, 2.0, 3.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   match nn.matmul(a, bad) {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println(nn.errMsg(e)),
+///   }
+///   Result.Ok(0)
+/// }
+/// ```
+
+import "std/math";
+import "std/random";
+
+// The unit's capability, selected: under a build whose features list omits
+// `simd` the import never loads (the unit compiles pure — every accelerated
+// kernel below carries its baseline arm), and under the default it binds
+// std/simd for the accelerated arms. Identical results under both arms are
+// pinned in tools/capabilities.test.mjs, which runs the unit's api driver
+// under both builds and holds the output byte for byte.
+#[cfg(simd)]
+import "std/simd";
+
+// ------------------------------------------------------------- errors --
+
+/// One failure, classified (module header's law). Every variant carries a
+/// short reason; errMsg reads it without a match.
+pub enum NnErr {
+  ShapeMismatch(string),
+  Empty(string),
+  BadKernel(string),
+  BadParams(string),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: NnErr) -> string {
+  match e {
+    NnErr.ShapeMismatch(m) => m,
+    NnErr.Empty(m) => m,
+    NnErr.BadKernel(m) => m,
+    NnErr.BadParams(m) => m,
+  }
+}
+
+// ------------------------------------------------------------- matrix --
+
+/// A row-major f32 matrix: element (r, c) at data[r * cols + c]. Build one
+/// with ofShape, zeros, xavierInit or heInit — every matrix those answer
+/// has positive dimensions.
+pub struct Matrix {
+  rows: i32,
+  cols: i32,
+  data: Array[f32],
+}
+
+// The Err twins the ops below return; each names its variant at the call
+// site (shape / empty / bad kernel) and the shape it travels in.
+fn shapeM(msg: string) -> Result[Matrix, NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeF(msg: string) -> Result[f32, NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeA(msg: string) -> Result[Array[f32], NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn emptyF(msg: string) -> Result[f32, NnErr] {
+  Result.Err(NnErr.Empty(msg))
+}
+
+fn emptyI(msg: string) -> Result[i32, NnErr] {
+  Result.Err(NnErr.Empty(msg))
+}
+
+fn kernelM(msg: string) -> Result[Matrix, NnErr] {
+  Result.Err(NnErr.BadKernel(msg))
+}
+
+fn paramsP(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.BadParams(msg))
+}
+
+// The Shape twins of the backward/optimizer calls, one per tuple shape
+// they travel in (same law as the scalar twins above).
+fn shapeDW(msg: string) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeDD(msg: string) -> Result[(Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapePM(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+// The shared constructor validation, answered before anything is built:
+// positive dimensions, and a rows*cols the i32 index math can express (the
+// product is checked in i64, so a huge claim cannot wrap past it — the
+// same guard graphics/image's decoder applies to PNG dimensions).
+fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
+  if rows <= 0 || cols <= 0 {
+    return Result.Err(NnErr.Empty("rows and cols must be positive"));
+  }
+  if rows as i64 * cols as i64 > 2147483647i64 {
+    return Result.Err(NnErr.ShapeMismatch("matrix size overflows the index range"));
+  }
+  Result.Ok(())
+}
+
+// A fresh zero-filled matrix over dimensions already validated by
+// checkDims.
+fn built(rows: i32, cols: i32) -> Matrix {
+  let mut data: Array[f32] = Array.new();
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  Matrix { rows: rows, cols: cols, data: data }
+}
+
+/// A matrix adopting `data` as its row-major storage: rows x cols must be
+/// positive, expressible in the index math, and `data` must hold exactly
+/// rows*cols weights (the matrix aliases the array, no copy). Any other
+/// argument is an `NnErr` and the array is untouched.
+pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  if data.len() != rows * cols as i64 {
+    return shapeM("data length does not fill the shape");
+  }
+  Result.Ok(Matrix { rows: rows, cols: cols, data: data })
+}
+
+/// A fresh rows x cols matrix of zeros. Non-positive or oversized
+/// dimensions are an `NnErr`.
+pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  Result.Ok(built(rows, cols))
+}
+
+/// The shape as a (rows, cols) pair.
+pub fn shape(m: Matrix) -> (i32, i32) {
+  let mut out = (m.rows, m.cols);
+  out
+}
+
+/// The weight at (r, c). An index outside the matrix is a
+/// `ShapeMismatch` — never a trap.
+pub fn at(m: Matrix, r: i32, c: i32) -> Result[f32, NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeF("row index outside the matrix");
+  }
+  if c < 0 || c >= m.cols {
+    return shapeF("col index outside the matrix");
+  }
+  Result.Ok(m.data[r * m.cols + c])
+}
+
+/// Row `r` copied into a fresh array. An out-of-range row is a
+/// `ShapeMismatch`.
+pub fn row(m: Matrix, r: i32) -> Result[Array[f32], NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeA("row index outside the matrix");
+  }
+  let mut out: Array[f32] = Array.new();
+  let base = r * m.cols;
+  let mut c = 0;
+  while c < m.cols {
+    out.push(m.data[base + c]);
+    c += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Column `c` copied into a fresh array. An out-of-range column is a
+/// `ShapeMismatch`.
+pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
+  if c < 0 || c >= m.cols {
+    return shapeA("col index outside the matrix");
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < m.rows {
+    out.push(m.data[r * m.cols + c]);
+    r += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------------------ product --
+
+/// The matrix product, m x n times n x p into a fresh m x p matrix,
+/// accumulated in f32 over the i-k-j loop order (each output row is filled
+/// while its a-row weight stays in hand). Mismatched inner dimensions are
+/// a `ShapeMismatch`; a naive reference summing k in ascending order
+/// reproduces every element bit for bit.
+///
+/// The k loop walks FOUR output columns at a time through std/simd: lane t
+/// of the register accumulator holds cell (i, j + t) and takes exactly the
+/// scalar walk's products in exactly the scalar k-ascending order (one f32
+/// multiply and one f32 add per k), so the vector form is bit-identical to
+/// the plain loop — the width comes from the four independent outputs, not
+/// from any reassociation. The last n % 4 columns of each row stay scalar.
+/// The Unchecked window spellings carry the walk: the stride-4 loop keeps
+/// its width checks through the range analysis, and they are provably dead
+/// here (j + 4 <= n keeps every B window inside b.data, every accumulator
+/// window inside out.data), so the escape hatch earns its keep.
+///
+/// # Example
+///
+/// Prints `17 39`, then `inner dimensions do not match`.
+///
+/// The body is one call into the private `matmulImpl` pair (todo 34's
+/// capability law): the build's features list picks the arm — the std/simd
+/// window walk beside this function's own scalar walk for every column —
+/// and the two answer the same bits (tools/capabilities.test.mjs runs the
+/// unit's api drivers under both builds).
+pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmul` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut acc = simd.f32x4Splat(0.0);
+      let mut k = 0;
+      while k < kk {
+        let aik = simd.f32x4Splat(a.data[aBase + k]);
+        acc = simd.f32x4Add(acc, simd.f32x4Mul(aik, b.data.loadF32x4Unchecked(k * n + j)));
+        k += 1;
+      }
+      out.data.storeF32x4Unchecked(oBase + j, acc);
+      j += 4;
+    }
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out.data[oBase + j] += a.data[aBase + k] * b.data[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `matmul` pair: under a build whose features list
+// omits `simd` this is the `matmul` the unit offers — the same i-k-j walk,
+// scalar all the way, every cell the same k-ascending multiply-add chain
+// the accelerated arm's lanes take. Bit-identical to the accelerated arm;
+// the equality pin lives in tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out.data[oBase + j] += a.data[aBase + k] * b.data[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The same product under 32-wide blocking of the i/k/j loops. The
+/// accumulation order per output element is unchanged (k runs ascending
+/// inside ascending blocks), so the answer is bit-identical to matmul's;
+/// the blocking only walks the operands in cache-sized tiles.
+///
+/// The tile's innermost loop moves four output columns per step: the cell's
+/// running value is loaded, one f32 multiply and one f32 add land the
+/// product, the four cells are stored back — per lane exactly the scalar
+/// `+=` on the same cell in the same k order, so the tiles stay
+/// bit-identical to the plain product. The last jEnd - jj % 4 columns of a
+/// tile stay scalar. The body is one call into the private
+/// `matmulBlockedImpl` pair — the build's features list picks the arm, and
+/// the baseline is the same tile walk scalar all the way.
+pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulBlockedImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmulBlocked` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let aikV = simd.f32x4Splat(aik);
+            let bBase = k * n;
+            let mut j = jj;
+            while j + 4 <= jEnd {
+              // matmul's in-bounds proof, clipped to the tile (j + 4 <=
+              // jEnd <= n), so the Unchecked spellings carry the walk.
+              let acc = simd.f32x4Add(
+                out.data.loadF32x4Unchecked(oBase + j),
+                simd.f32x4Mul(aikV, b.data.loadF32x4Unchecked(bBase + j)),
+              );
+              out.data.storeF32x4Unchecked(oBase + j, acc);
+              j += 4;
+            }
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `matmulBlocked` pair: under a build whose
+// features list omits `simd` this is the `matmulBlocked` the unit offers —
+// the same 32-wide tile walk with the innermost loop scalar, every cell
+// the same k-ascending multiply-add chain the accelerated arm's lanes
+// take. Bit-identical to the accelerated arm; the equality pin lives in
+// tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let bBase = k * n;
+            let mut j = jj;
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result.Ok(out)
+}
+
+// The i32 min the block bounds need.
+fn minI(a: i32, b: i32) -> i32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The transpose: element (r, c) of `m` lands at (c, r) of a fresh
+/// matrix. Cannot fail.
+pub fn transpose(m: Matrix) -> Matrix {
+  let mut out = built(m.cols, m.rows);
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut c = 0;
+    while c < m.cols {
+      out.data[c * m.rows + r] = m.data[base + c];
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// -------------------------------------------------------- elementwise --
+
+// The shapes-agree check the three binary elementwise ops share, answered
+// before either data buffer is read.
+fn sameShape(a: Matrix, b: Matrix) -> bool {
+  a.rows == b.rows && a.cols == b.cols
+}
+
+/// Elementwise a + b into a fresh matrix. Shapes must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Add is
+/// the same one IEEE addition per lane that the scalar loop performs, so
+/// every cell — NaN, signed zero and all — lands the scalar bits. The
+/// last n % 4 cells stay scalar. The Unchecked window spellings carry the
+/// walk: i + 4 <= n keeps every window inside all three buffers, so the
+/// width checks the stride-4 loop keeps are dead. The accelerated arm of
+/// the capability pair: the body is one call into the private `addImpl`
+/// pair, whose baseline arm is the plain scalar loop.
+pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  addImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `add` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Add(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
+  while i < n {
+    out.data[i] = a.data[i] + b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `add` pair: under a build whose features list
+// omits `simd` this is the `add` the unit offers — the plain scalar loop,
+// one IEEE addition per cell, the bits the accelerated arm's lanes land.
+#[cfg(not(simd))]
+fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] + b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Elementwise a - b into a fresh matrix. Shapes must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Sub is
+/// the same one IEEE subtraction per lane that the scalar loop performs,
+/// so every cell lands the scalar bits. The last n % 4 cells stay scalar
+/// (the add doc carries the window law the walk shares). The accelerated
+/// arm of the capability pair: the body is one call into the private
+/// `subImpl` pair, whose baseline arm is the plain scalar loop.
+pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  subImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `sub` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Sub(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
+  while i < n {
+    out.data[i] = a.data[i] - b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `sub` pair: under a build whose features list
+// omits `simd` this is the `sub` the unit offers — the plain scalar loop,
+// one IEEE subtraction per cell, the bits the accelerated arm's lanes
+// land.
+#[cfg(not(simd))]
+fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] - b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Elementwise a * b (the Hadamard product) into a fresh matrix. Shapes
+/// must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Mul is
+/// the same one IEEE multiplication per lane that the scalar loop
+/// performs, so every cell lands the scalar bits. The last n % 4 cells
+/// stay scalar (the add doc carries the window law the walk shares). The
+/// accelerated arm of the capability pair: the body is one call into the
+/// private `hadamardImpl` pair, whose baseline arm is the plain scalar
+/// loop.
+pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  hadamardImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `hadamard` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Mul(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
+  while i < n {
+    out.data[i] = a.data[i] * b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `hadamard` pair: under a build whose features
+// list omits `simd` this is the `hadamard` the unit offers — the plain
+// scalar loop, one IEEE multiplication per cell, the bits the accelerated
+// arm's lanes land.
+#[cfg(not(simd))]
+fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] * b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
+///
+/// The loop walks FOUR elements at a time through std/simd: the scale
+/// splat once, then f32x4Mul — the same one IEEE multiplication per lane
+/// that the scalar loop performs, so every cell lands the scalar bits.
+/// The last n % 4 cells stay scalar (the add doc carries the window law
+/// the walk shares). The accelerated arm of the capability pair: the body
+/// is one call into the private `scaleImpl` pair, whose baseline arm is
+/// the plain scalar loop.
+pub fn scale(m: Matrix, k: f32) -> Matrix {
+  scaleImpl(m, k)
+}
+
+// The accelerated/baseline pair behind `scale` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn scaleImpl(m: Matrix, k: f32) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let kv = simd.f32x4Splat(k);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(i, simd.f32x4Mul(m.data.loadF32x4Unchecked(i), kv));
+    i += 4;
+  }
+  while i < n {
+    out.data[i] = m.data[i] * k;
+    i += 1;
+  }
+  out
+}
+
+// The baseline arm of the `scale` pair: under a build whose features list
+// omits `simd` this is the `scale` the unit offers — the plain scalar
+// loop, one IEEE multiplication per cell, the bits the accelerated arm's
+// lanes land.
+#[cfg(not(simd))]
+fn scaleImpl(m: Matrix, k: f32) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = m.data[i] * k;
+    i += 1;
+  }
+  out
+}
+
+/// Rectified linear: every weight at or below 0 becomes 0, the rest pass
+/// through, into a fresh matrix. Cannot fail.
+///
+/// # Example
+///
+/// ```rho
+/// import "nn/nn";
+///
+/// fn main() -> Result[i32, string] {
+///   // relu is exact on the positives and clamps the rest — into a
+///   // FRESH matrix (no in-place forms in this unit), so the input's
+///   // cell still holds -1.
+///   let m = nn.ofShape(2, 1, [0.0 - 1.0, 2.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   let r = nn.relu(m);
+///   println(m.data[0]);
+///   println("${r.data[0]} ${r.data[1]}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `-1` — the input cell untouched — then `0 2`.
+pub fn relu(m: Matrix) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    let v = m.data[i];
+    out.data[i] = if v > 0.0 {
+      v
+    } else {
+      0.0
+    };
+    i += 1;
+  }
+  out
+}
+
+/// The logistic sigmoid 1 / (1 + exp(-x)), computed in f64 and rounded to
+/// f32 on store, into a fresh matrix. Cannot fail; a +inf operand rounds
+/// to 1, a -inf operand to 0 (the formula's own limits).
+pub fn sigmoid(m: Matrix) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    let e = math.exp(0.0 - m.data[i]);
+    out.data[i] = (1.0 / (1.0 + e)) as f32;
+    i += 1;
+  }
+  out
+}
+
+/// The hyperbolic tangent through std/math.tanh, rounded to f32 on store,
+/// into a fresh matrix. Cannot fail.
+pub fn tanh(m: Matrix) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = math.tanh(m.data[i]) as f32;
+    i += 1;
+  }
+  out
+}
+
+/// Row-wise softmax with the stable max subtraction: each row's largest
+/// weight is removed before the exponentials, so a row of huge logits
+/// cannot overflow (every exponential is at most 1) and a row of very
+/// negative ones cannot underflow to a 0/0 denominator. Each row's
+/// exponentials and their sum are computed in f64 over one reused scratch
+/// row; the quotients round to f32 on store. Every row sums to ~1 in f64;
+/// the f32 quotients carry the rounding. Cannot fail.
+pub fn softmax(m: Matrix) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  // The scratch row of max-shifted exponentials, allocated once per call.
+  let mut expRow: Array[f64] = Array.new();
+  let mut c = 0;
+  while c < m.cols {
+    expRow.push(0.0);
+    c += 1;
+  }
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut max = m.data[base];
+    let mut c = 1;
+    while c < m.cols {
+      if m.data[base + c] > max {
+        max = m.data[base + c];
+      }
+      c += 1;
+    }
+    let mut sum = 0.0;
+    c = 0;
+    while c < m.cols {
+      let e = math.exp(m.data[base + c] - max);
+      expRow[c] = e;
+      sum += e;
+      c += 1;
+    }
+    c = 0;
+    while c < m.cols {
+      out.data[base + c] = (expRow[c] / sum) as f32;
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------- vector stats --
+
+/// The index of the largest weight: the FIRST index wins a tie (a strict
+/// `>` keeps the scan honest). An empty array is an `Empty` — never a
+/// trap.
+///
+/// # Example
+///
+/// ```rho
+/// import "nn/nn";
+///
+/// fn main() -> i32 {
+///   // The classifier's read: the first of equal maxima wins; the empty
+///   // vector answers the classified error, never a trap.
+///   match nn.argmax([0.1, 0.7, 0.7]) {
+///     Result.Ok(i) => println(i),
+///     Result.Err(e) => println(nn.errMsg(e)),
+///   }
+///   let empty: Array[f32] = Array.new();
+///   match nn.argmax(empty) {
+///     Result.Ok(i) => println(i),
+///     Result.Err(e) => println(nn.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `1` — the first of equal maxima — then `empty input`.
+pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
+  if v.len() == 0 {
+    return emptyI("empty input");
+  }
+  let mut best = 0;
+  let mut i = 1;
+  while i < v.len() {
+    if v[i] > v[best] {
+      best = i;
+    }
+    i += 1;
+  }
+  Result.Ok(best)
+}
+
+/// The f32 left-to-right sum. The empty array sums to 0.0 (a total
+/// claim, no Result).
+pub fn sum(v: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  for i in 0..v.len() {
+    acc += v[i];
+  }
+  acc
+}
+
+/// The f32 sum divided by the length. An empty array is an `Empty`.
+pub fn mean(v: Array[f32]) -> Result[f32, NnErr] {
+  if v.len() == 0 {
+    return emptyF("empty input");
+  }
+  Result.Ok(sum(v) / v.len() as f32)
+}
+
+/// The mean squared error over paired arrays, accumulated in f32: the
+/// squared differences summed left to right, divided by the length. The
+/// lengths must agree (`ShapeMismatch`) and the pair must be non-empty
+/// (`Empty`).
+pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
+  if a.len() != b.len() {
+    return shapeF("lengths differ");
+  }
+  if a.len() == 0 {
+    return emptyF("empty input");
+  }
+  let mut acc: f32 = 0.0;
+  for i in 0..a.len() {
+    let d = a[i] - b[i];
+    acc += d * d;
+  }
+  Result.Ok(acc / a.len() as f32)
+}
+
+// ------------------------------------------------------------- losses --
+
+/// The mean squared error loss AND its gradient in one call: the loss is
+/// exactly `mse(pred, target)` over all rows*cols elements, the gradient
+/// is dL/dpred_i = 2 * (pred_i - target_i) / n, computed as the f32
+/// difference times the f32 scale 2.0 / n (rounded once per call).
+/// Shapes must agree (`ShapeMismatch`) and the matrices must be non-empty
+/// (`Empty`, through mse's own law). A naive reference that differences
+/// the pinned mse reproduces both answers bit for bit.
+pub fn mseGrad(pred: Matrix, target: Matrix) -> Result[(f32, Matrix), NnErr] {
+  if !sameShape(pred, target) {
+    return Result.Err(NnErr.ShapeMismatch("shapes differ"));
+  }
+  let loss = mse(pred.data, target.data)?;
+  let n = pred.rows * pred.cols;
+  let twoOverN: f32 = 2.0 / n as f32;
+  let mut grad = built(pred.rows, pred.cols);
+  let mut i = 0;
+  while i < n {
+    grad.data[i] = (pred.data[i] - target.data[i]) * twoOverN;
+    i += 1;
+  }
+  Result.Ok((loss, grad))
+}
+
+/// The row-wise softmax cross-entropy: for each row, the loss is
+/// logsumexp(logits) - <target, logits>, computed f64 over the stable
+/// max-shifted exponentials (softmax's stability law applies unchanged —
+/// huge logits cannot overflow), rounded to f32 once per row, and the row
+/// losses are summed left to right and divided by the row count (the sum
+/// and mean laws). The target is a one-hot (or soft) distribution of the
+/// SAME shape as the logits; a target weight outside [0, 1] is a
+/// `BadParams`. Shapes must agree (`ShapeMismatch`).
+///
+/// The exact endpoints: a row whose target weight carries the whole
+/// probability (logits [1000, -1000], target [1, 0]) answers exactly 0.0;
+/// the same logits against target [0, 1] answer exactly 2000.0; uniform
+/// logits [0, 0] against target [1, 0] answer ln(2) — the middle of the
+/// range where no stability trick is needed.
+pub fn softmaxCrossEntropy(logits: Matrix, target: Matrix) -> Result[f32, NnErr] {
+  if !sameShape(logits, target) {
+    return shapeF("shapes differ");
+  }
+  let n = logits.rows * logits.cols;
+  let mut i = 0;
+  while i < n {
+    if target.data[i] < 0.0 || target.data[i] > 1.0 {
+      return Result.Err(NnErr.BadParams("target weights must lie in [0, 1]"));
+    }
+    i += 1;
+  }
+  let mut total: f32 = 0.0;
+  let mut r = 0;
+  while r < logits.rows {
+    let base = r * logits.cols;
+    let mut max = logits.data[base];
+    let mut c = 1;
+    while c < logits.cols {
+      if logits.data[base + c] > max {
+        max = logits.data[base + c];
+      }
+      c += 1;
+    }
+    let mut z = 0.0;
+    let mut dot = 0.0;
+    c = 0;
+    while c < logits.cols {
+      z += math.exp(logits.data[base + c] - max);
+      dot += target.data[base + c] as f64 * logits.data[base + c] as f64;
+      c += 1;
+    }
+    total += (math.ln(z) + max - dot) as f32;
+    r += 1;
+  }
+  Result.Ok(total / logits.rows as f32)
+}
+
+/// The gradient of softmaxCrossEntropy with respect to the logits, one
+/// row at a time: (softmax(logits) - target) / rows — softmax's own stable
+/// probabilities, the target subtracted elementwise, the quotient divided
+/// by the row count as f32 (rounded once per call). Shapes must agree
+/// (`ShapeMismatch`); a target weight outside [0, 1] is a `BadParams`.
+/// Bit for bit equal to restating softmax, the elementwise subtraction
+/// and the division in that order.
+pub fn softmaxCrossEntropyGrad(logits: Matrix, target: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(logits, target) {
+    return shapeM("shapes differ");
+  }
+  let probs = softmax(logits);
+  let rowsF = logits.rows as f32;
+  let mut out = built(logits.rows, logits.cols);
+  let n = logits.rows * logits.cols;
+  let mut i = 0;
+  while i < n {
+    if target.data[i] < 0.0 || target.data[i] > 1.0 {
+      return Result.Err(NnErr.BadParams("target weights must lie in [0, 1]"));
+    }
+    out.data[i] = (probs.data[i] - target.data[i]) / rowsF;
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------------------- layers --
+
+/// The dense (fully connected) layer: input rows n x in times weights
+/// in x out, then the bias added row-wise, into a fresh n x out matrix.
+/// the weights' `rows` must equal the input's `cols` and `bias` must hold
+/// exactly the weights' `cols` values — anything else is a `ShapeMismatch`. The bias is
+/// added after the full f32 product sum, so a naive reference that sums k
+/// ascending and then adds the bias reproduces every element bit for bit.
+pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix, NnErr] {
+  if weights.rows != input.cols {
+    return shapeM("inner dimensions do not match");
+  }
+  if bias.len() != weights.cols {
+    return shapeM("bias length does not match the output width");
+  }
+  let mut out = matmul(input, weights)?;
+  let mut i = 0;
+  while i < out.rows {
+    let base = i * out.cols;
+    let mut j = 0;
+    while j < out.cols {
+      out.data[base + j] += bias[j];
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------------------ conv/pool --
+
+// The square-kernel checks conv2dValid and conv2dSame share, answered
+// before any weight is read: a square kernel, and one that fits its input.
+fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
+  if kernel.rows != kernel.cols {
+    return Result.Err(NnErr.BadKernel("kernel must be square"));
+  }
+  if kernel.rows > input.rows || kernel.cols > input.cols {
+    return Result.Err(NnErr.BadKernel("kernel larger than the input"));
+  }
+  Result.Ok(kernel.rows)
+}
+
+/// The k x k convolution over a single-channel f32 matrix, VALID padding:
+/// a fresh (H-k+1) x (W-k+1) output whose cell (y, x) sums the input
+/// window at (y, x) weighted by the kernel — WITHOUT flipping the kernel
+/// (the machine-learning convention; a DSP convolution flips). The kernel
+/// must be square and fit the input (`BadKernel`); each cell's f32
+/// accumulation runs ky then kx ascending, so a naive double loop
+/// reproduces it bit for bit.
+///
+/// The x loop walks FOUR output cells per step: lane t of the register
+/// accumulator sums cell (y, x + t) over the same ky-then-kx ascending
+/// taps, one f32 multiply and one f32 add per tap, so every lane lands the
+/// scalar order and the answer is bit-identical to the plain loop. The
+/// last w % 4 cells of each row stay scalar. The Unchecked window
+/// spellings carry the walk: x + 4 <= w keeps every tap's window inside
+/// its input row (x + kx + 3 <= cols - 1) and every accumulator window
+/// inside out.data, so the width checks the stride-4 loop keeps are dead.
+/// The body is one call into the private `conv2dValidImpl` pair: the
+/// build's features list picks the arm, the baseline the plain scalar
+/// double loop for every cell.
+pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dValidImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dValid` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x + 4 <= w {
+      let mut acc = simd.f32x4Splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
+          acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data.storeF32x4Unchecked(oBase + x, acc);
+      x += 4;
+    }
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `conv2dValid` pair: under a build whose features
+// list omits `simd` this is the `conv2dValid` the unit offers — the plain
+// scalar double loop for every cell, the same ky-then-kx ascending
+// multiply-add chain the accelerated arm's lanes take.
+#[cfg(not(simd))]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The k x k convolution with SAME padding: the input reads (k-1)/2 zeros
+/// on every side the window overhangs, and the output keeps the input's
+/// H x W shape. The kernel must be square, odd (so a center exists) and
+/// fit the input (`BadKernel`); the accumulation order matches
+/// conv2dValid's, bit for bit against a naive zero-padding loop.
+///
+/// The rows whose every window sits inside the input and the columns left
+/// of w - k + 1 walk FOUR output cells per step (every lane of every tap
+/// reads in bounds there, so each lane lands exactly the scalar tap set in
+/// exactly the scalar order). The padded rim — the zero-padding decisions
+/// that differ per lane — stays scalar: a masked add would cost more than
+/// the rim's cells. The walk uses the Unchecked window spellings: x + 4
+/// <= w - k + 1 keeps every lane's column below w and every accumulator
+/// window inside out.data, so the width checks the stride-4 loop keeps
+/// are dead. The body is one call into the private `conv2dSameImpl` pair
+/// — the build's features list picks the arm, the baseline `sameCell` for
+/// every cell.
+pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dSameImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dSame` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let mut out = built(h, w);
+  // A window wholly inside: rows pad..h-k+pad, columns ..w-k (each lane of
+  // every tap then reads in bounds and the tap set per lane is the full
+  // kernel — no skipped tap, no per-lane zero decision).
+  let vecY1 = h - k + pad + 1;
+  let vecX1 = w - k + 1;
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let vecRow = y >= pad && y < vecY1;
+    let vecStart = if vecRow {
+      pad
+    } else {
+      w
+    };
+    let mut x = 0;
+    while x < vecStart {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    if vecRow {
+      while x + 4 <= vecX1 {
+        let mut acc = simd.f32x4Splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          // The lanes' columns are x - pad + kx .. x - pad + kx + 3: the
+          // tap's window starts pad columns left of the output column,
+          // and x - pad >= 0 with x + kx + 3 <= w - 1 keeps it inside the
+          // row (the row sy = y + ky - pad sits in 0..h on a vecRow).
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let kv = simd.f32x4Splat(kernel.data[kBase + kx]);
+            acc = simd.f32x4Add(acc, simd.f32x4Mul(kv, input.data.loadF32x4Unchecked(iBase + kx)));
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.data.storeF32x4Unchecked(oBase + x, acc);
+        x += 4;
+      }
+    }
+    while x < w {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `conv2dSame` pair: under a build whose features
+// list omits `simd` this is the `conv2dSame` the unit offers — `sameCell`
+// for every cell, the same ky-then-kx ascending multiply-add chain (the
+// zero-padding skips included) the accelerated arm's lanes take on the
+// interior cells.
+#[cfg(not(simd))]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// One same-padding cell the scalar way — the padded rim and the rows whose
+// windows overhang vertically. The bounds checks are the zero-padding law.
+fn sameCell(input: Matrix, kernel: Matrix, k: i32, pad: i32, y: i32, x: i32) -> f32 {
+  let h = input.rows;
+  let w = input.cols;
+  let mut acc: f32 = 0.0;
+  let mut ky = 0;
+  while ky < k {
+    let sy = y + ky - pad;
+    if sy >= 0 && sy < h {
+      let iBase = sy * w;
+      let kBase = ky * k;
+      let mut kx = 0;
+      while kx < k {
+        let sx = x + kx - pad;
+        if sx >= 0 && sx < w {
+          acc += kernel.data[kBase + kx] * input.data[iBase + sx];
+        }
+        kx += 1;
+      }
+    }
+    ky += 1;
+  }
+  acc
+}
+
+/// The 2x2 max pool at stride 2: a fresh (H/2) x (W/2) matrix whose cell
+/// (y, x) is the largest weight of the input's window at rows 2y..2y+2,
+/// cols 2x..2x+2. Both input dimensions must be even (`ShapeMismatch`) —
+/// a remainder row or column would be silently dropped otherwise.
+pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  let mut out = built(input.rows / 2, input.cols / 2);
+  let mut y = 0;
+  while y < out.rows {
+    let mut x = 0;
+    while x < out.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let w = input.cols;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let top = if a > b {
+        a
+      } else {
+        b
+      };
+      let bottom = if cc > d {
+        cc
+      } else {
+        d
+      };
+      out.data[y * out.cols + x] = if top > bottom {
+        top
+      } else {
+        bottom
+      };
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// ----------------------------------------------------------- backward --
+
+/// The dense layer's backward pass: from the upstream gradient dL/dY
+/// (shape n x out, what dense's output feeds) answer the parameter
+/// gradients (dW: in x out, db: out) and the input gradient (dX: n x in)
+/// of Y = X x W + b. The three products carry matmul's own accumulation
+/// law (each output cell sums k ascending): dW = transpose(X) x dY, dX =
+/// dY x transpose(W), and db is each column of dY summed left to right
+/// over the rows — the sum law. The shapes must bridge exactly (X's
+/// against W's, dY's against the documented output shape), anything else
+/// is a `ShapeMismatch`. All three answers are fresh allocations; the
+/// arguments are never touched.
+///
+/// The db loop walks FOUR columns at a time through std/simd: each lane
+/// accumulates its own column over the same ascending rows, so every lane
+/// lands the scalar left-to-right order bit for bit. The last cols % 4
+/// columns stay scalar; the Unchecked window spelling is dead-checked by
+/// j + 4 <= cols (every row window sits inside gradOut.data). The
+/// accelerated arm of the capability pair: the body is one call into the
+/// private `denseBackwardImpl` pair — the baseline the same walk with the
+/// db loop scalar only (the dW and dX legs call the paired `matmul`
+/// either way).
+pub fn denseBackward(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  denseBackwardImpl(input, weights, gradOut)
+}
+
+// The accelerated/baseline pair behind `denseBackward` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn denseBackwardImpl(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let mut db: Array[f32] = Array.new();
+  // The db walk: FOUR columns at a time, each lane accumulating its OWN
+  // column over the same ascending rows as the scalar loop — the sum law
+  // per lane, bit-exact. The Unchecked window spelling carries it:
+  // j + 4 <= cols puts every row window inside gradOut.data, so the width
+  // check the row loop keeps is dead. (Measured: the win is small at
+  // 1.1x — the accumulator chain, not the loads, sets the pace — but it
+  // never regresses: short column counts run the scalar tail only.)
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
+  let mut j = 0;
+  while j + 4 <= cols {
+    let mut acc = simd.f32x4Splat(0.0);
+    let mut idx = j;
+    let mut r = 0;
+    while r < rows {
+      acc = simd.f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx));
+      idx += cols;
+      r += 1;
+    }
+    db.push(acc.f32x4ExtractLane(0));
+    db.push(acc.f32x4ExtractLane(1));
+    db.push(acc.f32x4ExtractLane(2));
+    db.push(acc.f32x4ExtractLane(3));
+    j += 4;
+  }
+  while j < cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result.Ok((dW, db, dX))
+}
+
+// The baseline arm of the `denseBackward` pair: under a build whose
+// features list omits `simd` this is the `denseBackward` the unit offers —
+// the same shapes-and-errors law, the dW and dX legs through the paired
+// `matmul`, and the db walk scalar per column over the same ascending
+// rows.
+#[cfg(not(simd))]
+fn denseBackwardImpl(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let mut db: Array[f32] = Array.new();
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
+  let mut j = 0;
+  while j < cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result.Ok((dW, db, dX))
+}
+
+/// The conv2dValid backward pass: from the upstream gradient over the
+/// forward's (H-k+1) x (W-k+1) output answer the kernel gradient (k x k)
+/// and the input gradient (H x W, the input's own shape).
+///
+/// THE KERNEL LAW: dKernel is the transpose correlation — each kernel
+/// weight (ky, kx) sums input[y+ky][x+kx] * gradOut[y][x] over the output
+/// cells, walked in ascending row-major order (the sum law), the
+/// convolution transposed: the input plays the sliding role and the
+/// upstream the weights.
+///
+/// THE PADDING LAW: dInput is the full convolution of the upstream
+/// gradient with the kernel rotated 180 degrees — equivalently (the form
+/// this implementation scatters in) every upstream cell sprinkles its
+/// gradient back through the forward kernel onto the input cells its
+/// window touched: dInput[y+ky][x+kx] += gradOut[y][x] * kernel[ky][kx],
+/// cells that fall outside the input are skipped. Restated as a gather,
+/// dInput equals the valid convolution of gradOut zero-padded with k-1
+/// zeros on EVERY side against the kernel rotated 180 degrees — either
+/// statement, honestly executed, is bit for bit the other, because both
+/// walks land the same products on each input cell in the same
+/// ky-then-kx-ascending order. The shapes must bridge exactly (the kernel
+/// square and fitting its input through checkKernel, the upstream exactly
+/// the forward output's shape), anything else is a `ShapeMismatch` or a
+/// `BadKernel`. Both answers are fresh allocations; the arguments are
+/// never touched.
+pub fn conv2dBackward(
+  input: Matrix,
+  kernel: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Matrix), NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let oh = input.rows - k + 1;
+  let ow = input.cols - k + 1;
+  if gradOut.rows != oh || gradOut.cols != ow {
+    return shapeDD("upstream gradient does not match the output shape");
+  }
+  let mut dKernel = built(k, k);
+  let mut ky = 0;
+  while ky < k {
+    let mut kx = 0;
+    while kx < k {
+      let mut acc: f32 = 0.0;
+      let mut y = 0;
+      while y < oh {
+        let iBase = (y + ky) * input.cols + kx;
+        let gBase = y * ow;
+        let mut x = 0;
+        while x < ow {
+          acc += input.data[iBase + x] * gradOut.data[gBase + x];
+          x += 1;
+        }
+        y += 1;
+      }
+      dKernel.data[ky * k + kx] = acc;
+      kx += 1;
+    }
+    ky += 1;
+  }
+  let mut dInput = built(input.rows, input.cols);
+  let mut y = 0;
+  while y < oh {
+    let gBase = y * ow;
+    let mut x = 0;
+    while x < ow {
+      let g = gradOut.data[gBase + x];
+      let mut ky = 0;
+      while ky < k {
+        let dv = y + ky;
+        if dv < input.rows {
+          let oBase = dv * input.cols;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let du = x + kx;
+            if du < input.cols {
+              dInput.data[oBase + du] += g * kernel.data[kBase + kx];
+            }
+            kx += 1;
+          }
+        }
+        ky += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok((dKernel, dInput))
+}
+
+/// The 2x2 max pool's backward pass: every window's upstream gradient
+/// travels whole to the window's maximum — no spreading, the other three
+/// cells take 0. THE TIE LAW: a window whose maximum is tied hands the
+/// gradient to the FIRST position in row-major window order (top-left,
+/// top-right, bottom-left, bottom-right), the same strict-`>` first-index
+/// law argmax keeps. The input dimensions must be even and the upstream
+/// exactly the pooled (H/2) x (W/2) shape (`ShapeMismatch`). The answer is
+/// a fresh H x W matrix of zeros with the routed gradient placed; the
+/// arguments are never touched.
+pub fn maxpool2x2Backward(input: Matrix, gradOut: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  if gradOut.rows != input.rows / 2 || gradOut.cols != input.cols / 2 {
+    return shapeM("upstream gradient does not match the pooled shape");
+  }
+  let mut out = built(input.rows, input.cols);
+  let w = input.cols;
+  let mut y = 0;
+  while y < gradOut.rows {
+    let mut x = 0;
+    while x < gradOut.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let mut bestR = r;
+      let mut bestC = c;
+      let mut best = a;
+      if b > best {
+        best = b;
+        bestR = r;
+        bestC = c + 1;
+      }
+      if cc > best {
+        best = cc;
+        bestR = r + 1;
+        bestC = c;
+      }
+      if d > best {
+        best = d;
+        bestR = r + 1;
+        bestC = c + 1;
+      }
+      out.data[bestR * w + bestC] = gradOut.data[y * gradOut.cols + x];
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// -------------------------------------------------------- optimizers --
+
+// adam's t-th power of a beta, the f64 1.0 multiplied by beta t times
+// ascending — the loop the bias corrections share, restated by the
+// drivers. The arguments are validated by adamStep before this runs.
+fn betaPow(beta: f32, t: i32) -> f64 {
+  let b = beta as f64;
+  let mut r = 1.0;
+  let mut i = 0;
+  while i < t {
+    r *= b;
+    i += 1;
+  }
+  r
+}
+
+/// One plain gradient-descent step: param - lr * grad, the f32 scale
+/// applied before the subtraction, into a fresh matrix. Shapes must agree
+/// (`ShapeMismatch`); the learning rate has no invalid value. The
+/// arguments are never touched — the NEW parameter is the answer, the old
+/// one stays exactly as it was.
+///
+/// The loop walks FOUR elements at a time through std/simd: the rate
+/// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
+/// per lane in the scalar order, so every cell lands the scalar bits. The
+/// last n % 4 cells stay scalar (the add doc carries the window law the
+/// walk shares). The accelerated arm of the capability pair: the body is
+/// one call into the private `sgdStepImpl` pair, whose baseline arm is the
+/// plain scalar loop.
+pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  sgdStepImpl(param, grad, lr)
+}
+
+// The accelerated/baseline pair behind `sgdStep` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  if !sameShape(param, grad) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let lrV = simd.f32x4Splat(lr);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Sub(
+        param.data.loadF32x4Unchecked(i),
+        simd.f32x4Mul(lrV, grad.data.loadF32x4Unchecked(i)),
+      ),
+    );
+    i += 4;
+  }
+  while i < n {
+    out.data[i] = param.data[i] - lr * grad.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `sgdStep` pair: under a build whose features
+// list omits `simd` this is the `sgdStep` the unit offers — the plain
+// scalar loop, the same scale-then-subtract per cell.
+#[cfg(not(simd))]
+fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  if !sameShape(param, grad) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = param.data[i] - lr * grad.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// One momentum SGD step, the state passed in and out (the TRAINING LAW):
+/// velocity' = mu * velocity + grad, then param' = param - lr * velocity'
+/// — the UPDATED velocity drives the step (PyTorch's convention). Both
+/// answers are fresh matrices, the three arguments untouched; a saved copy
+/// of (param', velocity') replays the identical trajectory. The three
+/// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
+///
+/// The loop walks FOUR elements at a time through std/simd: the rate and
+/// momentum splats once, then f32x4Mul/f32x4Add for the velocity and
+/// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
+/// the scalar order (the updated velocity lane feeds the step lane), so
+/// both answers land the scalar bits. The last n % 4 cells stay scalar
+/// (the add doc carries the window law the walk shares). The accelerated
+/// arm of the capability pair: the body is one call into the private
+/// `sgdMomentumStepImpl` pair, whose baseline arm is the plain scalar
+/// loop.
+pub fn sgdMomentumStep(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  sgdMomentumStepImpl(param, grad, velocity, lr, mu)
+}
+
+// The accelerated/baseline pair behind `sgdMomentumStep` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn sgdMomentumStepImpl(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  if !sameShape(param, grad) || !sameShape(param, velocity) {
+    return shapeDD("shapes differ");
+  }
+  let mut nextV = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let muV = simd.f32x4Splat(mu);
+  let lrV = simd.f32x4Splat(lr);
+  let mut i = 0;
+  while i + 4 <= n {
+    let vel = simd.f32x4Add(
+      simd.f32x4Mul(muV, velocity.data.loadF32x4Unchecked(i)),
+      grad.data.loadF32x4Unchecked(i),
+    );
+    nextV.data.storeF32x4Unchecked(i, vel);
+    nextP.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Sub(param.data.loadF32x4Unchecked(i), simd.f32x4Mul(lrV, vel)),
+    );
+    i += 4;
+  }
+  while i < n {
+    let v = mu * velocity.data[i] + grad.data[i];
+    nextV.data[i] = v;
+    nextP.data[i] = param.data[i] - lr * v;
+    i += 1;
+  }
+  Result.Ok((nextP, nextV))
+}
+
+// The baseline arm of the `sgdMomentumStep` pair: under a build whose
+// features list omits `simd` this is the `sgdMomentumStep` the unit
+// offers — the plain scalar loop, the same velocity-then-step chain per
+// cell (the updated velocity drives the step).
+#[cfg(not(simd))]
+fn sgdMomentumStepImpl(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  if !sameShape(param, grad) || !sameShape(param, velocity) {
+    return shapeDD("shapes differ");
+  }
+  let mut nextV = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    let v = mu * velocity.data[i] + grad.data[i];
+    nextV.data[i] = v;
+    nextP.data[i] = param.data[i] - lr * v;
+    i += 1;
+  }
+  Result.Ok((nextP, nextV))
+}
+
+/// One Adam step (Kingma & Ba 2015), the state passed in and out: m' =
+/// beta1*m + (1-beta1)*grad and v' = beta2*v + (1-beta2)*grad^2 (the f32
+/// elementwise products in that order), the bias corrections
+/// 1 - beta1^t and 1 - beta2^t computed ONCE per call (betaPow's f64
+/// loop, rounded to f32), the corrected mHat = m'/corr and vHat = v'/corr
+/// divided elementwise, and the step landing on
+/// param' = param - lr * (mHat / (sqrt(vHat) + eps)) — the epsilon
+/// OUTSIDE the square root, the standard placement. sqrt widens to f64,
+/// adds eps there, and rounds to f32 once per element (the
+/// transcendental law). t is the 1-based step count. The answers
+/// (param', m', v') are fresh matrices; the four arguments are untouched,
+/// and a saved copy replays the identical trajectory.
+///
+/// Errors: a step count below 1, a beta outside [0, 1), or a negative
+/// epsilon is a `BadParams`; disagreeing shapes are a `ShapeMismatch`.
+pub fn adamStep(
+  param: Matrix,
+  grad: Matrix,
+  m: Matrix,
+  v: Matrix,
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  t: i32,
+) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  if t < 1 {
+    return paramsP("step count must be at least 1");
+  }
+  if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
+    return paramsP("betas must lie in [0, 1)");
+  }
+  if eps < 0.0 {
+    return paramsP("epsilon must not be negative");
+  }
+  if !sameShape(param, grad) || !sameShape(param, m) || !sameShape(param, v) {
+    return shapePM("shapes differ");
+  }
+  let oneMinusB1: f32 = 1.0 - beta1;
+  let oneMinusB2: f32 = 1.0 - beta2;
+  let corrM = (1.0 - betaPow(beta1, t)) as f32;
+  let corrV = (1.0 - betaPow(beta2, t)) as f32;
+  let mut nextM = built(param.rows, param.cols);
+  let mut nextV2 = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
+    let g2 = grad.data[i] * grad.data[i];
+    let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
+    let mHat = mNew / corrM;
+    let vHat = vNew / corrV;
+    let denom = (math.sqrt(vHat) + eps) as f32;
+    nextM.data[i] = mNew;
+    nextV2.data[i] = vNew;
+    nextP.data[i] = param.data[i] - lr * (mHat / denom);
+    i += 1;
+  }
+  Result.Ok((nextP, nextM, nextV2))
+}
+
+// ------------------------------------------------------------- train --
+
+/// The full-batch training loop: `step` (an epoch closure over whatever
+/// parameters, data and optimizer state the caller holds — rho has no
+/// globals, so the closure's captured cells ARE the training state) runs
+/// `epochs` times, and the pair (first loss, last loss) comes back: the
+/// trajectory's two endpoints, exactly what a converged-training pin
+/// needs. An epoch count below 1 runs no step and answers (0.0, 0.0).
+pub fn trainLoop(epochs: i32, step: () -> f32) -> (f32, f32) {
+  if epochs < 1 {
+    return (0.0, 0.0);
+  }
+  let first = step();
+  let mut last = first;
+  let mut e = 1;
+  while e < epochs {
+    last = step();
+    e += 1;
+  }
+  (first, last)
+}
+
+// ------------------------------------------------------------- init --
+
+/// Xavier (Glorot) uniform initialization: rows*cols weights drawn
+/// uniformly from [-limit, limit) with limit sqrt(6 / (rows + cols)), the
+/// bound that keeps a forward signal's variance stable through the layer.
+/// Each draw is one std/random.nextF64 uniform mapped through the limit
+/// in f64 and rounded to f32 on store; the stream state is returned
+/// advanced next to the matrix. Non-positive or oversized dimensions are
+/// an `NnErr`.
+pub fn xavierInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let limit = math.sqrt(6.0 / (rows as f64 + cols as f64));
+  let mut out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let draw = random.nextF64(cur);
+    cur = draw.0;
+    out.data[i] = ((draw.1 * 2.0 - 1.0) * limit) as f32;
+    i += 1;
+  }
+  Result.Ok((out, cur))
+}
+
+/// He (Kaiming) normal initialization: rows*cols weights drawn from a
+/// normal distribution of sigma sqrt(2 / rows) (the row count is the
+/// fan-in), the bound that keeps a ReLU network's signal variance stable.
+/// Each weight is one Box-Muller draw — two uniforms u1, u2, the radius
+/// sqrt(-2 ln(1 - u1)) (u1 is in [0, 1), so 1 - u1 never vanishes) times
+/// the cosine branch cos(2*pi*u2) — computed in f64 and rounded to f32 on
+/// store; the stream state is returned advanced next to the matrix.
+/// Non-positive or oversized dimensions are an `NnErr`.
+pub fn heInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let sigma = math.sqrt(2.0 / rows as f64);
+  let twoPi = 2.0 * math.acos(-1.0);
+  let mut out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let d1 = random.nextF64(cur);
+    cur = d1.0;
+    let d2 = random.nextF64(cur);
+    cur = d2.0;
+    let radius = math.sqrt(-2.0 * math.ln(1.0 - d1.1));
+    out.data[i] = (radius * math.cos(twoPi * d2.1) * sigma) as f32;
+    i += 1;
+  }
+  Result.Ok((out, cur))
+}

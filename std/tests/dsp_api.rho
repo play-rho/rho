@@ -1,11 +1,11 @@
-// std/dsp test driver: the pinned small DFT, the delta's flat spectrum, a
+// audio/dsp test driver: the pinned small DFT, the delta's flat spectrum, a
 // bin-centered sine peaking at its bin and its mirror (bare and Hann
 // windowed), Parseval's identity and the fft->ifft round trip over a
 // seeded signal, the direct convolution against a naive double loop, the
 // RBJ biquads' impulse and frequency-response sanity, and every
 // documented error path. One line per case.
-import "../dsp";
 import "../math";
+import "audio/dsp";
 
 // One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).
 fn nextRand(seed: i32) -> (f64, i32) {

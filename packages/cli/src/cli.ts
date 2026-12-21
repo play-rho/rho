@@ -90,6 +90,7 @@ import {
   ProjectModuleInfo,
   ProjectOptions,
   ProjectScope,
+  ProjectDependency,
   WasiRead,
   errorsAnchor,
   registryEntry,
@@ -117,8 +118,15 @@ import {
   Manifest,
   WebConfig,
 } from "./manifest.js";
-import { builtinStdRoot, resolvedStdDependency, withBuiltinStd, dependencyUnitsFor } from "./std.js";
-import { installedStdRoot } from "@play-rho/compiler/node";
+import {
+  builtinStdRoot,
+  builtinLibRoots,
+  resolvedStdDependency,
+  withBuiltinStd,
+  withBuiltinPackages,
+  dependencyUnitsFor,
+} from "./std.js";
+import { installedStdRoot, nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml } from "./toml.js";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { formatHostLine, resolveHostBuild } from "./hostmode.js";
@@ -467,11 +475,13 @@ function displayPath(path: string): string {
  * with this package.
  */
 function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
-  return withBuiltinStd(
-    withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
-      toCompilerScope(scope, realpath),
+  return withBuiltinPackages(
+    withBuiltinStd(
+      withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
+        toCompilerScope(scope, realpath),
+      ),
+      resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
     ),
-    resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
   );
 }
 
@@ -485,7 +495,9 @@ function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
  */
 function singleFileScopes(input: string): ProjectScope[] {
   const dir = dirname(input).split(sep).join("/");
-  return withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir)?.root ?? null);
+  return withBuiltinPackages(
+    withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir)?.root ?? null),
+  );
 }
 
 /**
@@ -1375,8 +1387,8 @@ function refuseWasmtimeOomHook(): never {
  * declared in the same namespace), `rho_canvas` functions (the surface
  * std/canvas wraps), `rho_webaudio` functions (the graph std/webaudio
  * wraps), `rho_serial` functions (the replay ports std/serial wraps),
- * `rho_webcodecs` functions (the frames and encoders std/webcodecs
- * wraps), `rho_webgl` functions (the replay contexts std/webgl wraps), or
+ * `rho_webcodecs` functions (the frames and encoders web/webcodecs
+ * wraps), `rho_webgl` functions (the replay contexts web/webgl wraps), or
  * the `rho_debug.step` hook (the instrumented
  * `debug = "full"` build's debugger leg), and wasmtime is a plain WASI
  * engine that links no host functions. The refused pairs are named, and so
@@ -2095,9 +2107,9 @@ async function runMainText(
   // canvas std/canvas wraps, the rho_webaudio group is the offline audio
   // engine std/webaudio wraps, the rho_serial group is the replay
   // engine std/serial wraps over `serial`'s recorded devices, the
-  // rho_webcodecs group is the frames-and-encoders engine std/webcodecs
+  // rho_webcodecs group is the frames-and-encoders engine web/webcodecs
   // wraps over `webcodecs`'s recorded encoders, and the rho_webgl group is
-  // the replay engine std/webgl wraps over `webgl`'s recorded contexts —
+  // the replay engine web/webgl wraps over `webgl`'s recorded contexts —
   // each bound under every spelling the wasm declares (a std extern
   // arrives qualified — `clock.monotonicMs`, `canvas.canvasCreateHost`,
   // `webaudio.audioContextCreateHost`, `serial.serialOpenHost`,
@@ -2800,6 +2812,132 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * follows symlinks, so a cycle cannot loop the walk. The result is sorted, so
  * a run reports its files in the same order every time.
  */
+/**
+ * The directory roots a library-walking command (fmt, lint) covers when the
+ * caller names the toolchain's std tree: the std root itself PLUS every
+ * @rho-libs package beside it — the whole library surface the packages law
+ * ships (item 55), whether the caller is inside this repo (std/ with
+ * packages/rho-libs/) or a shipped CLI (std/ with rho-libs/ beside it, the
+ * layout scripts/copy-std.mjs lays down). Any other directory stands for
+ * itself: the expansion recognizes a std tree by its name, its direct
+ * units, and a sibling packages directory — never by a hardcoded path.
+ */
+/**
+ * The repo's own library source trees, when the linted file lives inside
+ * one: the nearest ancestor holding both a `std` unit directory and a
+ * `rho-libs` package directory — the repo layout (`std/` with
+ * `packages/rho-libs/`) or the shipped layout (`std/` with `rho-libs/`
+ * beside it). Linting the library's own sources must route every
+ * dependency at those SOURCE trees, never at the copies the build lays
+ * down beside dist: a driver that imports a std unit by its climb and a
+ * package by its route would otherwise load one unit twice from two
+ * spellings of the same tree, and the types would clash (E0200 on two
+ * `random.Xo`s). Null outside such a tree — the builtin roots answer.
+ */
+function repoLibraryRootsFor(absDisplay: string): { std: string; libs: string[] } | null {
+  const hasUnits = (dir: string): boolean => {
+    try {
+      return readdirSync(dir).some((name) => name.endsWith(".rho"));
+    } catch {
+      return false;
+    }
+  };
+  const hasPackages = (libsDir: string): boolean => {
+    try {
+      return readdirSync(libsDir, { withFileTypes: true }).some(
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && hasUnits(join(libsDir, entry.name)),
+      );
+    } catch {
+      return false;
+    }
+  };
+  // Two passes, repo layout first: the repo's std/ tree sits beside
+  // packages/rho-libs/ at the root, and a walk from inside packages/ must
+  // not mistake the packaging copy (packages/std, the npm build output)
+  // for the source tree — the repo-layout pass answers before the shipped
+  // one (std/ beside rho-libs/) can.
+  for (const layout of ["repo", "shipped"] as const) {
+    let dir = dirname(absDisplay);
+    for (;;) {
+      const stdDir = join(dir, "std");
+      const libsDir =
+        layout === "repo" ? join(dir, "packages", "rho-libs") : join(dir, "rho-libs");
+      if (hasPackages(libsDir) && hasUnits(stdDir)) {
+        const libs = readdirSync(libsDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+          .map((entry) => join(libsDir, entry.name))
+          .filter(hasUnits)
+          .sort();
+        return { std: stdDir, libs };
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return null;
+}
+
+/** The scope table's builtin dependencies re-rooted at the repo's source trees. */
+function scopesAtRepoLibrary(
+  scopes: ProjectScope[],
+  repoLib: { std: string; libs: string[] },
+): ProjectScope[] {
+  if (scopes.length === 0) return scopes;
+  const [project, ...rest] = scopes;
+  // The repo trees REPLACE every same-named dependency the scope carried:
+  // an npm-routed root answers from a build copy (node_modules, or the
+  // bundled packages beside dist) — a second spelling of the same units —
+  // and a driver that mixes a climb with a package route would load one
+  // module twice and clash its types. Linting the library's own sources
+  // routes every name at the source tree, once.
+  const repoDeps: ProjectDependency[] = [
+    { name: "std", root: repoLib.std, builtin: true },
+    ...repoLib.libs.map((root) => ({ name: basename(root), root, builtin: true }) as ProjectDependency),
+  ];
+  const repoNames = new Set(repoDeps.map((dep) => dep.name));
+  return [
+    {
+      ...project!,
+      dependencies: [
+        ...project!.dependencies.filter((dep) => !repoNames.has(dep.name)),
+        ...repoDeps,
+      ],
+    },
+    ...rest,
+  ];
+}
+
+function expandLibraryRoots(base: string): string[] {
+  if (basename(base) !== "std") return [base];
+  let units: string[];
+  try {
+    units = readdirSync(base).filter((name) => name.endsWith(".rho"));
+  } catch {
+    return [base];
+  }
+  if (units.length === 0) return [base];
+  const roots: string[] = [base];
+  for (const candidate of [join(base, "..", "packages", "rho-libs"), join(base, "..", "rho-libs")]) {
+    let entries;
+    try {
+      entries = readdirSync(candidate, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const pkgDir = join(candidate, entry.name);
+      try {
+        if (readdirSync(pkgDir).some((name) => name.endsWith(".rho"))) roots.push(pkgDir);
+      } catch {
+        // Unreadable: contributes nothing.
+      }
+    }
+  }
+  return roots;
+}
+
 function discoverRhoFiles(root: string, suffix: string): string[] {
   const found: string[] = [];
   const walk = (dir: string): void => {
@@ -5280,7 +5418,11 @@ async function runCommand(): Promise<void> {
       }
       if (stats.isDirectory()) {
         hadDirectory = true;
-        for (const file of discoverRhoFiles(base, ".rho")) files.add(resolve(file));
+        // The std root spells the whole library: the std tree plus every
+        // @rho-libs package (the packages law's one surface).
+        for (const lib of expandLibraryRoots(base)) {
+          for (const file of discoverRhoFiles(lib, ".rho")) files.add(resolve(file));
+        }
       } else {
         // A compiled module is not a formatting candidate: refused with the
         // pointed cure, never fed to the parser as text.
@@ -5482,7 +5624,11 @@ async function runCommand(): Promise<void> {
       }
       if (stats.isDirectory()) {
         hadDirectory = true;
-        for (const file of discoverRhoFiles(base, ".rho")) files.add(resolve(file));
+        // The std root spells the whole library: the std tree plus every
+        // @rho-libs package (the packages law's one surface).
+        for (const lib of expandLibraryRoots(base)) {
+          for (const file of discoverRhoFiles(lib, ".rho")) files.add(resolve(file));
+        }
       } else {
         if (isWasmPath(root)) refuseWasmInput(cmd, root);
         files.add(resolve(base));
@@ -5569,6 +5715,10 @@ async function runCommand(): Promise<void> {
       } else {
         scopes = singleFileScopes(absDisplay);
       }
+      // Linting inside the repo's own library sources routes the builtin
+      // dependencies at the source trees (see repoLibraryRootsFor).
+      const repoLib = repoLibraryRootsFor(absDisplay);
+      if (repoLib !== null) scopes = scopesAtRepoLibrary(scopes, repoLib);
       if (base !== undefined) {
         root = {
           path: join(dirname(abs), ".rho-lint.rho").split(sep).join("/"),
@@ -5901,15 +6051,19 @@ async function runCommand(): Promise<void> {
     // Unused dependency files are already excluded — reachability decides,
     // and only loaded modules are emitted.
     const walked = withManifestErrors(() => loadDependencyScopes(manifest));
-    // The builtin std dependency's units are toolchain-provided: whatever rho
+    // The builtin dependencies' units are toolchain-provided: whatever rho
     // rebuilds the archive resolves `std/…` imports from its own std (the
-    // bundled one, or an `@play-rho/std` its own project installed), so the
-    // std units this build loaded are not project sources and stay out of
-    // the archive. An explicit `[dependencies] std = ...` root lies inside
-    // the project and ships normally.
-    const stdRoots = [builtinStdRoot(), installedStdRoot(manifest.dir)].filter(
-      (root): root is string => root !== null,
-    );
+    // bundled one, or an `@play-rho/std` its own project installed) and
+    // `<pkg>/…` imports from its own @rho-libs copy, so the units this
+    // build loaded are not project sources and stay out of the archive. An
+    // explicit `[dependencies] … = ...` root lies inside the project (or
+    // names one) and ships normally.
+    const stdRoots = [
+      builtinStdRoot(),
+      installedStdRoot(manifest.dir),
+      ...builtinLibRoots().map((lib) => lib.root),
+      ...builtinLibRoots().map((lib) => nodeModulesPackageRoot(manifest.dir, `@rho-libs/${lib.name}`)),
+    ].filter((root): root is string => root !== null);
     const underStd = (absolute: string): boolean =>
       stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
     const shippedManifests = new Set<string>();

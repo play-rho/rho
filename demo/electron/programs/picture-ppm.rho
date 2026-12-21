@@ -13,7 +13,7 @@
 // every line (P6, `8 8`, 255, the raster, the wrote-line below) can be
 // pinned in a host's own code, as the smoke harness does. The stream is
 // 203 bytes and main() answers 203, the byte count itself.
-import "std/image";
+import "graphics/image";
 
 fn main() -> i32 {
   let mut img = image.newImage(8, 8);

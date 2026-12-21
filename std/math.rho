@@ -1,4 +1,3 @@
-// version: 1.4.0
 /// math — floating-point functions, written in rho with NO wasm
 /// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
 /// casts.
@@ -8,8 +7,8 @@
 /// carries the SCALAR-INTEGER family the tree kept re-spelling by hand —
 /// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
 /// each a two-line exact walk with its law stated at the fn (the survey
-/// that landed them counted private copies in std/color, std/design,
-/// std/image, std/geom and std/audio before the one home existed); 1.4
+/// that landed them counted private copies in graphics/color, graphics/design,
+/// graphics/image, graphics/geom and audio/audio before the one home existed); 1.4
 /// added `round`, the ties-AWAY-FROM-ZERO integer rounding the builtin
 /// `nearest` (ties to EVEN) deliberately does not carry. THE
 /// METHOD SEAM: f64 and f32 receivers keep the language's own methods for
@@ -91,9 +90,13 @@
 
 // ------------------------------------------------------- bit plumbing --
 
-// An exact power of two, -1074 <= k <= 1023: every intermediate product
-// below is a representable power of two, so every step is exact.
-fn pow2(k: i32) -> f64 {
+/// 2^k as an exact f64 for -1074 <= k <= 1023 — every intermediate product
+/// below is a representable power of two, so every step is exact. k = 1024
+/// overflows to +inf the same way (the binary searches that walk it read
+/// the infinity as "past the top"), and anything beyond answers ±inf by
+/// the same product; the float paths (fmt's fixed-point printer, parse's
+/// scaler, this unit's own exponent walks) share this one exact table.
+pub fn pow2(k: i32) -> f64 {
   let mut out = 1.0;
   let mut left = k;
   while left > 0 {
@@ -1360,6 +1363,13 @@ pub fn cosh(x: f64) -> f64 {
   }
   let t = exp(0.5 * ax);
   0.5 * t * t
+}
+
+/// True when `v` is a finite double: not NaN, not ±inf — the up-front
+/// refusal the geometry kernels share (THE NUMBERS law: a NaN comparison
+/// is false, so a loop fed one never terminates).
+pub fn isFin(v: f64) -> bool {
+  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
 }
 
 /// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is

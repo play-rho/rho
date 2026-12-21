@@ -1,4 +1,4 @@
-// std/webaudio test driver: the laws any run can hold under the built-in
+// web/webaudio test driver: the laws any run can hold under the built-in
 // offline engine (the deterministic reference the recorded pins speak
 // for). Pinned here: the size law on samplesLen, the dead-context law (a
 // refused open answers isOpen false, clock zero and a refused render,
@@ -17,7 +17,7 @@
 // — every context the program opened is closed on the host side by the
 // time main returns, which the JS leg counts through its own engines.
 import "../math";
-import "../webaudio";
+import "web/webaudio";
 
 // A context and two nodes created in a frame that then ends: the drops
 // close the host side mid-run (the JS leg counts the closes against the

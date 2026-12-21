@@ -29,6 +29,7 @@
 // compile is deterministic (two compiles, one wasm), and every run ends
 // with zero live heap objects.
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -53,7 +54,7 @@ async function runDriver(source, entryPath) {
     scopes: [
       {
         dir: dirname(entryPath),
-        dependencies: [{ name: "std", root: stdDir }],
+        dependencies: repoDependencyTable(),
       },
     ],
     resolve: (p, importingFile) => {
@@ -280,7 +281,7 @@ poster replay render and encode byte-identical = true
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: stdDir }],
+          dependencies: repoDependencyTable(),
         },
       ],
       resolve: (p, importingFile) => {

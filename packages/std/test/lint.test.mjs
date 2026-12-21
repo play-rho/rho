@@ -4,9 +4,12 @@
  * hand-verified rewrites, the redundant-cast singles, the unwrap-or matches
  * W0213 rewrote) or recorded as a deliberate keep in `std/lint-keeps.toml` —
  * one [keep.<label>] table per finding the sweep judged and chose to leave,
- * with its reason. The run honors the keep file and refuses a stale entry
- * (one whose finding moved or was fixed), so the list stays every keep's
- * honest home and the exit status is the whole-tree verdict.
+ * with its reason — the std tree's keeps in `std/lint-keeps.toml`, and each
+ * @rho-libs package's in its own `lint-keeps.toml` at the package root (the
+ * packages law's one keep home per tree). The run honors the keep files and
+ * refuses a stale entry (one whose finding moved or was fixed), so the lists
+ * stay every keep's honest home and the exit status is the whole-library
+ * verdict — `rho lint std` walks the std tree and every package.
  *
  * The run is `rho lint std` from the repository root, exactly the command a
  * maintainer types: the files lint as the modules they ship as, under the
@@ -72,7 +75,7 @@ describe("the std tree's lint gate", () => {
     // The count is the record todo 13 asks the test to keep: printed on
     // every run, so a rewrite session can watch it fall without the suite
     // pinning a moving number.
-    console.log(`std manual-index-loop keeps (W0210): ${keeps[1]} named in std/lint-keeps.toml`);
+    console.log(`std manual-index-loop keeps (W0210): ${keeps[1]} named across the keep files (std's and the packages' own)`);
   });
 
   it("no manual-unwrap-or match stands in std (W0213: zero)", () => {

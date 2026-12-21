@@ -180,7 +180,10 @@ function setDynamic(container: HTMLElement, text: string): void {
 function stdLayerOf(sources: Record<string, string>): Map<string, string> {
   const layer = new Map<string, string>();
   for (const [stem, source] of Object.entries(sources)) {
-    const key = `std/${stem}.rho`;
+    // std's own record keys stay bare stems; a @rho-libs record keys its
+    // import route (`binary/io`). The canonical key is the route's `.rho`
+    // form either way — the candidate the resolver probes.
+    const key = stem.includes("/") ? `${stem}.rho` : `std/${stem}.rho`;
     if (!layer.has(key)) layer.set(key, source);
   }
   return layer;
@@ -1983,6 +1986,10 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       lastStdFailures = await ensureProjectStd();
       if (lastStdFailures.length > 0) flashStatus(lastStdFailures[0]!.failure.message);
       const source = editor.getText();
+      // The editor is the authority for the open file: the change path's
+      // debounce may not have flushed while the prepare step awaited, and a
+      // run against the stale snapshot compiles the program a keystroke ago.
+      files.set(mainFile, source);
       let compiled: CompileOutcome;
       let view: readonly LocatedDiagnostic[];
       // The text a trap's record offsets resolve against: the single file's

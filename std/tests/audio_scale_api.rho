@@ -1,4 +1,4 @@
-// std/audio scale driver: the large-input pins the api driver's
+// audio/audio scale driver: the large-input pins the api driver's
 // hand-written clips cannot reach — an 8000 -> 44100 resample over one
 // second of generated signal (every blend recomputed on the JS side from
 // the same f64 position math, stored f32), the echo's tap indexing across
@@ -6,8 +6,8 @@
 // the last output frame), an ADSR over 100k frames with the segment
 // boundaries pinned, and the dsp spectrum at n = 2^16 through audio's
 // f32 lane. One line per case.
-import "../audio";
 import "../math";
+import "audio/audio";
 
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";

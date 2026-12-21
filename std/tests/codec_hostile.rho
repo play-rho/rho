@@ -1,11 +1,11 @@
-// std/codec hostile-input driver: truncation at EVERY byte position and
+// binary/codec hostile-input driver: truncation at EVERY byte position and
 // single-byte corruption of EVERY byte, run through the full decode path
 // (readUntil, unframeCrc32, typed field reads) — every case answers a
 // positioned refusal or a different-but-refused value, never a trap,
 // never a wrong accept. JS asserts the exact counts and the exact
 // positions the unit's records carry.
-import "../codec";
-import "../io";
+import "binary/codec";
+import "binary/io";
 
 fn main() -> i32 {
   // The sample message: the same shape as a serial frame — three tagged

@@ -118,12 +118,13 @@ describe("doc link integrity (every std unit)", () => {
   });
 
   it("a bare span grounding in the enclosing unit links to the page's own anchor", () => {
-    // `set` inside std/bitset's own docs resolves to bitset's type/fn
-    // anchor on the same page; `lowerBound` inside std/omap's docs is a
-    // DIFFERENT unit's item and (written bare) is not a reference.
-    const bitsetHref = resolveDocRefHref(docRefOf("set"), table, "bitset", unitBaseFromUnitPage);
-    assert.ok(bitsetHref === "#fn-set" || bitsetHref === "#type-set", `bitset's bare 'set' -> ${bitsetHref}`);
-    assert.equal(resolveDocRefHref(docRefOf("lowerBound"), table, "omap", unitBaseFromUnitPage), undefined);
+    // `repeat` inside std/arrays' own docs resolves to arrays' fn anchor on
+    // the same page; `lowerBound` (collections/omap's item — the packages
+    // law moved the container units out of the documented surface) written
+    // bare inside a std unit is not a reference.
+    const repeatHref = resolveDocRefHref(docRefOf("repeat"), table, "arrays", unitBaseFromUnitPage);
+    assert.ok(repeatHref === "#fn-repeat" || repeatHref === "#type-repeat", `arrays' bare 'repeat' -> ${repeatHref}`);
+    assert.equal(resolveDocRefHref(docRefOf("lowerBound"), table, "arrays", unitBaseFromUnitPage), undefined);
   });
 
   it("a fabricated dangling reference is caught with its name", () => {

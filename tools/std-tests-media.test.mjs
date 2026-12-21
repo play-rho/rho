@@ -20,11 +20,12 @@ import {
   webaudioWorkletProcessorSource,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------- canvas --
 //
-// std/canvas: the host-bound laws under the built-in software canvas — the
+// web/canvas: the host-bound laws under the built-in software canvas — the
 // ImageData round trip (put then get answers the exact bytes), the refusal
 // laws (short buffer, out-of-bounds and empty rects, the dead canvas a
 // refused open produced), the fill/blend/stroke vectors the software
@@ -59,6 +60,7 @@ function compileDriver(name) {
   const source = readFileSync(join(testsDir, name), "utf8");
   const project = compileProject(source, {
     path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
         return readFileSync(resolverTarget(p, importingFile), "utf8");
@@ -76,7 +78,7 @@ function compileDriver(name) {
   return project.result.wasm;
 }
 
-describe("std/canvas", () => {
+describe("web/canvas", () => {
   it("runs the driver laws under the built-in software canvas, leak-free, with every opened surface closed", async () => {
     const wasm = compileDriver("canvas_api.rho");
     const { binding, counts } = countingCanvasGroup(wasm);
@@ -140,9 +142,10 @@ describe("std/canvas", () => {
 
   it("rhoCanvasGroupFor answers undefined for a module that declares no rho_canvas import", async () => {
     const compiled = compileProject(
-      'import "std/canvas";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
+      'import "web/canvas";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
       {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: (p, from) => {
@@ -198,7 +201,7 @@ describe("std/canvas", () => {
 
 // ------------------------------------------------------------- webaudio --
 //
-// std/webaudio: the host-bound laws under the built-in offline engine —
+// web/webaudio: the host-bound laws under the built-in offline engine —
 // the sine vector at 440 Hz (cross-checked in the driver against
 // math.sin narrowed to f32), the four shapes, the mix-and-clamp
 // destination, the block-size independence law, noise determinism per
@@ -235,7 +238,7 @@ function countingAudioGroup(wasm) {
   return { binding, counts: () => ({ created, closed, nodeCloses }) };
 }
 
-describe("std/webaudio", () => {
+describe("web/webaudio", () => {
   it("runs the driver laws under the built-in offline engine, leak-free, with every opened context closed", async () => {
     const wasm = compileDriver("webaudio_api.rho");
     const { binding, counts } = countingAudioGroup(wasm);
@@ -308,9 +311,10 @@ describe("std/webaudio", () => {
 
   it("rhoWebAudioGroupFor answers undefined for a module that declares no rho_webaudio import", async () => {
     const compiled = compileProject(
-      'import "std/webaudio";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
+      'import "web/webaudio";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
       {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: (p, from) => {
@@ -547,7 +551,7 @@ describe("std/time", () => {
 
 // ------------------------------------------------------------------- wav --
 //
-// std/wav: a canonical real fixture (generated once by a scratch script),
+// audio/wav: a canonical real fixture (generated once by a scratch script),
 // the format facts and i32-normalized samples it must decode to,
 // write->read->write bit-exactness at every width, and the strict
 // malformed-header errors. The JS reference parses the same fixture bytes
@@ -556,7 +560,7 @@ describe("std/time", () => {
 const WAV_FIXTURE_B64 =
   "UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=";
 
-describe("std/wav", () => {
+describe("audio/wav", () => {
   it("decodes the fixture exactly, round-trips bit-exactly at every width, and rejects every malformed header", async () => {
     const out = await driverLines("wav_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -618,7 +622,7 @@ describe("std/wav", () => {
 
 // -------------------------------------------------------------------- dsp --
 //
-// std/dsp: the pinned size-4 DFT (exact re/im pairs from an independent
+// audio/dsp: the pinned size-4 DFT (exact re/im pairs from an independent
 // hand computation), the delta's flat spectrum, a bin-centered sine
 // peaking at bin 64 and its mirror 960 with magnitude N/2 (JS re-checks
 // the peak against Math.sin), Parseval and the fft->ifft round trip over
@@ -627,7 +631,7 @@ describe("std/wav", () => {
 // biquads' impulse and frequency-response sanity, and the positioned
 // error of every rejected input.
 
-describe("std/dsp", () => {
+describe("audio/dsp", () => {
   it("pins the small DFT, the sine bins, Parseval, the round trip, the convolution twin, and every error path", async () => {
     const out = await driverLines("dsp_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -681,7 +685,7 @@ describe("std/dsp", () => {
 
 // ------------------------------------------------------------------ video --
 //
-// std/video: every y4m byte is synthesized inside the driver (header
+// audio/video: every y4m byte is synthesized inside the driver (header
 // lines, FRAME markers, planar frames — no binary fixture), the accepted
 // parameter subset is decoded field by field (chroma modes, the frame
 // rate, Ip/It, X extensions, the default 4:2:0 layout, odd dimensions),
@@ -692,7 +696,7 @@ describe("std/dsp", () => {
 // header law documented from ffmpeg-generated reference files (see the
 // assertions).
 
-describe("std/video", () => {
+describe("audio/video", () => {
   it("synthesizes streams in the driver, pins the planes and the analysis numbers, and rejects every malformed stream", async () => {
     const out = await driverLines("video_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -852,7 +856,7 @@ describe("std/video", () => {
 // instantiations (hash pulls text transitively). Every bare variant
 // constructor must resolve by the expected type its own unit carries — no
 // unit's instantiation may answer another unit's bare name.
-import "../video";
+import "audio/video";
 import "../text";
 import "../hash";
 
@@ -921,7 +925,7 @@ fn main() -> i32 {
 
 // ----------------------------------------------------------------- audio --
 //
-// std/audio: the mix clip law against hand-picked sums (0.25 + 0.75 sums
+// audio/audio: the mix clip law against hand-picked sums (0.25 + 0.75 sums
 // past the domain edge and clamps), the stereo helpers' exact round trip,
 // normalize at an exact peak, the fade endpoints' exact values (the linear
 // factors recomputed here as Math.fround of the ratios, the exponential
@@ -934,7 +938,7 @@ fn main() -> i32 {
 // round trip within half a 16-bit step, the dsp spectrum's peak bin, and
 // every documented error path.
 
-describe("std/audio", () => {
+describe("audio/audio", () => {
   it("pins the mix clip law, the fade endpoints, the resample law, the phase law, the echo taps, and every error path", async () => {
     const out = await driverLines("audio_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -999,7 +1003,7 @@ describe("std/audio", () => {
   });
 });
 
-describe("std/dsp at scale", () => {
+describe("audio/dsp at scale", () => {
   it("runs the transform at n = 65536 and confirms Parseval independently", async () => {
     const out = await driverLines("dsp_scale_api.rho");
     const lines = out.split("\n");
@@ -1062,7 +1066,7 @@ describe("std/dsp at scale", () => {
   });
 });
 
-describe("std/video at scale", () => {
+describe("audio/video at scale", () => {
   it("runs a synthesized 60-frame clip through the reader and the motion analysis", async () => {
     const out = await driverLines("video_scale_api.rho");
     // The twin replays the plane math exactly: a 64x48 base-16 plane with
@@ -1108,14 +1112,14 @@ describe("std/video at scale", () => {
 
 // ---------------------------------------------------------------- audio --
 //
-// std/audio at scale: the four large-input rows the api driver's
+// audio/audio at scale: the four large-input rows the api driver's
 // hand-written clips cannot reach — the 8000 -> 44100 resample over one
 // second (every blend recomputed from the f64 position math, f32 on
 // store), the echo's tap indexing across the 2^20 frame boundary, the
 // ADSR envelope over 100k frames, and the spectrum at 2^16 through
 // audio's f32 lane (the twin re-runs an independent transform).
 
-describe("std/audio at scale", () => {
+describe("audio/audio at scale", () => {
   it("resamples one second 8000 -> 44100, walks the echo taps across 2^20, shapes 100k frames, and transforms 2^16", async () => {
     const out = await driverLines("audio_scale_api.rho");
     const lines = out.split("\n");
@@ -1316,6 +1320,7 @@ describe("std/clock + std/bench", () => {
     ].join("\n");
     const project = compileProject(src, {
       path: join(testsDir, "clock_imports.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try {
           return readFileSync(resolverTarget(p, importingFile), "utf8");

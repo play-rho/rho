@@ -1,11 +1,11 @@
-// std/color hostile-input driver: the hex parser's refusal voices over
+// graphics/color hostile-input driver: the hex parser's refusal voices over
 // hostile spellings (empty, prefix-less, wrong lengths, non-hex digits,
 // whitespace, controls, fullwidth and non-ASCII characters, a 3000-digit
 // run), the constructor's extreme channels, and the total functions'
 // extreme scales — every line `tag=msg@pos` (or `tag=ok ...`), the JS
 // side pinning each exactly (tools/std-malformed.test.mjs). Zero live
 // objects on exit.
-import "../color";
+import "graphics/color";
 
 // One refusal line for a fromHex/fromHexRgba result: msg@pos or ok-hex.
 fn hexLine(r: Result[color.Rgba, color.ColorErr]) -> string {

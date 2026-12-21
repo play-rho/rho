@@ -1,4 +1,3 @@
-// version: 1.3.0
 /// checked — Option-returning and wrapping integer arithmetic for i32 and
 /// i64, the "explicit overflow forms" of the language plan. In a release
 /// build the language's raw `+`/`-`/`*` wrap silently; in a debug build

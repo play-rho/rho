@@ -1,4 +1,4 @@
-// std/nn training-side driver: the losses (mseGrad, softmaxCrossEntropy
+// nn/nn training-side driver: the losses (mseGrad, softmaxCrossEntropy
 // and its gradient) against naive formula twins AND finite differences of
 // the pinned losses, the backward primitives (denseBackward,
 // conv2dBackward, maxpool2x2Backward) against restated twins AND finite
@@ -9,8 +9,8 @@
 // predictions pinned exactly. One line per case.
 import "../fmt";
 import "../math";
-import "../nn";
 import "../random";
+import "nn/nn";
 
 // ---------------------------------------------- the shape/unwrap twins --
 

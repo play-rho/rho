@@ -369,7 +369,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "std/pqueue";',
+        'import "collections/pqueue";',
         "",
         "fn main() -> i32 {",
         "  let mut h = pqueue.new(fn(a: i32, b: i32) -> bool { return a < b; });",
@@ -414,7 +414,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
     try {
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "std/pqueue";',
+        'import "collections/pqueue";',
         "",
         "fn main() -> i32 {",
         "  let h = pqueue.new(fn(a: i32, b: i32) -> bool { return a < b; });",

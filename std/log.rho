@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// log — levels and a pluggable sink: the small logging surface every
 /// long-running host program needs, written in rho with the sink behind
 /// an interface the caller chooses.
@@ -32,7 +31,7 @@
 /// forwards them to `console`, Node's shim writes them to stderr, and any
 /// other host binds its own group under `rho_log` (`rho run --extern
 /// rho_log=<module>`, or an import object carrying the namespace). The
-/// extern's reach follows std/io's host-stream law: the extern is named
+/// extern's reach follows binary/io's host-stream law: the extern is named
 /// ONLY inside `newHostLogger`'s closure, so a program whose loggers are
 /// all rho-sink loggers carries no `rho_log` import at all (dead code is
 /// eliminated by reachability) and runs on hosts that supply nothing.
@@ -76,7 +75,7 @@
 // answered. Supplied by the host (`rho run` binds no `rho_log` group by
 // default — `--extern rho_log=<module>` does). Named ONLY inside
 // newHostLogger's closure, so a program that never builds the host logger
-// carries no rho_log import at all (the dead-extern law std/io's overHost
+// carries no rho_log import at all (the dead-extern law binary/io's hostFill
 // and std/securerandom's secureBytes state).
 extern "rho_log" fn logWriteHost(level: i32, msg: string);
 

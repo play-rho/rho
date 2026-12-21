@@ -1,7 +1,11 @@
 # std — working conventions
 
-This directory is the rho standard library: one `.rho` file per unit,
-imported as `import "std/<unit>";`. The language and release laws live in
+This directory is @play-rho/std's source tree: one `.rho` file per unit,
+imported as `import "std/<unit>";`. The units beyond this set — the
+ordered containers, the byte-level kit, graphics, audio, the web bindings
+and the rest — live in their own packages under `packages/rho-libs/<name>/`
+(the packages law, todo 55's catalog, pinned by `tools/packages.test.mjs`);
+their working conventions are the ones below. The language and release laws live in
 `spec/style.md` (naming) and `spec/versions.md` (versioning, deprecation);
 this README records only what those pages do not spell out — the
 conventions a new unit should follow so the tree stays one library rather
@@ -10,10 +14,11 @@ when this file and a unit disagree, the unit's pins decide.
 
 ## Unit shape
 
-- The first line is `// version: x.y.z` (inside the leading comment
-  block), followed by the module's `///` doc run: the laws a reader needs
-  — the value laws, the error paths, the deterministic-and-leak-free
-  guarantee — stated in prose, never machine-parsed.
+- The module opens with its `///` doc run: the laws a reader needs — the
+  value laws, the error paths, the deterministic-and-leak-free guarantee —
+  stated in prose, never machine-parsed. Sources carry no version lines:
+  a module's version is its package's `[package]` version
+  (spec/versions.md).
 - Units import siblings by relative path (`import "math";`) at the
   top, after the doc run. An unused import is a real cost: the compiler
   retains the imported unit's message literals even when nothing calls
@@ -73,12 +78,12 @@ pins every error path's exact wording.
 
 ## Versioning and deprecation
 
-- Every observable change to a unit's surface or behavior bumps the
-  unit's `// version:` line and its pinned row in `tools/versions.test.mjs`
-  in the same change — patch for a fix invisible to a correct caller,
-  minor for additive exports or newly accepted inputs, and (while the
-  tree is pre-publication) a break rides the minor. Docs-only,
-  formatter-layout and behavior-identical rewrites justify no bump.
+- Every observable change to a unit's surface or behavior is a change of
+  the package's one version — patch for a fix invisible to a correct
+  caller, minor for additive exports or newly accepted inputs, and (while
+  the tree is pre-publication) a break rides the minor. Docs-only,
+  formatter-layout and behavior-identical rewrites justify no bump. The
+  package's manifest carries the only version; the sources carry none.
 - Deprecation follows `spec/versions.md`: the fn's doc run grows a
   `# Deprecated` section naming the replacement; the changelog entry of
   the minor that deprecates states the replacement and the earliest

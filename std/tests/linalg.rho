@@ -1,4 +1,4 @@
-// std/linalg test driver: the operator laws over both precisions (f32 pins
+// graphics/linalg test driver: the operator laws over both precisions (f32 pins
 // through toBits, f64 through the printed shortest forms), the exact
 // algebra (dot, cross, lerp endpoints, transpose, the dyadic inverses'
 // bit-exact identity checks, the composition law, the euler composition),
@@ -8,8 +8,8 @@
 // (tools/std-tests-nn.test.mjs), one line per case. The 100 000-vertex transform
 // loop closes the driver: its IR allocates nothing (the JS side scans the
 // compiled IR) and the run ends with zero live objects.
-import "../linalg";
 import "../math";
+import "graphics/linalg";
 
 // The i32 bit pattern of an f32 — the exact pins (signed zeros, exact
 // halves) compare through this, never through ==.

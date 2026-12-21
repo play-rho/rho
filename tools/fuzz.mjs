@@ -3714,7 +3714,7 @@ function genExternProgram(r) {
 // an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
 // waved through) is a failure with the failing stream in the dump.
 const INFLATE_MSGS = new Set(
-  [...readFileSync(join(repo, "std", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+  [...readFileSync(join(repo, "packages", "rho-libs", "binary", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
 );
 
 // A payload whose compression exercises different deflate shapes: plain
@@ -3787,7 +3787,7 @@ function genInflateCase(r) {
   // the dec64/show shape the std inflate drivers use, one call, one line.
   const src = `import "../base64";
 import "../hash";
-import "../inflate";
+import "binary/inflate";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {

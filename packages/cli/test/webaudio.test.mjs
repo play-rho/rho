@@ -1,7 +1,7 @@
 /**
  * Black-box tests of `rho run`'s built-in host audio graph: the
  * `rho_webaudio` extern namespace the CLI provides by default (the
- * offline engine std/webaudio wraps), overridable through
+ * offline engine web/webaudio wraps), overridable through
  * `--extern rho_webaudio=<module.mjs>` like any other namespace. Pinned
  * here: the default group renders a program with no flag and its
  * captured samples are the offline engine's exact recorded values, the
@@ -40,9 +40,9 @@ async function inScratch(body) {
   }
 }
 
-/** The std/webaudio program every happy-path test runs: exact sample pins. */
+/** The web/webaudio program every happy-path test runs: exact sample pins. */
 const PROGRAM = [
-  'import "std/webaudio";',
+  'import "web/webaudio";',
   "",
   "fn main() -> i32 {",
   "  let ctx = webaudio.open(16000.0, 64);",
@@ -60,7 +60,7 @@ const PROGRAM = [
 ].join("\n");
 
 describe("rho run: the built-in host audio graph", () => {
-  it("a std/webaudio program runs with no flag: the offline engine answers exactly", () =>
+  it("a web/webaudio program runs with no flag: the offline engine answers exactly", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       const result = rho("run", join(dir, "prog.rho"));
@@ -93,7 +93,7 @@ describe("rho run: the built-in host audio graph", () => {
       writeFileSync(
         join(dir, "prog.rho"),
         [
-          'import "std/webaudio";',
+          'import "web/webaudio";',
           "",
           "fn main() -> i32 {",
           "  let ctx = webaudio.open(16000.0, 64);",
@@ -189,7 +189,7 @@ describe("rho run: the built-in host audio graph", () => {
       writeFileSync(
         join(dir, "webaudio.test.rho"),
         [
-          'import "std/webaudio";',
+          'import "web/webaudio";',
           "",
           "fn main() -> i32 {",
           "  let ctx = webaudio.open(16000.0, 64);",

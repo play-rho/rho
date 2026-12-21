@@ -1,4 +1,3 @@
-// version: 1.0.1
 /// base64 — RFC 4648 base64 encoding and decoding, written in rho.
 ///
 /// ENCODING. The standard alphabet (A-Z a-z 0-9 + /) WITH padding: the

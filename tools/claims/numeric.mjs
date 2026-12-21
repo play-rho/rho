@@ -117,7 +117,7 @@ export const numeric = [
   // the unsigned word type the operator now lives on (u32 for the i32
   // width, u64 for the i64 one), never a bare no-method line.
   ["lint/retired-unsigned-ult", 'fn main() -> i32 { let x = (0 - 1).ult(0); return 0; }\n', "DIAG", { message: "type 'i32' has no method 'ult' — the unsigned method family retired with the unsigned types: the unsigned order is '<' on u32 (or u64) — cast the words with 'as' first" }],
-  // std/image (the unit compiled as a real multi-file project): every
+  // graphics/image (the unit compiled as a real multi-file project): every
   // probe drives std/tests/image_api.rho — the differential PNG fixtures
   // (real zlib streams, one row per filter, every color type, multi-IDAT),
   // the hand-built defilter fixtures and the Paeth known answer, the

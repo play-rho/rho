@@ -30,7 +30,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.map.title": "In what order does a Map iterate?",
     "faq.map.body":
-      "In <em>some</em> order: <code>Map</code> and <code>Set</code> are hash-based, the iteration order is deterministic within one toolchain version and a contract with nobody across versions — the card below prints this build's order so you can see it is no order anyone spelled; never write a program around it. Where the order is the meaning, <code>std/omap</code> is the ordered map: keys live under a comparison you give, and every walk — <code>omapPairs</code>, <code>omapKeys</code>, <code>omapAt</code> — answers that order, with <code>lowerBound</code> and neighbors on top.",
+      "In <em>some</em> order: <code>Map</code> and <code>Set</code> are hash-based, the iteration order is deterministic within one toolchain version and a contract with nobody across versions — the card below prints this build's order so you can see it is no order anyone spelled; never write a program around it. Where the order is the meaning, <code>collections/omap</code> is the ordered map: keys live under a comparison you give, and every walk — <code>omapPairs</code>, <code>omapKeys</code>, <code>omapAt</code> — answers that order, with <code>lowerBound</code> and neighbors on top.",
 
     "faq.cycles.title": "Why does a reference cycle leak — and how do I break it?",
     "faq.cycles.body":
@@ -72,7 +72,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.map.title": "Map 按什么顺序迭代？",
     "faq.map.body":
-      "按<em>某种</em>顺序：<code>Map</code> 与 <code>Set</code> 是哈希实现的，迭代顺序在一个工具链版本内确定，跨版本不对任何人作保——下面的卡片打印的是本构建的顺序，让你亲眼看到它并非任何人写下的顺序；绝不要把程序押在它上面。顺序本身有意义时，<code>std/omap</code> 才是有序映射：键活在你给定的比较之下，每次遍历——<code>omapPairs</code>、<code>omapKeys</code>、<code>omapAt</code>——都按那个顺序作答，还有 <code>lowerBound</code> 与邻居查询。",
+      "按<em>某种</em>顺序：<code>Map</code> 与 <code>Set</code> 是哈希实现的，迭代顺序在一个工具链版本内确定，跨版本不对任何人作保——下面的卡片打印的是本构建的顺序，让你亲眼看到它并非任何人写下的顺序；绝不要把程序押在它上面。顺序本身有意义时，<code>collections/omap</code> 才是有序映射：键活在你给定的比较之下，每次遍历——<code>omapPairs</code>、<code>omapKeys</code>、<code>omapAt</code>——都按那个顺序作答，还有 <code>lowerBound</code> 与邻居查询。",
 
     "faq.cycles.title": "引用循环为什么会泄漏——又该怎么断开？",
     "faq.cycles.body":

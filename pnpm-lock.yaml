@@ -8,6 +8,42 @@ importers:
 
   .:
     devDependencies:
+      '@play-rho/std':
+        specifier: workspace:*
+        version: link:packages/std
+      '@rho-libs/audio':
+        specifier: workspace:*
+        version: link:packages/rho-libs/audio
+      '@rho-libs/binary':
+        specifier: workspace:*
+        version: link:packages/rho-libs/binary
+      '@rho-libs/collections':
+        specifier: workspace:*
+        version: link:packages/rho-libs/collections
+      '@rho-libs/crypto':
+        specifier: workspace:*
+        version: link:packages/rho-libs/crypto
+      '@rho-libs/csv':
+        specifier: workspace:*
+        version: link:packages/rho-libs/csv
+      '@rho-libs/decimal':
+        specifier: workspace:*
+        version: link:packages/rho-libs/decimal
+      '@rho-libs/graphics':
+        specifier: workspace:*
+        version: link:packages/rho-libs/graphics
+      '@rho-libs/ini':
+        specifier: workspace:*
+        version: link:packages/rho-libs/ini
+      '@rho-libs/nn':
+        specifier: workspace:*
+        version: link:packages/rho-libs/nn
+      '@rho-libs/web':
+        specifier: workspace:*
+        version: link:packages/rho-libs/web
+      '@rho-libs/xml':
+        specifier: workspace:*
+        version: link:packages/rho-libs/xml
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.7
@@ -92,6 +128,75 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+
+  packages/rho-libs/audio:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/binary:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/collections:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/crypto:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/csv:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/decimal:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/graphics:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+      '@rho-libs/binary':
+        specifier: workspace:^
+        version: link:../binary
+
+  packages/rho-libs/ini:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/nn:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/web:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/xml:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
   packages/site:
     dependencies:

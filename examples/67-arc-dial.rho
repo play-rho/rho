@@ -1,18 +1,18 @@
-// title: A dial from arcs — std/svg strokes the ring, the ticks and the sweep
+// title: A dial from arcs — graphics/svg strokes the ring, the ticks and the sweep
 
 // An honest SVG arc-and-stroke dial: the `d` attributes below use the two
-// things std/svg gained in round 2 — the elliptical `A` command (the W3C
+// things graphics/svg gained in round 2 — the elliptical `A` command (the W3C
 // endpoint-to-center conversion, the radii correction included: the ring's
 // two half-circle arcs sit exactly on their diameter chord, no scaling
 // needed) and `strokePath` (round caps and joins on the ring, butt caps on
 // the ticks and the sweep, a square cap on the needle). Everything renders
-// through std/geom's flatteners and scanline fill at pixel centers; every
+// through graphics/geom's flatteners and scanline fill at pixel centers; every
 // count is recounted from the canvas before it is believed, the PNG round
 // trip proves the bytes decode back, and the mask prints itself as ASCII.
-import "std/geom";
-import "std/image";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "std/math";
-import "std/svg";
 
 fn main() -> i32 {
   let w = 64;

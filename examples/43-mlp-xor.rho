@@ -1,17 +1,17 @@
-// title: A fixed-weight MLP — the XOR gate through std/nn
+// title: A fixed-weight MLP — the XOR gate through nn/nn
 
 // The classic trained-style solution to XOR: one hidden layer of two
 // sigmoid units with saturated weights (each unit fires for exactly one
 // of the two one-hot inputs), and one output sigmoid over their sum.
-// std/nn runs the forward pass — the dense layers multiply and add in
+// nn/nn runs the forward pass — the dense layers multiply and add in
 // f32, the sigmoids round through std/math's exp — and all four
 // predictions land on the right side of 0.5. Every nn call answers a
 // Result and main IS a Result main, so `?` funnels each shape refusal
 // straight to the failed run: the runtime prints one pointed line on
 // stderr and exits nonzero. These shapes are built to agree, so the Ok
 // path is the only one the pinned inputs ever take.
+import "nn/nn";
 import "std/fmt";
-import "std/nn";
 
 fn main() -> Result[i32, nn.NnErr] {
   // The forward pass: dense -> sigmoid -> dense -> sigmoid, one row per

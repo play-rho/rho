@@ -1,0 +1,39 @@
+{
+  "name": "@rho-libs/xml",
+  "version": "0.1.0",
+  "description": "The lenient XML/HTML tokenizer: eight token kinds positioned by character index, references riding raw, the recoveries the hostile driver pins.",
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/xml"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^"
+  },
+  "exports": {
+    "./*": "./*"
+  },
+  "files": [
+    "xml.rho",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

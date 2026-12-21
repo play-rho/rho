@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/std",
   "version": "0.1.0",
-  "description": "The rho standard library as npm-packageable .rho sources: the units the toolchain's builtin `std` dependency resolves, shipped at std/<unit>.rho so `import \"std/<unit>\"` resolves from an npm install.",
+  "description": "The rho standard library as npm-packageable .rho sources: the units the toolchain builtin std dependency resolves (the default, implicit set), shipped at the package root so `import \"std/<unit>\"` resolves from an npm install.",
   "keywords": [
     "rho",
     "standard-library",
@@ -23,10 +23,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./std/*": "./std/*"
+    "./*": "./*"
   },
   "files": [
-    "std",
+    "*.rho",
     "README.md",
     "LICENSE"
   ],

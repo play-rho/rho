@@ -5,19 +5,19 @@
 // it with eqStr, and the line prints after the check — the expectation lives
 // in code, never in a comment header.
 
-import "std/audio";
-import "std/codec";
-import "std/color";
-import "std/design";
-import "std/dsp";
-import "std/geom";
-import "std/image";
-import "std/io";
-import "std/svg";
+import "audio/audio";
+import "audio/dsp";
+import "audio/video";
+import "audio/wav";
+import "binary/codec";
+import "binary/io";
+import "graphics/color";
+import "graphics/design";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "std/test";
-import "std/video";
-import "std/wav";
-import "std/webcodecs";
+import "web/webcodecs";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

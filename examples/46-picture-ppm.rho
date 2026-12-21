@@ -10,7 +10,7 @@
 // one to one back into bytes (the UTF-8 round trip preserves them), so
 // the canvas receives exactly the buffer writePpm built. The channels sit
 // in the printable range 33..126, so the picture is also valid text.
-import "std/image";
+import "graphics/image";
 
 fn main() -> i32 {
   let mut img = image.newImage(8, 8);

@@ -1,4 +1,4 @@
-// std/inflate test driver: the remaining dynamic-Huffman and zlib-wrapper
+// binary/inflate test driver: the remaining dynamic-Huffman and zlib-wrapper
 // error branches, every stream synthesized bit by bit right here (the
 // video suite's synthesize-every-byte pattern — no opaque fixture). One
 // line of hex per stream (tools/std-tests-io.test.mjs rebuilds the same bytes and
@@ -18,7 +18,7 @@
 // returns -1 when the input ran out, which answers "unexpected end of
 // input" instead.
 import "../hex";
-import "../inflate";
+import "binary/inflate";
 
 // A little LSB-first bit writer: `cur` holds the pending bits of the byte
 // being packed, `n` how many of them are used.

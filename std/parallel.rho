@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// parallel — the threads tier's data-parallel surface over the shared
 /// region: the deterministic split, the chunk handshake, and the
 /// worker-id-order fold. Written over std/atomic's primitives — no new

@@ -1,5 +1,5 @@
-// The std/serial driver: the recorded-port laws under the built-in replay
-// group — the round trip through std/codec's CRC framing and std/io's
+// The web/serial driver: the recorded-port laws under the built-in replay
+// group — the round trip through binary/codec's CRC framing and binary/io's
 // reader (the sensor's measurement read, the GPS's hardware-flow fix, the
 // DTR-gated sleep), the open law's order (settings mismatch, invalid
 // request, already open, no such device), the error surface's exact
@@ -10,9 +10,9 @@
 // dropped mid-exchange releases the path, copies share the one port). JS
 // asserts the exact lines and, host-side, that every device the run built
 // the drop hooks closed.
-import "../codec";
-import "../io";
-import "../serial";
+import "binary/codec";
+import "binary/io";
+import "web/serial";
 
 // The measurement request the sensor fixture records: field 1 = the read
 // command, CRC-framed — the wire bytes the driver writes.

@@ -37,8 +37,13 @@ const SERVER = join(DIST, "server");
 const GENERATED = join(SITE, "app", "data", "generated");
 
 /* The std units, as the prepare step listed them: one generated reference
-   page per unit sits between the std index and the api page. */
+   page per unit sits between the std index and the api page. The library
+   packages ride the same generated manifest's sibling module (the
+   fetcher's own table). */
 const STD_UNITS = JSON.parse(readFileSync(join(GENERATED, "std-units.json"), "utf8")).units;
+const LIB_PKG = new Map(
+  JSON.parse(readFileSync(join(GENERATED, "std-lib-modules.ts"), "utf8").match(/= (.*);/s)[1]),
+);
 
 /* 1. Flatten the router's client output into dist/. */
 if (!existsSync(join(CLIENT, "index.html"))) {
@@ -193,12 +198,26 @@ await build({
   outfile: join(DIST, "assets", "compiler.js"),
 });
 
-/* 4. The std units the prepare step listed (every unit the library carries). */
+/* 4. The library sources the prepare step listed: the std units (every unit
+   the builtin package carries) at assets/std/<unit>.rho, and every
+   @rho-libs package's modules at assets/std/<pkg>/<module>.rho — one
+   assets root, the library root the docs pages' card fetcher resolves
+   against (a card's `data-needs` spells `std/<unit>` or
+   `<pkg>/<module>`; both fetch under assets/std/). */
 if (STD_UNITS.length > 0) {
   const STD = join(SITE, "..", "..", "std");
   mkdirSync(join(DIST, "assets", "std"), { recursive: true });
   for (const unit of STD_UNITS) {
     cpSync(join(STD, `${unit}.rho`), join(DIST, "assets", "std", `${unit}.rho`));
+  }
+  const LIBS = join(SITE, "..", "..", "packages", "rho-libs");
+  for (const [pkg, mods] of LIB_PKG) {
+    for (const mod of mods) {
+      const src = join(LIBS, pkg, `${mod}.rho`);
+      if (!existsSync(src)) continue;
+      mkdirSync(join(DIST, "assets", "std", pkg), { recursive: true });
+      cpSync(src, join(DIST, "assets", "std", pkg, `${mod}.rho`));
+    }
   }
 }
 

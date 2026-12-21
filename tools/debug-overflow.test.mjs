@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -71,7 +72,7 @@ describe("debug builds trap on integer overflow (release wraps)", () => {
     const runOpts = {
       path: WRAP_PROGRAM_PATH,
       resolve: resolveImport,
-      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: [{ name: "std", root: STD_DIR }] }],
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
     };
     const release = await run(WRAP_PROGRAM, runOpts);
     assert.equal(release.ok, true, `release: ${release.error ?? release.stdout}`);

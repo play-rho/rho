@@ -47,9 +47,9 @@ export const debug = [
 
 ["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib.Meter { v: 7 };\n  let u = lib.Unit.M;\n  let rendered = match u { lib.Unit.M => m.labeled(), lib.Unit.Cm => 0 };\n  let scaled = lib.scaled(5);\n  println("${lib.SCALE} ${rendered} ${scaled}");\n  return lib.SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
 ["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side.R(2) {\n    Side.L => 0,\n    Side.R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
-["err/from-bridge-std", "STDDEP " + `import "std/geom";
-import "std/image";
-import "std/svg";
+["err/from-bridge-std", "STDDEP " + `import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 
 enum AppErr {
   Svg(svg.SvgErr),
@@ -276,7 +276,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let mut empty: Array[i32] = Array.new(0, 5);\n  let mut hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let mut bempty = Bytes.new(0, 7);\n  let mut bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
     "", 2],
 
-  // std/io's driver law table: the exact stdout the io probe pins (the
+  // binary/io's driver law table: the exact stdout the io probe pins (the
   // endian byte spellings are recomputed by the JS oracle in
   // tools/std-tests-io.test.mjs, DataView against the driver's hex line).
   ["std-law/io-unit-surface", "PROJECT io", [
@@ -302,7 +302,7 @@ fn main() -> i32 {
     "held=2 w3=2",
   ].join("\n") + "\n", 0],
 
-  // std/codec's wire law: LEB128 unsigned and signed round trips at the
+  // binary/codec's wire law: LEB128 unsigned and signed round trips at the
   // width boundaries (zero, the 7-bit edge, the all-ones pattern, the
   // i64 minimum), the canonical byte spellings, the tagged round trip
   // over every wire type, the unknown-field skip walk, and the refusal
@@ -310,8 +310,8 @@ fn main() -> i32 {
   // signed 10th byte that is not pure sign, field id 0, wire type 7, a
   // length-delimited read whose varint length outruns the message).
   // Nothing traps; every refusal is positioned.
-  ["std-law/codec-wire-laws", "STDDEP " + `import "std/codec";
-import "std/io";
+  ["std-law/codec-wire-laws", "STDDEP " + `import "binary/codec";
+import "binary/io";
 import "std/hex";
 
 fn checkL(v: Result[i64, codec.CdcErr], want: i64, code: i32) -> i32 {
@@ -457,8 +457,8 @@ fn main() -> i32 {
 `, "", 0],
 
   // THE ACCEPTANCE: a recorded serial frame — a fixed byte sequence as a
-  // UART link carries it, pinned in the source — decodes through std/io
-  // and std/codec with no manual index arithmetic: readUntil hands over
+  // UART link carries it, pinned in the source — decodes through binary/io
+  // and binary/codec with no manual index arithmetic: readUntil hands over
   // the delimited frame, unframeCrc32 verifies the checksum, the typed
   // field reads walk the payload. The frame is truncated at EVERY byte
   // position and one byte is corrupted: every refusal is positioned,
@@ -466,8 +466,8 @@ fn main() -> i32 {
   // the JS oracle's own rebuild (jsFrameCrc32(jsSerialPayload()) in
   // tools/std-tests-io.test.mjs), so the pinned bytes are independent of the rho
   // implementation.
-  ["std-law/io-codec-serial-frame", "STDDEP " + `import "std/codec";
-import "std/io";
+  ["std-law/io-codec-serial-frame", "STDDEP " + `import "binary/codec";
+import "binary/io";
 
 fn recording() -> Array[i32] {
   [

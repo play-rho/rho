@@ -1,4 +1,4 @@
-// std/image scale driver: the large-input pin the small fixtures cannot
+// graphics/image scale driver: the large-input pin the small fixtures cannot
 // give — a generated 512x512 LCG raster through the real pipeline, at a
 // size where per-row buffer reuse, the stored-block emitter and the whole
 // chunk walk either stay linear or show it. The JS side rebuilds the same
@@ -7,7 +7,7 @@
 // arithmetic. One line per case.
 import "../bytesio";
 import "../hash";
-import "../image";
+import "graphics/image";
 
 // Unwraps a decode result; every decode here is valid by construction.
 fn imgOf(r: Result[image.Image, image.ImageErr]) -> image.Image {

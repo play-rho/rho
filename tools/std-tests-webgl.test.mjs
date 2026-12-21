@@ -18,6 +18,8 @@ import {
   replayContextMaker,
 } from "../packages/compiler/dist/src/index.js";
 import { root, testsDir } from "./std-test-shared.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
+import { resolverTarget } from "./import-resolver.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "webgl");
 
@@ -37,9 +39,10 @@ function compileDriver(name) {
   const source = readFileSync(join(testsDir, name), "utf8");
   const project = compileProject(source, {
     path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }
@@ -249,7 +252,7 @@ describe("std/webgl", () => {
     // instantiates a webgl module, and the refusal names the condition —
     // never a missing import.
     const source = [
-      'import "std/webgl";',
+      'import "web/webgl";',
       "",
       "fn main() -> i32 {",
       '  match webgl.new(webgl.settings("webgl.anything", 8, 8)) {',
@@ -276,7 +279,7 @@ describe("std/webgl", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });
@@ -422,7 +425,7 @@ describe("std/webgl", () => {
     // The replay law's determinism: the same program shape twice — two
     // sequential creates of one name, the same pinned frame each time.
     const source = [
-      'import "std/webgl";',
+      'import "web/webgl";',
       "",
       "fn once() -> i32 {",
       '  let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {',
@@ -464,7 +467,7 @@ describe("std/webgl", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });

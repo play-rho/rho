@@ -66,7 +66,13 @@ export function projectResolver(
   return (path: string, importingFile: string) => {
     const joined = path.includes("/") ? path : joinDirOf(importingFile, path);
     const local = files.get(joined) ?? std?.get(joined);
-    if (local !== undefined) return local;
+    // The located law: the answer carries the display path the host read —
+    // the module's identity. A bare source string would leave the compiler
+    // to derive the identity from its own candidate spellings, and the
+    // importing-dir spelling it derives for a dependency route
+    // (`csv/std/hex.rho` for `import "std/hex";` beside `csv/csv.rho`)
+    // misjoins every sibling probe the unit's own imports make.
+    if (local !== undefined) return { source: local, display: joined };
     // A dir-less root's bare unit name (`import "json";` in `main.rho`)
     // joins to `json.rho` at the root — and when neither the tabs nor the
     // joined answer carry it, the unit answers under the std layer's
@@ -78,7 +84,7 @@ export function projectResolver(
     // importing file carries a directory, so the join above answers.
     if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
       const bare = files.get(`std/${path}`) ?? std?.get(`std/${path}`);
-      if (bare !== undefined) return bare;
+      if (bare !== undefined) return { source: bare, display: `std/${path}` };
     }
     return null;
   };
@@ -104,12 +110,27 @@ export function stdDependencyUnits(
   std?: ReadonlyMap<string, string>,
 ): NonNullable<ProjectOptions["dependencyUnits"]> | undefined {
   if (std === undefined || std.size === 0) return undefined;
-  const units = new Set<string>();
+  // The layer's keys spell routes: std's own units under `std/<stem>.rho`,
+  // a @rho-libs module under `<pkg>/<module>.rho`. Each route names its
+  // dependency — the first path segment, `std` for a bare stem — and the
+  // forgotten-import diagnostic reads the same table for every one of
+  // them.
+  const byDep = new Map<string, Set<string>>();
   for (const key of std.keys()) {
-    const stem = key.slice(key.lastIndexOf("/") + 1).replace(/\.rho$/, "");
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) units.add(stem);
+    const withoutExt = key.replace(/\.rho$/, "");
+    const cut = withoutExt.lastIndexOf("/");
+    const dep = cut === -1 ? "std" : withoutExt.slice(0, cut);
+    const stem = cut === -1 ? withoutExt : withoutExt.slice(cut + 1);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) continue;
+    let units = byDep.get(dep);
+    if (units === undefined) {
+      units = new Set<string>();
+      byDep.set(dep, units);
+    }
+    units.add(stem);
   }
-  return units.size > 0 ? new Map([["std", [...units]]]) : undefined;
+  if (byDep.size === 0) return undefined;
+  return new Map([...byDep].map(([dep, units]) => [dep, [...units]]));
 }
 
 /**

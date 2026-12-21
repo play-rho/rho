@@ -1,0 +1,18 @@
+# The @rho-libs/graphics package's deliberate lint keeps: findings the sweep
+# judged and chose to leave, one [keep.<label>] table each. `rho lint`
+# suppresses exactly these findings and refuses a stale entry, so this list
+# stays every keep's honest home: `rho lint std` (which walks every package)
+# exits 0 only while every entry names a real finding at its recorded
+# position. The reasons quote the diagnostic's own refusal clause.
+
+[keep.geom-crossings-edge-pairs]
+code = "W0210"
+path = "geom.rho"
+line = 1036
+reason = "the body writes the counter elsewhere and there is no trailing += 1: crossingsOf walks f64 edge records in pairs (edges[e+1..e+3]), stepping two per iteration mid-body"
+
+[keep.pdf-glyph-walk]
+code = "W0210"
+path = "pdf.rho"
+line = 565
+reason = "the body touches the sequence by name: the glyph walk reads its char sequence beyond the indexed element, so the rewrite's once-evaluated bound is refused"

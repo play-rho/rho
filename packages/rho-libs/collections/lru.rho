@@ -1,0 +1,494 @@
+/// lru — LRU and LFU caches over the builtin Map: the bounded key-to-value
+/// tables a web program reaches for when a computation is worth remembering
+/// but not worth keeping forever. Written in rho; the hash table is the
+/// builtin `Map`, the policy is this unit's.
+///
+/// THE POLICIES. `lru.newLru(cap, sample)` builds the LEAST-RECENTLY-USED
+/// cache: every use (a get hit, a put) re-stamps the entry, and eviction
+/// takes the smallest stamp — the entry untouched longest. `lru.newLfu(cap,
+/// sample)` builds the LEAST-FREQUENTLY-USED cache: every use also bumps the
+/// entry's hit count, and eviction takes the smallest (hits, stamp) pair —
+/// the least-used entry, ties broken toward the older stamp. One struct, one
+/// impl, two constructors: the policies differ only in their victim law, so
+/// they share one home for every other operation (`isLru` answers which
+/// policy a cache carries).
+///
+/// THE USE LAW. A cache read that does not record a use is `peek`; a read
+/// that does is `get` — and because recording a use writes the entry's
+/// stamp, `get` takes `mut self` (the receiver roots in a `let mut`
+/// binding, the same law random.Rng's draws follow). `has` is the presence
+/// bit alone and records nothing. A copy of a cache value is another view
+/// of the SAME table — one storage, every alias sees a use.
+///
+/// THE EVICTION LAW. put inserts or replaces, and afterwards the table is
+/// never over capacity: while `len > cap` the victim is evicted, one entry
+/// per pass. An eviction is a scan of the whole table — the builtin Map
+/// carries no order, so finding the victim is O(n), and the scan is the
+/// cycle-free shape: the textbook doubly-linked LRU list is a reference
+/// cycle, and rho's deterministic reference counting cannot free a cycle.
+/// For a cache of a few thousand entries the scan is microseconds; put is
+/// O(n) worst case, get is O(1) hashing plus the stamp write. A fresh entry
+/// is never its own put's victim at cap >= 1 (it carries the largest stamp,
+/// and LFU breaks frequency ties toward the largest stamp), and at
+/// `cap <= 0` the law degenerates honestly: every put inserts and
+/// immediately evicts, so the cache stays empty and answers `None`
+/// everywhere — nothing traps.
+///
+/// THE SNAPSHOT LAW. `pairs` answers the entries as (key, value) pairs in
+/// EVICTION ORDER, victim first — LRU oldest use first, LFU least uses
+/// first (stamps break ties) — a stable sort over a fresh array, so the
+/// dump a debug page wants is one call. The cache's own storage is never
+/// aliased into it. Map iteration order never reaches a caller: every
+/// ordered read goes through the victim sort.
+///
+/// THE CELL. Each entry is a `Cell`: the value, the recency stamp (an i64
+/// counter that never wraps for any plausible program — one use per
+/// nanosecond runs 292 centuries), and the hit count. The cell is
+/// module-private by convention: build caches with `newLru`/`newLfu`, touch
+/// entries only through the impl's methods.
+///
+/// THE WITNESS. `sample` is the value-type witness and is never stored —
+/// rho 0.1 rejects a type parameter that appears in no parameter type, and
+/// `V` appears only in the cache's value type, so the type rides in on a
+/// value: `lru.newLru(64, "")` is a `Cache[string]`, exactly `deque.new`'s
+/// law. Keys are `string` — the web cache shape (URLs, resource keys,
+/// request ids) — because the builtin Map hashes primitive keys only.
+///
+/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
+/// reorganization (todo item 33) will move it to `std/data/lru.rho` with
+/// its import path becoming `import "std/data/lru";`.
+///
+/// Deterministic behavior: every operation is a pure function of the cache
+/// and its arguments; eviction order, pair order and every answer are
+/// deterministic within a toolchain version; no input traps, and every run
+/// ends at zero live objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "collections/lru";
+///
+/// fn main() -> i32 {
+///   // The cache holds two entries; the third put evicts the least
+///   // recently used one — "a", whose use is oldest after "b" was re-read.
+///   let mut c = lru.newLru(2, "");
+///   c.put("a", "alpha");
+///   c.put("b", "beta");
+///   if let Option.Some(v) = c.get("a") {
+///     println(v);
+///   }
+///   c.put("c", "gamma");
+///   println(c.get("a").isNone());
+///   println(c.get("b").unwrapOr("gone"));
+///   println(c.len());
+///   0
+/// }
+/// ```
+
+import "std/sort";
+
+/// One cache entry: the value, the recency stamp, and the LFU hit count.
+/// Fields are module-private by convention — build caches with
+/// `newLru`/`newLfu` and touch entries only through the cache methods
+/// (the module header's CELL law).
+pub struct Cell[V] {
+  v: V,
+  stamp: i64,
+  hits: i32,
+}
+
+// One (key, cell) pair lifted out for the eviction-order sort in pairs.
+// Module-private by convention.
+struct Ent[V] {
+  k: string,
+  stamp: i64,
+  hits: i32,
+  v: V,
+}
+
+/// The bounded cache: a builtin Map, the capacity, the policy flag and the
+/// i64 use counter. Build one with `newLru` or `newLfu`; the `impl Cache`
+/// methods are the whole surface — treat the fields as private otherwise.
+pub struct Cache[V] {
+  cap: i32,
+  lru: bool,
+  m: Map[string, Cell[V]],
+  tick: i64,
+}
+
+/// An empty LEAST-RECENTLY-USED cache with room for `cap` entries: every
+/// use re-stamps its entry and eviction takes the smallest stamp.
+///
+/// # Params
+///
+/// - cap: the entry bound; `cap <= 0` holds nothing — every put inserts
+///   and immediately evicts, so the cache answers `None` everywhere
+/// - sample: the value-type witness, never stored (module header has the law)
+///
+/// # Returns
+///
+/// - an empty `Cache[V]` under the LRU victim law
+///
+/// # Panics
+///
+/// - never
+///
+/// # Example
+///
+/// ```rho
+/// import "collections/lru";
+///
+/// fn main() -> i32 {
+///   let mut c = lru.newLru(3, "");
+///   c.put("k", "v");
+///   println(c.capacity());
+///   println(c.len());
+///   println(c.isLru());
+///   0
+/// }
+/// ```
+///
+/// Prints `3`, then `1`, then `true` — room for three, one held, LRU policy.
+pub fn newLru[V](cap: i32, sample: V) -> Cache[V] {
+  let m: Map[string, Cell[V]] = Map.new();
+  Cache { cap: cap, lru: true, m: m, tick: 0i64 }
+}
+
+/// An empty LEAST-FREQUENTLY-USED cache with room for `cap` entries: every
+/// use bumps its entry's hit count and eviction takes the smallest
+/// (hits, stamp) pair — least used first, older stamp breaking ties.
+///
+/// # Params
+///
+/// - cap: the entry bound; `cap <= 0` holds nothing (the newLru law)
+/// - sample: the value-type witness, never stored
+///
+/// # Returns
+///
+/// - an empty `Cache[V]` under the LFU victim law
+///
+/// # Panics
+///
+/// - never
+pub fn newLfu[V](cap: i32, sample: V) -> Cache[V] {
+  let m: Map[string, Cell[V]] = Map.new();
+  Cache { cap: cap, lru: false, m: m, tick: 0i64 }
+}
+
+/// The cache's stateful surface, one home per operation: `get`, `put`,
+/// `remove` and `clear` take `mut self` and advance the cache in place (a
+/// `let mut` root required), `peek`/`has`/`len`/`isEmpty`/`capacity`/
+/// `pairs`/`isLru` take the plain `self` and only read. See the module
+/// header's USE and EVICTION laws.
+impl Cache[V] {
+  /// The victim law: true when entry (sA, hA) evicts before entry (sB, hB).
+  /// LRU reads stamps only; LFU reads hits first, stamps as the tie-break.
+  fn victimBefore(self, sA: i64, hA: i32, sB: i64, hB: i32) -> bool {
+    if self.lru {
+      return sA < sB;
+    }
+    if hA != hB {
+      return hA < hB;
+    }
+    sA < sB
+  }
+
+  /// Number of entries held.
+  ///
+  /// # Returns
+  ///
+  /// - the entry count, 0 for an empty cache
+  pub fn len(self) -> i32 {
+    self.m.len()
+  }
+
+  /// True when the cache holds no entries (get and peek answer None).
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when the cache is empty
+  pub fn isEmpty(self) -> bool {
+    self.m.len() == 0
+  }
+
+  /// The capacity the cache was built with (the entry bound, not the count).
+  ///
+  /// # Returns
+  ///
+  /// - the `cap` argument `newLru`/`newLfu` took
+  pub fn capacity(self) -> i32 {
+    self.cap
+  }
+
+  /// Which policy the cache carries: `true` for LRU (newLru), `false` for
+  /// LFU (newLfu).
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when eviction reads recency only
+  pub fn isLru(self) -> bool {
+    self.lru
+  }
+
+  /// Read `k` and record a use: on a hit the entry's stamp moves to the
+  /// front of the recency order (and its hit count grows under LFU), so
+  /// `get` is how a cache's promise — keep what is being used — is kept.
+  /// The receiver roots in a `let mut` binding (the USE law); `peek` is
+  /// the read that records nothing.
+  ///
+  /// # Params
+  ///
+  /// - k: the key to read
+  ///
+  /// # Returns
+  ///
+  /// - `Some(value)` when `k` is held, `None` when not — absence records
+  ///   nothing and never traps
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/lru";
+  ///
+  /// fn main() -> i32 {
+  ///   // A hit re-stamps: after the get, "old" is the freshest entry and
+  ///   // the eviction below takes "new" instead. The miss answers None.
+  ///   let mut c = lru.newLru(2, 0);
+  ///   c.put("old", 1);
+  ///   c.put("new", 2);
+  ///   println(c.get("old").unwrapOr(0 - 1));
+  ///   c.put("third", 3);
+  ///   println(c.get("new").isNone());
+  ///   println(c.get("old").unwrapOr(0 - 1));
+  ///   println(c.get("gone").isNone());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1`, then `true`, then `1`, then `true` — the hit kept "old",
+  /// the eviction took "new", the miss recorded nothing.
+  pub fn get(mut self, k: string) -> Option[V] {
+    match self.m.get(k) {
+      Option.Some(cell) => {
+        self.tick += 1;
+        let mut c = cell;
+        c.stamp = self.tick;
+        c.hits += 1;
+        let some: Option[V] = Option.Some(c.v);
+        some
+      },
+      Option.None => {
+        let none: Option[V] = Option.None;
+        none
+      },
+    }
+  }
+
+  /// Read `k` WITHOUT recording a use — the stamp and the hit count stay
+  /// where they were, so `peek` observes the cache without disturbing the
+  /// policy (the debug read, the write-through check).
+  ///
+  /// # Params
+  ///
+  /// - k: the key to read
+  ///
+  /// # Returns
+  ///
+  /// - `Some(value)` when `k` is held, `None` when not
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn peek(self, k: string) -> Option[V] {
+    match self.m.get(k) {
+      Option.Some(cell) => {
+        let some: Option[V] = Option.Some(cell.v);
+        some
+      },
+      Option.None => {
+        let none: Option[V] = Option.None;
+        none
+      },
+    }
+  }
+
+  /// Is `k` held? The builtin tables' `has`, recording no use (the `peek`
+  /// law) — the presence bit for callers who only want it.
+  ///
+  /// # Params
+  ///
+  /// - k: the key to test
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when `k` is held
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn has(self, k: string) -> bool {
+    self.m.has(k)
+  }
+
+  /// Insert or replace `k`'s entry with `v`, and record a use. A replace
+  /// keeps the entry's identity (one storage, every alias sees the new
+  /// value) and counts as one use, same as a get hit. Afterwards the cache
+  /// is never over capacity: entries past `cap` are evicted one per pass,
+  /// the victim law choosing each (the EVICTION law — an O(n) scan per
+  /// eviction, and the new entry never falls to its own put at cap >= 1).
+  ///
+  /// # Params
+  ///
+  /// - k: the key to place
+  /// - v: the value to store
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/lru";
+  ///
+  /// fn main() -> i32 {
+  ///   // The third put evicts the smallest stamp — "a"; the LFU twin of
+  ///   // the same program evicts the smallest hit count instead.
+  ///   let mut c = lru.newLru(2, 0);
+  ///   c.put("a", 1);
+  ///   c.put("b", 2);
+  ///   c.put("c", 3);
+  ///   println(c.has("a"));
+  ///   println(c.has("b"));
+  ///   println(c.has("c"));
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `false`, then `true`, then `true` — "a" was the victim.
+  pub fn put(mut self, k: string, v: V) {
+    self.tick += 1;
+    match self.m.get(k) {
+      Option.Some(cell) => {
+        let mut c = cell;
+        c.v = v;
+        c.stamp = self.tick;
+        c.hits += 1;
+      },
+      Option.None => {
+        self.m.set(k, Cell { v: v, stamp: self.tick, hits: 1 });
+      },
+    }
+    while self.m.len() > self.cap {
+      if !self.evictOne() {
+        break;
+      }
+    }
+  }
+
+  /// Drop `k`'s entry: `true` with the entry gone, `false` when `k` was
+  /// not held (the documented no-op). No eviction follows — removing
+  /// never puts the cache over capacity.
+  ///
+  /// # Params
+  ///
+  /// - k: the key to drop
+  ///
+  /// # Returns
+  ///
+  /// - `true` when an entry was removed, `false` otherwise
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn remove(mut self, k: string) -> bool {
+    self.m.remove(k)
+  }
+
+  /// Empty the cache: every entry dropped, `len` back to 0, the capacity
+  /// and the policy unchanged. The stamp counter keeps counting, so a
+  /// re-filled cache's recency order stays total.
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn clear(mut self) {
+    self.m = Map.new();
+  }
+
+  /// The entries as (key, value) pairs in EVICTION ORDER, victim first —
+  /// LRU oldest use first, LFU fewest uses first with older stamps
+  /// breaking ties. A stable sort over a fresh array (the SNAPSHOT law):
+  /// the cache's storage is never aliased into it, and a later put never
+  /// changes what a caller holds.
+  ///
+  /// # Returns
+  ///
+  /// - the pairs, victim first, in a new array
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/lru";
+  ///
+  /// fn main() -> i32 {
+  ///   // The dump a debug page wants: eviction order, victim first —
+  ///   // "a" (untouched since insert), then "b" (re-used once).
+  ///   let mut c = lru.newLru(4, 0);
+  ///   c.put("a", 1);
+  ///   c.put("b", 2);
+  ///   println(c.get("b").unwrapOr(0 - 1));
+  ///   for (k, v) in c.pairs() {
+  ///     println("${k}=${v}");
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2`, then `a=1`, then `b=2` — the untouched entry evicts first.
+  pub fn pairs(self) -> Array[(string, V)] {
+    let mut ents: Array[Ent[V]] = Array.new();
+    for (k, cell) in self.m {
+      ents.push(Ent { k: k, stamp: cell.stamp, hits: cell.hits, v: cell.v });
+    }
+    let ordered = sort.sortBy(ents, fn(a: Ent[V], b: Ent[V]) -> bool {
+      self.victimBefore(a.stamp, a.hits, b.stamp, b.hits)
+    });
+    let mut out: Array[(string, V)] = Array.new();
+    for e in ordered {
+      out.push((e.k, e.v));
+    }
+    out
+  }
+
+  // Evict exactly one entry: the victim scan over the whole table (the
+  // EVICTION law's O(n) pass), then the removal. Answers false when the
+  // table was already empty — the guard a negative capacity needs, since
+  // `len > cap` stays true there even at len 0.
+  fn evictOne(mut self) -> bool {
+    let mut vk = "";
+    let mut vs: i64 = 0i64;
+    let mut vh: i32 = 0;
+    let mut have = false;
+    for (k, cell) in self.m {
+      if !have || self.victimBefore(cell.stamp, cell.hits, vs, vh) {
+        vk = k;
+        vs = cell.stamp;
+        vh = cell.hits;
+        have = true;
+      }
+    }
+    if have {
+      let _ = self.m.remove(vk);
+    }
+    have
+  }
+}

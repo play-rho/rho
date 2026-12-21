@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -59,7 +60,7 @@ function readmeResolve(path, importingFile) {
 async function run(code) {
   const compiled = compile(code, {
     resolve: readmeResolve,
-    scopes: [{ dir: REPO_ROOT, dependencies: [{ name: "std", root: STD_DIR }] }],
+    scopes: [{ dir: REPO_ROOT, dependencies: repoDependencyTable() }],
   });
   assert.equal(
     compiled.ok,

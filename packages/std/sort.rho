@@ -1,0 +1,375 @@
+/// sort — stable merge sort and ordered-array helpers, written in rho.
+///
+/// Everything here is an EXACT algorithm: no probabilistic shortcuts, and the
+/// test suite asserts exact output orderings, including stability proofs
+/// (records sharing a sort key must come out in their input order).
+///
+/// The comparison is caller-supplied in one of two conventions, one function
+/// per convention: `sortBy` takes the predicate `less(a, b)` returning true
+/// exactly when `a` orders strictly before `b` ("a < b" in the caller's
+/// ordering), and `byCmp` takes the SIGN closure `cmp(a, b)` answering
+/// negative when `a` orders first — the convention `impl Cmp` answers and
+/// Rust's `sort_by` takes. One closure expresses ascending, descending,
+/// key-based and multi-key orderings, so there is no separate key-extraction
+/// form.
+///
+/// Deterministic behavior (stated once, holds for every function):
+/// - Every function that returns an array returns a NEW array; the input is
+///   never mutated. The TWO exceptions mutate in place and are documented as
+///   such at their definitions: `fill` overwrites a range, `retain` compacts
+///   (both return the count of touched slots; both count on rho's shared-
+///   storage collection aliasing — a copied array value sees the change).
+/// - `less` must be a strict weak ordering; passing something else makes the
+///   ordering guarantees meaningless but never traps.
+/// - Empty inputs and out-of-range indices never trap: empty in, empty out;
+///   binary searches on empty input return 0; `fill`, `retain` and the
+///   array-windowing helpers clamp, the copying helpers copy what is there.
+///
+/// WHAT LIVES WHERE. The everyday array surface splits three ways, one
+/// home per function: std/arrays owns construction and combination
+/// (concat, slice, copyOf, repeat, range, joinChars), std/iter owns the
+/// closure-carrying combinators (map/filter/fold and friends), and this
+/// unit owns the permutation-and-search half — everything that orders by
+/// a `less` predicate or reshapes in place (sortBy, the binary searches,
+/// dedupAdjacent, reverse, fill, retain). Reverse lives HERE, not in
+/// std/iter: reversing is an ordering change, the one permutation the
+/// sort's vocabulary needs, and std/iter keeps the combinators that carry
+/// a caller's closure per element.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/sort";
+///
+/// fn byKey(a: (i32, string), b: (i32, string)) -> bool {
+///   a.0 < b.0
+/// }
+///
+/// fn main() -> i32 {
+///   // Stability: the two records keyed 2 keep their input order —
+///   // (2, "a") stays before (2, "c").
+///   let xs: Array[(i32, string)] = [(2, "a"), (1, "b"), (2, "c")];
+///   for p in sort.sortBy(xs, byKey) {
+///     println("${p.0} ${p.1}");
+///   }
+///   0
+/// }
+/// ```
+
+// Sort `a` into a NEW array, ordered by `less`, with the classic stable
+// bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
+// left half's element goes first, so elements that compare equal keep their
+// relative input order. Runs of length 1 are sorted by definition; each pass
+// merges adjacent runs of the current width, doubling the width until one run
+// covers the array.
+/// Sort `a` into a NEW array, ordered by `less`, with the stable bottom-up
+/// merge sort. Stability law: on ties the left half's element goes first,
+/// so equal elements keep their relative input order.
+///
+/// # Example
+///
+/// Prints `1 b`, `2 a`, `2 c` — the keyed-2 records keep their input order.
+pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
+  let n = a.len();
+  // Both fills below push exactly n entries, so the reservation serves each
+  // fill loop with no intermediate growth (the merge pass rebuilds `src`
+  // every width, where the growth chain would compound).
+  let mut out: Array[T] = Array.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(a[i]);
+    i += 1;
+  }
+  if n < 2 {
+    return out;
+  }
+  let mut width = 1;
+  while width < n {
+    // Snapshot the current picture into `src`, then merge each adjacent run
+    // pair from `src` back into `out`. Every merge reads its input only, so
+    // the pass is stable.
+    let mut src: Array[T] = Array.new(n);
+    let mut k = 0;
+    while k < n {
+      src.push(out[k]);
+      k += 1;
+    }
+    let mut lo = 0;
+    while lo < n {
+      let mid = if lo + width < n {
+        lo + width
+      } else {
+        n
+      };
+      let hi = if lo + 2 * width < n {
+        lo + 2 * width
+      } else {
+        n
+      };
+      let mut l = lo;
+      let mut r = mid;
+      let mut w = lo;
+      while l < mid && r < hi {
+        // Strictly-less test on the RIGHT element: on ties the LEFT run's
+        // element wins, which is the whole stability law.
+        if less(src[r], src[l]) {
+          out[w] = src[r];
+          r += 1;
+        } else {
+          out[w] = src[l];
+          l += 1;
+        }
+        w += 1;
+      }
+      while l < mid {
+        out[w] = src[l];
+        l += 1;
+        w += 1;
+      }
+      while r < hi {
+        out[w] = src[r];
+        r += 1;
+        w += 1;
+      }
+      lo += 2 * width;
+    }
+    width *= 2;
+  }
+  out
+}
+
+/// Sort `a` into a NEW array, ordered by `cmp` — the Cmp SIGN convention:
+/// `cmp(x, y)` answers how `x` orders against `y` as a sign, negative
+/// meaning `x` comes first, positive meaning `y` comes first, 0 meaning the
+/// two compare equal (ties keep their input order — the same stability law
+/// sortBy states). This is the convention `impl Cmp` answers and Rust's
+/// `sort_by` takes, so the "b minus a" reflex writes the descending order it
+/// means; sortBy is the same stable merge sort over the `less` predicate.
+/// The sign law: `byCmp(a, c)` is exactly `sortBy(a, fn(x, y) => c(x, y) < 0)`.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/sort";
+///
+/// fn main() -> i32 {
+///   // The same comparator with the sign flipped walks both directions:
+///   // a - b is negative when a is smaller (ascending), b - a answers
+///   // descending — no `less` re-derivation to get backwards.
+///   let xs: Array[i32] = [3, 1, 2];
+///   let asc = sort.byCmp(xs, fn(a, b) => a - b);
+///   let desc = sort.byCmp(xs, fn(a, b) => b - a);
+///   println("${asc[0]} ${asc[1]} ${asc[2]}");
+///   println("${desc[0]} ${desc[1]} ${desc[2]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 2 3`, then `3 2 1`.
+pub fn byCmp[T](a: Array[T], cmp: (T, T) -> i32) -> Array[T] {
+  sortBy(a, fn(x, y) => cmp(x, y) < 0)
+}
+
+/// First index `i` in the SORTED array `a` (sorted by `less`) with
+/// `!less(a.get(i), v)` — the position where `v` could be inserted keeping
+/// the array sorted, before any equal elements. Binary search over
+/// [lo, hi); returns 0 for an empty array. O(log n) comparisons, exact.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/sort";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // lowerBound: the first slot not-less-than v (the insertion point,
+///   // before any equals); upperBound: just past the last equal one.
+///   // binarySearch answers the hit itself — None when absent.
+///   let a: Array[i32] = [1, 3, 3, 7];
+///   println(sort.lowerBound(a, 3, lessInt));
+///   println(sort.upperBound(a, 3, lessInt));
+///   match sort.binarySearch(a, 5, lessInt) {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `1`, `3`, then `none`.
+pub fn lowerBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
+  let n = a.len();
+  let mut lo = 0;
+  let mut hi = n;
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if less(a[mid], v) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
+}
+
+/// First index `i` in the SORTED array `a` (sorted by `less`) with
+/// `less(v, a.get(i))` — the position after all elements equal to `v`.
+/// lowerBound and upperBound together give the [start, end) range of the
+/// runs of equal elements. O(log n) comparisons, exact.
+pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
+  let n = a.len();
+  let mut lo = 0;
+  let mut hi = n;
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if less(v, a[mid]) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  lo
+}
+
+// An index in the SORTED array `a` (sorted by `less`) whose element equals
+// `v` — equality is the ordering's own law: neither `less(e, v)` nor
+// `less(v, e)`. When `v` occurs, the FIRST such index comes back (the same
+// position lowerBound answers), so `binarySearch` composes with `upperBound`
+// for a run of equals. `Option.None` when `v` does not occur (including the
+// empty array). O(log n) comparisons, exact.
+/// An index in the sorted `a` whose element equals `v` (equality is the
+/// ordering's own law: neither side less). The FIRST such index, so it
+/// composes with upperBound; None when `v` does not occur. O(log n), exact.
+pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
+  let lo = lowerBound(a, v, less);
+  if lo < a.len() {
+    if !less(a[lo], v) && !less(v, a[lo]) {
+      return Option.Some(lo);
+    }
+  }
+  Option.None
+}
+
+// Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly
+// when it is the first of its run. Equality is the caller-supplied closure
+// `eq(a, b)` because rho has no user-defined global equality for arbitrary
+// `T` at this point — an `Eq` bound would need the operator trait to be
+// expressible over generic parameters, which the language does allow, but a
+// closure keeps the module free of trait plumbing and lets callers define
+// equality per call site (case-insensitive text, keys-only record equality).
+// Order of the kept elements is the input order. O(n).
+/// Remove CONSECUTIVE duplicates into a NEW array: an element is kept
+/// exactly when it is the first of its run, kept elements in input order.
+/// Equality is the caller's `eq`, defined per call site.
+pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
+  let mut out: Array[T] = Array.new();
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    let v = a[i];
+    let mut dup = false;
+    if out.len() > 0 {
+      dup = eq(out[out.len() - 1], v);
+    }
+    if !dup {
+      out.push(v);
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Elements of `a` in reverse order, as a NEW array. Exact.
+pub fn reverse[T](mut a: Array[T]) -> Array[T] {
+  let mut out: Array[T] = Array.new();
+  let mut i = a.len();
+  while i > 0 {
+    i -= 1;
+    out.push(a[i]);
+  }
+  out
+}
+
+/// Overwrite every slot of `a` with `v`, in place (one of the two mutating
+/// functions in this module; documented as such). Returns the number of slots
+/// written so the call doubles as a length check. Indices outside 0..len(a) in
+/// the range [start, end) are clamped; an empty or inverted range writes nothing.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/sort";
+///
+/// fn even(v: i32) -> bool {
+///   v % 2 == 0
+/// }
+///
+/// fn main() -> i32 {
+///   // The two documented exceptions to "returns a NEW array": fill
+///   // overwrites the range in place, retain compacts the keepers to
+///   // the front in place — both return the touched count.
+///   let a: Array[i32] = [0, 1, 2, 4];
+///   println(sort.fill(a, 9, 1, 3));
+///   println("${a[0]} ${a[1]} ${a[2]} ${a[3]}");
+///   let b: Array[i32] = [3, 6, 5, 8];
+///   let kept = sort.retain(b, even);
+///   println("${b[0]} ${b[1]} (kept ${kept})");
+///   0
+/// }
+/// ```
+///
+/// Prints `2`, `0 9 9 4`, then `6 8 (kept 2)` — the two documented in-place exceptions.
+pub fn fill[T](mut a: Array[T], v: T, start: i32, end: i32) -> i32 {
+  let n = a.len();
+  let mut lo = if start < 0 {
+    0
+  } else {
+    start
+  };
+  let mut hi = if end > n {
+    n
+  } else {
+    end
+  };
+  let mut written = 0;
+  while lo < hi {
+    a[lo] = v;
+    written += 1;
+    lo += 1;
+  }
+  written
+}
+
+// Keep only the elements for which `keep` answers true, IN PLACE (the other
+// mutating function; the compaction shape of the classic erase-remove idiom).
+// The kept elements slide to the front in their input order — retention is
+// STABLE, exactly like sortBy — the array is truncated to the new length, and
+// the count of kept elements comes back so the call doubles as a length check.
+// A copy of the array value taken before the call shares the storage and sees
+// the compaction (the documented collection-aliasing law fill already has).
+// An empty array compacts to empty; `keep` is called exactly len(a) times,
+// in index order.
+/// Keep only the elements `keep` accepts, IN PLACE: the kept elements
+/// slide to the front in input order (stable, like sortBy) and the array
+/// is truncated to the new length, which the returned count reports.
+/// Pre-call copies share the storage and see the compaction.
+pub fn retain[T](mut a: Array[T], keep: (T) -> bool) -> i32 {
+  let n = a.len();
+  let mut w = 0;
+  let mut i = 0;
+  while i < n {
+    let v = a[i];
+    if keep(v) {
+      a[w] = v;
+      w += 1;
+    }
+    i += 1;
+  }
+  while a.len() > w {
+    a.pop();
+  }
+  w
+}

@@ -4,8 +4,8 @@
 // suite check replicates the example's (or kernel's) computation and holds
 // it to the exact value it answers (and, where it prints, the exact lines).
 
+import "binary/inflate";
 import "std/bytesio";
-import "std/inflate";
 import "std/test";
 
 // --- 48-compress.rho: one corpus through DEFLATE, both ways ---

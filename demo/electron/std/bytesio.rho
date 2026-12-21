@@ -1,4 +1,3 @@
-// version: 1.4.0
 /// bytesio — little- and big-endian binary readers and writers over `Bytes`,
 /// written in rho.
 ///
@@ -510,7 +509,7 @@ pub fn extendFrom(mut dst: Bytes, src: Bytes) {
 // run is the only spelling of "a mark was here" both paths share. (A
 // source that genuinely begins with replacement characters is
 // indistinguishable; no real one does, and the cost of guessing is those
-// characters.) std/csv and std/ini start scanning at the returned offset,
+// characters.) csv/csv and ini/ini start scanning at the returned offset,
 // reporting positions from the DOCUMENT start regardless. The empty
 // buffer answers 0; nothing ever traps.
 /// The byte offset where a source's leading encoding mark ends: a UTF-8 BOM,

@@ -1,12 +1,12 @@
-// std/csv test driver: every public function of std/csv is called
+// csv/csv test driver: every public function of csv/csv is called
 // through the real compiler — parse over plain, quoted, escaped and
 // multi-line fields, the record-shape laws (blank lines, trailing
 // commas, no trailing newline, BOM skip), the strict positioned errors,
 // recordCount/fieldCount/fieldBytes access, and both writers with
 // in-driver round trips. JS asserts the exact lines.
-import "../csv";
 import "../hex";
 import "../json";
+import "csv/csv";
 
 // Build document bytes from a source string (scalars pushed as values;
 // fixtures are ASCII except where a case needs UTF-8).

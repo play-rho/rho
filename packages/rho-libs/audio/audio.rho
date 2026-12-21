@@ -1,0 +1,820 @@
+/// audio — mixing, gain, metering, resampling, structure, tone generation
+/// and effects over f32 clips, written in rho on top of audio/wav and audio/dsp.
+///
+/// THE DOMAIN. Every sample is an f32 in [-1, 1], the unit's stated domain.
+/// Any function that writes a sample clamps its output into the domain (the
+/// clip law), so a chain of calls can never leave it and never traps: mix
+/// adds with the clamp, applyGain multiplies with it, echo sums its taps
+/// with it, and the tone generators stay inside by construction.
+///
+/// THE CLIP. A `Clip` carries the interleaved samples (frame k's channel c
+/// at index k * channels + c), the sample rate in Hz, and the channel
+/// count — the audio-domain twin of `wav.WavData`, whose i32-normalized
+/// lane it bridges. Frames are the unit of time everywhere a length of
+/// time appears (fades, ADSR, the echo delay), so a stereo clip's
+/// channels always move together.
+///
+/// THE ERROR LAWS. Every fallible function answers an `AudioErr` and never
+/// panics. The checks run in one stated order: an empty clip answers
+/// `EmptyBuffer` first, a rate mismatch between two clips answers
+/// `RateMismatch` second, and every other rejection — unequal lengths, a
+/// wrong channel count, a fade longer than its clip, a zero peak, a
+/// frequency at or above Nyquist, a width `toWav` does not take, an
+/// output length past the i32 frame domain — answers
+/// `BadParams` last. `fromWav` is the one infallible entry (it accepts
+/// exactly what `wav.read` produced, including an empty data chunk,
+/// which every other function then refuses).
+///
+/// THE BRIDGES. Nothing here re-parses a wave file or re-implements a
+/// transform: `fromWav` and `toWav` cross to audio/wav's i32 lane (the same
+/// left-aligned normalization law, converted at full scale), and
+/// `spectrum` hands a clip's samples to audio/dsp's radix-2 FFT and
+/// magnitude, mapping dsp's size law onto `AudioErr`.
+///
+/// THE QUALITY LAW (resample). `resample` is linear interpolation — the
+/// honest baseline, not transparent. A position between two source
+/// samples blends them; a position whose next sample would fall past the
+/// end holds the last sample; the exact 1:1 ratio copies values bit-exact.
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (`mixInto` writes its destination in place, the tone generators are
+/// functions of the absolute sample index, so a segment cut from one
+/// continues the phase of the next); no input traps, and every run is
+/// leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "audio/audio";
+///
+/// fn main() -> i32 {
+///   // THE DOMAIN: samples live in [-1, 1] and every write clamps —
+///   // mixing 0.8 with 0.7 answers 1 (the clip law, never a wrap), and
+///   // gain at half clips nothing.
+///   let sa: Array[f32] = [0.8];
+///   let sb: Array[f32] = [0.7];
+///   let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
+///   let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
+///   match audio.mix(a, b) {
+///     Result.Ok(m) => {
+///       println(m.samples[0]);
+///       match audio.applyGain(m, 0.5) {
+///         Result.Ok(g) => println(g.samples[0]),
+///         Result.Err(_) => println("refused"),
+///       }
+///     },
+///     Result.Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+
+import "dsp";
+import "std/math";
+import "wav";
+
+/// One clip of audio: interleaved f32 samples in [-1, 1] (frame k's
+/// channel c at index k * channels + c), the sample rate in Hz, and the
+/// channel count.
+pub struct Clip {
+  samples: Array[f32],
+  rate: i32,
+  channels: i32,
+}
+
+/// An audio failure: an empty clip where work is required, a rate
+/// mismatch between two clips, or a bad parameter value.
+pub enum AudioErr {
+  EmptyBuffer,
+  RateMismatch,
+  BadParams,
+}
+
+/// The dsp boundary, spelled once: `?` carries a audio/dsp refusal into
+/// this unit's own error type through the compiler's From conversion
+/// (spec/style.md's error convention). The one dsp rejection a call here
+/// can hit is the size law (a length that is not a power of two), which
+/// this unit spells `BadParams` — so the bridge answers every dsp
+/// refusal there.
+impl From[dsp.DspErr] for AudioErr {
+  fn from(e: dsp.DspErr) -> AudioErr {
+    return AudioErr.BadParams;
+  }
+}
+
+// The domain clamp: every sample this unit writes goes through here.
+fn clamp1(v: f32) -> f32 {
+  if v > 1.0 {
+    1.0
+  } else {
+    if v < 0.0 - 1.0 {
+      0.0 - 1.0
+    } else {
+      v
+    }
+  }
+}
+
+// One clip's basic health: samples present, rate and channel count at
+// least 1. The order is the error law's: EmptyBuffer, then BadParams.
+fn checkOne(c: Clip) -> Result[unit, AudioErr] {
+  if c.samples.len() == 0 {
+    return Result.Err(AudioErr.EmptyBuffer);
+  }
+  if c.rate < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if c.channels < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  Result.Ok(())
+}
+
+// Two clips' shared health: each one healthy, the same rate (else
+// RateMismatch), the same channel count (else BadParams).
+fn checkPair(a: Clip, b: Clip) -> Result[unit, AudioErr] {
+  checkOne(a)?;
+  checkOne(b)?;
+  if a.rate != b.rate {
+    return Result.Err(AudioErr.RateMismatch);
+  }
+  if a.channels != b.channels {
+    return Result.Err(AudioErr.BadParams);
+  }
+  Result.Ok(())
+}
+
+// The frame count of a clip: samples.len() / channels.
+fn frames(c: Clip) -> i32 {
+  c.samples.len() / c.channels
+}
+
+// The fade region a `seconds` argument names, in frames, validated: at
+// least 2 (a ramp needs two ends) and at most the clip's frames.
+fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
+  if seconds < 0.0 || rate < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let m = (seconds * rate as f64) as i32;
+  if m < 2 || m > n {
+    return Result.Err(AudioErr.BadParams);
+  }
+  Result.Ok(m)
+}
+
+/// Mix two clips sample-wise: frame k's channel c becomes the sum of the
+/// two inputs' samples at that position, clamped into [-1, 1] (the clip
+/// law). The clips must share rate and channel count and have equal
+/// lengths; the answer is a fresh clip at `a`'s rate and channels.
+///
+/// # Example
+///
+/// Prints `1` — the clip law, never a wrap — then `0.5` at half gain.
+pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
+  checkPair(a, b)?;
+  if a.samples.len() != b.samples.len() {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < a.samples.len() {
+    out.push(clamp1(a.samples[i] + b.samples[i]));
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
+}
+
+/// Mix `src` into `dst` in place: the same sum-with-clamp law as mix,
+/// written through `dst`'s own sample array (the caller sees the change).
+pub fn mixInto(mut dst: Clip, src: Clip) -> Result[unit, AudioErr] {
+  checkPair(dst, src)?;
+  if dst.samples.len() != src.samples.len() {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut i = 0;
+  while i < dst.samples.len() {
+    dst.samples.set(i, clamp1(dst.samples[i] + src.samples[i]));
+    i += 1;
+  }
+  Result.Ok(())
+}
+
+/// Downmix a stereo clip to mono by averaging the two channels of every
+/// frame; a clip that is not exactly 2 channels is a `BadParams`.
+pub fn toMono(c: Clip) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if c.channels != 2 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i + 1 < c.samples.len() {
+    out.push(clamp1((c.samples[i] + c.samples[i + 1]) * 0.5));
+    i += 2;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: 1 })
+}
+
+/// Duplicate a mono clip into stereo: every frame's sample rides both
+/// channels; a clip that is not exactly 1 channel is a `BadParams`.
+pub fn toStereo(c: Clip) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if c.channels != 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    out.push(c.samples[i]);
+    out.push(c.samples[i]);
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: 2 })
+}
+
+/// Pack two channel arrays into one interleaved stream: out[k * 2] =
+/// l[k], out[k * 2 + 1] = r[k]. Unequal lengths are a `BadParams`.
+pub fn interleave(l: Array[f32], r: Array[f32]) -> Result[Array[f32], AudioErr] {
+  if l.len() == 0 || r.len() == 0 {
+    return Result.Err(AudioErr.EmptyBuffer);
+  }
+  if l.len() != r.len() {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  for i in 0..l.len() {
+    out.push(l[i]);
+    out.push(r[i]);
+  }
+  Result.Ok(out)
+}
+
+/// Unpack an interleaved stereo stream into its two channel arrays (the
+/// twin of interleave). An odd length is a `BadParams`.
+pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), AudioErr] {
+  if packed.len() == 0 {
+    return Result.Err(AudioErr.EmptyBuffer);
+  }
+  if packed.len() % 2 != 0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut l: Array[f32] = Array.new();
+  let mut r: Array[f32] = Array.new();
+  let mut i = 0;
+  while i + 1 < packed.len() {
+    l.push(packed[i]);
+    r.push(packed[i + 1]);
+    i += 2;
+  }
+  Result.Ok((l, r))
+}
+
+/// Multiply every sample by `gain`, clamping into [-1, 1]; a fresh clip
+/// at the same rate and channels.
+pub fn applyGain(c: Clip, gain: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    out.push(clamp1(c.samples[i] * gain));
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// Scale the clip so its peak magnitude lands exactly on 1.0 (a fresh
+/// clip, samples divided by the peak). A silent clip has no peak to
+/// normalize to and is a `BadParams`.
+pub fn normalize(c: Clip) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let p = peak(c)?;
+  if p == 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    out.push(clamp1(c.samples[i] / p));
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// A linear fade-in over the first `seconds` of frames: frame k's factor
+/// is k / (m - 1), so frame 0 is exactly silent and the ramp lands
+/// exactly on the untouched signal at frame m - 1. A negative `seconds`,
+/// a region under 2 frames, or a region longer than the clip is a
+/// `BadParams`.
+pub fn fadeIn(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let n = frames(c);
+  let m = fadeFrames(seconds, c.rate, n)?;
+  let mut out: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < c.samples.len() {
+    let f = s / c.channels;
+    let factor = if f < m {
+      f as f64 / (m - 1) as f64
+    } else {
+      1.0
+    };
+    out.push(clamp1((c.samples[s] * factor) as f32));
+    s += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// The mirror of fadeIn over the LAST `seconds` of frames: the signal
+/// rides untouched until the region starts and the final frame is
+/// exactly silent. Same `BadParams` law as fadeIn.
+pub fn fadeOut(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let n = frames(c);
+  let m = fadeFrames(seconds, c.rate, n)?;
+  let mut out: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < c.samples.len() {
+    let f = s / c.channels;
+    let rel = f - (n - m);
+    let factor = if rel < 0 {
+      1.0
+    } else {
+      (n - 1 - f) as f64 / (m - 1) as f64
+    };
+    out.push(clamp1((c.samples[s] * factor) as f32));
+    s += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// An exponential fade-in: frame k's factor is exp(ln(10^-3) * (1 - t))
+/// with t the linear progress — the 60 dB floor curve that starts at
+/// 10^-3 (within a few ulp) and lands exactly on 1.0 at frame m - 1.
+/// Same `BadParams` law as fadeIn.
+pub fn fadeInExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let n = frames(c);
+  let m = fadeFrames(seconds, c.rate, n)?;
+  let floor = math.ln(0.001);
+  let mut out: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < c.samples.len() {
+    let f = s / c.channels;
+    let factor = if f < m {
+      math.exp(floor * (1.0 - f as f64 / (m - 1) as f64))
+    } else {
+      1.0
+    };
+    out.push(clamp1((c.samples[s] * factor) as f32));
+    s += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// The mirror of fadeInExp over the LAST `seconds` of frames: the factor
+/// rides 1.0 until the region starts and decays to the 10^-3 floor at
+/// the final frame. Same `BadParams` law as fadeIn.
+pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let n = frames(c);
+  let m = fadeFrames(seconds, c.rate, n)?;
+  let floor = math.ln(0.001);
+  let mut out: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < c.samples.len() {
+    let f = s / c.channels;
+    let rel = f - (n - m);
+    let factor = if rel < 0 {
+      1.0
+    } else {
+      math.exp(floor * (rel as f64 / (m - 1) as f64))
+    };
+    out.push(clamp1((c.samples[s] * factor) as f32));
+    s += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// The root-mean-square of every sample (all channels folded): the
+/// square root of the mean of the squares, accumulated in f64 and stored
+/// as f32. An empty clip is an `EmptyBuffer`.
+///
+/// # Example
+///
+/// ```rho
+/// import "audio/audio";
+///
+/// fn main() -> i32 {
+///   // A full-scale sine's RMS is 1/sqrt(2) in f32: the metering is
+///   // exact arithmetic over generated samples, and the tone's phase is
+///   // a function of the absolute sample index (a cut of a tone
+///   // continues the phase of the next).
+///   match audio.sine(440.0, 0.125, 8000) {
+///     Result.Ok(tone) => {
+///       match audio.rms(tone) {
+///         Result.Ok(v) => println(v),
+///         Result.Err(_) => println("no reading"),
+///       }
+///     },
+///     Result.Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `0.70710677`, 1/sqrt(2) in f32.
+pub fn rms(c: Clip) -> Result[f32, AudioErr] {
+  checkOne(c)?;
+  let mut acc: f64 = 0.0;
+  let mut i = 0;
+  while i < c.samples.len() {
+    let x = c.samples[i] as f64;
+    acc += x * x;
+    i += 1;
+  }
+  Result.Ok(math.sqrt(acc / c.samples.len() as f64) as f32)
+}
+
+/// The level in dBFS: 20 * log10 of the f64 rms, stored as f32. A silent
+/// clip has no finite level and is a `BadParams`.
+pub fn dbfs(c: Clip) -> Result[f32, AudioErr] {
+  checkOne(c)?;
+  let mut acc: f64 = 0.0;
+  let mut i = 0;
+  while i < c.samples.len() {
+    let x = c.samples[i] as f64;
+    acc += x * x;
+    i += 1;
+  }
+  let r = math.sqrt(acc / c.samples.len() as f64);
+  if r == 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  Result.Ok((20.0 * math.log10(r)) as f32)
+}
+
+/// The greatest magnitude in the clip (all channels folded). An empty
+/// clip is an `EmptyBuffer`.
+pub fn peak(c: Clip) -> Result[f32, AudioErr] {
+  checkOne(c)?;
+  let mut best: f32 = 0.0;
+  let mut i = 0;
+  while i < c.samples.len() {
+    let x = c.samples[i];
+    let a = if x < 0.0 {
+      x as f64.abs() as f32
+    } else {
+      x
+    };
+    if a > best {
+      best = a;
+    }
+    i += 1;
+  }
+  Result.Ok(best)
+}
+
+/// Resample to `toRate` Hz by linear interpolation — the quality law is
+/// the linear baseline: a position between two source frames blends
+/// them, a position whose next frame would fall past the end holds the
+/// last frame, and the exact 1:1 ratio copies every value bit-exact.
+/// Every channel resamples independently; a non-positive `toRate` is a
+/// `BadParams`, and so is a call whose true output length would exceed
+/// the i32 frame domain (frames * toRate / rate computed in i64 past
+/// 2^31 - 1) — the plain cast would wrap it into a small or negative
+/// clip instead (the same guard audio/video's reader applies to a frame
+/// region).
+pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if toRate < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let n = frames(c);
+  // The true output length, computed in i64: a call whose answer
+  // would leave the i32 frame domain is a `BadParams` (doc law) —
+  // the plain cast would wrap it into a small or negative length.
+  let nOut64 = n as i64 * toRate as i64 / c.rate;
+  if nOut64 > 2147483647i64 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let nOut = nOut64 as i32;
+  let mut out: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < nOut {
+    let mut ch = 0;
+    while ch < c.channels {
+      let pos = k as f64 * c.rate as f64 / toRate as f64;
+      let i0 = pos as i32;
+      let frac = pos - i0 as f64;
+      let v = if i0 >= n - 1 {
+        c.samples[(n - 1) * c.channels + ch]
+      } else {
+        let a = c.samples[i0 * c.channels + ch] as f64;
+        let b = c.samples[(i0 + 1) * c.channels + ch] as f64;
+        (a + (b - a) * frac) as f32
+      };
+      out.push(clamp1(v));
+      ch += 1;
+    }
+    k += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: toRate, channels: c.channels })
+}
+
+/// Join two clips end to end: `a`'s frames then `b`'s, at `a`'s rate and
+/// channel count. Clips at different rates are a `RateMismatch`; clips
+/// with different channel counts are a `BadParams`.
+pub fn concat(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
+  checkPair(a, b)?;
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < a.samples.len() {
+    out.push(a.samples[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.samples.len() {
+    out.push(b.samples[j]);
+    j += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
+}
+
+/// One full-scale sine tone: frame k is sin(2*pi * hz * k / rate), a
+/// function of the absolute frame index, so any two segments of the same
+/// frequency continue each other's phase. `hz` must sit strictly inside
+/// (0, rate / 2); a duration that names fewer than one frame is a
+/// `BadParams`.
+pub fn sine(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let mut xs: Array[f32] = Array.new();
+  let twoPi = 2.0 * math.acos(-1.0);
+  let mut k = 0;
+  while k < n {
+    xs.push(math.sin(twoPi * hz * k as f64 / rate as f64) as f32);
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+/// One full-scale square tone: +1 for the first half of every cycle,
+/// -1 for the second, taken from the absolute phase hz * k / rate (so
+/// segments continue each other's phase). Same argument law as sine.
+pub fn square(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let mut xs: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let phase = phaseOf(hz, k, rate);
+    xs.push(if phase < 0.5 {
+      1.0
+    } else {
+      0.0 - 1.0
+    });
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+/// One full-scale rising sawtooth: 2 * phase - 1 over the absolute phase
+/// (so it climbs from -1 to +1 every cycle and segments continue each
+/// other's phase). Same argument law as sine.
+pub fn saw(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let mut xs: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let phase = phaseOf(hz, k, rate);
+    xs.push((2.0 * phase - 1.0) as f32);
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+/// One full-scale triangle: 1 - 4 * |phase - 0.5| over the absolute
+/// phase (climbing from -1 at the cycle start to +1 at its middle and
+/// back; segments continue each other's phase). Same argument law as
+/// sine.
+pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
+  toneArgs(hz, seconds, rate)?;
+  let n = (seconds * rate as f64) as i32;
+  let mut xs: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    let phase = phaseOf(hz, k, rate);
+    let d = phase - 0.5;
+    xs.push((1.0 - 4.0 * if d < 0.0 {
+      0.0 - d
+    } else {
+      d
+    }) as f32);
+    k += 1;
+  }
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
+}
+
+// The generators' shared argument law: a positive rate, a frequency
+// strictly inside (0, rate / 2), and a duration naming at least one
+// frame.
+fn toneArgs(hz: f32, seconds: f32, rate: i32) -> Result[unit, AudioErr] {
+  if rate < 1 || seconds <= 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if (seconds * rate as f64) as i32 < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if hz <= 0.0 || hz >= rate as f64 * 0.5 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  Result.Ok(())
+}
+
+// The absolute phase of frame k: hz * k / rate, fractional part only
+// (both quantities are positive, so the truncation is the floor).
+fn phaseOf(hz: f32, k: i32, rate: i32) -> f64 {
+  let p = hz * k as f64 / rate as f64;
+  p - p as i64 as f64
+}
+
+// The frame count a duration argument names: the f64 product, truncated
+// into the frame domain (both operands are non-negative at every call).
+fn framesOf(seconds: f64, rate: i32) -> i32 {
+  (seconds * rate as f64) as i32
+}
+
+/// Shape a clip's amplitude with a linear ADSR: `attack` seconds rising
+/// 0 -> 1, `decay` seconds sinking 1 -> `sustain`, the sustain level held
+/// to the end, and the last `release` seconds sinking `sustain` -> 0
+/// (the final frame is exactly silent). Every segment needs at least one
+/// frame, the three segments must fit inside the clip, and `sustain`
+/// must sit in [0, 1]; anything else is a `BadParams`.
+pub fn applyAdsr(
+  c: Clip,
+  attack: f32,
+  decay: f32,
+  sustain: f32,
+  release: f32,
+) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if attack < 0.0 || decay < 0.0 || release < 0.0 || sustain < 0.0 || sustain > 1.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let a = framesOf(attack, c.rate);
+  let d = framesOf(decay, c.rate);
+  let r = framesOf(release, c.rate);
+  let n = frames(c);
+  if a < 1 || d < 1 || r < 1 || a + d + r > n {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < c.samples.len() {
+    let f = s / c.channels;
+    let factor = if f < a {
+      f as f64 / a as f64
+    } else {
+      if f < a + d {
+        1.0 + (sustain - 1.0) * ((f - a) as f64 / d as f64)
+      } else {
+        if f >= n - r {
+          if r > 1 {
+            sustain * ((n - 1 - f) as f64 / (r - 1) as f64)
+          } else {
+            0.0
+          }
+        } else {
+          sustain as f64
+        }
+      }
+    };
+    out.push(clamp1((c.samples[s] * factor) as f32));
+    s += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// A feedback echo: the input, then four taps riding at `delaySeconds`
+/// (in frames, so a stereo clip's taps stay aligned) scaled by the
+/// feedback gain clamped into [0, 1] and its powers — tap t lands at
+/// t * delay with gain fb^t. The output runs the input's frames plus
+/// four delay-length tails; every sum clamps into [-1, 1]. A delay
+/// naming fewer than one frame is a `BadParams`.
+pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  if delaySeconds < 0.0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let d = framesOf(delaySeconds, c.rate);
+  if d < 1 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let fb = clamp1(feedback);
+  let n = c.samples.len();
+  let total = n + 4 * d * c.channels;
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < total {
+    out.push(0.0);
+    i += 1;
+  }
+  let mut k = 0;
+  while k < n {
+    let x = c.samples[k];
+    out.set(k, clamp1(out[k] + x));
+    let mut gain = fb;
+    let mut t = 1;
+    while t <= 4 {
+      let at = k + t * d * c.channels;
+      out.set(at, clamp1(out[at] + x * gain));
+      gain = gain * fb;
+      t += 1;
+    }
+    k += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// Soft saturation: every sample becomes math.tanh of itself (computed
+/// in f64, stored as f32) — small signals pass nearly untouched, loud
+/// ones fold gently toward the edges, and the answer stays inside
+/// (-1, 1) by construction.
+pub fn softClip(c: Clip) -> Result[Clip, AudioErr] {
+  checkOne(c)?;
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    out.push(math.tanh(c.samples[i]) as f32);
+    i += 1;
+  }
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+}
+
+/// Convert audio/wav's i32-normalized samples (the left-aligned lane every
+/// bit width shares) into this unit's f32 domain: sample = v / 2^31, so
+/// the negative full scale lands exactly on -1.0 and the positive side
+/// sits within an f32 rounding of +1. Infallible.
+pub fn fromWav(d: wav.WavData) -> Clip {
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < d.samples.len() {
+    out.push((d.samples[i] as f64 / 2147483648.0) as f32);
+    i += 1;
+  }
+  Clip { samples: out, rate: d.sampleRate, channels: d.channels }
+}
+
+/// The lane twin of fromWav: every sample clamped into [-1, 1], scaled
+/// by 2147483647 and truncated toward zero into the i32 lane
+/// `wav.write` takes. An empty clip is an `EmptyBuffer`.
+pub fn toWavSamples(c: Clip) -> Result[Array[i32], AudioErr] {
+  checkOne(c)?;
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    out.push((clamp1(c.samples[i]) * 2147483647.0) as i32);
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Encode a clip as a canonical PCM wave at `bits` wide (8, 16, 24 or
+/// 32), riding audio/wav's writer: the samples cross the i32 lane through
+/// toWavSamples and the bytes come back exactly as `wav.write` emits
+/// them. Any other width is a `BadParams`; a sample count that does not
+/// decompose into whole frames is one too.
+pub fn toWav(c: Clip, bits: i32) -> Result[Bytes, AudioErr] {
+  checkOne(c)?;
+  if bits != 8 && bits != 16 && bits != 24 && bits != 32 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  if c.samples.len() % c.channels != 0 {
+    return Result.Err(AudioErr.BadParams);
+  }
+  let lane = toWavSamples(c)?;
+  Result.Ok(wav.write(c.rate, c.channels, bits, lane))
+}
+
+// The dsp crossings ride the From[dsp.DspErr] bridge at the unit's top
+// (the module header answers dsp's one reachable refusal — the size law —
+// as `BadParams`), so each call site writes the call and a `?`.
+
+/// The magnitude spectrum of a clip's samples, through audio/dsp: the f32
+/// samples copy into f64 re/im lanes, dsp's radix-2 FFT transforms them
+/// in place, and dsp's magnitude names every bin. The length must be a
+/// power of two (dsp's size law, answered as a `BadParams` here).
+pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
+  checkOne(c)?;
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < c.samples.len() {
+    re.push(c.samples[i] as f64);
+    im.push(0.0);
+    i += 1;
+  }
+  dsp.fft(re, im)?;
+  Result.Ok(dsp.magnitude(re, im)?)
+}

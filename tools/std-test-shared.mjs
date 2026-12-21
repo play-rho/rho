@@ -1,13 +1,17 @@
 // The shared drivers and oracles for the std library tests, split out of
 // tools/std.test.mjs (todo 54): every std-tests-*.test.mjs file compiles
 // and runs its drivers through the real pipeline (multi-file projects
-// importing the std sources), runs them in wasm, and checks the results
-// from the Node side. The group files import these helpers by name; the
+// importing the std sources and the @rho-libs packages through the full
+// package dependency table — a driver's `import "binary/codec";` routes
+// exactly the way a manifest project's does), runs them in wasm, and
+// checks the results from the Node side. The group files import these
+// helpers by name; the
 // float-spelling and alpha-compositing oracles at the bottom serve
 // several groups (rhoFloat backs f32str and the font/parse/scale pins,
 // the alpha twins back both image and design).
 
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,6 +37,7 @@ export const testsDir = join(stdDir, "tests");
 export async function runDriver(source, entryPath, withClock = false, extraOpts = undefined) {
   const project = compileProject(source, {
     path: entryPath,
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
         return readFileSync(resolverTarget(p, importingFile), "utf8");

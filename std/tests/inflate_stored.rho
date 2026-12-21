@@ -1,10 +1,10 @@
-// std/inflate test driver 3: the stored-block fixture, the multi-block
+// binary/inflate test driver 3: the stored-block fixture, the multi-block
 // stream (full-flush boundaries), the mixed-text payloads, and the stored
 // compressor exercised on a 70,001-byte deterministic payload through all
 // three wrappers (the stream sizes are pinned, the bytes bit-exact).
 import "../base64";
 import "../hash";
-import "../inflate";
+import "binary/inflate";
 
 fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
   match r {

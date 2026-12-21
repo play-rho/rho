@@ -1,5 +1,5 @@
 /**
- * The host WebGL contexts: the built-in `rho_webgl` group std/webgl wraps,
+ * The host WebGL contexts: the built-in `rho_webgl` group web/webgl wraps,
  * backed by a deterministic replay engine over recorded transcripts — the
  * second host binding on the recorded-data pattern std/serial established
  * (todo 35). The serial precedent, one namespace over: the group is NOT
@@ -135,7 +135,7 @@
 
 /**
  * The wasm import namespace rho's host WebGL contexts ride: `rho_webgl`,
- * the (module, field) pairs the std/webgl unit's extern declarations
+ * the (module, field) pairs the web/webgl unit's extern declarations
  * spell.
  */
 export const RHO_WEBGL_NAMESPACE = "rho_webgl";
@@ -154,7 +154,7 @@ export const WEBGL_MAX_AREA = 1 << 24;
 
 /**
  * The condition codes a context's calls answer: negatives, so a count or a
- * recorded id and a refusal never collide. The std/webgl unit maps them
+ * recorded id and a refusal never collide. The web/webgl unit maps them
  * onto its `WebglErr` variants — the messages name the conditions ("no
  * such context", "context exists already", "handle not live", "invalid
  * argument", "replay mismatch"), never the numbers.

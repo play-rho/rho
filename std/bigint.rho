@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// bigint — arbitrary-precision non-negative integers as 30-bit limbs,
 /// written in rho. This is the engine std/fmt's exact fixed-point float
 /// rounding runs on (and the same shape std/parse's float parser carries).
@@ -372,6 +371,52 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   }
   trim(out);
   let outPair = (out, rem);
+  outPair
+}
+
+/// Number of significant bits; 0 for the zero magnitude. The limbs are
+/// trimmed (the module's own law: the top limb is nonzero), so the top
+/// limb's highest set bit is the whole answer — no division walk.
+pub fn bitLen(a: Array[i64]) -> i32 {
+  let n = a.len();
+  if n == 0 {
+    return 0;
+  }
+  let mut v = a[n - 1];
+  let mut bits = 0;
+  while v > 0 {
+    v = v >> 1;
+    bits += 1;
+  }
+  (n - 1) * 30 + bits
+}
+
+/// Long division of `a` by `b` (both trimmed magnitudes, `b` nonzero) as
+/// `(q, r)`, both trimmed, `a == q * b + r` with `0 <= r < b`. One bit per
+/// step: the remainder shifts left with the dividend's next bit, then
+/// compare + subtract against the divisor — the school shape, each step's
+/// work linear in the remainder's limbs.
+pub fn divmodBig(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
+  let mut quo: Array[i64] = Array.new();
+  let mut rem: Array[i64] = Array.new();
+  let mut k = bitLen(a);
+  while k > 0 {
+    k -= 1;
+    rem = shl(rem, 1);
+    let bit = a[k / 30] >> k % 30 & 1;
+    if bit == 1 {
+      addOne(rem);
+    }
+    if compare(rem, b) >= 0 {
+      rem = sub(rem, b);
+      let doubled = shl(quo, 1);
+      addOne(doubled);
+      quo = doubled;
+    } else {
+      quo = shl(quo, 1);
+    }
+  }
+  let outPair = (quo, rem);
   outPair
 }
 

@@ -54,7 +54,7 @@ import {
   type ProjectOptions,
   type ProjectScope,
 } from "@play-rho/compiler";
-import { dependencyUnitsFor, resolvedStdDependency, withBuiltinStd } from "./std.js";
+import { dependencyUnitsFor, resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "./std.js";
 import {
   entryPath,
   findManifest,
@@ -444,9 +444,11 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
     if (manifest !== null) {
       try {
         const walked = loadDependencyScopes(manifest);
-        scopes = withBuiltinStd(
-          walked.map(toCompilerScope),
-          resolvedStdDependency(manifest.dir, true)?.root ?? null,
+        scopes = withBuiltinPackages(
+          withBuiltinStd(
+            walked.map(toCompilerScope),
+            resolvedStdDependency(manifest.dir, true)?.root ?? null,
+          ),
         );
         manifestPaths = walked
           .map((scope) => scope.manifestPath)
@@ -458,7 +460,9 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       }
     } else {
       const dir = dirname(compilePath).split(sep).join("/");
-      scopes = withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir, true)?.root ?? null);
+      scopes = withBuiltinPackages(
+        withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir, true)?.root ?? null),
+      );
       manifestPaths = [];
     }
     // The toolchain's builtin std roots: their sources ride in every

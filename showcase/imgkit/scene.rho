@@ -34,7 +34,7 @@
 // spelling (a design's coordinates do not want it, and the refusal is
 // honest). Indentation is decorative. An unknown or duplicated word is
 // refused AT ITS CHARACTER OFFSET, the same positioned-refusal culture
-// std/parse and std/svg run (THE REFUSALS below).
+// std/parse and graphics/svg run (THE REFUSALS below).
 //
 // THE REFUSALS. Every failure is one `SceneErr`: a short reason, the
 // 1-based line, and the CHARACTER offset in the whole text where the
@@ -58,8 +58,8 @@
 // version: 1.0.0
 
 import "color";
+import "graphics/geom";
 import "shapes";
-import "std/geom";
 import "std/parse";
 
 // ------------------------------------------------------------- errors --

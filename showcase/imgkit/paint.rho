@@ -1,5 +1,5 @@
 // paint — the imgkit compositor: walks a scene's layers back to front
-// and paints each shape onto an std/image canvas with the winding rules,
+// and paints each shape onto an graphics/image canvas with the winding rules,
 // blending every covered pixel through THE ALPHA model color.rho pins.
 //
 // THE PIPELINE, per shape, in the order the laws run:
@@ -7,15 +7,15 @@
 //      coordinates and flattens the cubics at the render tolerance — the
 //      same numbers the SVG emitter writes, so the two artifacts cannot
 //      drift.
-//   2. The coverage MASK: a fresh all-zero std/image Image sized to the
+//   2. The coverage MASK: a fresh all-zero graphics/image Image sized to the
 //      shape's device box CLIPPED to the canvas (a fill's box is its flat
 //      outline's exact bbox; a stroke's is its `strokeOutline` poly's —
 //      the exact area the stroke covers, miter spikes included, no slack
-//      constant anywhere). std/geom paints the outline into the mask in
+//      constant anywhere). graphics/geom paints the outline into the mask in
 //      white through the fill's own machinery — `fillRings` for a fill
 //      under the scene's chosen rule, `fillRings` at the nonzero rule for
 //      a stroke's outline (THE STROKE's own law) — so rasterization is
-//      std/geom's pixel-center scanline walk, byte for byte, not a
+//      graphics/geom's pixel-center scanline walk, byte for byte, not a
 //      reimplemention. The mask's white bytes ARE the coverage: 255 where
 //      the shape's pixel center is inside, 0 where not (hard edges — the
 //      rasterizer samples centers; there is no fractional coverage).
@@ -30,8 +30,8 @@
 // full-canvas ring (every pixel center paints, the seam law); a
 // gradient background walks the canvas per pixel with the gradient
 // evaluated at each pixel center over the canvas's own box. This is the
-// one place imgkit writes pixels without std/geom in the loop, because
-// std/geom's fill is a solid-color machine — stated here rather than
+// one place imgkit writes pixels without graphics/geom in the loop, because
+// graphics/geom's fill is a solid-color machine — stated here rather than
 // smuggled.
 //
 // THE GRADIENT. A fill gradient spans the shape's own device box along
@@ -49,10 +49,10 @@
 // version: 1.0.0
 
 import "color";
+import "graphics/geom";
+import "graphics/image";
 import "scene";
 import "shapes";
-import "std/geom";
-import "std/image";
 import "std/math";
 
 // ------------------------------------------------------------- errors --

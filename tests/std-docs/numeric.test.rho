@@ -7,14 +7,14 @@
 // decimal's fmtParts example assembles its currency line through
 // fmt.text's spec.
 
+import "decimal/decimal";
+import "graphics/linalg";
+import "nn/nn";
 import "std/bigint";
 import "std/bits";
 import "std/checked";
-import "std/decimal";
 import "std/fmt";
-import "std/linalg";
 import "std/math";
-import "std/nn";
 import "std/random";
 import "std/simd";
 import "std/test";

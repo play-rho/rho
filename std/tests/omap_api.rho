@@ -1,4 +1,4 @@
-// std/omap test driver: the ordered map's laws, one printed line per case -
+// collections/omap test driver: the ordered map's laws, one printed line per case -
 // empty laws, insertion in every direction, the duplicate-insert law
 // (replace the value, keep the position), lookups and bounds on present and
 // absent keys, min/max, removals at every position and of absent keys, the
@@ -6,8 +6,8 @@
 // code-point compare, and negative i64 keys. tools/std-tests-core.test.mjs asserts
 // these lines and additionally replays a generated 2000-operation grid
 // against a JS Map with sorted keys.
-import "../omap";
 import "../text";
+import "collections/omap";
 
 fn lessI32(a: i32, b: i32) -> bool {
   a < b

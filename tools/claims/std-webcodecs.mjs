@@ -33,7 +33,7 @@ export const webcodecsProbeTranscripts = [
 // its row bytes, a copyTo view under the plane).
 export const webcodecsFrameLaws = [
   "webcodecs/frame-laws",
-  "STDDEP " + `import "std/webcodecs";
+  "STDDEP " + `import "web/webcodecs";
 
 fn main() -> i32 {
   // rgba over a stride-padded buffer: the padding row bytes are the
@@ -145,9 +145,9 @@ fn main() -> i32 {
 // fresh create re-arming the transcript from its first chunk.
 export const webcodecsEncodeLifetime = [
   "webcodecs/encode-lifetime-law",
-  "STDDEP " + `import "std/codec";
-import "std/io";
-import "std/webcodecs";
+  "STDDEP " + `import "binary/codec";
+import "binary/io";
+import "web/webcodecs";
 
 fn expectedChunk(seq: i64, key: bool, w: i32, h: i32) -> Bytes {
   let mut e = codec.encoder();

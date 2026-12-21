@@ -1,4 +1,4 @@
-// std/nn scale driver: the blocked matmul's SECOND tile — gridM(40,33) x
+// nn/nn scale driver: the blocked matmul's SECOND tile — gridM(40,33) x
 // gridM(33,37) needs two tiles in every blocked dimension (remainders
 // 8 x 1 x 5 over the 32-wide grid, so the iEnd, kEnd and jEnd clamps all
 // fire on real data) — checked bit-equal against the naive i-k-j twin and
@@ -6,7 +6,7 @@
 // f32-rounded the same way). The alias law of ofShape, the sigmoid
 // infinities, and the shape accessor close the line. One line per case.
 import "../math";
-import "../nn";
+import "nn/nn";
 
 // The comma-joined f32 of a matrix's storage or a vector.
 fn joinF32(v: Array[f32]) -> string {

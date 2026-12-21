@@ -8,10 +8,10 @@
 // reconstructs one doc example's stdout byte for byte; a drift in any unit's
 // behavior or in its documented output fails the run by exit status.
 
+import "collections/lru";
 import "std/log";
-import "std/lru";
 import "std/test";
-import "std/xml";
+import "xml/xml";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

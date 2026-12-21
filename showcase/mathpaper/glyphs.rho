@@ -2,7 +2,7 @@
 //
 // Every character the typesetter can place is a STROKE PATH designed in this
 // unit: an array of strokes, each stroke a flat `Array[f64]` of polyline
-// vertices `[x0, y0, x1, y1, ...]` (the same interleaved layout std/geom
+// vertices `[x0, y0, x1, y1, ...]` (the same interleaved layout graphics/geom
 // uses). Curves are sampled at build time (ellipse arcs, quadratic
 // beziers, Catmull-Rom splines through waypoints), so the renderer and the
 // SVG emitter only ever walk straight segments — one polyline, one `<path>`.

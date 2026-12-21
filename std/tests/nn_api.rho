@@ -1,4 +1,4 @@
-// std/nn test driver: matmul over square, non-square, 1x1 and single
+// nn/nn test driver: matmul over square, non-square, 1x1 and single
 // row/col shapes against a naive triple loop, the blocked twin bit-equal
 // to the plain one, transpose's shape swap and involution, the elementwise
 // family, sigmoid/tanh/softmax against formula-level references, the
@@ -10,8 +10,8 @@
 // pair (replay, bounds, advanced state), and every documented error path
 // with the inputs left untouched. One line per case.
 import "../math";
-import "../nn";
 import "../random";
+import "nn/nn";
 
 // The comma-joined f32 of a matrix's storage or a vector.
 fn joinF32(v: Array[f32]) -> string {

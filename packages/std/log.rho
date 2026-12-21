@@ -1,0 +1,631 @@
+/// log — levels and a pluggable sink: the small logging surface every
+/// long-running host program needs, written in rho with the sink behind
+/// an interface the caller chooses.
+///
+/// THE LEVELS. Five, in severity order: `Level.Trace`, `Level.Debug`,
+/// `Level.Info`, `Level.Warn`, `Level.Error`. The order is the rank —
+/// `levelRank` maps a level to its 0..4 integer and `levelOf` clamps a
+/// rank back — and every gate decision reads ranks only. `levelName`
+/// spells the lowercase name ("trace".."error") and `levelParse` reads
+/// one back, ASCII case-insensitively, as `None` on anything else: the
+/// spelling a config file carries, parsed once at startup.
+///
+/// THE LOGGER. A `Logger` is a gate plus a sink: `write` compares the
+/// level's rank against the gate and, only above it, hands the pair
+/// (rank, message) to the sink — one function value the logger carries.
+/// The default logger (`newLogger`) gates at Info and carries the NO-OP
+/// sink: importing this unit and writing to the default logger costs one
+/// rank compare per line and touches no host — the shape a library wants
+/// when logging is the caller's decision, not its own. `setGate` moves
+/// the gate; `setSink` replaces the sink with ANY rho closure (a
+/// collector, a filter, a printer), which is what makes the sink
+/// pluggable in rho terms; `atLevel` lets a caller gate its own expensive
+/// formatting; `calls`/`gated` count the writes that reached the sink and
+/// the writes the gate stopped. The message arrives exactly as the caller
+/// wrote it — interpolation happens at the call site (`lg.info("${x} "
+/// + detail)`), this unit adds no formatting of its own.
+///
+/// THE HOST SINK. `newHostLogger` is the logger whose sink is the host's:
+/// its closure calls `rho_log.logWriteHost(rank, msg)`, the one-function
+/// extern namespace a host binds to receive the lines — the browser page
+/// forwards them to `console`, Node's shim writes them to stderr, and any
+/// other host binds its own group under `rho_log` (`rho run --extern
+/// rho_log=<module>`, or an import object carrying the namespace). The
+/// extern's reach follows binary/io's host-stream law: the extern is named
+/// ONLY inside `newHostLogger`'s closure, so a program whose loggers are
+/// all rho-sink loggers carries no `rho_log` import at all (dead code is
+/// eliminated by reachability) and runs on hosts that supply nothing.
+/// A host that receives lines but never answers — the sink's return is
+/// unit; logging is one-way.
+///
+/// THE GATE IS NOT SECURITY. A gated write still evaluates its arguments
+/// — rho has no lazy arguments — so the gate saves the sink I/O, not the
+/// formatting cost; guard an expensive message with `atLevel` when that
+/// cost matters.
+///
+/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
+/// reorganization (todo item 33) will move it to `std/dev/log.rho` with
+/// its import path becoming `import "std/dev/log";`.
+///
+/// Deterministic behavior: the gate, the counters and the rho-side
+/// plumbing are pure functions of their inputs; what a host sink does
+/// with a line is the host's law, not this unit's; no input traps, and
+/// every run ends at zero live objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// fn main() -> i32 {
+///   // The default logger gates at Info and carries the no-op sink: the
+///   // warn reaches it, the debug does not, nothing prints anywhere —
+///   // and the counters tell the two apart.
+///   let mut lg = log.newLogger();
+///   lg.debug("assembling");
+///   lg.warn("cache cold");
+///   println(lg.calls());
+///   println(lg.gated());
+///   0
+/// }
+/// ```
+
+// The host's log sink: one call per line that passes the gate, the level's
+// rank (trace = 0 .. error = 4) first, the message text second, nothing
+// answered. Supplied by the host (`rho run` binds no `rho_log` group by
+// default — `--extern rho_log=<module>` does). Named ONLY inside
+// newHostLogger's closure, so a program that never builds the host logger
+// carries no rho_log import at all (the dead-extern law binary/io's hostFill
+// and std/securerandom's secureBytes state).
+extern "rho_log" fn logWriteHost(level: i32, msg: string);
+
+/// A severity: `Trace`, `Debug`, `Info`, `Warn` or `Error`, ordered by
+/// rank (trace = 0 .. error = 4). Match the variants; `levelRank` and
+/// `levelOf` carry the order, `levelName` and `levelParse` the text.
+pub enum Level {
+  Trace,
+  Debug,
+  Info,
+  Warn,
+  Error,
+}
+
+/// The severity order as an integer: trace = 0, debug = 1, info = 2,
+/// warn = 3, error = 4 — the rank every gate decision reads, and the
+/// value the host sink receives as its first argument.
+///
+/// # Params
+///
+/// - l: the level to rank
+///
+/// # Returns
+///
+/// - the rank in 0..4
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// fn main() -> i32 {
+///   println(log.levelRank(log.Level.Trace));
+///   println(log.levelRank(log.Level.Info));
+///   println(log.levelRank(log.Level.Error));
+///   0
+/// }
+/// ```
+///
+/// Prints `0`, then `2`, then `4` — severity order, lowest first.
+pub fn levelRank(l: Level) -> i32 {
+  match l {
+    Level.Trace => 0,
+    Level.Debug => 1,
+    Level.Info => 2,
+    Level.Warn => 3,
+    Level.Error => 4,
+  }
+}
+
+/// The level a rank names: ranks below 0 clamp to Trace, ranks above 4
+/// clamp to Error, the rest answer exactly (the total law — a rank from
+/// anywhere, a host config included, is always a level).
+///
+/// # Params
+///
+/// - rank: the integer to map, clamped into 0..4
+///
+/// # Returns
+///
+/// - the level at that rank
+///
+/// # Panics
+///
+/// - never
+pub fn levelOf(rank: i32) -> Level {
+  if rank <= 0 {
+    return Level.Trace;
+  }
+  if rank >= 4 {
+    return Level.Error;
+  }
+  if rank == 1 {
+    return Level.Debug;
+  }
+  if rank == 2 {
+    return Level.Info;
+  }
+  Level.Warn
+}
+
+/// The lowercase name: "trace", "debug", "info", "warn" or "error" —
+/// display text, not an API; match the variants.
+///
+/// # Params
+///
+/// - l: the level to name
+///
+/// # Returns
+///
+/// - the lowercase name
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// fn main() -> i32 {
+///   println(log.levelName(log.Level.Warn));
+///   println(log.levelName(log.Level.Error));
+///   0
+/// }
+/// ```
+///
+/// Prints `warn`, then `error`.
+pub fn levelName(l: Level) -> string {
+  match l {
+    Level.Trace => "trace",
+    Level.Debug => "debug",
+    Level.Info => "info",
+    Level.Warn => "warn",
+    Level.Error => "error",
+  }
+}
+
+/// The level a name spells, ASCII case-insensitively: `levelParse("WARN")`
+/// is `Level.Warn`, `levelParse("Info")` is `Level.Info`, anything else —
+/// an empty string, a rank number, an unknown word — is `None`. The
+/// config-file read: parse once at startup, store the level, never parse
+/// per line.
+///
+/// # Params
+///
+/// - s: the name to read, any ASCII casing
+///
+/// # Returns
+///
+/// - `Some(level)` for one of the five names, `None` otherwise
+///
+/// # Panics
+///
+/// - never
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// fn main() -> i32 {
+///   match log.levelParse("WARN") {
+///     Option.Some(l) => println(log.levelName(l)),
+///     Option.None => println("none"),
+///   }
+///   println(log.levelParse("verbose").isNone());
+///   println(log.levelParse("").isNone());
+///   0
+/// }
+/// ```
+///
+/// Prints `warn`, then `true`, then `true` — case-insensitive, and an
+/// unknown word answers None.
+pub fn levelParse(s: string) -> Option[Level] {
+  let folded = foldAscii(s);
+  if folded == "trace" {
+    return someLevel(Level.Trace);
+  }
+  if folded == "debug" {
+    return someLevel(Level.Debug);
+  }
+  if folded == "info" {
+    return someLevel(Level.Info);
+  }
+  if folded == "warn" {
+    return someLevel(Level.Warn);
+  }
+  if folded == "error" {
+    return someLevel(Level.Error);
+  }
+  let none: Option[Level] = Option.None;
+  none
+}
+
+// The folded lowercase form of `s` — ASCII letters only fold, every other
+// character rides unchanged (the byte-law fold, no locale).
+fn foldAscii(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  for i in 0..cs.len() {
+    let c = cs[i];
+    if c >= 'A' && c <= 'Z' {
+      let lower: char = (c as i32 + 32) as byte as char;
+      out += "${lower}";
+    } else {
+      out += "${c}";
+    }
+  }
+  out
+}
+
+// The Some spelling target-typed positions refuse to infer from a bare
+// variant (the std/style note): one annotated local per construction site.
+fn someLevel(l: Level) -> Option[Level] {
+  let some: Option[Level] = Option.Some(l);
+  some
+}
+
+/// The logger: a gate rank, the sink, and the two counters. Build one
+/// with `newLogger` (no-op sink) or `newHostLogger` (the host's sink);
+/// the `impl Logger` methods are the whole surface — treat the fields as
+/// private otherwise. A copied logger is another view of the SAME gate
+/// and sink, not a snapshot.
+pub struct Logger {
+  gate: i32,
+  sink: (i32, string) -> unit,
+  calls: i64,
+  gated: i64,
+}
+
+/// The default logger: gated at Info, carrying the NO-OP sink — every
+/// write at Warn or above counts in `calls` and goes nowhere, everything
+/// below counts in `gated`. The logger a program starts with before the
+/// caller decides where lines go; `setSink` wires a real destination.
+///
+/// # Returns
+///
+/// - a `Logger` at gate Info with the no-op sink and both counters at 0
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// fn main() -> i32 {
+///   let mut lg = log.newLogger();
+///   println(lg.gate());
+///   lg.error("boom");
+///   println(lg.calls());
+///   0
+/// }
+/// ```
+///
+/// Prints `Info` (the gate level, shown by its variant name), then `1` —
+/// the error passed the gate and reached the no-op sink, which kept it
+/// nowhere.
+pub fn newLogger() -> Logger {
+  Logger { gate: levelRank(Level.Info), sink: fn(level: i32, msg: string) -> unit {
+    let _ = level;
+    let _ = msg;
+  }, calls: 0i64, gated: 0i64 }
+}
+
+/// The host-backed logger: gated at Info, carrying the sink that forwards
+/// every passing line to the host's `rho_log` group — one
+/// `logWriteHost(rank, msg)` call per line. A host that supplies no group
+/// fails THIS module at instantiate with the missing-import error naming
+/// `rho_log` — but only when the call is reachable: a program that never
+/// builds the host logger carries no `rho_log` import at all (the module
+/// header has the reach law).
+///
+/// # Returns
+///
+/// - a `Logger` at gate Info whose sink is the host's
+///
+/// # Example
+///
+/// ```rho
+/// import "std/log";
+///
+/// // Referencing the builder is enough to name the import in a build
+/// // that calls it — a host without a rho_log group refuses that build
+/// // at instantiate. This doc driver never calls it, so its own build
+/// // carries no import at all.
+/// fn buildHostLogger() -> log.Logger {
+///   log.newHostLogger()
+/// }
+///
+/// fn main() -> i32 {
+///   0
+/// }
+/// ```
+pub fn newHostLogger() -> Logger {
+  Logger { gate: levelRank(Level.Info), sink: fn(level: i32, msg: string) -> unit {
+    logWriteHost(level, msg);
+  }, calls: 0i64, gated: 0i64 }
+}
+
+/// Equality of the two levels: same variant, equal — the `==` spelling
+/// `levelOf` round trips read through (two `Info`s are equal, `Info` and
+/// `Warn` are not).
+impl Eq for Level {
+  fn eq(self, other: Level) -> bool {
+    levelRank(self) == levelRank(other)
+  }
+}
+
+/// The logger's stateful surface: `write`, the five level conveniences,
+/// `setGate`/`setSink` and `clearCounts` take `mut self` and advance the
+/// logger in place (a `let mut` root required), `gate`/`atLevel`/
+/// `calls`/`gated` take the plain `self` and only read. See the module
+/// header's laws.
+impl Logger {
+  /// The write the conveniences spell: when `lvl`'s rank is at or above
+  /// the gate, the sink receives `(rank, msg)` and `calls` grows by one;
+  /// below it, `gated` grows by one and the sink is never called. The
+  /// message rides exactly as written (the module header's no-formatting
+  /// law) — and the gate saves sink I/O only, never the argument's own
+  /// cost.
+  ///
+  /// # Params
+  ///
+  /// - lvl: the level to write at
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/log";
+  ///
+  /// fn main() -> i32 {
+  ///   // The gate at Info: the debug write stops, the warn write lands —
+  ///   // the counters say which did what, the sink saw only the warn.
+  ///   let mut seen = "";
+  ///   let mut lg = log.newLogger();
+  ///   lg.setSink(fn(level: i32, msg: string) -> unit {
+  ///     seen += "[${level}] ${msg};";
+  ///   });
+  ///   lg.write(log.Level.Debug, "assembling");
+  ///   lg.write(log.Level.Warn, "cache cold");
+  ///   println(seen);
+  ///   println(lg.calls());
+  ///   println(lg.gated());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `[3] cache cold;`, then `1`, then `1` — one line through the
+  /// sink, one stopped at the gate.
+  pub fn write(mut self, lvl: Level, msg: string) {
+    let rank = levelRank(lvl);
+    if rank < self.gate {
+      self.gated += 1;
+      return;
+    }
+    self.sink(rank, msg);
+    self.calls += 1;
+  }
+
+  /// Write at Trace.
+  ///
+  /// # Params
+  ///
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn trace(mut self, msg: string) {
+    self.write(Level.Trace, msg);
+  }
+
+  /// Write at Debug.
+  ///
+  /// # Params
+  ///
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn debug(mut self, msg: string) {
+    self.write(Level.Debug, msg);
+  }
+
+  /// Write at Info.
+  ///
+  /// # Params
+  ///
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/log";
+  ///
+  /// fn main() -> i32 {
+  ///   let mut seen = "";
+  ///   let mut lg = log.newLogger();
+  ///   lg.setSink(fn(level: i32, msg: string) -> unit {
+  ///     seen += "${msg} (${level})";
+  ///   });
+  ///   lg.info("served 12 files");
+  ///   println(seen);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `served 12 files (2)` — the sink sees the rank, not the name;
+  /// `levelName(log.levelOf(level))` spells the name back.
+  pub fn info(mut self, msg: string) {
+    self.write(Level.Info, msg);
+  }
+
+  /// Write at Warn.
+  ///
+  /// # Params
+  ///
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn warn(mut self, msg: string) {
+    self.write(Level.Warn, msg);
+  }
+
+  /// Write at Error.
+  ///
+  /// # Params
+  ///
+  /// - msg: the message, exactly as the caller built it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn error(mut self, msg: string) {
+    self.write(Level.Error, msg);
+  }
+
+  /// Move the gate: from now on, only levels at or above `min` reach the
+  /// sink (the counters keep their history; `clearCounts` resets them).
+  ///
+  /// # Params
+  ///
+  /// - min: the new gate level
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/log";
+  ///
+  /// fn main() -> i32 {
+  ///   // Raise the gate to Error and the info writes stop counting as
+  ///   // calls: one call before the move, one gated after it.
+  ///   let mut lg = log.newLogger();
+  ///   lg.info("kept");
+  ///   lg.setGate(log.Level.Error);
+  ///   lg.info("stopped");
+  ///   println(lg.calls());
+  ///   println(lg.gated());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1`, then `1` — the pre-move info called, the post-move one
+  /// gated.
+  pub fn setGate(mut self, min: Level) {
+    self.gate = levelRank(min);
+  }
+
+  /// The current gate, as the level it was set with (`levelOf` inverting
+  /// `levelRank`; a gate is always exactly one of the five levels).
+  ///
+  /// # Returns
+  ///
+  /// - the gate level
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn gate(self) -> Level {
+    levelOf(self.gate)
+  }
+
+  /// Replace the sink with `sink`: from now on every line that passes the
+  /// gate goes to it — ANY rho closure with the sink signature
+  /// `(i32, string) -> unit` plugs in here (a collector, a filter, a
+  /// printer), which is what makes the sink pluggable. The previous sink
+  /// simply stops being called; the counters keep counting.
+  ///
+  /// # Params
+  ///
+  /// - sink: the new sink, called as `sink(rank, msg)` with the level's
+  ///   rank first
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn setSink(mut self, sink: (i32, string) -> unit) {
+    self.sink = sink;
+  }
+
+  /// Would a write at `lvl` reach the sink? The caller's own gate — the
+  /// guard for an expensive message: `if lg.atLevel(Level.Debug) {
+  /// lg.debug(expensiveSummary()); }` skips the formatting a gated write
+  /// would still have evaluated (rho has no lazy arguments).
+  ///
+  /// # Params
+  ///
+  /// - lvl: the level to test
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when `write(lvl, m)` would call the sink
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn atLevel(self, lvl: Level) -> bool {
+    levelRank(lvl) >= self.gate
+  }
+
+  /// How many writes reached the sink so far — the passed lines, noisy
+  /// sink included, whatever the sink then did with them.
+  ///
+  /// # Returns
+  ///
+  /// - the sink-bound write count
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn calls(self) -> i64 {
+    self.calls
+  }
+
+  /// How many writes the gate stopped so far — the quiet counterpart of
+  /// `calls`: a logger whose `gated` dwarfs its `calls` is gated harder
+  /// than it is read.
+  ///
+  /// # Returns
+  ///
+  /// - the gated-out write count
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn gated(self) -> i64 {
+    self.gated
+  }
+
+  /// Reset both counters to zero — the long-running process's window
+  /// read. The gate and the sink are untouched.
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn clearCounts(mut self) {
+    self.calls = 0i64;
+    self.gated = 0i64;
+  }
+}

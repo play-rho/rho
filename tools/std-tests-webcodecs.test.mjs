@@ -19,6 +19,8 @@ import {
   RHO_WEBCODECS_NAMESPACE,
 } from "../packages/compiler/dist/src/index.js";
 import { root, testsDir } from "./std-test-shared.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
+import { resolverTarget } from "./import-resolver.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "webcodecs");
 
@@ -38,9 +40,10 @@ function compileDriver(name) {
   const source = readFileSync(join(testsDir, name), "utf8");
   const project = compileProject(source, {
     path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }
@@ -221,7 +224,7 @@ describe("std/webcodecs", () => {
     // condition — never a missing import. Frames and pools need no
     // recordings at all.
     const source = [
-      'import "std/webcodecs";',
+      'import "web/webcodecs";',
       "",
       "fn main() -> i32 {",
       "  match webcodecs.newEncoder(\"/replay/anything\", 8, 8) {",
@@ -258,7 +261,7 @@ describe("std/webcodecs", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });
@@ -341,7 +344,7 @@ describe("std/webcodecs", () => {
     // The replay law's determinism: the same program shape twice — two
     // creates of one name, the same recorded chunk each time.
     const source = [
-      'import "std/webcodecs";',
+      'import "web/webcodecs";',
       "",
       "fn oneChunk() -> i32 {",
       '  let mut enc = match webcodecs.newEncoder("/replay/avc-main", 32, 24) {',
@@ -380,7 +383,7 @@ describe("std/webcodecs", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });

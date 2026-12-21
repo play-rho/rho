@@ -1,4 +1,4 @@
-// std/pdf test driver: the builder's page law, the vector operator set's
+// graphics/pdf test driver: the builder's page law, the vector operator set's
 // exact emission, the number spelling's edges (the -0 snap, the rounding),
 // the base-14 text block and its escape law, the embedded glyph path over
 // the mkfont fixture (advance + kern positioning, tol both huge and
@@ -7,11 +7,11 @@
 // case; tools/std-tests-tex.test.mjs recomputes every expectation through
 // tools/pdf-oracle.mjs's twin.
 import "../base64";
-import "../color";
-import "../font";
 import "../hash";
-import "../pdf";
 import "../text";
+import "graphics/color";
+import "graphics/font";
+import "graphics/pdf";
 
 fn fontB64() -> string {
   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"

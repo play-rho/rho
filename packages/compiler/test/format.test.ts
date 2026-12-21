@@ -874,8 +874,8 @@ describe("formatter: import runs", () => {
 
   it("sorts a run by path and drops the empty lines between its imports", () => {
     assertRunFormatted(
-      'import "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
-      'import "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "audio/wav";\n\nimport "audio/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "audio/dsp";\nimport "audio/wav";\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
@@ -920,36 +920,36 @@ describe("formatter: import runs", () => {
 
   it("moves a comment attached to an aliased import with it", () => {
     assertRunFormatted(
-      'import "std/wav";\n// the aliased unit owns this note\nimport "std/dsp" as dsp;\nimport "std/math";\n',
-      '// the aliased unit owns this note\nimport "std/dsp" as dsp;\nimport "std/math";\nimport "std/wav";\n',
+      'import "audio/wav";\n// the aliased unit owns this note\nimport "audio/dsp" as dsp;\nimport "std/math";\n',
+      '// the aliased unit owns this note\nimport "audio/dsp" as dsp;\nimport "audio/wav";\nimport "std/math";\n',
     );
   });
 
   it("moves a comment block attached to an import with it", () => {
     assertRunFormatted(
-      'import "std/wav";\n// dsp owns the window math\nimport "std/dsp";\nimport "std/math";\n',
-      '// dsp owns the window math\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n',
+      'import "audio/wav";\n// dsp owns the window math\nimport "audio/dsp";\nimport "std/math";\n',
+      '// dsp owns the window math\nimport "audio/dsp";\nimport "audio/wav";\nimport "std/math";\n',
     );
   });
 
   it("keeps a same-line comment on its import's line", () => {
     assertRunFormatted(
-      'import "std/wav"; // heavy codec\nimport "std/dsp";\n',
-      'import "std/dsp";\nimport "std/wav"; // heavy codec\n',
+      'import "audio/wav"; // heavy codec\nimport "audio/dsp";\n',
+      'import "audio/dsp";\nimport "audio/wav"; // heavy codec\n',
     );
   });
 
   it("permutes same-line comments with their imports, losing none", () => {
     assertRunFormatted(
-      'import "std/wav"; // wav line\nimport "std/dsp"; // dsp line\n',
-      'import "std/dsp"; // dsp line\nimport "std/wav"; // wav line\n',
+      'import "audio/wav"; // wav line\nimport "audio/dsp"; // dsp line\n',
+      'import "audio/dsp"; // dsp line\nimport "audio/wav"; // wav line\n',
     );
   });
 
   it("keeps the comments above the run above it", () => {
     assertRunFormatted(
-      '// title: demo\n// the shown program\n\nimport "std/wav";\nimport "std/dsp";\n',
-      '// title: demo\n// the shown program\n\nimport "std/dsp";\nimport "std/wav";\n',
+      '// title: demo\n// the shown program\n\nimport "audio/wav";\nimport "audio/dsp";\n',
+      '// title: demo\n// the shown program\n\nimport "audio/dsp";\nimport "audio/wav";\n',
     );
   });
 
@@ -961,11 +961,11 @@ describe("formatter: import runs", () => {
   });
 
   it("leaves the file untouched when a comment floats between the imports", () => {
-    assertRunUntouched('import "std/wav";\n\n// floating between both\n\nimport "std/dsp";\n');
+    assertRunUntouched('import "audio/wav";\n\n// floating between both\n\nimport "audio/dsp";\n');
   });
 
   it("leaves the file untouched when a comment block floats below its import", () => {
-    assertRunUntouched('import "std/wav";\n// wav footnote\n\nimport "std/dsp";\n');
+    assertRunUntouched('import "audio/wav";\n// wav footnote\n\nimport "audio/dsp";\n');
   });
 
   it("leaves the file untouched when a comment sits inside an import statement", () => {
@@ -988,8 +988,8 @@ describe("formatter: import runs", () => {
 
   it("keeps an example's metadata and module paragraph above the sorted run", () => {
     assertRunFormatted(
-      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
-      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
+      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "audio/wav";\n\nimport "audio/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
+      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "audio/dsp";\nimport "audio/wav";\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 

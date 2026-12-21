@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { LIBRARIES } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -85,27 +86,96 @@ function stdUnitName(imported) {
   return bare === null ? undefined : bare[1];
 }
 
+/** The import paths a rho source declares, in order. */
+function declaredImportsOf(source) {
+  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1] ?? "");
+}
+
+/** The [package, module] pair a `<pkg>/<module>` need names, per the catalog. */
+function libUnitOf(imported) {
+  const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(imported);
+  if (pair === null) return undefined;
+  const [pkg, mod] = [pair[1], pair[2]];
+  const lib = LIBRARIES.find((entry) => entry.pkg === pkg);
+  return lib !== undefined && lib.modules.includes(mod) ? [pkg, mod] : undefined;
+}
+
 async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
     const files = new Map([["main.rho", source]]);
+    // The fetch walks the import closure, exactly the runtime fetcher's
+    // law (std-units.ts fetchStdUnit): a fetched unit's own imports join
+    // too — a std unit's bare siblings under `std/`, a package module's
+    // bare siblings under its package, a dependency spelling by its key.
+    const queue = [];
     for (const unit of needs) {
-      const name = stdUnitName(unit);
-      const sourceText = readFileSync(join(STD, `${name}.rho`), "utf8");
+      const lib = libUnitOf(unit);
+      const name = lib !== undefined ? lib[1] : stdUnitName(unit);
+      const dir = lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
+      const sourceText = readFileSync(join(dir, `${name}.rho`), "utf8");
       // Every key is .rho-formed — the same law the site's runtime fetcher
       // implements (std-units.ts registerUnit): a bare `std/<name>` key
       // would answer an import's `std/<name>` probe AND its `std/<name>.rho`
       // probe, and the candidate law refuses an import with two answers.
-      for (const key of [`std/${name}.rho`, `../std/${name}.rho`, `${name}.rho`]) {
+      const keys =
+        lib !== undefined
+          ? [`${lib[0]}/${name}.rho`]
+          : [`std/${name}.rho`, `../std/${name}.rho`, `${name}.rho`];
+      for (const key of keys) {
         if (!files.has(key)) files.set(key, sourceText);
       }
+      queue.push({ from: keys[0], text: sourceText });
     }
-    const main = source;
-    const checked = compile(main, {
+    while (queue.length > 0) {
+      const { from, text } = queue.shift();
+      const fromPkg = from.includes("/") && !from.startsWith("std/") ? from.split("/")[0] : undefined;
+      for (const imported of declaredImportsOf(text)) {
+        let target;
+        if (imported.startsWith("std/")) {
+          target = `std/${stdUnitName(imported)}.rho`;
+        } else if (libUnitOf(imported) !== undefined) {
+          target = `${imported}.rho`;
+        } else if (imported.includes("/")) {
+          continue;
+        } else {
+          // A bare sibling: the importing unit's own tier.
+          target =
+            fromPkg !== undefined
+              ? `${fromPkg}/${imported}.rho`
+              : `std/${imported}.rho`;
+        }
+        if (files.has(target)) continue;
+        const pair = /^([\w-]+)\/([\w-]+)\.rho$/.exec(target);
+        const dir =
+          pair !== null && pair[1] !== "std"
+            ? join(ROOT, "packages", "rho-libs", pair[1])
+            : STD;
+        const sourceText = readFileSync(join(dir, pair !== null && pair[1] !== "std" ? pair[2] : target.slice(4)), "utf8");
+        files.set(target, sourceText);
+        queue.push({ from: target, text: sourceText });
+      }
+    }
+    // The PROJECT compile, exactly the runtime's shape: the file map holds
+    // the `.rho`-formed keys, and a bare sibling inside a fetched module
+    // joins against that module's display path's directory.
+    const checked = compileProject(source, {
       path: "main.rho",
-      resolve: (path) => files.get(path) ?? null,
+      resolve: (path, importingFile) => {
+        // The law the browser resolver (project.ts projectResolver) runs:
+        // a candidate carrying a directory reads as written (the
+        // dependency-routed spellings the map keys hold), a bare sibling
+        // joins against the importing file's directory — and a dir-less
+        // root's bare unit falls back to the std tier's canonical key
+        // (the map's `std/<stem>.rho`), exactly the single-file scope.
+        const cut = importingFile.lastIndexOf("/");
+        const target = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
+        const text = files.get(target) ?? (cut === -1 ? files.get(`std/${path}`) : undefined);
+        if (text === undefined) return null;
+        return { source: text, display: target };
+      },
     });
-    compiled = checked;
+    compiled = checked.result;
   } else {
     compiled = compile(source);
   }
@@ -699,20 +769,20 @@ describe("site docs: the pages only show code that is real", () => {
     }
 
     // The units the runnable cards import were copied beside the assets. A
-    // need is spelled the way the card's import spells it (`std/base64`, the
-    // builtin dependency's route, or a bare sibling name of a std unit's own
-    // import); the file it names is `std/<unit>.rho`, copied flat.
+    // need is spelled the way the card's import spells it (`std/<name>`, the
+    // builtin dependency's route, or `<pkg>/<module>` for a @rho-libs
+    // package — item 55's assets root holds both, the packages under
+    // assets/std/<pkg>/<module>.rho).
     const needs = new Set(
       [...pages.values()].flatMap((p) =>
         [...p.matchAll(/data-needs="([^"]+)"/g)].flatMap(([, list]) => list.split(/\s+/)),
       ),
     );
     for (const unit of needs) {
-      // `data-needs` is authored in the first-class `std/<name>` spelling;
-      // the shipped asset is `assets/std/<name>.rho`.
-      const name = stdUnitName(unit);
-      assert.ok(name !== undefined, `a data-needs entry is not a std unit: '${unit}'`);
-      assert.ok(existsSync(join(DIST, "assets", "std", `${name}.rho`)), `dist is missing the std unit '${unit}'`);
+      const lib = libUnitOf(unit);
+      const name = lib !== undefined ? `${lib[0]}/${lib[1]}.rho` : `${stdUnitName(unit)}.rho`;
+      assert.ok(name !== undefined, `a data-needs entry is not a library unit: '${unit}'`);
+      assert.ok(existsSync(join(DIST, "assets", "std", name)), `dist is missing the unit '${unit}'`);
     }
   });
 

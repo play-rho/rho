@@ -1,6 +1,6 @@
 // The instance contract and the vector lanes: the host-side laws a
 // compiled module obeys, the V128 (std/simd) value-type and window
-// laws, std/nn's four-lane differential walks, and the arrays/iter
+// laws, nn/nn's four-lane differential walks, and the arrays/iter
 // unit surfaces with the showcase/mathpaper pins that close the
 // section. The trap record's fixed address is the compiler's own
 // constant, shared with the runner.
@@ -15,7 +15,7 @@
 
 import { TRAP_RECORD_ADDR } from "../../packages/compiler/dist/src/index.js";
 
-// std/nn's driver law table: the differential line-up pinned bit-exactly
+// nn/nn's driver law table: the differential line-up pinned bit-exactly
 // against the naive references (matmul, elementwise, activations, softmax
 // on huge and tiny logits, dense, conv2d valid and same, same's
 // four-cells-per-step interior on the 40x40 seeded grid, the 2x2 pool),
@@ -38,7 +38,7 @@ const NN_OUT = [
   "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
 ].join("\n") + "\n";
 
-// std/nn's training-side driver law table: the losses against naive twins
+// nn/nn's training-side driver law table: the losses against naive twins
 // AND finite differences of the pinned losses, the backward primitives
 // against restated twins AND finite differences of the forward ops, the
 // optimizers against restated formulas with pinned steps, and the seeded
@@ -371,7 +371,7 @@ export const instance = [
     "MEMCFG",
     { capped: { initialPages: 1, maxPages: 3 }, fixed: { fixedMemory: true }, want: 5 }],
 
-  // std/nn (the unit compiled as a real multi-file project): every probe
+  // nn/nn (the unit compiled as a real multi-file project): every probe
   // drives std/tests/nn_api.rho — the matmul claim (square, non-square,
   // 1x1, single row/col, all bit-exact against a naive triple loop, the
   // blocked twin included), the softmax stability claim (huge and tiny
@@ -383,7 +383,7 @@ export const instance = [
   ["nn/softmax-stability", "PROJECT nn", NN_OUT, 0],
   ["nn/conv2d-buffers", "PROJECT nn", NN_OUT, 0],
 
-  // std/nn's training half (the unit compiled as a real multi-file
+  // nn/nn's training half (the unit compiled as a real multi-file
   // project): the training-loop probe drives std/tests/nn_train.rho — the
   // seeded XOR run from heInit through trainLoop to convergence, whose
   // params, optimizer moments and gradients all flow through fresh
@@ -442,7 +442,7 @@ export const instance = [
   // these two pins own the run-through.
   ["build/features-simd-tier", 'fn main() -> i32 {\n  let v = 2i32.i32x4Splat();\n  let w = v.i32x4Add(v);\n  return w.i32x4ExtractLane(0) + w.i32x4ExtractLane(1);\n}\n', "", 8],
   ["build/features-baseline-fallback", 'fn main() -> i32 {\n  return 2 * 2 + 2 * 2;\n}\n', "", 8],
-  // ---- std/nn's four-lane walks: the differential
+  // ---- nn/nn's four-lane walks: the differential
   // bit-exactness of the elementwise family, the two SGD steps and
   // denseBackward's db column walk, pinned through the REAL std unit. The
   // grids are LCG non-dyadic f32 with every 13th cell a signed zero and
@@ -454,7 +454,7 @@ export const instance = [
   // scalar; ofShape refuses a zero dimension), then a 1001-cell grid
   // rides all four ops bit-for-bit. Every comparison is toBits equality —
   // signed zeros and NaN payloads included. Returns the deviation count.
-  ["nn/elementwise-vector-bits", "STDDEP " + `import "std/nn";
+  ["nn/elementwise-vector-bits", "STDDEP " + `import "nn/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
   let mut state = seed ^ (i * -1640531535 + 12345);
@@ -560,7 +560,7 @@ fn main() -> i32 {
   // twin restates exactly that order. The replay law rides the same
   // probe: a second momentum run over regenerated inputs must land the
   // identical bits. Returns the deviation count plus a replay mismatch.
-  ["nn/sgd-step-vector-bits", "STDDEP " + `import "std/nn";
+  ["nn/sgd-step-vector-bits", "STDDEP " + `import "nn/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
   let mut state = seed ^ (i * -1640531535 + 12345);
@@ -673,7 +673,7 @@ fn main() -> i32 {
   // (cols = 7 = 4 + 3) and a pure-scalar-tail width (cols = 3). dW and dX
   // ride matmul's own pinned walk; their shapes are the pin here.
   // Returns the deviation count.
-  ["nn/densebackward-db-vector-bits", "STDDEP " + `import "std/nn";
+  ["nn/densebackward-db-vector-bits", "STDDEP " + `import "nn/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
   let mut state = seed ^ (i * -1640531535 + 12345);
@@ -1138,7 +1138,7 @@ fn main() -> i32 {
   // driver (the alpha model's exact vectors, the transform order,
   // z-order cover and blend, the gradient's exact bytes, the winding
   // rules, the stroke geometry incl. the round-cap law the sweep fix
-  // restored, the cross-render byte-equality against std/svg's own
+  // restored, the cross-render byte-equality against graphics/svg's own
   // renderer, the determinism replay, 16 positioned refusals), the
   // golden checksum line per design (PNG bytes/crc32/xxh64 + the SVG
   // twin's size/checksum), and the site driver's @@-marked base64 PNGs

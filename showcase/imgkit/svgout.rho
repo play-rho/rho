@@ -1,10 +1,10 @@
 // svgout — the SVG twin of a rendered scene: the same document, emitted
 // as an SVG text through imgkit's own subset — M/L/C/Z paths only, flat
 // fills, plain strokes, opacity attributes; no gradients, no text, no
-// transforms — exactly what std/svg's parser accepts, honored by
+// transforms — exactly what graphics/svg's parser accepts, honored by
 // construction.
 //
-// THE SUBSET. std/svg is a parser with a refusal culture: it accepts M,
+// THE SUBSET. graphics/svg is a parser with a refusal culture: it accepts M,
 // L, C, Q, S, T, Z (and more) in a `d` and REFUSES what it cannot
 // answer. imgkit stays inside the shared heart of that subset: M to
 // open, L for straight segments, C for the ellipse's four cubics (THE
@@ -20,7 +20,7 @@
 // an XML comment naming what was dropped; opacity rides SVG's own
 // `opacity` attribute (shape on the path, layer on its group). For an
 // OPAQUE design the document is exact — re-rendering its paths through
-// std/svg's own renderer reproduces imgkit's pixels byte for byte, the
+// graphics/svg's own renderer reproduces imgkit's pixels byte for byte, the
 // cross-render law the pipeline driver pins. A design with opacity or
 // gradients has a faithful-but-flattened SVG twin; the raster is the
 // authority and the comment says so.
@@ -35,9 +35,9 @@
 // version: 1.0.0
 
 import "color";
+import "graphics/geom";
+import "graphics/svg";
 import "shapes";
-import "std/geom";
-import "std/svg";
 
 /// One shape's emitted path with the paint facts a re-renderer needs
 /// (the cross-render surface: `fillPath`/`strokePath` recipes build

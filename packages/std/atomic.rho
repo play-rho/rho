@@ -1,0 +1,303 @@
+/// atomic — the threads tier's coordination surface: typed operations over
+/// raw words in the shared memory region, one wasm atomic instruction each.
+///
+/// THE THREADS LAW (what may cross a thread). Rho heap objects — strings,
+/// structs, closures, arrays — are single-threaded forever: their reference
+/// counts are plain words no second thread may read or write, and nothing in
+/// this unit ever touches the heap. What crosses is RAW memory only: i32 and
+/// i64 words at raw addresses inside the shared region — a fixed, immortal,
+/// zero-initialized block of linear memory the compiler reserves below the
+/// heap start exactly when the build declares `threads` — coordinated by
+/// the wasm threads proposal's atomic instructions. `regionBase()` answers
+/// the region's first address; every offset a program uses beyond it is the
+/// program's own layout.
+///
+/// THE WORKER LAW (who runs what). Worker pools come from the HOST GLUE,
+/// never from rho source: `rho run --workers N` spawns N workers, each
+/// running the SAME compiled module against the SAME shared memory and
+/// calling the exported `workerMain(workerId: i32)` entry with its id
+/// 0..N-1. A worker body must stay allocation-free: no constructing, no
+/// printing, no reading — pure arithmetic and the primitives here. The
+/// free functions below (`loadI32`, `addI32`, `casI32`, ...) are that
+/// surface; the `AtomicI32`/`AtomicI64` handles (`atI32`, `rawI32`, ...)
+/// are the main thread's ergonomic twin over the same addresses (a handle
+/// is one address word in a struct; make them before the workers start
+/// and use raw addresses inside worker code).
+///
+/// THE PROTOCOL (who waits for whom). Every operation here is sequentially
+/// consistent, so a flag protocol needs no fences: workers publish with
+/// `storeI32`/`addI32`, the main thread observes with a spin (`while
+/// loadI32(flag) == 0 { }`) or parks the thread with `pollI32` (blocking
+/// until a `notifyI32` wakes it, or the value already differs). Determinism
+/// comes from the protocol, not the scheduler: totals accumulated through
+/// `addI32` are exact regardless of interleaving, and a `casI32` claim loop
+/// partitions work exactly once no matter who claims when.
+///
+/// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
+/// whose `[build].features` list omits `threads` compiles this unit to
+/// nothing — importing it stays clean, and a use of one of its names is
+/// the ordinary undefined-name error naming the `#[cfg(threads)]` variant.
+/// The tier is opt-in and engine-declared: today's V8 (Node and the
+/// browsers' shared-memory embedding) runs every shape natively; a plain
+/// `wasmtime run` refuses a shared memory (the recorded `threads` tier
+/// names the refusal), so the default build never carries one. The
+/// primitives are std-only by the runtime vocabulary's law — this unit is
+/// their only spelling.
+///
+/// Deterministic behavior: every function is a pure function of the shared
+/// words it names; nothing allocates, nothing traps, nothing prints; a run
+/// that uses only this unit's free functions is leak-free by construction
+/// (a handle struct the main thread drops follows the ordinary RC law).
+///
+/// # Example
+///
+/// The gate is part of the surface, so the example shows the dual-arm
+/// shape a program offers: the threads arm under `#[cfg(threads)]`, the
+/// baseline arm under `#[cfg(not(threads))]` — the same law graphics/image's
+/// row copies keep. This fence compiles and runs under EVERY build
+/// (under a default build the threads arm drops and the baseline answers
+/// 1; under the tier's declaration it answers 1 through the shared
+/// region), and the two-worker proofs that drive the real protocol live
+/// in tests/threads/, run by tools/threads.test.mjs.
+///
+/// ```rho
+/// import "std/atomic";
+///
+/// #[cfg(threads)]
+/// fn flagAnswer() -> i32 {
+///   let flag = atomic.atI32(0);
+///   flag.store(1);
+///   flag.load()
+/// }
+///
+/// #[cfg(not(threads))]
+/// fn flagAnswer() -> i32 {
+///   1
+/// }
+///
+/// fn main() -> i32 {
+///   flagAnswer() - 1
+/// }
+/// ```
+
+// ------------------------------------------------------------- region ---
+
+/// The shared region's first address: the raw base every offset in this
+/// unit's operations is written against. The region is immortal — an
+/// address taken once stays valid for the module's whole life — and
+/// zero-initialized, so a fresh run's cells all read 0.
+#[cfg(threads)]
+pub fn regionBase() -> i32 {
+  atomic_region_base()
+}
+
+// ------------------------------------------------------- i32 surface ---
+
+/// Atomically load one i32 at `addr`.
+#[cfg(threads)]
+pub fn loadI32(addr: i32) -> i32 {
+  atomic_load_i32(addr)
+}
+
+/// Atomically store `v` into one i32 at `addr`.
+#[cfg(threads)]
+pub fn storeI32(addr: i32, v: i32) {
+  atomic_store_i32(addr, v)
+}
+
+/// Atomically add `v` to one i32 at `addr`, answering the OLD value: N
+/// workers adding 1 to one cell leave it at exactly the sum, whatever the
+/// interleaving.
+#[cfg(threads)]
+pub fn addI32(addr: i32, v: i32) -> i32 {
+  atomic_add_i32(addr, v)
+}
+
+/// Atomically compare-and-swap one i32 at `addr`: when the cell holds
+/// `expected`, store `swap` and answer the old value either way — a miss
+/// answers `expected`'s loser (the value actually read), a hit answers
+/// `expected` itself. The claim-loop primitive: workers claim ranges by
+/// swapping a shared cursor, and every range is claimed exactly once.
+#[cfg(threads)]
+pub fn casI32(addr: i32, expected: i32, swap: i32) -> i32 {
+  atomic_cas_i32(addr, expected, swap)
+}
+
+/// Park the calling thread until the i32 at `addr` stops holding
+/// `expected`: blocks in the engine's wait queue until a `notifyI32` on
+/// the same address wakes it, answering 0; answers 1 immediately when the
+/// value already differs (the caller's fast path). The infinite-timeout
+/// form — a caller that cannot tolerate blocking spins on `loadI32`
+/// instead. The notify/wake pair is the futex shape: the waiter parks,
+/// the publisher stores the new value and then notifies.
+#[cfg(threads)]
+pub fn pollI32(addr: i32, expected: i32) -> i32 {
+  atomic_poll_i32(addr, expected)
+}
+
+/// Wake up to `count` threads parked in `pollI32` on `addr`, answering how
+/// many were woken. Storing the new value BEFORE notifying is the order
+/// the waiters' own reload expects.
+#[cfg(threads)]
+pub fn notifyI32(addr: i32, count: i32) -> i32 {
+  atomic_notify_i32(addr, count)
+}
+
+// ------------------------------------------------------- i64 surface ---
+
+/// Atomically load one i64 at `addr`.
+#[cfg(threads)]
+pub fn loadI64(addr: i32) -> i64 {
+  atomic_load_i64(addr)
+}
+
+/// Atomically store `v` into one i64 at `addr`.
+#[cfg(threads)]
+pub fn storeI64(addr: i32, v: i64) {
+  atomic_store_i64(addr, v)
+}
+
+/// Atomically add `v` to one i64 at `addr`, answering the OLD value.
+#[cfg(threads)]
+pub fn addI64(addr: i32, v: i64) -> i64 {
+  atomic_add_i64(addr, v)
+}
+
+/// Atomically compare-and-swap one i64 at `addr` (see casI32 for the law;
+/// the wide form).
+#[cfg(threads)]
+pub fn casI64(addr: i32, expected: i64, swap: i64) -> i64 {
+  atomic_cas_i64(addr, expected, swap)
+}
+
+// ------------------------------------------------------------ handles ---
+
+/// A typed handle to one i32 cell in the shared region: one address word,
+/// nothing more — the main thread's ergonomic twin of the free functions
+/// (which take the raw address directly and are what allocation-free
+/// worker bodies call). Every method is one wrapper the inliner folds;
+/// the cell a handle names outlives it, because the region is immortal.
+#[cfg(threads)]
+pub struct AtomicI32 {
+  addr: i32,
+}
+
+/// A handle to the i32 cell at `regionBase() + offset` — the program's own
+/// word layout in the shared region. `handle.store(5)` then
+/// `handle.add(2)` leaves the cell at 7 and answers 5, the add's OLD
+/// value.
+#[cfg(threads)]
+pub fn atI32(offset: i32) -> AtomicI32 {
+  AtomicI32 { addr: regionBase() + offset }
+}
+
+/// A handle to the i32 cell at the raw address `addr` (a base an offset
+/// was added to, or an address a program routed through the region
+/// itself).
+#[cfg(threads)]
+pub fn rawI32(addr: i32) -> AtomicI32 {
+  AtomicI32 { addr }
+}
+
+/// The i32 handle's method surface: one wrapper per free function of the
+/// same name's law (loadI32, storeI32, addI32, casI32, pollI32,
+/// notifyI32), each folding to its primitive at the inliner.
+impl AtomicI32 {
+  /// The handle's raw address — the form worker bodies take.
+  #[cfg(threads)]
+  pub fn address(self) -> i32 {
+    self.addr
+  }
+
+  /// Atomically load the cell (see loadI32).
+  #[cfg(threads)]
+  pub fn load(self) -> i32 {
+    loadI32(self.addr)
+  }
+
+  /// Atomically store `v` into the cell (see storeI32).
+  #[cfg(threads)]
+  pub fn store(self, v: i32) {
+    storeI32(self.addr, v)
+  }
+
+  /// Atomically add `v`, answering the OLD value (see addI32).
+  #[cfg(threads)]
+  pub fn add(self, v: i32) -> i32 {
+    addI32(self.addr, v)
+  }
+
+  /// Atomically compare-and-swap (see casI32): answers the pre-swap value.
+  #[cfg(threads)]
+  pub fn cas(self, expected: i32, swap: i32) -> i32 {
+    casI32(self.addr, expected, swap)
+  }
+
+  /// Park until the cell stops holding `expected` (see pollI32).
+  #[cfg(threads)]
+  pub fn poll(self, expected: i32) -> i32 {
+    pollI32(self.addr, expected)
+  }
+
+  /// Wake up to `count` pollers on this cell (see notifyI32).
+  #[cfg(threads)]
+  pub fn notify(self, count: i32) -> i32 {
+    notifyI32(self.addr, count)
+  }
+}
+
+/// A typed handle to one i64 cell in the shared region (see AtomicI32 for
+/// the law; the wide form carries no poll — the wait queue primitive is
+/// the i32 word's, and a 64-bit cell parks through an i32 flag beside it).
+#[cfg(threads)]
+pub struct AtomicI64 {
+  addr: i32,
+}
+
+/// A handle to the i64 cell at `regionBase() + offset` (8-aligned offsets
+/// keep the wide atomics unexceptional).
+#[cfg(threads)]
+pub fn atI64(offset: i32) -> AtomicI64 {
+  AtomicI64 { addr: regionBase() + offset }
+}
+
+/// A handle to the i64 cell at the raw address `addr`.
+#[cfg(threads)]
+pub fn rawI64(addr: i32) -> AtomicI64 {
+  AtomicI64 { addr }
+}
+
+/// The i64 handle's method surface: loadI64, storeI64, addI64 and
+/// casI64's laws carried by the handle (the wide form carries no poll —
+/// see AtomicI64's header note).
+impl AtomicI64 {
+  /// The handle's raw address — the form worker bodies take.
+  #[cfg(threads)]
+  pub fn address(self) -> i32 {
+    self.addr
+  }
+
+  /// Atomically load the cell (see loadI64).
+  #[cfg(threads)]
+  pub fn load(self) -> i64 {
+    loadI64(self.addr)
+  }
+
+  /// Atomically store `v` into the cell (see storeI64).
+  #[cfg(threads)]
+  pub fn store(self, v: i64) {
+    storeI64(self.addr, v)
+  }
+
+  /// Atomically add `v`, answering the OLD value (see addI64).
+  #[cfg(threads)]
+  pub fn add(self, v: i64) -> i64 {
+    addI64(self.addr, v)
+  }
+
+  /// Atomically compare-and-swap (see casI64): answers the pre-swap value.
+  #[cfg(threads)]
+  pub fn cas(self, expected: i64, swap: i64) -> i64 {
+    casI64(self.addr, expected, swap)
+  }
+}

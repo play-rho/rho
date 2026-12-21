@@ -1,6 +1,6 @@
 /**
  * The host video frames and encoders: the built-in `rho_webcodecs` group
- * std/webcodecs wraps, backed by the recorded-transcript replay engine —
+ * web/webcodecs wraps, backed by the recorded-transcript replay engine —
  * the second host binding on the pattern std/serial's landing established
  * (commit 214834fa): one namespace, bound only when the module declares it,
  * deterministic replay over JSON fixtures, no clock anywhere. Where serial
@@ -110,13 +110,13 @@
 
 /**
  * The wasm import namespace rho's host video frames and encoders ride:
- * `rho_webcodecs`, the (module, field) pairs the std/webcodecs unit's
+ * `rho_webcodecs`, the (module, field) pairs the web/webcodecs unit's
  * extern declarations spell.
  */
 export const RHO_WEBCODECS_NAMESPACE = "rho_webcodecs";
 
 /**
- * The pixel-format codes the std/webcodecs `PixelFormat` enum's order
+ * The pixel-format codes the web/webcodecs `PixelFormat` enum's order
  * spells: 0 rgba, 1 bgra, 2 i420.
  */
 export const PIXELFORMAT_RGBA = 0;
@@ -126,7 +126,7 @@ export const PIXELFORMAT_I420 = 2;
 /**
  * The OS condition codes a group call answers: negatives, so a count
  * (bytes copied, frames outstanding, the chunk cursor) and a refusal never
- * collide. The std/webcodecs unit maps them onto its `CodecErr` variants —
+ * collide. The web/webcodecs unit maps them onto its `CodecErr` variants —
  * the messages name the conditions, never the numbers.
  */
 export const WC_EBADF = -1;

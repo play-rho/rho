@@ -1,4 +1,3 @@
-// version: 1.5.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
@@ -131,6 +130,7 @@
 /// }
 /// ```
 
+import "bigint";
 import "bytesio";
 import "text";
 
@@ -1458,7 +1458,7 @@ fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
       return makeInf(neg); // D >= 1, so value >= 10^310 > 2^1024
     }
     let prod = bigMul(n, bigPow5(exp));
-    let bl = bigBitLen(prod);
+    let bl = bigint.bitLen(prod);
     let exp2 = bl + exp - 1;
     if exp2 >= 1024 {
       return makeInf(neg);
@@ -1486,7 +1486,7 @@ fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
     };
   }
   let bl5 = k * 23219 / 10000 + 1; // upper bound on bitlen(5^k)
-  let guess = bigBitLen(n) - bl5 - k - 1;
+  let guess = bigint.bitLen(n) - bl5 - k - 1;
   if guess + 1 <= -1076 {
     let zero = 0.0;
     return if neg {
@@ -1764,21 +1764,6 @@ fn bigPow5(k: i32) -> Array[i64] {
   result
 }
 
-fn bigBitLen(a: Array[i64]) -> i32 {
-  let n = a.len();
-  if n == 0 {
-    return 0;
-  }
-  let top = a[n - 1];
-  let mut bits = 0;
-  let mut v = top;
-  while v > 0 {
-    bits += 1;
-    v = v >> 1;
-  }
-  (n - 1) * limbBits() + bits
-}
-
 // Shift left by n >= 0 bits.
 fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
   if bigIsZero(a) {
@@ -1878,30 +1863,8 @@ struct DivMod {
 // floor(a / b) as a bignum quotient plus the remainder. Binary long
 // division over a's bits.
 fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
-  let mut q: Array[i64] = Array.new();
-  let mut r: Array[i64] = Array.new(); // zero
-  let bits = bigBitLen(a);
-  let mut k = bits - 1;
-  while k >= 0 {
-    let limb = k / limbBits();
-    let bit = a[limb] >> k % limbBits() & 1;
-    r = bigShiftLeft(r, 1);
-    if bit == 1 {
-      if r.len() == 0 {
-        r.push(1);
-      } else {
-        r[0] |= 1;
-      }
-    }
-    if bigCompare(r, b) >= 0 {
-      r = bigSub(r, b);
-      q = bigAdd(bigShiftLeft(q, 1), bigOne());
-    } else {
-      q = bigShiftLeft(q, 1);
-    }
-    k -= 1;
-  }
-  DivMod { q, r }
+  let dm = bigint.divmodBig(a, b);
+  DivMod { q: dm.0, r: dm.1 }
 }
 
 // round_even(a / (b * 2^t)) as a bignum. Callers position t so the result

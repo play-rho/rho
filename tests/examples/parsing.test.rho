@@ -4,9 +4,9 @@
 // example's computation and holds it to the exact value the example answers
 // (and, where it prints, the exact lines it writes).
 
+import "ini/ini";
 import "std/base64";
 import "std/hash";
-import "std/ini";
 import "std/iter";
 import "std/parse";
 import "std/regex";

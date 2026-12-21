@@ -1,12 +1,12 @@
 // title: INI — parse a config, read it back normalized
 
 // An INI file is sections of key = value lines with ; or # comments.
-// std/ini parses once into a plan of byte offsets, hands out keys and
+// ini/ini parses once into a plan of byte offsets, hands out keys and
 // values as bytes, and writes the document back two ways: as the JSON
 // object the initool tool prints, or as normalized INI — comments gone,
 // sections in first-seen order, values quoted only when they must be.
 // The normalized form is a fixed point: writing it again is a no-op.
-import "std/ini";
+import "ini/ini";
 import "std/text";
 
 // A section's name, read straight out of the source by its offsets —

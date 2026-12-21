@@ -1,0 +1,2496 @@
+/// image — PNG (decode + encode, opaque and alpha-preserving), PPM (P6)
+/// reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing
+/// surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).
+///
+/// THE PIXELS. Every image surfaces as `Image { width, height, pixels }` with
+/// RGB8 interleaved bytes: pixel (x, y)'s red sits at
+/// pixels[(y * width + x) * 3], green and blue follow. This one canonical
+/// layout is what decoding produces, what encoding consumes, and what every
+/// operation below takes and returns, so formats never leak into caller code.
+/// All operations allocate a fresh Image and never touch the argument's
+/// pixel buffer (the shared-buffer aliasing law), and a caller that knows the
+/// final size builds the buffer with `newImage`'s reserved, zero-filled bytes.
+///
+/// THE PNG DECODER. A strict chunk walker over the 8-byte signature:
+/// length (4 bytes, big-endian, at most 2^31-1), type (4 ASCII letters), data,
+/// CRC-32 (big-endian, over type + data, std/hash.crc32Bytes). EVERY chunk's
+/// CRC is verified, known type or not; unknown ancillary chunks are then
+/// skipped. The accepted subset is bit depth 8; color types 0 (gray), 2 (RGB),
+/// 3 (palette), 4 (gray + alpha) and 6 (RGBA); compression and filter method
+/// 0; non-interlaced. IHDR must be the first chunk (13 bytes), PLTE is
+/// required exactly once for color type 3 (3..768 bytes, a whole number of
+/// RGB triples) and refused for the grayscale types (with the grayscale-alpha
+/// and truecolor types it may legally appear as a suggested palette and is
+/// ignored), IDAT chunks are concatenated in order and must be CONSECUTIVE
+/// (a different chunk between two IDATs is the error libpng also raises),
+/// IEND closes the file and anything after it is refused, like the gzip
+/// wrapper's trailing-data law. The concatenated IDAT payload is one zlib
+/// stream (binary/inflate.inflateZlib, which refuses trailing data and verifies
+/// the Adler-32), and its inflated size must equal exactly
+/// height * (rowBytes + 1) — one filter byte per row — before a single output
+/// pixel is produced.
+///
+/// THE FILTERS. All five are reversed, byte-wise with bpp = the color type's
+/// channel count (1 gray/palette, 2 gray+alpha, 3 RGB, 4 RGBA): None copies,
+/// Sub adds the byte bpp to the left, Up adds the byte above, Average adds
+/// half the sum of those two (floor), Paeth adds the PaethPredictor of the
+/// RFC 2083 pseudocode — p = a + b - c, distances |p-a| |p-b| |p-c|, nearest
+/// of a/b/c with ties broken in the order left, above, upper left — over
+/// EXACT i32 arithmetic, the modulo-256 wrap deferred to the byte store. The
+/// defilter runs on two reused row buffers (allocate once, swap per row), so
+/// a decode allocates the inflated stream, the output pixels and two rows,
+/// nothing per row.
+///
+/// THE CONVERSION. Everything lands in RGB8: gray replicates the sample into
+/// all three channels, gray+alpha drops the alpha byte, RGBA drops the alpha
+/// byte (no compositing — a transparent pixel keeps its own color), palette
+/// entries read their RGB triple from PLTE and an out-of-range index is an
+/// error.
+///
+/// THE RGBA DECODE. `decodeRgba` is the decode's twin with alpha kept: the
+/// same strict walk through the same machinery (one chunk walker, one
+/// defilter), RGBA out. Gray and truecolor answers carry alpha 255,
+/// gray+alpha and truecolor+alpha carry their bytes, and a palette image's
+/// tRNS chunk supplies the per-entry alphas (255 past the run's end; a
+/// misplaced or duplicate tRNS is the chunk walk's own refusal, a length
+/// past the palette's is a Corrupt). tRNS is a KNOWN chunk only for the
+/// palette type here and in `decodePng` it stays an unknown ancillary to
+/// skip, exactly as before; the grayscale and truecolor tRNS forms are not
+/// honored — their images answer fully opaque, the honest boundary.
+/// `encodePngRgba` writes color type 6 back under the encoder's own laws.
+///
+/// THE ALPHA AND THE MASK. The compositing half of the unit, three exact
+/// integer laws in and integer laws out: `alphaOf` quantizes a 0..1 opacity
+/// round-half-up, `combineAlpha` composes two stacked coverages
+/// (`(a*b + 127) / 255`, exact whenever either side is 255), and
+/// `blendChannel` is the one source-over channel step
+/// (`(s*ea + d*(255-ea) + 127) / 255`, exact identity at ea 0 on dst and
+/// ea 255 on src — an opaque paint writes bit for bit). `Mask` is a
+/// per-pixel 0..255 coverage surface (`maskClear`, `maskGet`, `maskSet`,
+/// the `maskOver` max-union, `maskFromAlpha`); graphics/geom's `fillRingsCov`
+/// fills it exactly from rings, and `maskOnto` turns it into the
+/// soft-alpha paint that is this unit's anti-alias primitive.
+///
+/// THE RGBA SURFACE. `Rgba { w, h, pixels }` carries `w * h * 4` interleaved
+/// bytes — red, green, blue, alpha — the compositing form the blend ops
+/// take and return, while the canonical `Image` stays RGB8-opaque.
+/// `rgbaFromImage` lifts an image (alpha 255), `over` composes source-over,
+/// `plus` accumulates additively (saturated, no wrap), `erase` softens
+/// alphas, and `imageFromRgba` flattens onto opaque black — the ONE place
+/// alpha is lost, by law, on the fn. What is NOT here, on purpose: color
+/// management (no profiles, no gamma), premultiplied-alpha arithmetic in
+/// floats, and exact non-premultiplied source-over (the channels resolve
+/// against the destination's own bytes while the alpha composes exactly
+/// alongside them — the documented model, not an approximation claimed as
+/// exact).
+///
+/// ERROR LAW. Malformed input never traps: every failure is
+/// `Result[_, ImageErr]`, the variant classifying the failure and carrying
+/// (msg, pos) —
+///   BadSignature  the 8-byte PNG signature is absent or wrong (also PPM's
+///                 missing "P6"); pos is the first signature byte that
+///                 disagrees, or the input length when truncated;
+///   BadChunk      chunk-structure problems: CRC mismatch (pos = the stored
+///                 CRC's offset), overruns, misplaced/short/duplicate chunks,
+///                 non-consecutive IDATs, missing IHDR/IDAT/IEND (pos = where
+///                 the walk stopped);
+///   Unsupported   a legal PNG (or PPM maxval) this module does not take —
+///                 bit depth other than 8, the other color types, interlacing,
+///                 the other compression/filter methods — pos = the offending
+///                 field's offset;
+///   Corrupt       broken values and broken pixel data: zero dimensions,
+///                 trailing data after IEND, inflate failures (pos = the
+///                 offset in the IDAT concatenation), inflated-size mismatch,
+///                 bad filter bytes and out-of-range palette indices (pos =
+///                 the offset in the INFLATED stream), truncated PPM rasters;
+///   BadArgs       an operation argument question the image cannot answer —
+///                 a non-9 kernel, a crop rectangle outside the image, a
+///                 zero-size resize (pos 0).
+/// errMsg/errPos read the payload without matching; the match is for callers
+/// that need the class.
+///
+/// THE ENCODER. `encodePng` emits one canonical truecolor (color type 2, bit
+/// depth 8) file and `encodePngRgba` one canonical truecolor-with-alpha
+/// (color type 6) file: signature, IHDR, one IDAT, IEND, CRC-32 per chunk.
+/// The zlib stream carries real DEFLATE — `inflate.zlibCompress`
+/// (RFC 1950; the early `zlibCompressStored` placeholder is gone) — with
+/// every scanline prefixed by filter type None.
+/// THE TRADE-OFF, on purpose: rho 0.1 has no Huffman/LZ77 compressor, and a
+/// correct one is a 0.2 item, so the files are larger than a compressing
+/// encoder would make them — but they are FULLY VALID PNGs that every reader
+/// (browser, libpng, this module) decodes to the exact pixels, and the output
+/// is a pure function of the input: same image in, same bytes out, bit for
+/// bit (no timestamps, no host state).
+///
+/// THE PPM SUBSET. `readPpm` takes the binary P6 form: "P6", whitespace and
+/// `#`-to-end-of-line comments between the tokens, width, height, maxval —
+/// exactly 255, the only value RGB8 bytes can hold unchanged — one whitespace
+/// byte, then width*height*3 raster bytes. Trailing data after the raster is
+/// refused (the repo's strictness law); `writePpm` emits exactly that
+/// canonical form back.
+///
+/// THE OPERATIONS. `toGray` (integer BT.601 luma, the lab/kernels/luma.rho
+/// weights, stored in all three channels), `resizeBilinear` (the classic
+/// (x + 0.5) * sw / dw - 0.5 sample mapping, clamped at the edges, coordinates
+/// precomputed per destination column and row — no per-pixel allocation),
+/// `crop`, `flipH`, `flipV` and `convolve3x3` (edge-clamped, f32 weights and
+/// accumulation, kernel as Array[f32] of exactly 9 weights, row-major —
+/// rho 0.1 has no fixed-size arrays). Each returns a fresh Image.
+///
+/// THE MEDIA FILL-INS. `blurBox` is the separable two-pass box blur: the
+/// row sums and the column sums stay exact integers and the ONE division
+/// happens at the end, so the two-pass answer IS the direct 2D box
+/// average, bit for bit (the separability law its probes pin).
+/// `erode3x3`/`dilate3x3` are the per-channel min/max over the same
+/// edge-clamped 3x3 window `convolve3x3` reads, and `open3x3`/`close3x3`
+/// are their composites — a constant image passes through all four
+/// unchanged, the boundary laws the driver pins by hand. `histogramGray`
+/// and `histogramRgb` are the fixed 256-bin counts (the luma bins ride
+/// toGray's weights; the RGB bins are three consecutive channel runs),
+/// each histogram's total the pixel count by construction. `yuvFromRgb`
+/// and `rgbFromYuv` are BT.601 FULL-RANGE (the JPEG swing) in 16-bit
+/// fixed point — gray exact, and the round trip lands within ONE per
+/// channel across every 2^24 color. `resizeBicubic` is the Catmull-Rom
+/// twin of `resizeBilinear`: the same sample mapping, the 4x4 clamped
+/// neighborhood, and the grid points passed through exactly.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same bytes always yield the same image, bytes or error; no input
+/// traps, and every run is leak-free (the test drivers end at zero live
+/// objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // Half opacity quantizes up; stacking a full cover over a partial
+///   // one composes exactly — the source's 255 wins the product's
+///   // rounding and the answer is the partial coverage itself.
+///   println(image.alphaOf(0.5));
+///   println(image.combineAlpha(255, 190));
+///   0
+/// }
+/// ```
+
+// THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
+// buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
+// baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
+// through 16-byte std/simd windows into `cur`, the baseline under
+// #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
+// add addPrevRow16 beside it). The push-built copies — the PPM raster,
+// `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
+// stores (filling the output so the window stores have their length costs
+// about as much as the copy itself, ~0.7x end to end), so they keep the
+// push loops. The pixel-math ops refuse the window trick honestly:
+// `toGray` and `convolve3x3` read RGB interleaved at a 3-byte stride (a
+// 4-pixel group would need a byte gather no V128 op provides) and `flipH`
+// reverses 3-byte pixels (a byte shuffle no V128 op provides) — the
+// extract/replace emulation is the scalar loop with overhead, so those
+// stay scalar. (Re-checked against the coalescing pass and the scalar-
+// append lever: neither adds the widening, shuffle or gather ops
+// the interleaved forms need — the verdicts stand.)
+
+import "binary/inflate";
+import "std/bytesio";
+import "std/hash";
+import "std/math";
+
+// The unit's one capability, selected: under a build whose features list
+// omits `simd` the import never loads (the unit compiles pure — see
+// copyRow16's baseline arm below), and under the default it binds std/simd
+// for the accelerated arm. Identical results under both arms are pinned in
+// tools/capabilities.test.mjs, which decodes one PNG under both builds.
+#[cfg(simd)]
+import "std/simd";
+
+// ------------------------------------------------------------- errors --
+
+/// One failure, classified (module header's law). Every variant carries the
+/// short reason and the byte offset where the failure sits.
+pub enum ImageErr {
+  BadSignature(string, i32),
+  BadChunk(string, i32),
+  Unsupported(string, i32),
+  Corrupt(string, i32),
+  BadArgs(string, i32),
+}
+
+/// The short reason tag of the failure, whatever its class.
+pub fn errMsg(e: ImageErr) -> string {
+  match e {
+    ImageErr.BadSignature(m, _) => m,
+    ImageErr.BadChunk(m, _) => m,
+    ImageErr.Unsupported(m, _) => m,
+    ImageErr.Corrupt(m, _) => m,
+    ImageErr.BadArgs(m, _) => m,
+  }
+}
+
+/// The byte offset where the failure was detected (module header documents
+/// each variant's coordinate system).
+pub fn errPos(e: ImageErr) -> i32 {
+  match e {
+    ImageErr.BadSignature(_, p) => p,
+    ImageErr.BadChunk(_, p) => p,
+    ImageErr.Unsupported(_, p) => p,
+    ImageErr.Corrupt(_, p) => p,
+    ImageErr.BadArgs(_, p) => p,
+  }
+}
+
+/// The zlib boundary, spelled once: `?` carries a binary/inflate refusal
+/// into this unit's own error type through the compiler's From
+/// conversion (spec/style.md's error convention) — the decompressor's
+/// message and its offset ride the `Corrupt` variant, so a truncated
+/// zlib stream reports like any other corrupt raster.
+impl From[inflate.InflateErr] for ImageErr {
+  fn from(e: inflate.InflateErr) -> ImageErr {
+    return ImageErr.Corrupt(e.msg, e.pos);
+  }
+}
+
+// ------------------------------------------------------------- image --
+
+/// An RGB8 image: `width * height * 3` interleaved bytes, row-major from the
+/// top-left pixel (PNG and PPM's own order).
+pub struct Image {
+  width: i32,
+  height: i32,
+  pixels: Bytes,
+}
+
+/// A fresh all-black image: `width * height * 3` zeroed bytes, reserved in
+/// one allocation. Negative or zero sizes yield the empty buffer (no trap);
+/// the checked entry points validate before building.
+pub fn newImage(width: i32, height: i32) -> Image {
+  let mut pixels: Bytes = Bytes.new(width * height * 3);
+  let n = width * height * 3;
+  let mut i = 0;
+  while i < n {
+    pixels.push(0);
+    i += 1;
+  }
+  Image { width: width, height: height, pixels: pixels }
+}
+
+// A fresh image whose pixel buffer is reserved but EMPTY: the push-based
+// builders below fill it, and because the capacity was sized up front the
+// pushes never reallocate (the known-size-builder law). newImage is the
+// zero-filled twin for callers that write pixels by index.
+fn blankImage(width: i32, height: i32) -> Image {
+  Image { width: width, height: height, pixels: Bytes.new(width * height * 3) }
+}
+
+/// Byte-for-byte equality of two images: same dimensions and same pixel
+/// bytes (the law every round-trip test and pipeline step wants).
+pub fn pixelsEqual(a: Image, b: Image) -> bool {
+  if a.width != b.width || a.height != b.height {
+    return false;
+  }
+  let n = a.pixels.len();
+  if b.pixels.len() != n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if a.pixels[i] != b.pixels[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// -------------------------------------------------------------- alpha --
+
+/// A decimal opacity 0.0..1.0 as the 0..255 alpha byte the compositing
+/// laws run: round-half-up — `(op * 255 + 0.5)` truncated (the value is
+/// never negative, so truncation is floor) — clamped into 0..255. The one
+/// quantize rule every alpha path in this unit shares.
+///
+/// # Example
+///
+/// Prints `128` — half opacity quantizes up — and `190`.
+pub fn alphaOf(op: f64) -> i32 {
+  let mut a = (op * 255.0 + 0.5) as i32;
+  if a < 0 {
+    a = 0;
+  }
+  if a > 255 {
+    a = 255;
+  }
+  a
+}
+
+/// Two stacked coverage alphas as one: `(a * b + 127) / 255`, integer
+/// floor — the blend's own round-half-up applied to the product. The
+/// composition is EXACT whenever either side is 255 (an opaque side passes
+/// the other through untouched: `255*a + 127` floors back to `a`), which
+/// is what lets an opaque paint write its color bit for bit.
+pub fn combineAlpha(a: i32, b: i32) -> i32 {
+  (a * b + 127) / 255
+}
+
+/// One source-over channel step at effective alpha `ea`:
+/// `(src * ea + dst * (255 - ea) + 127) / 255`, integer floor — the +127
+/// before the divide is round-half-up on the exact rational. `ea = 0` is
+/// the identity on `dst` and `ea = 255` the identity on `src` EXACTLY (the
+/// correction term can never reach the divisor), so an opaque paint writes
+/// its color bit for bit.
+pub fn blendChannel(src: i32, mut dst: i32, ea: i32) -> i32 {
+  (src * ea + dst * (255 - ea) + 127) / 255
+}
+
+// --------------------------------------------------------------- mask --
+
+/// A per-pixel coverage mask: `w * h` bytes, one 0..255 coverage byte per
+/// pixel, row-major from the top-left pixel — the soft-coverage surface
+/// the anti-aliased paint path runs on. A byte is the fraction of the
+/// pixel the shape covers: 0 none, 255 all. `maskOnto` turns it into an
+/// alpha and blends; graphics/geom's `fillRingsCov` fills it from rings exactly
+/// (THE COVERAGE in graphics/geom's header).
+pub struct Mask {
+  w: i32,
+  h: i32,
+  cov: Bytes,
+}
+
+/// A fresh all-zero mask: `w * h` zeroed bytes, reserved in one
+/// allocation. Negative or zero sizes yield the empty buffer (no trap).
+pub fn maskClear(w: i32, h: i32) -> Mask {
+  let mut cov: Bytes = Bytes.new(w * h);
+  let n = w * h;
+  let mut i = 0;
+  while i < n {
+    cov.push(0);
+    i += 1;
+  }
+  Mask { w, h, cov }
+}
+
+/// The coverage byte at (x, y) as 0..255. A coordinate outside the mask
+/// answers 0 — the empty coverage — never a trap (coverage outside the
+/// surface does not exist).
+pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
+  if x < 0 || y < 0 || x >= m.w || y >= m.h {
+    return 0;
+  }
+  m.cov[y * m.w + x]
+}
+
+/// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
+/// surprise). A coordinate outside the mask is ignored. The mask mutates
+/// in place — the paint path's law, graphics/geom's fills' own.
+pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
+  if x < 0 || y < 0 || x >= m.w || y >= m.h {
+    return;
+  }
+  m.cov[y * m.w + x] = math.clamp(v, 0, 255);
+}
+
+/// The union compose of two same-sized masks: pixel k's coverage is
+/// `max(a.cov[k], b.cov[k])` — the coverage of "A or B painted here",
+/// exact wherever either byte is exact. The sizes must agree; a mismatch
+/// is a BadArgs refusal (pos 0), never a silent crop.
+pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
+  if a.w != b.w || a.h != b.h {
+    return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
+  }
+  let mut out = maskClear(a.w, a.h);
+  let n = a.w * a.h;
+  let mut i = 0;
+  while i < n {
+    let va = a.cov[i] as i32;
+    let vb = b.cov[i] as i32;
+    out.cov[i] = if va > vb {
+      va
+    } else {
+      vb
+    };
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// An RGBA surface's alpha channel as a coverage mask: pixel (x, y)'s
+/// alpha byte becomes the mask's coverage byte — the surface `decodeRgba`
+/// answers turns into the soft mask `maskOnto` runs.
+pub fn maskFromAlpha(img: Rgba) -> Mask {
+  let mut out = maskClear(img.w, img.h);
+  let n = img.w * img.h;
+  let mut i = 0;
+  while i < n {
+    out.cov[i] = img.pixels[i * 4 + 3];
+    i += 1;
+  }
+  out
+}
+
+// --------------------------------------------------------------- rgba --
+
+/// An RGBA8 image: `w * h * 4` interleaved bytes, row-major from the
+/// top-left pixel — red, green, blue, then the alpha byte (0 transparent,
+/// 255 opaque). THE RGBA SURFACE: this is the compositing form the blend
+/// ops below take and return, while the canonical `Image` stays
+/// RGB8-opaque; `rgbaFromImage` and `imageFromRgba` move between the two,
+/// and `imageFromRgba` is where alpha is lost (the law lives on the fn).
+pub struct Rgba {
+  w: i32,
+  h: i32,
+  pixels: Bytes,
+}
+
+/// A fresh fully transparent (all-zero) RGBA surface: `w * h * 4` zeroed
+/// bytes, reserved in one allocation. Negative or zero sizes yield the
+/// empty buffer (no trap); the checked entry points validate before
+/// building.
+pub fn rgbaNew(w: i32, h: i32) -> Rgba {
+  let mut pixels: Bytes = Bytes.new(w * h * 4);
+  let n = w * h * 4;
+  let mut i = 0;
+  while i < n {
+    pixels.push(0);
+    i += 1;
+  }
+  Rgba { w, h, pixels }
+}
+
+// A fresh RGBA surface whose pixel buffer is reserved but EMPTY: the
+// push-based builders below fill it, and because the capacity was sized
+// up front the pushes never reallocate (the known-size-builder law).
+fn blankRgba(w: i32, h: i32) -> Rgba {
+  Rgba { w, h, pixels: Bytes.new(w * h * 4) }
+}
+
+// One contribution capped at 255 (the additive op's saturation law).
+fn sat255(v: i32) -> i32 {
+  if v > 255 {
+    255
+  } else {
+    v
+  }
+}
+
+/// Byte-for-byte equality of two RGBA surfaces: same dimensions and same
+/// pixel bytes (the law every round-trip test wants, `pixelsEqual`'s
+/// twin).
+pub fn rgbaPixelsEqual(a: Rgba, b: Rgba) -> bool {
+  if a.w != b.w || a.h != b.h {
+    return false;
+  }
+  let n = a.pixels.len();
+  if b.pixels.len() != n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if a.pixels[i] != b.pixels[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// An opaque RGBA copy of an RGB8 image: every pixel keeps its three
+/// color bytes and answers alpha 255 — the surface an always-opaque paint
+/// starts from.
+pub fn rgbaFromImage(img: Image) -> Rgba {
+  let mut out = blankRgba(img.width, img.height);
+  let n = img.width * img.height;
+  let mut i = 0;
+  while i < n {
+    out.pixels.push(img.pixels[i * 3]);
+    out.pixels.push(img.pixels[i * 3 + 1]);
+    out.pixels.push(img.pixels[i * 3 + 2]);
+    out.pixels.push(255);
+    i += 1;
+  }
+  out
+}
+
+/// THE FLATTEN. Resolve an RGBA surface onto opaque black and answer the
+/// RGB8 image: each channel takes `blendChannel(c, 0, a)` —
+/// `(c * a + 127) / 255`, the source-over law against a black matte — and
+/// the alpha byte is dropped. The loss is the law, not a defect: a
+/// partially transparent pixel darkens toward black by its own alpha and
+/// the resolved image cannot recover the dropped coverage — a file that
+/// must keep its alpha never flattens (decodeRgba/encodePngRgba carry it
+/// whole).
+pub fn imageFromRgba(img: Rgba) -> Image {
+  let mut out = blankImage(img.w, img.h);
+  let n = img.w * img.h;
+  let mut i = 0;
+  while i < n {
+    let a = img.pixels[i * 4 + 3];
+    out.pixels.push(blendChannel(img.pixels[i * 4], 0, a));
+    out.pixels.push(blendChannel(img.pixels[i * 4 + 1], 0, a));
+    out.pixels.push(blendChannel(img.pixels[i * 4 + 2], 0, a));
+    i += 1;
+  }
+  out
+}
+
+/// Source-over, pixel by pixel, whole surface: `src` blends over `dst` at
+/// each pixel's own alpha `sa` — the channels through `blendChannel(src.c,
+/// dst.c, sa)` and the coverage through `blendChannel(255, dst.a, sa)`
+/// (exactly the `sa + dst.a * (255 - sa)` over-law, round-half-up). An
+/// opaque src pixel replaces dst bit for bit; a fully transparent one
+/// leaves dst untouched. The surfaces must be same-sized (a mismatch is a
+/// BadArgs refusal); the answer is fresh and the arguments' pixels are
+/// untouched.
+pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
+  if src.w != dst.w || src.h != dst.h {
+    return Result.Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
+  }
+  let mut out = blankRgba(src.w, src.h);
+  let n = src.w * src.h;
+  let mut i = 0;
+  while i < n {
+    let sa = src.pixels[i * 4 + 3];
+    out.pixels.push(blendChannel(src.pixels[i * 4], dst.pixels[i * 4], sa));
+    out.pixels.push(blendChannel(src.pixels[i * 4 + 1], dst.pixels[i * 4 + 1], sa));
+    out.pixels.push(blendChannel(src.pixels[i * 4 + 2], dst.pixels[i * 4 + 2], sa));
+    out.pixels.push(blendChannel(255, dst.pixels[i * 4 + 3], sa));
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The additive op, pixel by pixel: each channel takes the source's
+/// contribution `(src * sa + 127) / 255` — the round-half-up scale the
+/// other laws share — ADDED to the destination and saturated at 255 (no
+/// wrap surprise), and the coverage adds the same way, `min(255, dst.a +
+/// sa)`. Light accumulates: two half-alpha whites meet near one full
+/// white. Same-sized surfaces or BadArgs; fresh answer, arguments
+/// untouched.
+pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
+  if src.w != dst.w || src.h != dst.h {
+    return Result.Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
+  }
+  let mut out = blankRgba(src.w, src.h);
+  let n = src.w * src.h;
+  let mut i = 0;
+  while i < n {
+    // The blend math runs in i32: the bytes widen explicitly, because a
+    // byte * byte product would mask to its low 8 bits mid-formula.
+    let sa = src.pixels[i * 4 + 3] as i32;
+    out.pixels.push(sat255(dst.pixels[i * 4] + (src.pixels[i * 4] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 1] + (src.pixels[i * 4 + 1] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 2] + (src.pixels[i * 4 + 2] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Soft erase: every pixel's alpha falls to `(a * (255 - amount) + 127) /
+/// 255` — the same round-half-up scale — while the color bytes keep their
+/// values (the color memory an erased pixel keeps for later paints; the
+/// flatten is where the memory ends). `amount` clamps into 0..255: 0 is
+/// the identity, 255 clears every alpha to 0. Fresh surface; the
+/// argument's pixels are untouched.
+pub fn erase(img: Rgba, amount: i32) -> Rgba {
+  let amt = math.clamp(amount, 0, 255);
+  let mut out = blankRgba(img.w, img.h);
+  let n = img.w * img.h;
+  let mut i = 0;
+  while i < n {
+    out.pixels.push(img.pixels[i * 4]);
+    out.pixels.push(img.pixels[i * 4 + 1]);
+    out.pixels.push(img.pixels[i * 4 + 2]);
+    out.pixels.push((img.pixels[i * 4 + 3] * (255 - amt) + 127) / 255);
+    i += 1;
+  }
+  out
+}
+
+/// THE ANTI-ALIAS PRIMITIVE. Paint one color onto an RGBA surface through
+/// a coverage mask's soft bytes: the mask sits with its (0, 0) at (x0, y0)
+/// on `dst`, each covered pixel's effective alpha is the mask coverage
+/// under the paint alpha (`combineAlpha(cov, a)` — the exact compose
+/// law), and the pixel blends source-over (`blendChannel` per channel,
+/// `blendChannel(255, dst.a, ea)` for the coverage). The paint channels
+/// and alpha clamp into 0..255 first; a zero-coverage pixel and a pixel
+/// whose effective alpha is 0 write nothing (the fill's degenerate law);
+/// mask pixels past the surface clip off. The surface mutates IN PLACE —
+/// the paint path's law, graphics/geom's fills' own — and the answer counts
+/// the pixels written.
+pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let aa = math.clamp(a, 0, 255);
+  // The mask's window on the surface, clipped once (no per-pixel bounds
+  // work): rows first, then columns.
+  let mut my = 0;
+  if y0 < 0 {
+    my = 0 - y0;
+  }
+  let myEnd = if y0 + m.h > dst.h {
+    dst.h - y0
+  } else {
+    m.h
+  };
+  let mut mxStart = 0;
+  if x0 < 0 {
+    mxStart = 0 - x0;
+  }
+  let mxEnd = if x0 + m.w > dst.w {
+    dst.w - x0
+  } else {
+    m.w
+  };
+  let mut painted = 0;
+  while my < myEnd {
+    let dy = y0 + my;
+    let mut mx = mxStart;
+    while mx < mxEnd {
+      let cov = m.cov[my * m.w + mx];
+      if cov > 0 {
+        let ea = combineAlpha(cov, aa);
+        if ea > 0 {
+          let dx = x0 + mx;
+          let at = (dy * dst.w + dx) * 4;
+          dst.pixels[at] = blendChannel(rr, dst.pixels[at], ea);
+          dst.pixels[at + 1] = blendChannel(gg, dst.pixels[at + 1], ea);
+          dst.pixels[at + 2] = blendChannel(bb, dst.pixels[at + 2], ea);
+          dst.pixels[at + 3] = blendChannel(255, dst.pixels[at + 3], ea);
+          painted += 1;
+        }
+      }
+      mx += 1;
+    }
+    my += 1;
+  }
+  painted
+}
+
+// ------------------------------------------------------------ helpers --
+
+// Big-endian scalar readers/writers; the caller bounds-checks first.
+fn be32At(b: Bytes, i: i32) -> i32 {
+  b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3] as i32
+}
+
+fn pushBe32(mut out: Bytes, v: i32) {
+  out.push((v as u32 >> 24) as i32);
+  out.push((v as u32 >> 16) as i32);
+  out.push((v as u32 >> 8) as i32);
+  out.push(v & 0xFF);
+}
+
+// The four type bytes at `i` equal `s`'s first four characters (the caller
+// has bounds-checked the chunk header).
+fn tagAt(b: Bytes, i: i32, s: string) -> bool {
+  let cs = s.chars();
+  b[i] == cs[0] as i32 && b[i + 1] == cs[1] as i32 && b[i + 2] == cs[2] as i32 &&
+    b[i + 3] == cs[3] as i32
+}
+
+// The decimal digits of `v` (v >= 0), most significant first.
+fn pushDec(mut out: Bytes, v: i32) {
+  if v == 0 {
+    out.push(0x30);
+    return;
+  }
+  let mut rev: Array[i32] = Array.new();
+  let mut n = v;
+  while n > 0 {
+    rev.push(n % 10);
+    n = n / 10;
+  }
+  let mut i = rev.len();
+  while i > 0 {
+    out.push(0x30 + rev[i - 1]);
+    i -= 1;
+  }
+}
+
+// Round half up and saturate to 0..255: the float->byte cast truncates
+// toward zero and clamps, so adding one half before the cast rounds (and
+// every negative lands on 0). The one byte-rounding rule all the ops share.
+fn clampByte(v: f64) -> i32 {
+  (v + 0.5) as byte
+}
+
+// The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
+// ties broken in the order a (left), b (above), c (upper left). The
+// arithmetic is exact i32 — only the caller's final byte add wraps.
+fn paethPredictor(a: i32, b: i32, c: i32) -> i32 {
+  let p = a + b - c;
+  let pa = if p - a < 0 {
+    a - p
+  } else {
+    p - a
+  };
+  let pb = if p - b < 0 {
+    b - p
+  } else {
+    p - b
+  };
+  let pc = if p - c < 0 {
+    c - p
+  } else {
+    p - c
+  };
+  if pa <= pb && pa <= pc {
+    a
+  } else {
+    if pb <= pc {
+      b
+    } else {
+      c
+    }
+  }
+}
+
+// -------------------------------------------------------- PNG decoding --
+
+// The channel count of a color type this module accepts (the caller has
+// already rejected every other value).
+fn channelsOf(colorType: i32) -> i32 {
+  match colorType {
+    0 => 1,
+    2 => 3,
+    3 => 1,
+    4 => 2,
+    _ => 4,
+  }
+}
+
+// Everything the conversion loops need from one decoded PNG: the IHDR
+// fields, the palette (color type 3's own), the palette transparency run
+// (the RGBA decode's tRNS, empty when absent) and the inflated pixel
+// stream.
+struct PngParts {
+  width: i32,
+  height: i32,
+  colorType: i32,
+  palette: Bytes,
+  trns: Bytes,
+  inflated: Bytes,
+}
+
+// The signature check, the strict chunk walk, the inflate and the size pin
+// both decoders share (module header has the full strictness law).
+// `wantTrns` decides whether tRNS is a KNOWN chunk — the RGBA decode reads
+// palette transparency from it — or an unknown ancillary to skip exactly
+// as the RGB decode always has. Every tRNS refusal rides the walk's own
+// classes: a misplaced or duplicate tRNS is a BadChunk, a length the
+// palette cannot answer is a Corrupt.
+fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
+  // The signature: 137 "PNG" \r \n \x1a \n. Every wrong byte names itself.
+  if data.len() < 8 {
+    return Result.Err(ImageErr.BadSignature("truncated png signature", data.len()));
+  }
+  let sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  let mut k = 0;
+  while k < 8 {
+    if data[k] != sig[k] {
+      return Result.Err(ImageErr.BadSignature("bad png signature", k));
+    }
+    k += 1;
+  }
+  // The chunk walk.
+  let mut pos = 8;
+  let mut haveIhdr = false;
+  let mut width = 0;
+  let mut height = 0;
+  let mut colorType = 0;
+  let mut palette: Bytes = Bytes.new();
+  let mut havePal = false;
+  let mut trns: Bytes = Bytes.new();
+  let mut haveTrns = false;
+  let mut idat: Bytes = Bytes.new();
+  let mut haveIdat = false;
+  let mut idatBroken = false; // a non-IDAT chunk ran between two IDATs
+  let mut idatPos = -1; // first IDAT's offset, for the size-mismatch report
+  let mut ended = false;
+  while !ended {
+    if pos == data.len() {
+      return Result.Err(ImageErr.BadChunk("missing iend", pos));
+    }
+    if pos + 8 > data.len() {
+      return Result.Err(ImageErr.BadChunk("truncated chunk header", pos));
+    }
+    let len = be32At(data, pos);
+    if len < 0 {
+      return Result.Err(ImageErr.BadChunk("chunk too large", pos));
+    }
+    let body = pos + 8;
+    let crcAt = body + len;
+    if crcAt + 4 > data.len() {
+      if body > data.len() - len {
+        return Result.Err(ImageErr.BadChunk("chunk overruns the file", pos));
+      }
+      return Result.Err(ImageErr.BadChunk("truncated chunk crc", crcAt));
+    }
+    // CRC-32 over (type, data) — hash digests one buffer, so the chunk is
+    // staged once; the scratch buffer is transient and recycled.
+    let mut cd: Bytes = Bytes.new(4 + len);
+    cd.push(data[pos + 4]);
+    cd.push(data[pos + 5]);
+    cd.push(data[pos + 6]);
+    cd.push(data[pos + 7]);
+    let mut i = 0;
+    while i < len {
+      cd.push(data[body + i]);
+      i += 1;
+    }
+    if hash.crc32Bytes(cd) != be32At(data, crcAt) {
+      return Result.Err(ImageErr.BadChunk("bad chunk crc", crcAt));
+    }
+    // Dispatch on the type; unknown chunks are skipped (their CRC held).
+    // Chunk BODIES are read straight from `data` — `cd` is only the CRC's
+    // staging copy, tag bytes included.
+    if tagAt(data, pos + 4, "IHDR") {
+      if haveIhdr || pos != 8 {
+        return Result.Err(ImageErr.BadChunk("misplaced ihdr", pos));
+      }
+      if len != 13 {
+        return Result.Err(ImageErr.BadChunk("bad ihdr size", pos));
+      }
+      width = be32At(data, body);
+      height = be32At(data, body + 4);
+      if width < 1 || height < 1 {
+        return Result.Err(ImageErr.Corrupt("bad image dimensions", body));
+      }
+      let depth = data[body + 8];
+      if depth != 8 {
+        return Result.Err(ImageErr.Unsupported("unsupported bit depth ${depth}", body + 8));
+      }
+      let ct = data[body + 9];
+      if ct != 0 && ct != 2 && ct != 3 && ct != 4 && ct != 6 {
+        return Result.Err(ImageErr.Unsupported("unsupported color type ${ct}", body + 9));
+      }
+      colorType = ct;
+      if data[body + 10] != 0 {
+        return Result.Err(ImageErr.Unsupported("unsupported compression method", body + 10));
+      }
+      if data[body + 11] != 0 {
+        return Result.Err(ImageErr.Unsupported("unsupported filter method", body + 11));
+      }
+      if data[body + 12] != 0 {
+        return Result.Err(ImageErr.Unsupported("interlaced images not supported", body + 12));
+      }
+      haveIhdr = true;
+    } else {
+      if tagAt(data, pos + 4, "PLTE") {
+        if !haveIhdr {
+          return Result.Err(ImageErr.BadChunk("plte before ihdr", pos));
+        }
+        if colorType == 0 || colorType == 4 {
+          return Result.Err(ImageErr.Unsupported("palette not allowed for this color type", pos));
+        }
+        if havePal {
+          return Result.Err(ImageErr.BadChunk("duplicate plte", pos));
+        }
+        if len < 3 || len > 768 || len % 3 != 0 {
+          return Result.Err(ImageErr.Corrupt("bad palette size", pos));
+        }
+        havePal = true;
+        if colorType == 3 {
+          let mut pal: Bytes = Bytes.new(len);
+          let mut j = 0;
+          while j < len {
+            pal.push(data[body + j]);
+            j += 1;
+          }
+          palette = pal;
+        }
+        // For color types 2 and 6 the palette is a suggested palette:
+        // CRC-verified above, then ignored by the decoder.
+      } else {
+        if tagAt(data, pos + 4, "tRNS") {
+          // The palette transparency run: a KNOWN chunk only where alpha
+          // can attach to something (wantTrns + color type 3, and only
+          // after its PLTE — the order the PNG spec pins). Everywhere else
+          // it stays an unknown ancillary: CRC-verified above, then
+          // skipped, exactly as the walk's law has it.
+          if wantTrns && colorType == 3 {
+            if !haveIhdr {
+              return Result.Err(ImageErr.BadChunk("trns before ihdr", pos));
+            }
+            if !havePal {
+              return Result.Err(ImageErr.BadChunk("trns before plte", pos));
+            }
+            if haveTrns {
+              return Result.Err(ImageErr.BadChunk("duplicate trns", pos));
+            }
+            // The law counts ENTRIES: one alpha byte per palette entry,
+            // and the palette's length is in RGB bytes (3 per entry).
+            if len < 1 || len * 3 > palette.len() {
+              return Result.Err(ImageErr.Corrupt("bad trns size", pos));
+            }
+            let mut t: Bytes = Bytes.new(len);
+            let mut j = 0;
+            while j < len {
+              t.push(data[body + j]);
+              j += 1;
+            }
+            trns = t;
+            haveTrns = true;
+          } else {
+            if haveIdat {
+              // Anything between IDATs breaks the run libpng requires.
+              idatBroken = true;
+            }
+          }
+        } else {
+          if tagAt(data, pos + 4, "IDAT") {
+            if !haveIhdr {
+              return Result.Err(ImageErr.BadChunk("idat before ihdr", pos));
+            }
+            if idatBroken {
+              return Result.Err(ImageErr.BadChunk("non-consecutive idat", pos));
+            }
+            if !haveIdat {
+              idatPos = pos;
+              haveIdat = true;
+            }
+            let mut j = 0;
+            while j < len {
+              idat.push(data[body + j]);
+              j += 1;
+            }
+          } else {
+            if tagAt(data, pos + 4, "IEND") {
+              if len != 0 {
+                return Result.Err(ImageErr.BadChunk("bad iend size", pos));
+              }
+              ended = true;
+            } else {
+              if haveIdat {
+                // Anything between IDATs breaks the run libpng requires.
+                idatBroken = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    pos = crcAt + 4;
+  }
+  if pos != data.len() {
+    return Result.Err(ImageErr.Corrupt("trailing data after iend", pos));
+  }
+  if !haveIhdr {
+    return Result.Err(ImageErr.BadChunk("missing ihdr", pos));
+  }
+  if !haveIdat {
+    return Result.Err(ImageErr.BadChunk("missing idat", pos));
+  }
+  if colorType == 3 && !havePal {
+    return Result.Err(ImageErr.BadChunk("missing plte", pos));
+  }
+  // The zlib stream: one, whole, Adler-32-verified (binary/inflate's law).
+  // The error rides the decoder's own type: the From[InflateErr] bridge
+  // turns an InflateErr's message and IDAT-relative offset into Corrupt's
+  // payload (module header's law).
+  let inflated = inflate.inflateZlib(idat)?;
+  // The inflated size is pinned before any pixel is produced. i64 math, so
+  // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
+  let channels = channelsOf(colorType);
+  let rowBytes = width * channels as i64;
+  if rowBytes > 2147483647i64 {
+    return Result.Err(ImageErr.Corrupt("image row too large", idatPos));
+  }
+  let expected = (rowBytes + 1i64) * height;
+  if inflated.len() != expected {
+    return Result.Err(ImageErr.Corrupt("image data length mismatch", idatPos));
+  }
+  Result.Ok(
+    PngParts {
+      width: width,
+      height: height,
+      colorType: colorType,
+      palette: palette,
+      trns: trns,
+      inflated: inflated,
+    },
+  )
+}
+
+// The scanline copy, the unit's one accelerated kernel, in BOTH shapes —
+// the pilot migration of the capability design (todo 34): one name per
+// function, the build's features list picks the arm, and the results are
+// identical (a byte run moves; tools/capabilities.test.mjs decodes one
+// PNG under both builds and holds the output byte-for-byte).
+//
+// The accelerated arm moves 16 bytes per step through std/simd's Unchecked
+// windows (x + 16 <= len keeps the source window inside the inflated row
+// and the destination window inside cur); the baseline arm is the plain
+// byte loop the accelerated tail already spelled, so a no-simd build
+// compiles the unit pure — no std/simd import, no v128 byte anywhere —
+// and instantiates from the empty import object.
+#[cfg(simd)]
+fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+  let mut x = 0;
+  while x + 16 <= len {
+    dst.storeI32x4Unchecked(x, src.loadI32x4Unchecked(srcOff + x));
+    x += 16;
+  }
+  while x < len {
+    dst[x] = src[srcOff + x];
+    x += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+  let mut x = 0;
+  while x < len {
+    dst[x] = src[srcOff + x];
+    x += 1;
+  }
+}
+
+// The defilter's Up-row add (filter type 2: every byte of `cur` gains the
+// byte above it, mod 256) — the unit's second accelerated kernel, in BOTH
+// shapes, the same pair law as copyRow16. The accelerated arm moves 16
+// bytes per step through std/simd's i32x4 windows and adds per BYTE inside
+// each lane with the SWAR form
+//   z = ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080):
+// clearing each byte's high bit before the add keeps every 7-bit pair-sum
+// at or below 0xfe, so no carry ever crosses a byte boundary inside a lane,
+// and the xor restores the result byte's top bit — that bit of the true
+// mod-256 sum is bit7(a) ^ bit7(b) ^ carry(al + bl), and the masked sum's
+// own top bit IS that carry — so every byte lands exactly the sum the
+// scalar loop computes, byte for byte. The equality pin drives a 65 541-
+// wide Up-filtered PNG whose second row walks all 65 536 byte pairs
+// through the add, under both builds, against the fixture's own
+// recurrence. The Unchecked windows stay in bounds the copyRow16 way:
+// x + 16 <= len, and `cur` and `prev` are the same row length. The
+// baseline arm is the scalar loop itself, so a no-simd build compiles the
+// unit pure — no std/simd import, no v128 byte anywhere — and
+// instantiates from the empty import object.
+#[cfg(simd)]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let low = simd.i32x4Splat(0x7f7f7f7f);
+  let high = simd.i32x4Splat(0x80808080u32 as i32);
+  let mut x = 0;
+  while x + 16 <= len {
+    let a = cur.loadI32x4Unchecked(x);
+    let b = prev.loadI32x4Unchecked(x);
+    let z = simd.i32x4Xor(
+      simd.i32x4Add(simd.i32x4And(a, low), simd.i32x4And(b, low)),
+      simd.i32x4And(simd.i32x4Xor(a, b), high),
+    );
+    cur.storeI32x4Unchecked(x, z);
+    x += 16;
+  }
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let mut x = 0;
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
+// One scanline of the inflated stream copied into `cur` (copyRow16, the
+// pair above — the build's features list picks the arm) and de-filtered in
+// place against `prev` (the Up filter rides the addPrevRow16 pair). Answers
+// the filter type, or -1 for an illegal one (the caller reports it at the
+// row's own stream offset).
+fn defilterRow(
+  mut cur: Bytes,
+  prev: Bytes,
+  inflated: Bytes,
+  rowStart: i32,
+  rowBytesI: i32,
+  bpp: i32,
+) -> i32 {
+  let ft = inflated[rowStart];
+  if ft > 4 {
+    return -1;
+  }
+  copyRow16(cur, inflated, rowStart + 1, rowBytesI);
+  let mut x = 0;
+  if ft == 1 {
+    x = bpp;
+    while x < rowBytesI {
+      cur[x] = cur[x] + cur[x - bpp];
+      x += 1;
+    }
+  } else {
+    if ft == 2 {
+      addPrevRow16(cur, prev, rowBytesI);
+    } else {
+      if ft == 3 {
+        x = 0;
+        while x < rowBytesI {
+          let left = if x >= bpp {
+            cur[x - bpp] as i32
+          } else {
+            0
+          };
+          cur[x] = cur[x] + (left + prev[x]) / 2;
+          x += 1;
+        }
+      } else {
+        if ft == 4 {
+          x = 0;
+          while x < rowBytesI {
+            let left = if x >= bpp {
+              cur[x - bpp] as i32
+            } else {
+              0
+            };
+            cur[x] = cur[x] + paethPredictor(left, prev[x], if x >= bpp {
+              prev[x - bpp]
+            } else {
+              0
+            });
+            x += 1;
+          }
+        }
+      }
+    }
+  }
+  ft
+}
+
+// The defilter + RGB8 conversion walk decodePng answers through: two
+// reused row buffers, each row converted as it comes off the stream.
+// Positions past the walk are offsets in the INFLATED stream, the
+// coordinate system the pixel data lives in now.
+fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
+  let rowBytesI = p.width * channelsOf(p.colorType);
+  let bpp = channelsOf(p.colorType);
+  let mut prev: Bytes = Bytes.new(rowBytesI);
+  let mut cur: Bytes = Bytes.new(rowBytesI);
+  let mut f = 0;
+  while f < rowBytesI {
+    prev.push(0);
+    cur.push(0);
+    f += 1;
+  }
+  let mut out = blankImage(p.width, p.height);
+  let mut y = 0;
+  while y < p.height {
+    let rowStart = y * (rowBytesI + 1);
+    if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
+      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
+    }
+    // Convert the row to RGB8.
+    let mut x = 0;
+    while x < p.width {
+      let pi = x * bpp;
+      if p.colorType == 0 {
+        let v = cur[x];
+        out.pixels.push(v);
+        out.pixels.push(v);
+        out.pixels.push(v);
+      } else {
+        if p.colorType == 2 {
+          out.pixels.push(cur[pi]);
+          out.pixels.push(cur[pi + 1]);
+          out.pixels.push(cur[pi + 2]);
+        } else {
+          if p.colorType == 3 {
+            let idx = cur[x] * 3;
+            if idx >= p.palette.len() {
+              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
+            }
+            out.pixels.push(p.palette[idx]);
+            out.pixels.push(p.palette[idx + 1]);
+            out.pixels.push(p.palette[idx + 2]);
+          } else {
+            if p.colorType == 4 {
+              let v = cur[pi];
+              out.pixels.push(v);
+              out.pixels.push(v);
+              out.pixels.push(v);
+            } else {
+              out.pixels.push(cur[pi]);
+              out.pixels.push(cur[pi + 1]);
+              out.pixels.push(cur[pi + 2]);
+            }
+          }
+        }
+      }
+      x += 1;
+    }
+    let tmp = prev;
+    prev = cur;
+    cur = tmp;
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Decode a PNG: bit depth 8, color types 0/2/3/4/6, non-interlaced, out as
+/// RGB8 (module header has the full strictness law). Alpha is DROPPED — a
+/// transparent pixel keeps its own color; the alpha-preserving twin is
+/// `decodeRgba`.
+pub fn decodePng(data: Bytes) -> Result[Image, ImageErr] {
+  decodeRgbRows(pngWalk(data, false)?)
+}
+
+// The defilter + RGBA8 conversion walk decodeRgba answers through: the
+// same rows, each pixel's alpha byte kept — 255 for the alpha-less types,
+// the stream's byte for gray+alpha and truecolor+alpha, the palette
+// entry's tRNS byte (255 past the run's end) for palette images.
+fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
+  let rowBytesI = p.width * channelsOf(p.colorType);
+  let bpp = channelsOf(p.colorType);
+  let mut prev: Bytes = Bytes.new(rowBytesI);
+  let mut cur: Bytes = Bytes.new(rowBytesI);
+  let mut f = 0;
+  while f < rowBytesI {
+    prev.push(0);
+    cur.push(0);
+    f += 1;
+  }
+  let mut out = blankRgba(p.width, p.height);
+  let mut y = 0;
+  while y < p.height {
+    let rowStart = y * (rowBytesI + 1);
+    if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
+      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
+    }
+    // Convert the row to RGBA8.
+    let mut x = 0;
+    while x < p.width {
+      let pi = x * bpp;
+      if p.colorType == 0 {
+        let v = cur[x];
+        out.pixels.push(v);
+        out.pixels.push(v);
+        out.pixels.push(v);
+        out.pixels.push(255);
+      } else {
+        if p.colorType == 2 {
+          out.pixels.push(cur[pi]);
+          out.pixels.push(cur[pi + 1]);
+          out.pixels.push(cur[pi + 2]);
+          out.pixels.push(255);
+        } else {
+          if p.colorType == 3 {
+            let idx = cur[x] * 3;
+            if idx >= p.palette.len() {
+              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
+            }
+            out.pixels.push(p.palette[idx]);
+            out.pixels.push(p.palette[idx + 1]);
+            out.pixels.push(p.palette[idx + 2]);
+            out.pixels.push(if cur[x] < p.trns.len() {
+              p.trns[cur[x]]
+            } else {
+              255
+            });
+          } else {
+            if p.colorType == 4 {
+              let v = cur[pi];
+              out.pixels.push(v);
+              out.pixels.push(v);
+              out.pixels.push(v);
+              out.pixels.push(cur[pi + 1]);
+            } else {
+              out.pixels.push(cur[pi]);
+              out.pixels.push(cur[pi + 1]);
+              out.pixels.push(cur[pi + 2]);
+              out.pixels.push(cur[pi + 3]);
+            }
+          }
+        }
+      }
+      x += 1;
+    }
+    let tmp = prev;
+    prev = cur;
+    cur = tmp;
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Decode a PNG with its alpha KEPT: the same strict walk and the same
+/// accepted subset as `decodePng`, out as RGBA8 (module header's THE RGBA
+/// DECODE). Gray and truecolor answers carry alpha 255, gray+alpha and
+/// truecolor+alpha carry their stream bytes, and a palette image's tRNS
+/// chunk supplies the per-entry alphas — 255 past the run's end. The
+/// grayscale and truecolor tRNS forms stay unknown ancillaries: such
+/// images answer fully opaque, the honest boundary.
+pub fn decodeRgba(data: Bytes) -> Result[Rgba, ImageErr] {
+  decodeRgbaRows(pngWalk(data, true)?)
+}
+
+// -------------------------------------------------------- PNG encoding --
+
+// One chunk: length, type, data, CRC-32 over (type, data). The staging copy
+// is what hash.crc32Bytes needs (one buffer); it is transient.
+fn pushChunk(out: Bytes, tag: string, body: Bytes) {
+  let mut cd: Bytes = Bytes.new(4 + body.len());
+  let cs = tag.chars();
+  cd.push(cs[0] as i32);
+  cd.push(cs[1] as i32);
+  cd.push(cs[2] as i32);
+  cd.push(cs[3] as i32);
+  bytesio.extendFrom(cd, body);
+  let crc = hash.crc32Bytes(cd);
+  pushBe32(out, body.len());
+  bytesio.extendFrom(out, cd);
+  pushBe32(out, crc);
+}
+
+/// Encode one canonical truecolor PNG (color type 2, bit depth 8): the
+/// signature, IHDR, one IDAT carrying a zlib stream of real DEFLATE (binary/inflate's zlibCompress)
+/// blocks with filter type None on every scanline, IEND. Same image in, same
+/// bytes out, bit for bit (module header has the stored-block trade-off).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The encoder's bytes are a pure function of the pixels, and the
+///   // strict decoder reads them back to the exact same buffer — the
+///   // round trip, bit for bit.
+///   let mut img = image.newImage(2, 1);
+///   img.pixels[0] = 255;
+///   img.pixels[1] = 128;
+///   img.pixels[2] = 0;
+///   img.pixels[3] = 10;
+///   img.pixels[4] = 20;
+///   img.pixels[5] = 30;
+///   match image.decodePng(image.encodePng(img)) {
+///     Result.Ok(back) => println(image.pixelsEqual(img, back)),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `true` — the round trip, bit for bit.
+pub fn encodePng(img: Image) -> Bytes {
+  let rowBytes = img.width * 3;
+  // The filtered raster: one zero byte (filter None) per scanline, then the
+  // RGB bytes. Sizes are known up front — the reserved-buffer law.
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.height);
+  let mut y = 0;
+  while y < img.height {
+    raw.push(0);
+    let base = y * rowBytes;
+    let mut x = 0;
+    while x < rowBytes {
+      raw.push(img.pixels[base + x]);
+      x += 1;
+    }
+    y += 1;
+  }
+  let mut ihdr: Bytes = Bytes.new(13);
+  pushBe32(ihdr, img.width);
+  pushBe32(ihdr, img.height);
+  ihdr.push(8); // bit depth
+  ihdr.push(2); // color type: truecolor RGB
+  ihdr.push(0); // compression: deflate
+  ihdr.push(0); // filter method 0
+  ihdr.push(0); // no interlace
+  // Real DEFLATE: the filtered raster compressed by LZ77 with Huffman
+  // block encoding (the stored path survives as inflate's fallback).
+  let idat = inflate.zlibCompress(raw);
+  let empty: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new(57 + idat.len());
+  // 137 "PNG" \r \n \x1a \n
+  out.push(137);
+  out.push(80);
+  out.push(78);
+  out.push(71);
+  out.push(13);
+  out.push(10);
+  out.push(26);
+  out.push(10);
+  pushChunk(out, "IHDR", ihdr);
+  pushChunk(out, "IDAT", idat);
+  pushChunk(out, "IEND", empty);
+  out
+}
+
+/// Encode one canonical RGBA PNG (color type 6, bit depth 8): the
+/// signature, IHDR, one IDAT carrying the unit's own DEFLATE over the
+/// filter-None raster, IEND — `encodePng`'s laws with the alpha stride.
+/// Same surface in, same bytes out, bit for bit; `decodeRgba` reads it
+/// back pixel for pixel.
+pub fn encodePngRgba(img: Rgba) -> Bytes {
+  let rowBytes = img.w * 4;
+  // The filtered raster: one zero byte (filter None) per scanline, then
+  // the RGBA bytes (the reserved-buffer law).
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.h);
+  let mut y = 0;
+  while y < img.h {
+    raw.push(0);
+    let base = y * rowBytes;
+    let mut x = 0;
+    while x < rowBytes {
+      raw.push(img.pixels[base + x]);
+      x += 1;
+    }
+    y += 1;
+  }
+  let mut ihdr: Bytes = Bytes.new(13);
+  pushBe32(ihdr, img.w);
+  pushBe32(ihdr, img.h);
+  ihdr.push(8); // bit depth
+  ihdr.push(6); // color type: truecolor RGBA
+  ihdr.push(0); // compression: deflate
+  ihdr.push(0); // filter method 0
+  ihdr.push(0); // no interlace
+  let idat = inflate.zlibCompress(raw);
+  let empty: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new(57 + idat.len());
+  // 137 "PNG" \r \n \x1a \n
+  out.push(137);
+  out.push(80);
+  out.push(78);
+  out.push(71);
+  out.push(13);
+  out.push(10);
+  out.push(26);
+  out.push(10);
+  pushChunk(out, "IHDR", ihdr);
+  pushChunk(out, "IDAT", idat);
+  pushChunk(out, "IEND", empty);
+  out
+}
+
+// ------------------------------------------------------------ PPM (P6) --
+
+// Whitespace between PPM header tokens: the five C characters plus space.
+fn ppmIsWs(c: i32) -> bool {
+  c == 0x20 || c >= 0x09 && c <= 0x0D
+}
+
+// The offset of the next header token's first character, skipping whitespace
+// and `#`-to-end-of-line comments.
+fn ppmSkipToToken(data: Bytes, pos: i32) -> i32 {
+  let mut p = pos;
+  while p < data.len() {
+    let c = data[p];
+    if c == 0x23 {
+      while p < data.len() && data[p] != 0x0A {
+        p += 1;
+      }
+    } else {
+      if ppmIsWs(c) {
+        p += 1;
+      } else {
+        return p;
+      }
+    }
+  }
+  p
+}
+
+// One decimal header token: (value, offset past the digits), or (-1, pos)
+// when the next token is not a number and (-2, pos) when it overflows the
+// sane header range (no real image answers there).
+fn ppmToken(data: Bytes, pos: i32) -> (i32, i32) {
+  let p = ppmSkipToToken(data, pos);
+  if p >= data.len() || !ppmIsDigit(data[p]) {
+    return (-1, p);
+  }
+  let mut v = 0;
+  let mut q = p;
+  while q < data.len() && ppmIsDigit(data[q]) {
+    v = v * 10 + (data[q] - 0x30);
+    if v > 999999999 {
+      return (-2, p);
+    }
+    q += 1;
+  }
+  (v, q)
+}
+
+fn ppmIsDigit(c: i32) -> bool {
+  c >= 0x30 && c <= 0x39
+}
+
+/// Read a binary PPM (P6): width, height and maxval 255 in the header
+/// (whitespace and `#` comments between tokens), then the RGB8 raster.
+/// Zero dimensions are refused exactly like PNG's; a raster the i32
+/// index math cannot express (the header tokens allow up to 999999999
+/// per side, so the plain product can wrap) answers a positioned
+/// Corrupt — never a wrapped length check, never an allocation.
+/// Trailing data after the raster is refused.
+pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
+  if data.len() < 2 || data[0] != 0x50 || data[1] != 0x36 {
+    return Result.Err(ImageErr.BadSignature("not a ppm file", 0));
+  }
+  let w = ppmToken(data, 2);
+  if w.0 < 0 {
+    return Result.Err(ImageErr.Corrupt("bad ppm width", w.1));
+  }
+  let h = ppmToken(data, w.1);
+  if h.0 < 0 {
+    return Result.Err(ImageErr.Corrupt("bad ppm height", h.1));
+  }
+  // Zero dimensions are refused before anything downstream consumes them
+  // (PNG's IHDR law, mirrored here) — never a blank image, never a wrap.
+  if w.0 < 1 || h.0 < 1 {
+    return Result.Err(ImageErr.Corrupt("bad ppm dimensions", w.1));
+  }
+  let mv = ppmToken(data, h.1);
+  if mv.0 == -1 {
+    return Result.Err(ImageErr.Corrupt("bad ppm maxval", mv.1));
+  }
+  if mv.0 != 255 {
+    return Result.Err(ImageErr.Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
+  }
+  // Exactly one whitespace byte after the maxval, then the raster.
+  let raster = mv.1;
+  if raster >= data.len() || !ppmIsWs(data[raster]) {
+    return Result.Err(ImageErr.Corrupt("missing whitespace after maxval", raster));
+  }
+  let start = raster + 1;
+  // The raster size is computed in i64 first: the header tokens allow up
+  // to 999999999 per side, so the plain i32 product can wrap and the
+  // length checks below would compare garbage. A raster the i32 index
+  // math cannot express is refused here — never a giant allocation.
+  let need64 = w.0 * h.0 as i64 * 3i64;
+  if need64 > 2147483647i64 {
+    return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
+  }
+  let need = need64 as i32;
+  if data.len() - start < need {
+    return Result.Err(ImageErr.Corrupt("truncated ppm raster", start));
+  }
+  if data.len() - start != need {
+    return Result.Err(ImageErr.Corrupt("trailing data after ppm raster", start + need));
+  }
+  let mut out = blankImage(w.0, h.0);
+  let mut i = 0;
+  while i < need {
+    out.pixels.push(data[start + i]);
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Write the canonical binary PPM: "P6", the dimensions, maxval 255, then
+/// the raster — nothing else, byte for byte what `readPpm` parses back.
+pub fn writePpm(img: Image) -> Bytes {
+  let n = img.width * img.height * 3;
+  let mut out: Bytes = Bytes.new(n + 32);
+  out.push(0x50); // P
+  out.push(0x36); // 6
+  out.push(0x0A);
+  pushDec(out, img.width);
+  out.push(0x20);
+  pushDec(out, img.height);
+  out.push(0x0A);
+  pushDec(out, 255);
+  out.push(0x0A);
+  bytesio.extendFrom(out, img.pixels);
+  out
+}
+
+// ---------------------------------------------------------- operations --
+
+/// Integer BT.601 luma (the lab kernel's weights), stored in all three
+/// channels: y = (r*299 + g*587 + b*114) / 1000, truncating.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // (100*299 + 20*587 + 10*114) / 1000 = 42, truncating, stored in
+///   // all three channels of a FRESH image (the input is untouched).
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 100;
+///   img.pixels[1] = 20;
+///   img.pixels[2] = 10;
+///   let g = image.toGray(img);
+///   println("${g.pixels[0]} ${g.pixels[1]} ${g.pixels[2]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `42 42 42` — the gray stored in a fresh image.
+pub fn toGray(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let n = img.width * img.height;
+  let mut i = 0;
+  while i < n {
+    let r = img.pixels[i * 3] as i32;
+    let g = img.pixels[i * 3 + 1] as i32;
+    let b = img.pixels[i * 3 + 2] as i32;
+    let y = (r * 299 + g * 587 + b * 114) / 1000;
+    out.pixels.push(y);
+    out.pixels.push(y);
+    out.pixels.push(y);
+    i += 1;
+  }
+  out
+}
+
+/// Bilinear resize to `w2` x `h2` (both at least 1): the sample mapping is
+/// src = (dst + 0.5) * srcSize / dstSize - 0.5, clamped at the edges, so
+/// each destination pixel reads its four neighbors with the right weights
+/// and the byte rounds half up (clampByte's law). Column coordinates are
+/// precomputed once; nothing is allocated per pixel.
+pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = blankImage(w2, h2);
+  // Per destination column: the two source columns and the fractional step.
+  // All three arrays fill to exactly w2 entries, so the reservation serves
+  // the fill loops with no intermediate growth.
+  let mut xs0: Array[i32] = Array.new(w2);
+  let mut xs1: Array[i32] = Array.new(w2);
+  let mut fx: Array[f64] = Array.new(w2);
+  let lastX = (img.width - 1) as f64;
+  let lastY = (img.height - 1) as f64;
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * img.width as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    xs0.push(x0);
+    xs1.push(math.clamp(x0 + 1, 0, img.width - 1));
+    fx.push(sc - x0 as f64);
+    x += 1;
+  }
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * img.height as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let y1 = math.clamp(y0 + 1, 0, img.height - 1);
+    let fy = sc - y0 as f64;
+    let row0 = y0 * img.width * 3;
+    let row1 = y1 * img.width * 3;
+    x = 0;
+    while x < w2 {
+      let col0 = xs0[x] * 3;
+      let col1 = xs1[x] * 3;
+      let gx = fx[x];
+      let w00 = (1.0 - gx) * (1.0 - fy);
+      let w01 = gx * (1.0 - fy);
+      let w10 = (1.0 - gx) * fy;
+      let w11 = gx * fy;
+      let mut c = 0;
+      while c < 3 {
+        let v = w00 * img.pixels[row0 + col0 + c] as f64 +
+          w01 * img.pixels[row0 + col1 + c] as f64 +
+          w10 * img.pixels[row1 + col0 + c] as f64 +
+          w11 * img.pixels[row1 + col1 + c] as f64;
+        out.pixels.push(clampByte(v));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The sub-rectangle at (x, y) sized w x h, copied row by row. The rectangle
+/// must sit fully inside the image.
+pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageErr] {
+  if w < 1 || h < 1 {
+    return Result.Err(ImageErr.BadArgs("crop needs a positive size", 0));
+  }
+  if x < 0 || y < 0 || x + w > img.width || y + h > img.height {
+    return Result.Err(ImageErr.BadArgs("crop rectangle outside the image", 0));
+  }
+  let mut out = blankImage(w, h);
+  let mut row = 0;
+  while row < h {
+    let src = (y + row) * img.width * 3 + x * 3;
+    let mut c = 0;
+    while c < w * 3 {
+      out.pixels.push(img.pixels[src + c]);
+      c += 1;
+    }
+    row += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Mirrored left-right. Fresh image; the argument's pixels are untouched.
+pub fn flipH(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let base = y * img.width * 3;
+    let mut x = 0;
+    while x < img.width {
+      let src = base + (img.width - 1 - x) * 3;
+      out.pixels.push(img.pixels[src]);
+      out.pixels.push(img.pixels[src + 1]);
+      out.pixels.push(img.pixels[src + 2]);
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// Mirrored top-bottom. Fresh image; the argument's pixels are untouched.
+pub fn flipV(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let src = (img.height - 1 - y) * img.width * 3;
+    let mut c = 0;
+    while c < img.width * 3 {
+      out.pixels.push(img.pixels[src + c]);
+      c += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// 3x3 convolution with edge-clamped sampling: `kernel` holds exactly 9 f32
+/// weights, row-major (kernel[row * 3 + col]), accumulated in f32 per
+/// channel, rounded half up into a byte. Fresh image.
+pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
+  if kernel.len() != 9 {
+    return Result.Err(ImageErr.BadArgs("kernel must hold 9 weights", 0));
+  }
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let mut x = 0;
+    while x < img.width {
+      let mut c = 0;
+      while c < 3 {
+        let mut acc: f32 = 0.0;
+        let mut ky = 0;
+        while ky < 3 {
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1);
+          let mut kx = 0;
+          while kx < 3 {
+            let nx = math.clamp(x + kx - 1, 0, img.width - 1);
+            acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// ----------------------------------------------------- media fill-ins --
+//
+// The 1.2.0 kernels: the box blur, the 3x3 morphology and its composites,
+// the fixed-bin histograms, the BT.601 full-range color conversion and the
+// bicubic resampler. The unit's shape laws carry over: every window reads
+// edge-clamped, every answer is a fresh buffer, nothing allocates per
+// pixel, and the byte-rounding rule is the unit's own round-half-up —
+// clampByte in floats, `(2 * sum + count) / (2 * count)` in integers.
+
+// The Catmull-Rom kernel weight at signed distance `t` (the a = -0.5
+// graphics standard): inside the unit interval 1.5|t|^3 - 2.5|t|^2 + 1,
+// across the far lobe -0.5|t|^3 + 2.5|t|^2 - 4|t| + 2. A tap four-window's
+// weights sum to 1 (the partition of unity the tone law rides) and the
+// kernel is exactly 0 at |t| = 1 and |t| = 2 — the zeros the grid law
+// passes through. The expression order is the float law: the JS oracles
+// spell it identically, so the bytes match bit for bit.
+fn cubicWeight(t: f64) -> f64 {
+  let a = if t < 0.0 {
+    0.0 - t
+  } else {
+    t
+  };
+  if a <= 1.0 {
+    1.5 * a * a * a - 2.5 * a * a + 1.0
+  } else {
+    -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0
+  }
+}
+
+// The one division at the very end of the blur's two passes: round-half-up
+// of the exact box sum over the kernel count, in integers — the same +1/2
+// the clampByte cast applies, spelled before the divide. `count` is an odd
+// square (k * k with k = 2 * radius + 1), so the half-integer boundary can
+// never land on the divisor.
+fn boxRound(sum: i64, count: i64) -> i32 {
+  ((sum * 2 + count) / (count * 2)) as i32
+}
+
+/// Box blur, the separable two pass: a `(2 * radius + 1)`-square average
+/// over edge-clamped samples. The horizontal pass slides the row window
+/// (exact i32 sums — at most 255 * k per channel), the vertical pass
+/// slides the column window over those (exact i64 sums) and divides ONCE,
+/// at the end, by the kernel count — `boxRound`'s round-half-up. The
+/// deferred division is the separability law: the two-pass answer is the
+/// DIRECT 2D box sum divided once, bit for bit, because no intermediate
+/// rounding exists to lose a step. Edge samples clamp (`convolve3x3`'s
+/// own window law), so the count is the same odd square everywhere,
+/// corners included. `radius` must sit in 0..23169 — 0 answers the
+/// fresh-copy identity, anything outside is a BadArgs refusal (pos 0; the
+/// cap is where the kernel count would leave i32). Fresh image; the
+/// argument's pixels are untouched; the slides make the work O(1) per
+/// pixel per pass with nothing allocated per pixel.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // A 1x1 image under radius 1: all nine window samples clamp to the
+///   // pixel itself, so the exact sum is 9 * 200 and the average is the
+///   // pixel back — the degenerate window never moves a value.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 200;
+///   img.pixels[1] = 200;
+///   img.pixels[2] = 200;
+///   match image.blurBox(img, 1) {
+///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `200 200 200` — the clamped window is the pixel alone, nine
+/// times.
+pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
+  if radius < 0 || radius > 23169 {
+    return Result.Err(ImageErr.BadArgs("blur radius must sit in 0..23169", 0));
+  }
+  if radius == 0 {
+    let mut out = blankImage(img.width, img.height);
+    let n = img.width * img.height * 3;
+    let mut i = 0;
+    while i < n {
+      out.pixels.push(img.pixels[i]);
+      i += 1;
+    }
+    return Result.Ok(out);
+  }
+  let w = img.width;
+  let h = img.height;
+  let k = 2 * radius + 1;
+  let count: i64 = k * k as i64;
+  // The horizontal pass: row-window sums, exact i32 (a row window holds
+  // at most 255 * k). The x = 0 window seeds from the clamped range, then
+  // every slide adds the entering sample at x + radius (clamped) and
+  // drops the leaving one at x - radius (clamped) — the multiset of
+  // clamped samples moves exactly one step, so the sums stay the direct
+  // window's own.
+  let mut sums: Array[i32] = Array.new(w * h * 3);
+  let mut y = 0;
+  while y < h {
+    let row = y * w * 3;
+    let mut s0 = 0;
+    let mut s1 = 0;
+    let mut s2 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sx = if d < 0 {
+        0
+      } else {
+        if d >= w {
+          w - 1
+        } else {
+          d
+        }
+      } * 3;
+      s0 += img.pixels[row + sx];
+      s1 += img.pixels[row + sx + 1];
+      s2 += img.pixels[row + sx + 2];
+      d += 1;
+    }
+    sums.push(s0);
+    sums.push(s1);
+    sums.push(s2);
+    let mut x = 1;
+    while x < w {
+      // The window at x rebuilds from the window at x - 1: one sample
+      // ENTERS at x + radius (clamped), one LEAVES at x - 1 - radius
+      // (clamped) — the previous window's own leading edge.
+      let enter = if x + radius >= w {
+        w - 1
+      } else {
+        x + radius
+      } * 3;
+      let leave = if x - radius - 1 < 0 {
+        0
+      } else {
+        x - radius - 1
+      } * 3;
+      // The byte reads widen BEFORE the subtraction: a byte-byte
+      // difference would wrap through byte's own range.
+      s0 += img.pixels[row + enter] as i32 - img.pixels[row + leave] as i32;
+      s1 += img.pixels[row + enter + 1] as i32 - img.pixels[row + leave + 1] as i32;
+      s2 += img.pixels[row + enter + 2] as i32 - img.pixels[row + leave + 2] as i32;
+      sums.push(s0);
+      sums.push(s1);
+      sums.push(s2);
+      x += 1;
+    }
+    y += 1;
+  }
+  // The vertical pass: per column, the same slide down the row sums,
+  // divided once at the end. `out` is the zero-filled twin because the
+  // answers write by index (the column walk is not the push order).
+  let mut out = newImage(w, h);
+  let mut x = 0;
+  while x < w {
+    let mut v0: i64 = 0;
+    let mut v1: i64 = 0;
+    let mut v2: i64 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sy = if d < 0 {
+        0
+      } else {
+        if d >= h {
+          h - 1
+        } else {
+          d
+        }
+      } * w * 3;
+      v0 += sums[sy + x * 3];
+      v1 += sums[sy + x * 3 + 1];
+      v2 += sums[sy + x * 3 + 2];
+      d += 1;
+    }
+    out.pixels[x * 3] = boxRound(v0, count);
+    out.pixels[x * 3 + 1] = boxRound(v1, count);
+    out.pixels[x * 3 + 2] = boxRound(v2, count);
+    let mut yy = 1;
+    while yy < h {
+      // The vertical slide, the horizontal's own law: enter at
+      // yy + radius (clamped), leave at yy - 1 - radius (clamped).
+      let enter = if yy + radius >= h {
+        h - 1
+      } else {
+        yy + radius
+      } * w * 3;
+      let leave = if yy - radius - 1 < 0 {
+        0
+      } else {
+        yy - radius - 1
+      } * w * 3;
+      v0 += sums[enter + x * 3] - sums[leave + x * 3];
+      v1 += sums[enter + x * 3 + 1] - sums[leave + x * 3 + 1];
+      v2 += sums[enter + x * 3 + 2] - sums[leave + x * 3 + 2];
+      out.pixels[yy * w * 3 + x * 3] = boxRound(v0, count);
+      out.pixels[yy * w * 3 + x * 3 + 1] = boxRound(v1, count);
+      out.pixels[yy * w * 3 + x * 3 + 2] = boxRound(v2, count);
+      yy += 1;
+    }
+    x += 1;
+  }
+  Result.Ok(out)
+}
+
+// The 3x3 min/max walk `erode3x3`/`dilate3x3` share: every channel byte
+// of the output is the extreme of the nine edge-clamped samples around
+// its pixel (the seed 0/255 the walk minimizes or maximizes against).
+fn morph3x3(img: Image, dilate: bool) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let mut x = 0;
+    while x < img.width {
+      let mut c = 0;
+      while c < 3 {
+        // The walk runs in i32 — the byte read widens once, the extreme
+        // seeds at the walk's own bound, and the winner pushes as i32
+        // (the byte slot's assignment law).
+        let mut best = if dilate {
+          0
+        } else {
+          255
+        };
+        let mut ky = 0;
+        while ky < 3 {
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1) * img.width;
+          let mut kx = 0;
+          while kx < 3 {
+            let v = img.pixels[(ny + math.clamp(x + kx - 1, 0, img.width - 1)) * 3 + c] as i32;
+            if dilate {
+              if v > best {
+                best = v;
+              }
+            } else {
+              if v < best {
+                best = v;
+              }
+            }
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.pixels.push(best);
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// The 3x3 MINIMUM filter, per channel: each output byte is the smallest
+/// of the nine in-window samples, the window edge-clamped
+/// (`convolve3x3`'s own law). Dark regions grow through their boundary by
+/// exactly one pixel and bright specks vanish; a constant image passes
+/// through unchanged. Fresh image; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The 3x3 zero field with one bright center pixel: the minimum
+///   // around EVERY pixel (the center's own window included) reads a 0,
+///   // so the speck dies.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let er = image.erode3x3(img);
+///   println("${er.pixels[4]} ${er.pixels[13]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0` — no pixel survives with a single dark neighbor.
+pub fn erode3x3(img: Image) -> Image {
+  morph3x3(img, false)
+}
+
+/// The 3x3 MAXIMUM filter, per channel — `erode3x3`'s mirror: each output
+/// byte is the largest of the nine edge-clamped samples. Bright regions
+/// grow through their boundary by exactly one pixel and dark specks fill;
+/// a constant image passes through unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The speck the erode killed: the maximum around the corner pixel's
+///   // clamped window reaches the center, so the speck spreads to every
+///   // pixel of the 3x3 field.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let di = image.dilate3x3(img);
+///   println("${di.pixels[0]} ${di.pixels[13]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `255 255` — every pixel now touches the bright center.
+pub fn dilate3x3(img: Image) -> Image {
+  morph3x3(img, true)
+}
+
+/// Opening — `dilate3x3(erode3x3(img))`, erosion first: bright regions
+/// smaller than the kernel vanish (the isolated speck dies), regions that
+/// survive grow back to their footprint. A constant image passes through
+/// unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The 3x3 speck: the erode half kills it, the dilate half finds
+///   // nothing to grow — opening removes it entirely.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let op = image.open3x3(img);
+///   println("${op.pixels[4]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0` — the speck is gone for good.
+pub fn open3x3(img: Image) -> Image {
+  dilate3x3(erode3x3(img))
+}
+
+/// Closing — `erode3x3(dilate3x3(img))`, dilation first: dark holes
+/// smaller than the kernel fill (the isolated dark speck drowns), then
+/// the erosion carves the outside back. A constant image passes through
+/// unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The dark speck in a bright field: the dilate half floods it, the
+///   // erode half cannot carve the flooded center back out.
+///   let mut img = image.newImage(3, 3);
+///   let mut i = 0;
+///   while i < 27 {
+///     img.pixels[i] = 255;
+///     i += 1;
+///   }
+///   img.pixels[12] = 0;
+///   img.pixels[13] = 0;
+///   img.pixels[14] = 0;
+///   let cl = image.close3x3(img);
+///   println("${cl.pixels[4]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `255` — the hole is filled.
+pub fn close3x3(img: Image) -> Image {
+  erode3x3(dilate3x3(img))
+}
+
+/// The luma histogram, fixed 256 bins: bin `v` counts the pixels whose
+/// toGray luma — `(r * 299 + g * 587 + b * 114) / 1000`, truncating — is
+/// exactly `v`. The array always carries exactly 256 entries (zero-filled
+/// first), and the bins' total is the pixel count by construction. Fresh
+/// array; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // One red pixel (luma 76) and one white (luma 255): two occupied
+///   // bins, total 2.
+///   let mut img = image.newImage(2, 1);
+///   img.pixels[0] = 255;
+///   img.pixels[3] = 255;
+///   img.pixels[4] = 255;
+///   img.pixels[5] = 255;
+///   let h = image.histogramGray(img);
+///   println("h[76]=${h[76]} h[255]=${h[255]} total=${h[76] + h[255]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `h[76]=1 h[255]=1 total=2` — the luma bins sit where toGray
+/// puts them.
+pub fn histogramGray(img: Image) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(256);
+  let mut i = 0;
+  while i < 256 {
+    out.push(0);
+    i += 1;
+  }
+  let n = img.width * img.height;
+  let mut p = 0;
+  while p < n {
+    // The luma weights exceed byte's range, so the reads widen explicitly
+    // with `as i32` before the weighted sum runs at i32 width (toGray's
+    // own spelling).
+    let y = (img.pixels[p * 3] as i32 * 299 + img.pixels[p * 3 + 1] as i32 * 587 +
+      img.pixels[p * 3 + 2] as i32 * 114) /
+      1000;
+    out[y] += 1;
+    p += 1;
+  }
+  out
+}
+
+/// The per-channel histogram, fixed 768 bins: the red run at bin `v`,
+/// the green run at `256 + v`, the blue run at `512 + v`. The array
+/// always carries exactly 768 entries (zero-filled first), and each
+/// 256-bin run's total is the pixel count by construction. Fresh array;
+/// the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The red pixel's green byte is 0 and its blue byte is 0: the
+///   // green and blue runs count it in their zero bins.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 255;
+///   let h = image.histogramRgb(img);
+///   println("r255=${h[255]} g0=${h[256]} b0=${h[512]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `r255=1 g0=1 b0=1` — one pixel, three runs, three counts.
+pub fn histogramRgb(img: Image) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(768);
+  let mut i = 0;
+  while i < 768 {
+    out.push(0);
+    i += 1;
+  }
+  let n = img.width * img.height;
+  let mut p = 0;
+  while p < n {
+    out[img.pixels[p * 3] as i32] += 1;
+    out[256 + img.pixels[p * 3 + 1]] += 1;
+    out[512 + img.pixels[p * 3 + 2]] += 1;
+    p += 1;
+  }
+  out
+}
+
+/// RGB to YUV, BT.601 FULL-RANGE — the JPEG/JFIF swing, every component
+/// 0..255 — as 16-bit fixed point with one shared rounding step: the
+/// inputs clamp into 0..255 first, then
+/// Y  = (19595*R + 38470*G + 7471*B + 32768) >> 16,
+/// Cb = (-11058*R - 21710*G + 32768*B + 32768) >> 16,
+/// Cr = (32768*R - 27440*G - 5329*B + 32768) >> 16 — the `>>` of a
+/// possibly negative intermediate is the arithmetic shift (floor), and
+/// the +32768 before it is round-half-up on the exact scale. The answers
+/// ride the byte swing (U = Cb + 128, V = Cr + 128) and clamp into
+/// 0..255: the exact chroma of the two pure primaries sits one step past
+/// the byte, and the clamp is the law. Gray maps to itself exactly (the
+/// weights sum to 65536): every `(v, v, v)` answers `(v, 128, 128)`.
+/// THE ROUND TRIP: `rgbFromYuv(yuvFromRgb(r, g, b))` lands within ONE of
+/// each input byte, over every 2^24 color — never further (the two
+/// half-ulp fixed-point roundings bound the drift).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The red primary rides at luma 76 with full chroma; the gray
+///   // midpoint is its own luma with the neutral chroma.
+///   let yuv = image.yuvFromRgb(255, 0, 0);
+///   println("red ${yuv.0},${yuv.1},${yuv.2}");
+///   let gray = image.yuvFromRgb(128, 128, 128);
+///   println("gray ${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `red 76,85,255` and `gray 128,128,128` — the primaries at the
+/// swing's edges, gray exact.
+pub fn yuvFromRgb(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let y = 19595 * rr + 38470 * gg + 7471 * bb + 32768 >> 16;
+  let cb = -11058 * rr - 21710 * gg + 32768 * bb + 32768 >> 16;
+  let cr = 32768 * rr - 27440 * gg - 5329 * bb + 32768 >> 16;
+  (math.clamp(y, 0, 255), math.clamp(cb + 128, 0, 255), math.clamp(cr + 128, 0, 255))
+}
+
+/// YUV to RGB, `yuvFromRgb`'s inverse under the same fixed point: the
+/// inputs clamp into 0..255, the chroma re-centers (`u - 128`, `v - 128`)
+/// and the 16-bit constants undo the forward weights —
+/// R = (65536*Y + 91881*Cr + 32768) >> 16,
+/// G = (65536*Y - 22554*Cb - 46802*Cr + 32768) >> 16,
+/// B = (65536*Y + 116130*Cb + 32768) >> 16 — each clamped into 0..255.
+/// Round-tripping a `yuvFromRgb` answer moves every byte at most ONE
+/// (the law on the forward fn, measured across all 2^24 colors); gray
+/// chroma `(v, 128, 128)` answers `(v, v, v)` exactly.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The red primary's own YUV comes back one step off at most — here
+///   // exactly one on the red byte, zero on the others.
+///   let rgb = image.rgbFromYuv(76, 85, 255);
+///   println("${rgb.0},${rgb.1},${rgb.2}");
+///   let gray = image.rgbFromYuv(128, 128, 128);
+///   println("${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `254,0,0` and `128,128,128` — the round trip's worst step, and
+/// gray exact.
+pub fn rgbFromYuv(y: i32, u: i32, v: i32) -> (i32, i32, i32) {
+  let yy = math.clamp(y, 0, 255);
+  let cb = math.clamp(u, 0, 255) - 128;
+  let cr = math.clamp(v, 0, 255) - 128;
+  let r = yy * 65536 + 91881 * cr + 32768 >> 16;
+  let g = yy * 65536 - 22554 * cb - 46802 * cr + 32768 >> 16;
+  let b = yy * 65536 + 116130 * cb + 32768 >> 16;
+  (math.clamp(r, 0, 255), math.clamp(g, 0, 255), math.clamp(b, 0, 255))
+}
+
+/// Catmull-Rom bicubic resize to `w2` x `h2` (both at least 1): the SAME
+/// sample mapping as `resizeBilinear` — src = (dst + 0.5) * srcSize /
+/// dstSize - 0.5, clamped into the image — with the classic a = -0.5
+/// cubic kernel over the 4x4 neighborhood the coordinate names: the taps
+/// at floor(s) - 1 .. floor(s) + 2, each read edge-clamped, each weighted
+/// by `cubicWeight` of its signed distance, accumulated in f64 in the
+/// fixed row-major order and rounded half up into a byte (clampByte's
+/// law). The four weights per destination column precompute with the
+/// column, the four row weights per row — nothing is allocated per
+/// pixel; fresh image; a non-positive size is the BadArgs refusal
+/// `resizeBilinear` answers too. THE GRID LAW: a destination coordinate
+/// whose sample lands exactly on a source pixel reads weights (0, 1, 0,
+/// 0), so the answer there IS the source byte — `resizeBicubic(img,
+/// img.width, img.height)` reproduces the input bit for bit, and the
+/// corners of an upscale that clamps its sample to 0 or the last
+/// coordinate ride the same exactness.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The identity: every destination coordinate lands on its own
+///   // source pixel, the weights read (0, 1, 0, 0), the answer is the
+///   // input bit for bit.
+///   let mut img = image.newImage(3, 2);
+///   img.pixels[0] = 200;
+///   let same = image.resizeBicubic(img, 3, 2);
+///   match same {
+///     Result.Ok(b) => println("id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `id=true at=200` — the grid points pass through exactly.
+pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = blankImage(w2, h2);
+  let lastX = (img.width - 1) as f64;
+  let lastY = (img.height - 1) as f64;
+  // Per destination column: the base source column and the four taps'
+  // weights (the window floor(s) - 1 .. floor(s) + 2, clamped at the
+  // read). The weights fill 4 * w2 entries of one array — the reservation
+  // serves the fill loops with no intermediate growth.
+  let mut xb: Array[i32] = Array.new(w2);
+  let mut wx: Array[f64] = Array.new(w2 * 4);
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * img.width as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    let dx = sc - x0 as f64;
+    xb.push(x0);
+    wx.push(cubicWeight(0.0 - 1.0 - dx));
+    wx.push(cubicWeight(0.0 - dx));
+    wx.push(cubicWeight(1.0 - dx));
+    wx.push(cubicWeight(2.0 - dx));
+    x += 1;
+  }
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * img.height as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let dy = sc - y0 as f64;
+    let wy0 = cubicWeight(0.0 - 1.0 - dy);
+    let wy1 = cubicWeight(0.0 - dy);
+    let wy2 = cubicWeight(1.0 - dy);
+    let wy3 = cubicWeight(2.0 - dy);
+    // The four rows, clamped once.
+    let r0 = math.clamp(y0 - 1, 0, img.height - 1) * img.width * 3;
+    let r1 = math.clamp(y0, 0, img.height - 1) * img.width * 3;
+    let r2 = math.clamp(y0 + 1, 0, img.height - 1) * img.width * 3;
+    let r3 = math.clamp(y0 + 2, 0, img.height - 1) * img.width * 3;
+    x = 0;
+    while x < w2 {
+      let x0 = xb[x];
+      let c0 = math.clamp(x0 - 1, 0, img.width - 1) * 3;
+      let c1 = math.clamp(x0, 0, img.width - 1) * 3;
+      let c2 = math.clamp(x0 + 1, 0, img.width - 1) * 3;
+      let c3 = math.clamp(x0 + 2, 0, img.width - 1) * 3;
+      let wx0 = wx[x * 4];
+      let wx1 = wx[x * 4 + 1];
+      let wx2 = wx[x * 4 + 2];
+      let wx3 = wx[x * 4 + 3];
+      // The 16 taps, row-major, the fixed f64 order the JS oracles
+      // mirror term for term (the float law — a reordered sum rounds
+      // differently and would drift off the pinned bytes).
+      let mut c = 0;
+      while c < 3 {
+        let mut acc: f64 = 0.0;
+        acc += wy0 * wx0 * img.pixels[r0 + c0 + c] as f64;
+        acc += wy0 * wx1 * img.pixels[r0 + c1 + c] as f64;
+        acc += wy0 * wx2 * img.pixels[r0 + c2 + c] as f64;
+        acc += wy0 * wx3 * img.pixels[r0 + c3 + c] as f64;
+        acc += wy1 * wx0 * img.pixels[r1 + c0 + c] as f64;
+        acc += wy1 * wx1 * img.pixels[r1 + c1 + c] as f64;
+        acc += wy1 * wx2 * img.pixels[r1 + c2 + c] as f64;
+        acc += wy1 * wx3 * img.pixels[r1 + c3 + c] as f64;
+        acc += wy2 * wx0 * img.pixels[r2 + c0 + c] as f64;
+        acc += wy2 * wx1 * img.pixels[r2 + c1 + c] as f64;
+        acc += wy2 * wx2 * img.pixels[r2 + c2 + c] as f64;
+        acc += wy2 * wx3 * img.pixels[r2 + c3 + c] as f64;
+        acc += wy3 * wx0 * img.pixels[r3 + c0 + c] as f64;
+        acc += wy3 * wx1 * img.pixels[r3 + c1 + c] as f64;
+        acc += wy3 * wx2 * img.pixels[r3 + c2 + c] as f64;
+        acc += wy3 * wx3 * img.pixels[r3 + c3 + c] as f64;
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}

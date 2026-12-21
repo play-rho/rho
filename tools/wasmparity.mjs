@@ -70,6 +70,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -410,7 +411,8 @@ function diskResolver() {
 
 /** The builtin `std` scope every standalone compile gets, exactly as the CLI registers it. */
 function builtinStdScope(dir) {
-  return [{ dir, dependencies: [{ name: "std", root: STD_DIR }] }];
+  // The whole repo table: the builtin std plus every @rho-libs package.
+  return [{ dir, dependencies: repoDependencyTable() }];
 }
 
 /** A standalone program: one file, the CLI's single-file compile shape. */
@@ -470,7 +472,7 @@ function projectPrograms(manifestPath) {
     dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
   }));
   if (!scopes[0].dependencies.some((dep) => dep.name === "std")) {
-    scopes[0].dependencies.push({ name: "std", root: STD_DIR });
+    scopes[0].dependencies.push(...repoDependencyTable());
   }
   const rel = (p) => relative(ROOT, p).split(sep).join("/");
   const programs = [projectProgram(`${rel(entry)} (manifest entry)`, entry, scopes)];

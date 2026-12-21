@@ -1,4 +1,4 @@
-// The std/webgl driver: the recorded-context laws under the built-in replay
+// The web/webgl driver: the recorded-context laws under the built-in replay
 // group — the round trip through the real pipeline (the pipeline built, the
 // vertex store and the texture upload riding the unit's own encoders, the
 // pinned frame and the pinned state reads back byte-exact), the replay law
@@ -15,7 +15,7 @@
 // every context the run created the drop hooks closed and every resource
 // the pool held released with it.
 import "../bytesio";
-import "../webgl";
+import "web/webgl";
 
 // The recorded triangle session's vertex store: the unit's own encoder is
 // the pipeline the fixture's hex rode, rebuilt here byte for byte.

@@ -482,7 +482,7 @@ fn main() -> i32 {
   // The deflateStoreRaw page claim: std's stored-block writer knows its
   // exact output size before the loop (5 header bytes per 65535-byte chunk,
   // one more for the final partial chunk) and reserves it with Bytes.new.
-  // Both programs below run std/inflate's own copy shape over an 8 MiB
+  // Both programs below run binary/inflate's own copy shape over an 8 MiB
   // input; the growing-from-empty twin briefly holds old + new buffers
   // through the doubling chain (~473 pages of high-water at this scale),
   // the reserved one touches one buffer. A red here means the writer went

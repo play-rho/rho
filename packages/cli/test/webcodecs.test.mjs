@@ -149,9 +149,9 @@ function countingWebcodecsGroup(wasm, transcripts) {
 
 /** The encoder round trip: two frames through the recorded baseline, the chunks decoded. */
 const ROUNDTRIP = [
-  'import "std/codec";',
-  'import "std/io";',
-  'import "std/webcodecs";',
+  'import "binary/codec";',
+  'import "binary/io";',
+  'import "web/webcodecs";',
   "",
   "fn main() -> i32 {",
   '  let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {',
@@ -227,7 +227,7 @@ const ROUNDTRIP = [
  * drop hooks releasing the whole mid-stream session.
  */
 const MIDDROP = [
-  'import "std/webcodecs";',
+  'import "web/webcodecs";',
   "",
   "fn midEncodeDrop() -> i32 {",
   '  let mut pool = match webcodecs.newPool(32, 24, webcodecs.PixelFormat.Rgba) {',
@@ -434,7 +434,7 @@ describe("rho run: the built-in host webcodecs frames and encoders", () => {
       writeFileSync(
         join(dir, "webcodecs.test.rho"),
         [
-          'import "std/webcodecs";',
+          'import "web/webcodecs";',
           'import "std/test";',
           "",
           "fn main() -> i32 {",

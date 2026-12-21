@@ -1,4 +1,4 @@
-// the recorded-port unit: std/serial (the replay group and its
+// the recorded-port unit: web/serial (the replay group and its
 // transcript format) — the driver laws, the import section, the empty
 // farm's no-such-device law, the parser's refusals, and the host-side
 // lifetime count. Split from the other std tests because the group binds
@@ -6,6 +6,8 @@
 // thing the canvas/audio groups need no directory for.
 
 import { describe, it } from "node:test";
+import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -36,9 +38,10 @@ function compileDriver(name) {
   const source = readFileSync(join(testsDir, name), "utf8");
   const project = compileProject(source, {
     path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }
@@ -72,7 +75,7 @@ function countingSerialGroup(wasm, transcripts) {
   return { binding, counts: () => ({ created, closed }) };
 }
 
-describe("std/serial", () => {
+describe("web/serial", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every built device closed", async () => {
     const wasm = compileDriver("serial_api.rho");
     const { binding, counts } = countingSerialGroup(wasm, loadTranscripts());
@@ -151,7 +154,7 @@ describe("std/serial", () => {
     // instantiates a serial module, and the refusal names the OS
     // condition — never a missing import.
     const source = [
-      'import "std/serial";',
+      'import "web/serial";',
       "",
       "fn main() -> i32 {",
       '  match serial.open("/dev/tty.anything", serial.settings(9600)) {',
@@ -178,7 +181,7 @@ describe("std/serial", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });
@@ -272,8 +275,8 @@ describe("std/serial", () => {
     // The replay law's determinism: the same program shape twice — two
     // sequential opens of one path, the same exchange each time.
     const source = [
-      'import "std/codec";',
-      'import "std/serial";',
+      'import "binary/codec";',
+      'import "web/serial";',
       "",
       "fn readRequest() -> Bytes {",
       "  let mut e = codec.encoder();",
@@ -313,7 +316,7 @@ describe("std/serial", () => {
       scopes: [
         {
           dir: testsDir,
-          dependencies: [{ name: "std", root: join(root, "std") }],
+          dependencies: repoDependencyTable(),
         },
       ],
     });

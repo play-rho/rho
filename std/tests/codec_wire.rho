@@ -1,4 +1,4 @@
-// std/codec test driver: the wire law table — the unsigned and signed
+// binary/codec test driver: the wire law table — the unsigned and signed
 // LEB128 ladders pinned byte-for-byte, the tagged-field round trip over
 // every wire type, the unknown-field skip walk, the forward walk's clean
 // end, the wrong-field refusal, the overlong refusals (an 11-byte
@@ -7,9 +7,9 @@
 // vectors (empty, zeros, a 254-byte run, a 255-byte run), and the CRC
 // frame round trip. JS asserts the exact lines and recomputes every
 // ladder with its own LEB128, COBS and CRC-32 oracles.
-import "../codec";
 import "../hex";
-import "../io";
+import "binary/codec";
+import "binary/io";
 
 fn main() -> i32 {
   // The unsigned ladder: every width boundary encoded, hex-printed.

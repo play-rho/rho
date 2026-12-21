@@ -1,4 +1,4 @@
-// std/design test driver: the blend modes pinned on known pixels (the
+// graphics/design test driver: the blend modes pinned on known pixels (the
 // five steps through the whole paint law, the ea 0/255 identity laws,
 // the step function's endpoints), the layer stack (opacity quantize,
 // visibility, the mismatch refusal's voice), the transform (identity
@@ -12,14 +12,14 @@
 // recomputed on the JS side (tools/std-tests-gfx.test.mjs and
 // tools/claimcheck.mjs), one line per case. Zero live objects on exit.
 import "../base64";
-import "../color";
-import "../design";
-import "../font";
-import "../geom";
-import "../image";
+import "graphics/color";
+import "graphics/design";
+import "graphics/font";
+import "graphics/geom";
+import "graphics/image";
 
 // The suite's built fixture font (tools/mkfont.mjs's exact output, the
-// same bytes the std/font driver embeds).
+// same bytes the graphics/font driver embeds).
 fn fontB64() -> string {
   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
 }
@@ -460,7 +460,7 @@ fn shapeLines() -> Result[i32, string] {
       }
     },
   }
-  // The refusals ride std/geom's own voices.
+  // The refusals ride graphics/geom's own voices.
   let bad: Array[f64] = [1.0, 1.0, 8.0, 8.0];
   match design.strokeOnto(
     image.rgbaNew(4, 4),
@@ -504,7 +504,7 @@ fn shapeLines() -> Result[i32, string] {
   }
   // The geometry crossing rides the unit's From[geom.GeomErr] bridge
   // (spec/style.md's error convention): a non-finite coordinate refuses
-  // inside std/geom's stroke outline and lands here as a `GeomErr`
+  // inside graphics/geom's stroke outline and lands here as a `GeomErr`
   // variant, matched by name — the `?` at the crossing needs no mapErr.
   let nanLine: Array[f64] = [1.0, 1.0, 8.0, 0.0 / 0.0];
   match design.strokeOnto(

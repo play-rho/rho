@@ -1,5 +1,5 @@
-// The newer unit laws: std/decimal (the money fixed-point), the one
-// mutability law, std/linalg, std/lru, std/log and std/xml.
+// The newer unit laws: decimal/decimal (the money fixed-point), the one
+// mutability law, graphics/linalg, collections/lru, std/log and xml/xml.
 //
 // Part of the claimcheck registry: tools/claim-registry.mjs assembles the
 // one P array from these area files, in registry order.
@@ -10,7 +10,7 @@
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
 export const stdExtras = [
-  // ---- std/decimal: the money fixed-point ----
+  // ---- decimal/decimal: the money fixed-point ----
   // The unit's own laws end to end: the money law (0.1 + 0.2 == 0.3
   // exactly, the infix spelling riding impl Eq's value equality), the
   // string round-trip fixed point at the i128 edge spelling, the total
@@ -20,7 +20,7 @@ export const stdExtras = [
   // refusals. Each probe compiles through the real pipeline and ends
   // leak-free; the exact-answer grids live in tools/std-tests-fmt-parse.test.mjs's
   // JS BigInt twin.
-  ["decimal/money-laws-leakfree", "STDDEP " + `import "std/decimal";
+  ["decimal/money-laws-leakfree", "STDDEP " + `import "decimal/decimal";
 
 fn main() -> i32 {
   let a = decimal.fromString("0.1").0;
@@ -39,7 +39,7 @@ fn main() -> i32 {
   0
 }
 `, "0.3\n-17014118346046923173168730371588410.5727\n0\n-12.75\n", 0],
-  ["decimal/overflow-law-leakfree", "STDDEP " + `import "std/decimal";
+  ["decimal/overflow-law-leakfree", "STDDEP " + `import "decimal/decimal";
 
 fn main() -> i32 {
   let mx = decimal.fromString("170141183460469231731687303715884105727").0;
@@ -53,7 +53,7 @@ fn main() -> i32 {
   0
 }
 `, "170141183460469231731687303715884105727\n-170141183460469231731687303715884105726\n1720000000000000000000000000000000000.0\n170141183460469231731687303715884105727\n0.00\n3.000000000000000005\n", 0],
-  ["decimal/rounding-modes-leakfree", "STDDEP " + `import "std/decimal";
+  ["decimal/rounding-modes-leakfree", "STDDEP " + `import "decimal/decimal";
 
 fn main() -> i32 {
   let h = decimal.Round.HalfAway;
@@ -68,7 +68,7 @@ fn main() -> i32 {
   0
 }
 `, "0.13\n0.12\n2\n4\n1.01\n-1\n-1\n", 0],
-  ["decimal/parse-refusals-leakfree", "STDDEP " + `import "std/decimal";
+  ["decimal/parse-refusals-leakfree", "STDDEP " + `import "decimal/decimal";
 
 fn main() -> i32 {
   let e1 = decimal.fromString("12x3").1.unwrap();
@@ -113,13 +113,13 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let xs: Array[i32] = [3, 1, 4];\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}\n',
     "WARN-RUN",
     { code: "W0210", message: "paces the loop by hand", want: 8 }],
-  // ---- std/linalg ----
+  // ---- graphics/linalg ----
   // The unit compiled as a real multi-file program through the std scope:
   // the acceptance loop's zero-allocation claim (the checksum pins the
   // walk bit-for-bit; the leak check pins the flatness), the exact
   // algebraic inverse's identity law, the quaternion sandwich's exact
   // laws, and the ray-hit table.
-  ["linalg/transform-loop-zeroalloc", "STDDEP " + `import "std/linalg";
+  ["linalg/transform-loop-zeroalloc", "STDDEP " + `import "graphics/linalg";
 import "std/math";
 
 fn main() -> i32 {
@@ -152,7 +152,7 @@ fn main() -> i32 {
   0
 }
 `, "loop=199999.5 first=-1.0 -0.5 2.5 last=-3.5 2.0 1.5\n", 0],
-  ["linalg/inverse-identity-bits", "STDDEP " + `import "std/linalg";
+  ["linalg/inverse-identity-bits", "STDDEP " + `import "graphics/linalg";
 
 fn main() -> i32 {
   let m3 = linalg.mat3Scaling(2.0, 4.0, 8.0);
@@ -181,7 +181,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["linalg/quat-sandwich-exact", "STDDEP " + `import "std/linalg";
+  ["linalg/quat-sandwich-exact", "STDDEP " + `import "graphics/linalg";
 
 fn main() -> i32 {
   let id = linalg.quatIdentity[f64]();
@@ -216,7 +216,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["linalg/ray-hit-table", "STDDEP " + `import "std/linalg";
+  ["linalg/ray-hit-table", "STDDEP " + `import "graphics/linalg";
 
 fn main() -> i32 {
   let box3 = linalg.Aabb[f64] {
@@ -310,11 +310,11 @@ fn main() -> i32 {
 
   // Map and set literals spell composite keys through the same staging.
   ["keys/composite-literals", 'struct P {\n  x: i32,\n  y: i32,\n}\nenum E {\n  A,\n  B(i32),\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = { P { x: 1, y: 2 }: 10, P { x: 3, y: 4 }: 20 };\n  let s: Set[E] = { E.A, E.B(1), E.B(1) };\n  let v = m.getOr(P { x: 3, y: 4 }, 0);\n  if v == 20 && s.len() == 2 && m.len() == 2 {\n    0\n  } else {\n    1\n  }\n}\n', "", 0],
-  // ---- std/lru: the caches ----
+  // ---- collections/lru: the caches ----
   // The LRU laws through the real pipeline: a get re-stamps (so the third
   // put evicts the oldest USE, not the oldest insert), pairs is eviction
   // order victim first, peek/has record no use. Leak-free.
-  ["lru/lru-laws-leakfree", "STDDEP " + `import "std/lru";
+  ["lru/lru-laws-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
   let mut c = lru.newLru(2, 0);
@@ -342,7 +342,7 @@ fn main() -> i32 {
 `, "", 0],
   // The LFU victim law: hits first, older stamp breaking ties; a replace
   // counts as a use; a fresh entry never falls to its own put.
-  ["lru/lfu-victim-law-leakfree", "STDDEP " + `import "std/lru";
+  ["lru/lfu-victim-law-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
   let mut c = lru.newLfu(2, 0);
@@ -374,7 +374,7 @@ fn main() -> i32 {
 `, "", 0],
   // The degenerate cap law: cap 0 and a negative cap hold nothing, answer
   // None everywhere, and never spin the eviction loop.
-  ["lru/cap-zero-law-leakfree", "STDDEP " + `import "std/lru";
+  ["lru/cap-zero-law-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
   let mut c = lru.newLru(0, 0);
@@ -458,10 +458,10 @@ fn main() -> i32 {
   ["log/called-names-import", 'extern "rho_log" fn logWriteHost(level: i32, msg: string);\nfn main() -> i32 {\n  logWriteHost(3, "warm");\n  logWriteHost(4, "boom");\n  0\n}\n',
     "EXTERN-RUN", { ns: "rho_log", env: { logWriteHost: () => {} }, want: 0, expectImports: ["rho_log.logWriteHost", "wasi_snapshot_preview1.proc_exit"] }],
 
-  // ---- std/xml: the lenient tokenizer ----
+  // ---- xml/xml: the lenient tokenizer ----
   // The happy path: the whole construct set in one pass, positions as
   // character indices, references riding raw, zero recoveries.
-  ["xml/happy-path-leakfree", "STDDEP " + `import "std/xml";
+  ["xml/happy-path-leakfree", "STDDEP " + `import "xml/xml";
 
 fn main() -> i32 {
   let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note --><![CDATA[x]]><!DOCTYPE d><br/><?pi go?>");
@@ -502,7 +502,7 @@ fn main() -> i32 {
   // never trap; every recovery is positioned inside the input that named
   // it; a clean document recovers nothing.
   ["xml/hostile-never-traps-leakfree", "STDDEP " + `import "std/text";
-import "std/xml";
+import "xml/xml";
 
 fn sweep(src: string) -> i32 {
   let mut t = xml.overStr(src);
@@ -559,7 +559,7 @@ fn main() -> i32 {
   // The deep-nesting law: 10,000 nested tags ride one flat loop — the
   // stream completes with exact counts, nothing recurses, nothing traps.
   ["xml/deep-nesting-leakfree", "STDDEP " + `import "std/text";
-import "std/xml";
+import "xml/xml";
 
 fn main() -> i32 {
   let deep = text.repeat("<a>", 10000) + text.repeat("</a>", 10000);

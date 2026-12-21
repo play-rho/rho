@@ -35,7 +35,7 @@ export const webglProbeTranscripts = [
 // viewport.
 export const webglRoundTrip = [
   "webgl/round-trip-law",
-  "STDDEP " + `import "std/webgl";
+  "STDDEP " + `import "web/webgl";
 
 fn redCount(frame: Bytes) -> i32 {
   let mut red = 0;
@@ -193,7 +193,7 @@ fn main() -> i32 {
 // stream from its top.
 export const webglLifetime = [
   "webgl/lifetime-law",
-  "STDDEP " + `import "std/webgl";
+  "STDDEP " + `import "web/webgl";
 
 fn droppedMidDraw() -> i32 {
   let ctx = match webgl.new(webgl.settings("webgl.claim-tri", 8, 8)) {

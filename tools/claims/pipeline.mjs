@@ -181,7 +181,7 @@ export const pipeline = [
   // ptr+20), the module reads the length and folds the content.
   ["securerandom/called-names-import", 'extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\nfn main() -> i64 {\n  let b = secureBytesHost(4);\n  let mut t: i64 = b.len() as i64;\n  let mut i = 0;\n  while i < b.len() {\n    t = t * 251 + b[i] as i64;\n    i += 1;\n  }\n  t\n}\n',
     "EXTERN-RUN", { ns: "rho_securerandom", env: (box) => ({ secureBytesHost: (n) => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(n, 2); new Uint8Array(memory.buffer).set([11, 22, 33, 44].slice(0, n), new DataView(memory.buffer).getUint32(p + 20, true)); return p; } }), want: 16051844114n, expectImports: ["rho_securerandom.secureBytesHost", "wasi_snapshot_preview1.proc_exit"] }],
-  // std/canvas's tree-shaking law, the same shape two namespaces over: a
+  // web/canvas's tree-shaking law, the same shape two namespaces over: a
   // module whose extern names rho_canvas but never calls it instantiates
   // with an EMPTY import object — importing the unit without drawing
   // names no import on any host.

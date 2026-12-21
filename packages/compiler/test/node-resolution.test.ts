@@ -13,8 +13,10 @@
  *   suite registers nowhere: the only std in play is the installed one);
  * - the precedence law around it: an explicit manifest std entry still
  *   outranks the installed package, and the nearest node_modules wins;
- * - `installedStdRoot` requires the package's units directory (`std/`),
- *   and is null without the package;
+ * - `installedStdRoot` answers the installed package root (the units ship
+ *   at the package root, the npm layout law; the pre-package-law layout —
+ *   units under `std/` — still answers), and is null without the package
+ *   or its units;
  * - a third-party rho npm package — packed with `npm pack`, installed with
  *   `npm install` from the tarball — resolves `pkg/module` and
  *   `pkg/sub/module` under the installed package root and compiles;
@@ -107,8 +109,9 @@ function stdScope(dir: string): ProjectScope {
 describe("node_modules resolution: the installed std", () => {
   it("import \"std/x\" compiles against the installed @play-rho/std and runs", async () => {
     await inScratch(async (dir) => {
-      // The package the install left behind: units under std/, one tiny unit.
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), [
+      // The package the install left behind: units at the package root
+      // (the npm layout law), one tiny unit.
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), [
         "pub fn five() -> i32 {",
         "  6",
         "}",
@@ -130,7 +133,7 @@ describe("node_modules resolution: the installed std", () => {
 
   it("an explicit manifest std entry outranks the installed package", async () => {
     await inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
       put(dir, "vendor/std/tiny.rho", "pub fn five() -> i32 { 7 }\n");
       const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       // The scope table the host builds when rho.toml declares
@@ -146,24 +149,36 @@ describe("node_modules resolution: the installed std", () => {
 
   it("the nearest node_modules wins", async () => {
     await inScratch(async (dir) => {
-      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 60 }\n");
+      put(dir, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 60 }\n");
       const project = join(dir, "project");
-      put(project, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 61 }\n");
+      put(project, join("node_modules", "@play-rho", "std", "tiny.rho"), "pub fn five() -> i32 { 61 }\n");
       const entry = put(project, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       const root = installedStdRoot(project);
-      assert.ok(root !== null && root.endsWith("project/node_modules/@play-rho/std/std"), root ?? "null");
+      assert.ok(root !== null && root.endsWith("project/node_modules/@play-rho/std"), root ?? "null");
       const { value } = await run(entry, [stdScope(project)]);
       assert.equal(value, 61);
     });
   });
 
-  it("installedStdRoot is null without the package, and without its units dir", () => {
+  it("installedStdRoot is null without the package, and without its units", () => {
     return inScratch((dir) => {
       assert.equal(installedStdRoot(dir), null);
-      // The package present but without the std/ units directory: the
-      // layout law is not met, the leg does not answer.
+      // The package present but without any units — neither at the root
+      // nor under the legacy std/ directory: the layout law is not met,
+      // the leg does not answer.
       put(dir, join("node_modules", "@play-rho", "std", "package.json"), '{"name":"@play-rho/std"}');
       assert.equal(installedStdRoot(dir), null);
+    });
+  });
+
+  it("the pre-package-law layout (units under std/) still answers", async () => {
+    await inScratch(async (dir) => {
+      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
+      const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
+      const root = installedStdRoot(dir);
+      assert.ok(root !== null && root.endsWith("node_modules/@play-rho/std/std"), root ?? "null");
+      const { value } = await run(entry, [stdScope(dir)]);
+      assert.equal(value, 6, "the legacy layout's unit answered");
     });
   });
 });

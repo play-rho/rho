@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// unicode — Unicode text forms and measures, written in rho.
 ///
 /// THE DATA. The tables below are generated ONCE from the Unicode Character
@@ -9,7 +8,7 @@
 /// an exhaustive single-character sweep, an 11-million-pair starter-and-mark
 /// grid, and tens of thousands of randomized strings, and rewrites the
 /// generated block of this file. The blobs are the runtime's match tables in
-/// the std/hyphen pattern: one string per table, hex tokens, parsed once per
+/// the graphics/hyphen pattern: one string per table, hex tokens, parsed once per
 /// call into parallel arrays the searches walk — the string IS the table.
 ///
 /// THE FORMS (UAX #15). `nfd` answers the canonical decomposition of every

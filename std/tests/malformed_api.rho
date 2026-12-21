@@ -3,10 +3,10 @@
 // report a positioned error (or its documented normalization) instead of
 // trapping; JS asserts the exact stdout lines. Complements the happy-path
 // drivers (json_api, csv_api, ini_api, wav_api) with the failure modes.
-import "../csv";
-import "../ini";
 import "../json";
-import "../wav";
+import "audio/wav";
+import "csv/csv";
+import "ini/ini";
 
 // Render Bytes on one line: printable ASCII as-is, \n and \t as escapes,
 // everything else as \xXX (so no failure mode hides behind an unprintable

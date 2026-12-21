@@ -72,7 +72,7 @@ export const STD_COPY: Copy = {
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.atomic":
       "the threads tier's coordination surface: typed operations over raw words in the shared memory region, one wasm atomic instruction each.",
-    "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
+    "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of audio/wav and audio/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
     "std.unit.color":
@@ -87,12 +87,12 @@ export const STD_COPY: Copy = {
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
         "std.unit.font": "TrueType (sfnt) outline fonts: the table walk, the character map, the quadratic glyph outlines, the metrics and the pair kerning, written in rho on top of std/bytesio's big-endian reads.",
     "std.unit.hyphen":
-      "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer std/tex builds its discretionary breaks from.",
+      "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer graphics/tex builds its discretionary breaks from.",
     "std.unit.tex":
       "the typesetting kernel: TeX's node model, kerning-aware horizontal assembly, the Knuth-Plass line breaker (the real 1981 dynamic program), and SVG ink that draws real glyph outlines.",
-    "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a std/image Image, written in rho.",
+    "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a graphics/image Image, written in rho.",
     "std.unit.linalg": "3D math over one generic set of value structs: the vectors, column-major matrices, quaternions, transforms and bounding volumes every WebGL/WebGPU scene speaks, written in rho.",
-    "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into std/geom rings and outlines, rasterized onto a std/image Image, written in rho.",
+    "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into graphics/geom rings and outlines, rasterized onto a graphics/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image":
@@ -100,8 +100,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
-    "std.unit.io":
-      "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or a host stream, and a `Writer` over a growable `Bytes`.",
+    "std.unit.io": "the host-facing system service: the `rho_stream` adapter.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -117,7 +116,7 @@ export const STD_COPY: Copy = {
       "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, and the worker-id-order fold.",
     "std.unit.parse": "string to number conversions, written in rho.",
     "std.unit.pdf":
-      "PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, written in rho on top of std/font, std/geom and std/fmt.",
+      "PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, written in rho on top of graphics/font, graphics/geom and std/fmt.",
     "std.unit.pqueue": "a binary min-heap priority queue over an Array, written in rho.",
     "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
     "std.unit.random": "seeded pseudo-random number generators, written in rho.",
@@ -197,7 +196,7 @@ export const STD_COPY: Copy = {
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
     "std.unit.atomic":
       "threads 层的协调面：共享内存区中原始字的类型化操作，每个操作就是一条 wasm 原子指令。",
-    "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
+    "std.unit.audio": "架在 audio/wav 与 audio/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
     "std.unit.clock":
@@ -213,18 +212,18 @@ export const STD_COPY: Copy = {
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
     "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
         "std.unit.font": "TrueType（sfnt）轮廓字体：表目录遍历、字符映射、二次曲线字形轮廓、度量与成对字距，架在 std/bytesio 的大端读取之上，用 rho 写成。",
-    "std.unit.hyphen": "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——std/tex 构建软连字符断点所依据的正是这份答案。",
+    "std.unit.hyphen": "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——graphics/tex 构建软连字符断点所依据的正是这份答案。",
     "std.unit.tex": "排版内核：TeX 的节点模型、感知字距的水平组装、Knuth-Plass 断行器（真实的 1981 年动态规划），以及绘制真实字形轮廓的 SVG 墨水，用 rho 写成。",
-    "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 std/image 图像上，用 rho 写成。",
+    "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 graphics/image 图像上，用 rho 写成。",
     "std.unit.linalg": "架在一组泛型值结构体之上的三维数学：向量、列主序矩阵、四元数、变换与包围体，每个 WebGL/WebGPU 场景都说的那门语言，用 rho 写成。",
-    "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 std/geom 的环与轮廓，再光栅化到 std/image 图像上，用 rho 写成。",
+    "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 graphics/geom 的环与轮廓，再光栅化到 graphics/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
     "std.unit.image": "PNG（解码+编码，含不透明与保留 alpha）、PPM（P6）读取、RGB8 像素运算、RGBA + 覆盖掩码的合成表面，以及媒体内核补全（模糊、形态学、直方图、YUV、双三次重采样）。",
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "字节游标对象：读取目标是 `Bytes`、`Array[byte]` 或宿主流的 `Reader`，以及骑在可增长 `Bytes` 上的 `Writer`。",
+    "std.unit.io": "面向宿主的系统服务：`rho_stream` 适配器。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":
@@ -240,7 +239,7 @@ export const STD_COPY: Copy = {
       "threads 层数据并行面，架在共享区上：确定性切分、分块握手与按 worker 序折叠。",
     "std.unit.parse": "字符串到数字的转换，用 rho 写成。",
     "std.unit.pdf":
-      "PDF 1.4 文档写出：页面、矢量路径内容流、base-14 快速文本、嵌入轮廓的诚实文本与带 xref 的对象表，架在 std/font、std/geom 与 std/fmt 之上，用 rho 写成。",
+      "PDF 1.4 文档写出：页面、矢量路径内容流、base-14 快速文本、嵌入轮廓的诚实文本与带 xref 的对象表，架在 graphics/font、graphics/geom 与 std/fmt 之上，用 rho 写成。",
     "std.unit.pqueue": "以 Array 实现的二叉最小堆优先队列，用 rho 写成。",
     "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",

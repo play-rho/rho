@@ -190,7 +190,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="cookbook.csv.title">Turn CSV rows into JSON</h2>
           <p data-i18n-html="cookbook.csv.body">
-            <code>std/csv</code> parses a whole dialect (quotes, embedded newlines and
+            <code>csv/csv</code> parses a whole dialect (quotes, embedded newlines and
             separators) into a <code>CsvPlan</code> — byte ranges into the source, no field
             copies — and <code>writeJson</code> emits the document the csvjson tool prints:
             the first record as <code>"header"</code>, every following record under
@@ -199,7 +199,7 @@ fn main() -> i32 {
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-inline data-needs="std/csv std/json std/bytesio std/hex std/text" data-expect="22" data-name="csv-json.rho">
+          <figure class="code-card" data-inline data-needs="csv/csv std/json std/bytesio std/hex std/text" data-expect="22" data-name="csv-json.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">csv-json.rho</span>
@@ -207,7 +207,7 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @rho
-import "std/csv";
+import "csv/csv";
 import "std/json";
 
 // Three CSV records in, one csvjson document out: the plan indexes the
@@ -248,7 +248,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="cookbook.png.title">Build and transform a PNG from code</h2>
           <p data-i18n-html="cookbook.png.body">
-            <code>std/image</code> writes and reads real PNGs: <code>encodePng</code> stores
+            <code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores
             a pixel buffer as a valid file's bytes (the stored-block encoder),
             <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib
             stream and the five row filters, and answers RGB8 — or refuses with a positioned
@@ -259,7 +259,7 @@ fn main() -> i32 {
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-example="40-image-pipeline.rho" data-needs="std/hash std/image std/hex std/text std/bytesio std/inflate std/math std/simd" data-badge data-expect="128">
+          <figure class="code-card" data-example="40-image-pipeline.rho" data-needs="binary/inflate graphics/image std/bytesio std/hash std/hex std/math std/simd std/text" data-badge data-expect="128">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">40-image-pipeline.rho</span>
@@ -348,7 +348,7 @@ fn main() -> i32 {
             <code>webaudioWorkletProcessorSource()</code> packages into the shipped
             processor: the four oscillator shapes, the linear parameter ramp, the gain
             multiplying its mixed input, the destination summing and clamping once. It
-            builds the same graph through <code>std/webaudio</code> — a 440 Hz sine into
+            builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into
             a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds
             every sample the loop computes against the engine's: bit for bit once the
             f64 mix narrows into the f32 samples the destination writes. The context and
@@ -357,7 +357,7 @@ fn main() -> i32 {
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-inline data-needs="std/webaudio std/math" data-expect="128" data-name="worklet-filter.rho">
+          <figure class="code-card" data-inline data-needs="web/webaudio std/math" data-expect="128" data-name="worklet-filter.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">worklet-filter.rho</span>
@@ -366,12 +366,12 @@ fn main() -> i32 {
             </figcaption>
             <pre class="code"><code><!-- @rho
 import "std/math";
-import "std/webaudio";
+import "web/webaudio";
 
 // The math an AudioWorklet filter runs per render quantum, spelled the
 // way @play-rho/compiler's webaudioWorkletProcessorSource ships it: the
 // oscillator shapes, the linear parameter ramp, the gain multiplying its
-// mixed input, the destination summing and clamping once. std/webaudio's
+// mixed input, the destination summing and clamping once. web/webaudio's
 // engine renders the same graph, so the two sample streams must agree —
 // bit for bit once the f64 mix narrows into the f32 samples the
 // destination writes.
@@ -452,7 +452,7 @@ fn processBlock(
 }
 
 fn main() -> i32 {
-  // The render graph, through std/webaudio: a 440 Hz sine into a gain
+  // The render graph, through web/webaudio: a 440 Hz sine into a gain
   // that ramps 0.8 -> 0.2 across the block, into the destination. The
   // block is one render quantum — the 128 frames a process() answers.
   let rate = 16000.0;
@@ -563,7 +563,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="cookbook.frame.title">Decode a varint frame off the wire</h2>
           <p data-i18n-html="cookbook.frame.body">
-            <code>std/codec</code> is the wire-format kit: LEB128 varints, protobuf-shaped
+            <code>binary/codec</code> is the wire-format kit: LEB128 varints, protobuf-shaped
             tagged fields, COBS byte stuffing over a 0x00 delimiter, and CRC-32 checksum
             framing where the checksum rides the raw payload. The sender frames with
             <code>frameCrc32</code>; the receiver's <code>unframeCrc32</code> undoes the
@@ -572,7 +572,7 @@ fn main() -> i32 {
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-inline data-needs="std/codec std/hex std/io std/bytesio std/hash std/text" data-expect="1" data-name="varint-frame.rho">
+          <figure class="code-card" data-inline data-needs="binary/codec std/hex binary/io std/bytesio std/hash std/text" data-expect="1" data-name="varint-frame.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">varint-frame.rho</span>
@@ -580,9 +580,9 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @rho
-import "std/codec";
+import "binary/codec";
 import "std/hex";
-import "std/io";
+import "binary/io";
 
 // A sensor frame on a noisy serial line: the payload is two varints (a
 // field key, then the value), COBS-stuffed with a CRC-32 trailer over the

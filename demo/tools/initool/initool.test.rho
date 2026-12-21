@@ -12,7 +12,7 @@
 // tools/initool.test.mjs.
 
 import "../shared/srcin";
-import "std/ini";
+import "ini/ini";
 import "std/json";
 import "std/test";
 

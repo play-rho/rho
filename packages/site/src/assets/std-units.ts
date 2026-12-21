@@ -3,7 +3,11 @@
  * the playground (playground.ts). The cards fetch a unit's source over HTTP
  * (fetchStdUnit, ensureStdImports); the playground resolves its std imports
  * against the toolchain's embedded sources through planStdImports — no
- * fetch, and no unit ever becomes a project tab.
+ * fetch, and no unit ever becomes a project tab. The set is @play-rho/std's
+ * own — the packages law's default, implicit set: the @rho-libs units live
+ * in their own packages and the playground serves none of them, so an
+ * import spelling `<package>/<module>` reaches the compiler unresolved and
+ * the cannot-resolve diagnostic names the manifest law it needs.
  *
  * The MODULES convention: a program's std imports are first-class
  * `import "std/<name>";` — the pages' `data-needs` are authored in that
@@ -18,8 +22,23 @@
  * the module under both spellings.
  */
 
-/** Where the build copies the std units beside the page assets. */
+/** Where the build copies the library sources beside the page assets. */
 const STD_BASE = new URL("./std/", import.meta.url);
+
+// The @rho-libs packages, as the generated table prepare.mjs writes from the
+// catalog — the same package→modules shape the build-side card check
+// resolves, so the fetch law and the check cannot drift.
+import { LIB_MODULES } from "../../app/data/generated/std-lib-modules.ts";
+
+/** The package an import's `<pkg>/<module>` spelling names, or undefined. */
+function libPackageOf(unit: string): string | undefined {
+  const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(unit);
+  if (pair === null) return undefined;
+  const [pkg, mod] = [pair[1]!, pair[2]!];
+  return LIB_MODULES.find(([name, mods]) => name === pkg && mods.includes(mod)) !== undefined
+    ? pkg
+    : undefined;
+}
 
 /**
  * The std units, by stem. This is the runtime's own copy of the build's
@@ -29,9 +48,9 @@ const STD_BASE = new URL("./std/", import.meta.url);
  * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "arrays", "atomic", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "codec", "case", "color", "csv", "crypto",
-  "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap", "parallel",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "webcodecs", "webgl", "xml",
+  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
+  "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
+  "test", "text", "time", "unicode",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */
@@ -86,6 +105,13 @@ export function closeStdUnits(name: string): string[] {
 export function stdUnitFileName(unit: string): string | undefined {
   const std = /^std\/([\w-]+?)(?:\.rho)?$/.exec(unit);
   if (std !== null) return `${std[1]}.rho`;
+  // A @rho-libs module: the file under its package's directory of the
+  // assets root (`graphics/image` -> `graphics/image.rho`). The package's
+  // known name decides — an unknown module under a known package maps and
+  // fetches, so the misspelling answers the fetcher's 404 (no std
+  // suggestions), not the notStd refusal.
+  const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(unit);
+  if (pair !== null && LIB_MODULES.some(([name]) => name === pair[1])) return `${unit}.rho`;
   if (/^[\w-]+\.rho$/.test(unit)) return unit;
   return undefined;
 }
@@ -129,7 +155,12 @@ export function declaredImports(source: string): string[] {
  * answers. One candidate per import answers.
  */
 function registerUnit(files: Map<string, string>, fileName: string, source: string): void {
-  const canonical = `std/${fileName}`;
+  // A library module registers under its package path as written — the
+  // compiler's `<pkg>/<module>` candidate probes `<pkg>/<module>.rho` at
+  // the project root, and the module's own bare siblings join its package
+  // directory onto the same key. A std unit keeps the `std/` prefix (the
+  // builtin dependency's candidate spells it).
+  const canonical = fileName.includes("/") ? fileName : `std/${fileName}`;
   if (!files.has(canonical)) files.set(canonical, source);
 }
 
@@ -162,8 +193,18 @@ class StdFetchError extends Error {
  * its spellings (including a project tab of the same name, which keeps
  * precedence) is not fetched again.
  */
-export async function fetchStdUnit(unit: string, into: Map<string, string>): Promise<void> {
-  const fileName = stdUnitFileName(unit) ?? stdSiblingFileName(unit);
+export async function fetchStdUnit(
+  unit: string,
+  into: Map<string, string>,
+  fromPkg?: string,
+): Promise<void> {
+  // The package tier the fetch walks under: a @rho-libs module's own bare
+  // siblings join its package's directory, a std unit's join the std root
+  // (a std unit reached THROUGH a library module resets the tier), a bare
+  // sibling inherits the importing module's tier.
+  const ownPkg = /^std\//.test(unit) ? undefined : (libPackageOf(unit) ?? fromPkg);
+  const fileName =
+    stdUnitFileName(unit) ?? (ownPkg !== undefined ? `${ownPkg}/${unit}.rho` : stdSiblingFileName(unit));
   if (fileName === undefined) {
     throw new StdFetchError(
       "notStd",
@@ -174,8 +215,10 @@ export async function fetchStdUnit(unit: string, into: Map<string, string>): Pro
   const response = await fetch(new URL(fileName, STD_BASE));
   if (!response.ok) {
     // A misspelled unit names the close spellings a visitor probably meant,
-    // so the error line reads as a hint rather than a dead end.
-    const close = closeStdUnits(unit);
+    // so the error line reads as a hint rather than a dead end. A library
+    // spelling carries no suggestion table — the package's manifest names
+    // its modules.
+    const close = libPackageOf(unit) !== undefined || ownPkg !== undefined ? [] : closeStdUnits(unit);
     const message = `the std unit '${unit}' did not load (${response.status})`;
     throw new StdFetchError("loadFailed", close.length > 0 ? message + suggestionsSuffix(close) : message, {
       status: response.status,
@@ -185,7 +228,7 @@ export async function fetchStdUnit(unit: string, into: Map<string, string>): Pro
   const source = await response.text();
   registerUnit(into, fileName, source);
   for (const imported of importsOf(source)) {
-    await fetchStdUnit(imported, into);
+    await fetchStdUnit(imported, into, ownPkg);
   }
 }
 
@@ -201,7 +244,14 @@ function suggestionsSuffix(close: string[]): string {
  * fetchStdUnit's recursive walk instead.
  */
 export function stdImportsOf(source: string): string[] {
-  return importsOf(source).filter((unit) => /^std\//.test(unit));
+  // The playground's embedded surface: std's own units under `std/<name>`
+  // and every @rho-libs module under the dependency route its imports
+  // spell (`audio/wav`) — the sources record keys both, so the planner
+  // loads the layer for either spelling and the compile registers the
+  // route's dependency.
+  return importsOf(source).filter(
+    (unit) => /^std\//.test(unit) || LIB_MODULES.some(([name]) => unit.startsWith(`${name}/`)),
+  );
 }
 
 /** One std import a prepare step could not fetch, with the reason to show. */

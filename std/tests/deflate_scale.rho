@@ -1,11 +1,11 @@
-// std/inflate scale driver: the compressor at one megabyte per corpus —
+// binary/inflate scale driver: the compressor at one megabyte per corpus —
 // the LZ77 hash chains, the Huffman table builds and the bit writer at a
 // size the small fixtures cannot reach — with byte-exact round trips
 // through rho's own decoder and the best-of size law on each. The JS side
 // regenerates both corpora draw for draw and asserts every printed size,
 // so the pins are independent of this driver's arithmetic.
 // One line per corpus.
-import "../inflate";
+import "binary/inflate";
 
 // -- small helpers --------------------------------------------------------
 

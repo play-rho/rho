@@ -27,7 +27,9 @@ fn workers() -> i32 {
 }
 
 const LEN: i32 = 8;
+
 const PART: i32 = 32;
+
 const FLAG: i32 = 48;
 
 fn mulAdd(acc: i64, v: i64) -> i64 {
@@ -90,7 +92,10 @@ fn main() -> i32 {
     id += 1;
   }
   let folded = parallel.foldI64(base + PART, w, fn(acc, v) => mulAdd(acc, v));
-  let swapped = mulAdd(mulAdd(0, atomic.loadI64(base + PART + (w - 1) * 8)), atomic.loadI64(base + PART + 0));
+  let swapped = mulAdd(
+    mulAdd(0, atomic.loadI64(base + PART + (w - 1) * 8)),
+    atomic.loadI64(base + PART + 0),
+  );
   print("fold=${folded} swapped=${swapped}");
   if folded == swapped {
     print("the combine is order-insensitive — the proof's operation moved");

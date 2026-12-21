@@ -12,7 +12,7 @@
 // mapErr anywhere. An Ok relays the canonical byte count; an Err prints
 // one pointed line through the synthesized Show — the variant's name and
 // its payloads, then the failure site — and fails the run.
-import "std/csv";
+import "csv/csv";
 import "std/json";
 import "std/parse";
 

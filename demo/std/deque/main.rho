@@ -1,11 +1,11 @@
-// title: std/deque — FIFO and LIFO through one ring buffer
+// title: collections/deque — FIFO and LIFO through one ring buffer
 //
-// The std-exercise driver for std/deque.rho: pushBack/popFront as a FIFO,
+// The std-exercise driver for collections/deque.rho: pushBack/popFront as a FIFO,
 // pushFront/popBack as a LIFO, the peeks, and the empty-deque None paths.
 // tools/demo.test.mjs compiles and runs this file and pins the printed
 // lines in code; the verdict is the exit status (0).
 
-import "std/deque";
+import "collections/deque";
 
 fn show(o: Option[i32]) -> string {
   match o {

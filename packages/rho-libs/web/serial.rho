@@ -1,0 +1,543 @@
+/// serial — the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.
+///
+/// THE EXTERN SURFACE. Eight functions under the `rho_serial` namespace,
+/// all supplied by the host — `rho run` and `rho test` carry the built-in
+/// group by default (the deterministic replay engine over recorded
+/// transcripts; `--serial-transcripts <dir>` names the fixture directory
+/// it replays, and without one every open answers "no such device"), a
+/// browser embedder binds the Web Serial API behind the same group, and
+/// `--extern rho_serial=<module.mjs>` replaces the group wholesale:
+/// - `serialOpenHost(path, baud, dataBits, stopBits, parity, flow)` /
+///   `serialCloseHost(h)` — the port's lifetime on the host side.
+/// - `serialWriteHost(h, data)` / `serialReadHost(h, dst, max)` — the
+///   exchange: bytes out, bytes in.
+/// - `serialSetSignalsHost(h, dtr, rts, brk)` / `serialSignalsHost(h)` —
+///   the flow-control and signal lines.
+/// - `serialErrPosHost(h)` / `serialIsOpenHost(h)` — the positioned
+///   error's exchange point, and the port's liveness.
+///
+/// THE ERROR SURFACE — where this unit differs from web/canvas and
+/// web/webaudio's silent-refusal law. Every refusal is a positioned
+/// `SerialErr` naming the OS condition: `NoSuchDevice` ("no such device" —
+/// the path is not in the host's port set), `AlreadyOpen` ("device or
+/// resource busy" — the path is open already), `NotOpen` ("port not open"
+/// — every call on a closed or never-opened handle, closing twice
+/// included), `InvalidArgument` ("invalid argument" — an out-of-law open
+/// request, a line-settings mismatch with the recorded link, a negative
+/// or oversized read), `IoError` ("input/output error" — the bytes
+/// written match no exchange the recorded device knows) and `WouldBlock`
+/// ("would block" — a read with nothing queued). `errMsg`/`errPos` read a
+/// failure's text and position without a `match`. THE POSITION is the
+/// port's exchange counter — the bytes that had crossed it, writes plus
+/// reads, when the call was refused — and a refused call moves nothing: a
+/// failed write commits no bytes, a failed read consumes no response, the
+/// counter stays where the call found it. An open refusal carries
+/// position 0 (no exchange had begun); a refusal on a handle closed
+/// since — the lifetime law's read after close — is positioned at the
+/// counter as of the close.
+///
+/// THE LIFETIME RULE — the law this unit exists to state. A `Port` wraps
+/// the i32 handle the host issued; rho values are references, so copies
+/// of one `Port` share the ONE port, and `impl Drop for Port` closes the
+/// host side when the value's strong count reaches zero — a port dropped
+/// mid-exchange releases the stream and every buffer the group held for
+/// it, and a finished run leaves zero live objects. An explicit `close`
+/// answers `Ok` once and then `NotOpen` — closing twice is an error
+/// naming the state — and every later call on that handle refuses with
+/// the positioned error. Nothing on this module ever traps; a refusal is
+/// an answer.
+///
+/// THE REPLAY LAW. On the built-in group the ports are recorded devices:
+/// a fixture directory carries one JSON transcript per path (its line
+/// settings and the request/response frames a real link carried, hex —
+/// the format the group's header spells), and a port replays them
+/// exactly, timing-independently. Written bytes accumulate against the
+/// transcript's requests by prefix; a write that completes one — the
+/// exchange's recorded lines matching the port's own — queues its
+/// recorded response for reading; a write matching none is the IoError
+/// above; a read ahead of its answer is WouldBlock. The lines are state:
+/// `setSignals` asserts or drops DTR, RTS and break, and a
+/// line-gated exchange answers only under its recorded lines.
+///
+/// THE COMPOSITION. Frames cross as plain `Bytes`, so the request side
+/// rides binary/codec's framings (`frameCrc32` — payload, checksum, COBS
+/// stuffing, delimiter) and the response side rides binary/io's reader
+/// (`overBytes` + `readUntil(0)`) into binary/codec's field decoder — the
+/// round trip every example and pin runs.
+///
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` bind the group on
+/// every run (empty by default — every open refuses with `NoSuchDevice`
+/// until `--serial-transcripts` names recordings), a browser embedder
+/// binds it where the platform carries serial, and a host that supplies
+/// no `rho_serial` group fails a serial module at instantiate with the
+/// engine's missing-import error naming the pair — the loud refusal every
+/// extern gives. A module that imports this unit but never opens a port
+/// carries no serial import at all (dead externs are eliminated like dead
+/// code).
+///
+/// Deterministic behavior: on the replay engine every function is a pure
+/// function of the calls made and the transcripts bound (the matching,
+/// the queuing and the counters included), no function allocates on the
+/// host's behalf, and a finished run leaves zero live objects — the drop
+/// hook closed every port the program opened.
+///
+/// # Example
+///
+/// ```rho
+/// import "binary/codec";
+/// import "binary/io";
+/// import "web/serial";
+///
+/// fn main() -> i32 {
+///   // The recorded sensor at its recorded 9600 8N1 line: request the
+///   // measurement through codec's CRC framing, read the recorded answer.
+///   let p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+///     Result.Err(e) => {
+///       println("open refused: ${serial.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(port) => port,
+///   };
+///   let mut e = codec.encoder();
+///   let _ = e.varint(1, 4);
+///   let sent = match p.write(codec.frameCrc32(e.intoBytes())) {
+///     Result.Err(we) => {
+///       println("write refused: ${serial.errMsg(we)}");
+///       return 1;
+///     },
+///     Result.Ok(n) => n,
+///   };
+///   let frame = match p.readAll(64) {
+///     Result.Err(re) => {
+///       println("read refused: ${serial.errMsg(re)}");
+///       return 1;
+///     },
+///     Result.Ok(f) => f,
+///   };
+///   let payload = match codec.unframeCrc32(frame) {
+///     Result.Err(_) => {
+///       println("frame bad");
+///       return 1;
+///     },
+///     Result.Ok(pl) => pl,
+///   };
+///   let mut r = io.overBytes(payload);
+///   let mut d = codec.decoder(r);
+///   let status = match d.uvarintField(1) {
+///     Result.Ok(v) => v,
+///     Result.Err(_) => 0i64,
+///   };
+///   let mv = match d.fixed32Field(2) {
+///     Result.Ok(v) => v,
+///     Result.Err(_) => 0 - 1,
+///   };
+///   println("sent ${sent} read ${frame.len()} status ${status} mv ${mv}");
+///   0
+/// }
+/// ```
+///
+/// Prints `sent 8 read 20 status 0 mv 3300` — the request's eight wire
+/// bytes out, the recorded twenty-byte answer back, its status word and
+/// millivolt reading decoded through the field walker.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/serial";
+///
+/// fn main() -> i32 {
+///   // A path no transcript records: the open refuses with the OS
+///   // condition named, positioned at 0 — no exchange had begun.
+///   match serial.open("/dev/tty.absent", serial.settings(9600)) {
+///     Result.Err(e) => {
+///       println("refused: ${serial.errMsg(e)} at ${serial.errPos(e)}");
+///     },
+///     Result.Ok(_) => {
+///       println("opened");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `refused: no such device at 0` under the built-in group's empty
+/// default — and under any host whose port set lacks the path.
+///
+/// HOSTS: `rho run` and `rho test` provide the group by default (the
+/// replay engine; `--serial-transcripts <dir>` names its recordings),
+/// `--extern rho_serial=<shim>` replaces it wholesale, and a host without
+/// the group refuses the module at instantiation, naming the import.
+
+// The port's open and close: open answers the handle, or the negative OS
+// condition the request earned (the group applies the request law, the
+// path's state, the recorded farm's existence and the settings equality in
+// that order); close answers 0 once, then the closed-state condition — the
+// lifetime law's closing-twice error. Declared by this unit, bound by the
+// host — never implemented in rho.
+extern "rho_serial" fn serialOpenHost(path: string, baud: i32, dataBits: i32, stopBits: i32, parity: i32, flow: i32) -> i32;
+
+extern "rho_serial" fn serialCloseHost(h: i32) -> i32;
+
+// The exchange: write answers the bytes committed (the whole `data` — the
+// replay has no partial writes), read up to `max` bytes into the FRONT of
+// `dst` and answers the count. Both answer the negative OS condition on a
+// refusal, and a refused call moves nothing.
+extern "rho_serial" fn serialWriteHost(h: i32, data: Bytes) -> i32;
+
+extern "rho_serial" fn serialReadHost(h: i32, dst: Bytes, max: i32) -> i32;
+
+// The flow-control and signal lines: set answers 0 for the new state, get
+// answers the packed bits (bit 0 DTR, bit 1 RTS, bit 2 break). Both answer
+// the negative OS condition on a dead handle.
+extern "rho_serial" fn serialSetSignalsHost(h: i32, dtr: i32, rts: i32, brk: i32) -> i32;
+
+extern "rho_serial" fn serialSignalsHost(h: i32) -> i32;
+
+// The exchange counter — the bytes that crossed the port, writes plus
+// reads — the position every error carries. Answers 0 for a handle the
+// host never opened.
+extern "rho_serial" fn serialErrPosHost(h: i32) -> i32;
+
+// The port's liveness: 1 while the handle names an open port, 0 after its
+// close — explicit or the drop hook's.
+extern "rho_serial" fn serialIsOpenHost(h: i32) -> i32;
+
+/// The line settings an open names: the bit rate, the character width and
+/// its stop bits, the parity, the flow control. Build the classic 8N1
+/// no-flow shape with `settings` and edit the fields for anything else;
+/// the recorded device answers only its own recorded line, so an open
+/// whose settings differ is the `InvalidArgument` refusal.
+pub struct Settings {
+  /// The bit rate in baud (1 and up — no real UART accepts less).
+  baud: i32,
+  /// The character width in bits: 7 or 8.
+  dataBits: i32,
+  /// The stop bits: 1 or 2.
+  stopBits: i32,
+  /// The parity scheme.
+  parity: Parity,
+  /// The flow control.
+  flow: Flow,
+}
+
+/// The parity schemes, in the order the host's `serialOpenHost` numbers
+/// them.
+pub enum Parity {
+  None,
+  Even,
+  Odd,
+}
+
+/// The flow controls, in the order the host's `serialOpenHost` numbers
+/// them.
+pub enum Flow {
+  None,
+  Hardware,
+}
+
+/// The three controllable lines: the data-terminal-ready and
+/// request-to-send flow-control lines and the break condition. All three
+/// de-assert at open; `setSignals` states a whole new state (the lines are
+/// a write, not a mask), `signals` reads it back.
+pub struct Lines {
+  dtr: bool,
+  rts: bool,
+  brk: bool,
+}
+
+/// One refused call, positioned: the payload is the port's exchange
+/// counter at the refusal (0 for an open refusal — no exchange had begun;
+/// the counter as of the close for a call on a handle closed since). The
+/// variants name the OS conditions; `errMsg`/`errPos` read them without a
+/// `match`.
+pub enum SerialErr {
+  /// The path is in no port set the host carries — the ENOENT/ENODEV
+  /// condition ("no such device").
+  NoSuchDevice(i32),
+  /// The path is open already — the EBUSY condition ("device or resource
+  /// busy").
+  AlreadyOpen(i32),
+  /// The handle names no open port — the EBADF condition ("port not
+  /// open"): every call after a close, closing twice included.
+  NotOpen(i32),
+  /// The request is out of law — the EINVAL condition ("invalid
+  /// argument"): a non-positive baud, a width or stop-bits value no UART
+  /// accepts, a parity or flow code out of range, line settings the
+  /// recorded device does not run, a read asking past its buffer.
+  InvalidArgument(i32),
+  /// The bytes written match no exchange the device knows — the EIO
+  /// condition ("input/output error"). The write committed nothing; the
+  /// reset is reopening the port.
+  IoError(i32),
+  /// Nothing is queued to read — the EWOULDBLOCK condition ("would
+  /// block"): a replayed device answers when its exchange completes, not
+  /// on a clock.
+  WouldBlock(i32),
+}
+
+/// The failure's short text: the OS condition, lowercased — "no such
+/// device", "device or resource busy", "port not open", "invalid
+/// argument", "input/output error", "would block". Display text, not an
+/// API; match the variants.
+pub fn errMsg(e: SerialErr) -> string {
+  match e {
+    SerialErr.NoSuchDevice(_) => "no such device",
+    SerialErr.AlreadyOpen(_) => "device or resource busy",
+    SerialErr.NotOpen(_) => "port not open",
+    SerialErr.InvalidArgument(_) => "invalid argument",
+    SerialErr.IoError(_) => "input/output error",
+    SerialErr.WouldBlock(_) => "would block",
+  }
+}
+
+/// The position the failed call was refused at: the port's exchange
+/// counter (see the module header's error law).
+pub fn errPos(e: SerialErr) -> i32 {
+  match e {
+    SerialErr.NoSuchDevice(p) => p,
+    SerialErr.AlreadyOpen(p) => p,
+    SerialErr.NotOpen(p) => p,
+    SerialErr.InvalidArgument(p) => p,
+    SerialErr.IoError(p) => p,
+    SerialErr.WouldBlock(p) => p,
+  }
+}
+
+/// An open serial port: the value form of the handle the host issued.
+/// Build one with `open`; copies share the ONE port (rho values are
+/// references), and the host port — its buffers with it — closes when the
+/// value's strong count reaches zero. The field is private by convention —
+/// the `impl Port` methods are the whole surface.
+pub struct Port {
+  h: i32,
+}
+
+/// The destructor hook: the host port releases when the value's strong
+/// count reaches zero (a dropped port releases the stream and the group's
+/// buffers mid-exchange; the host keeps no port a rho program has stopped
+/// holding).
+impl Drop for Port {
+  fn drop(mut self) {
+    let _ = serialCloseHost(self.h);
+  }
+}
+
+/// The classic 8N1 no-flow settings at `baud` — the `Settings` value most
+/// opens name, edited field by field for anything else.
+///
+/// # Params
+///
+/// - baud: the bit rate in baud (1 and up)
+///
+/// # Returns
+///
+/// - the 8N1 no-flow settings at `baud`
+///
+/// # Example
+///
+/// ```rho
+/// import "web/serial";
+///
+/// fn main() -> i32 {
+///   let s = serial.settings(9600);
+///   println("${s.baud} ${s.dataBits} ${s.stopBits}");
+///   0
+/// }
+/// ```
+///
+/// Prints `9600 8 1` — the classic line, ready to edit or open with.
+pub fn settings(baud: i32) -> Settings {
+  Settings { baud: baud, dataBits: 8, stopBits: 1, parity: Parity.None, flow: Flow.None }
+}
+
+/// Open the port named `path` at the line settings `s`. A refusal answers
+/// the positioned error: `InvalidArgument` for an out-of-law request or a
+/// settings mismatch with the recorded line, `AlreadyOpen` for a path
+/// open already, `NoSuchDevice` for a path the host's port set does not
+/// carry (the built-in group's empty default answers this for every path,
+/// until `--serial-transcripts` names recordings). Nothing traps either
+/// way.
+///
+/// # Params
+///
+/// - path: the port's path, exactly as the host's port set names it
+/// - s: the line settings to open at
+///
+/// # Returns
+///
+/// - the open port, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "web/serial";
+///
+/// fn main() -> i32 {
+///   // The recorded GPS runs 115200 8N1 with hardware flow control:
+///   // its settings, then the open that answers them.
+///   let mut s = serial.settings(115200);
+///   s.flow = serial.Flow.Hardware;
+///   match serial.open("/dev/tty.replay-gps", s) {
+///     Result.Err(e) => {
+///       println("refused: ${serial.errMsg(e)}");
+///     },
+///     Result.Ok(p) => {
+///       println("open ${p.isOpen()} bits ${s.dataBits}");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `open true bits 8` under the built-in group with the fixture
+/// directory bound — and `refused: no such device` without it, the empty
+/// recorded farm's answer.
+pub fn open(path: string, s: Settings) -> Result[Port, SerialErr] {
+  let parity = match s.parity {
+    Parity.None => 0,
+    Parity.Even => 1,
+    Parity.Odd => 2,
+  };
+  let flow = match s.flow {
+    Flow.None => 0,
+    Flow.Hardware => 1,
+  };
+  let h = serialOpenHost(path, s.baud, s.dataBits, s.stopBits, parity, flow);
+  if h > 0 {
+    Result.Ok(Port { h: h })
+  } else {
+    Result.Err(failOpen(0 - h))
+  }
+}
+
+/// The `Port` methods are the whole surface: the liveness read, the
+/// explicit close, the exchange's write and reads, and the signal lines.
+/// A method on a closed handle refuses with the positioned error — the
+/// `NotOpen` state — never a trap.
+impl Port {
+  /// True exactly when the handle names an open host port — false after
+  /// the explicit close and false after the drop hook ran; a refused
+  /// `open` produces no `Port` at all.
+  pub fn isOpen(self) -> bool {
+    serialIsOpenHost(self.h) != 0
+  }
+
+  /// Close the port now: the stream and the group's buffers release, the
+  /// path frees for a fresh open, and the exchange counter tombstones so
+  /// a later error on this handle is still positioned. Answers `Ok` once;
+  /// a second close — the port not open any more — answers `NotOpen`,
+  /// the state named. The drop hook closes too, so an explicit close is
+  /// about the timing, not the necessity.
+  pub fn close(mut self) -> Result[unit, SerialErr] {
+    if serialCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.h, 3))
+    }
+  }
+
+  /// Write `data` to the port: the replay accumulates it against the
+  /// transcript's recorded requests by prefix — a write that completes one
+  /// exchange (its recorded lines matching the port's own) queues that
+  /// exchange's response for reading, a write that keeps one pending
+  /// succeeds and waits, a write matching none answers `IoError` and
+  /// commits nothing. The answer is the byte count committed.
+  pub fn write(self, data: Bytes) -> Result[i32, SerialErr] {
+    let n = serialWriteHost(self.h, data);
+    if n >= 0 {
+      Result.Ok(n)
+    } else {
+      Result.Err(fail(self.h, 0 - n))
+    }
+  }
+
+  /// Read up to `max` bytes into the FRONT of `dst` — the module's own
+  /// buffer, filled during the call, no host-side allocation — and answer
+  /// the count. `max` must sit inside `dst` (no silent clip: past it is
+  /// `InvalidArgument`). With nothing queued the answer is `WouldBlock`:
+  /// a replayed device answers when its exchange completes, not on a
+  /// clock. A refused read consumes nothing.
+  pub fn read(self, dst: Bytes, max: i32) -> Result[i32, SerialErr] {
+    let n = serialReadHost(self.h, dst, max);
+    if n >= 0 {
+      Result.Ok(n)
+    } else {
+      Result.Err(fail(self.h, 0 - n))
+    }
+  }
+
+  /// Read whatever the port holds now, up to `max` bytes, as a fresh
+  /// `Bytes` — the shape the composition with binary/io's reader and
+  /// binary/codec's framings takes (`overBytes` over the answer, then the
+  /// unframe and the field walk). `max` at or below zero is
+  /// `InvalidArgument`; with nothing queued the answer is `WouldBlock`.
+  pub fn readAll(self, max: i32) -> Result[Bytes, SerialErr] {
+    if max <= 0 {
+      return Result.Err(fail(self.h, 4));
+    }
+    let mut scratch = Bytes.new(max, 0);
+    match self.read(scratch, max) {
+      Result.Err(e) => Result.Err(e),
+      Result.Ok(n) => {
+        let mut out = Bytes.new(n);
+        let mut i = 0;
+        while i < n {
+          out.push(scratch[i]);
+          i += 1;
+        }
+        Result.Ok(out)
+      },
+    }
+  }
+
+  /// Assert or de-assert the three lines — a whole new state, not a mask
+  /// — and answer the state as it now stands. A line-gated exchange
+  /// answers only under its recorded lines, so the set rides BEFORE the
+  /// write that should see it.
+  pub fn setSignals(self, want: Lines) -> Result[Lines, SerialErr] {
+    let dtrBit = if want.dtr { 1 } else { 0 };
+    let rtsBit = if want.rts { 1 } else { 0 };
+    let brkBit = if want.brk { 1 } else { 0 };
+    if serialSetSignalsHost(self.h, dtrBit, rtsBit, brkBit) == 0 {
+      Result.Ok(Lines { dtr: want.dtr, rts: want.rts, brk: want.brk })
+    } else {
+      Result.Err(fail(self.h, 3))
+    }
+  }
+
+  /// The lines as they stand: DTR, RTS, break.
+  pub fn signals(self) -> Result[Lines, SerialErr] {
+    let bits = serialSignalsHost(self.h);
+    if bits >= 0 {
+      Result.Ok(Lines { dtr: bits & 1 != 0, rts: bits & 2 != 0, brk: bits & 4 != 0 })
+    } else {
+      Result.Err(fail(self.h, 0 - bits))
+    }
+  }
+}
+
+// The error a refused call on a live-or-closed handle carries: the OS
+// condition code mapped onto its variant, positioned at the handle's
+// exchange counter (the tombstoned one after a close — the lifetime law's
+// positioned read-after-close error).
+fn fail(h: i32, code: i32) -> SerialErr {
+  let pos = serialErrPosHost(h);
+  match code {
+    2 => SerialErr.NotOpen(pos),
+    3 => SerialErr.NotOpen(pos),
+    4 => SerialErr.InvalidArgument(pos),
+    5 => SerialErr.IoError(pos),
+    6 => SerialErr.WouldBlock(pos),
+    _ => SerialErr.NotOpen(pos),
+  }
+}
+
+// The error an open refusal carries: no handle exists, so the position is
+// 0 — no exchange had begun on the port that never opened.
+fn failOpen(code: i32) -> SerialErr {
+  match code {
+    1 => SerialErr.NoSuchDevice(0),
+    2 => SerialErr.AlreadyOpen(0),
+    _ => SerialErr.InvalidArgument(0),
+  }
+}

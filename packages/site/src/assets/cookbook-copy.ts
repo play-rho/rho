@@ -27,11 +27,11 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.csv.title": "Turn CSV rows into JSON",
     "cookbook.csv.body":
-      "<code>std/csv</code> parses a whole dialect (quotes, embedded newlines and separators) into a <code>CsvPlan</code> — byte ranges into the source, no field copies — and <code>writeJson</code> emits the document the csvjson tool prints: the first record as <code>\"header\"</code>, every following record under <code>\"rows\"</code>. The round trip closes with <code>std/json</code>: parse the emitted document back and the row count is the CSV's records minus the header.",
+      "<code>csv/csv</code> parses a whole dialect (quotes, embedded newlines and separators) into a <code>CsvPlan</code> — byte ranges into the source, no field copies — and <code>writeJson</code> emits the document the csvjson tool prints: the first record as <code>\"header\"</code>, every following record under <code>\"rows\"</code>. The round trip closes with <code>std/json</code>: parse the emitted document back and the row count is the CSV's records minus the header.",
 
     "cookbook.png.title": "Build and transform a PNG from code",
     "cookbook.png.body":
-      "<code>std/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture pins it. The pixel layout is one law everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.",
+      "<code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture pins it. The pixel layout is one law everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.",
 
     "cookbook.canvas.title": "Filter a canvas frame's pixels",
     "cookbook.canvas.body":
@@ -39,7 +39,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.audio.title": "Write an AudioWorklet filter's math, and pin it",
     "cookbook.audio.body":
-      "The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and pinned before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>std/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.",
+      "The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and pinned before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.",
 
     "cookbook.hash.title": "Hash a file's bytes and verify a checksum",
     "cookbook.hash.body":
@@ -47,7 +47,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.frame.title": "Decode a varint frame off the wire",
     "cookbook.frame.body":
-      "<code>std/codec</code> is the wire-format kit: LEB128 varints, protobuf-shaped tagged fields, COBS byte stuffing over a 0x00 delimiter, and CRC-32 checksum framing where the checksum rides the raw payload. The sender frames with <code>frameCrc32</code>; the receiver's <code>unframeCrc32</code> undoes the stuffing and verifies the checksum <em>before</em> it answers, then the tagged walk reads field by field — every failure a positioned error, nothing traps.",
+      "<code>binary/codec</code> is the wire-format kit: LEB128 varints, protobuf-shaped tagged fields, COBS byte stuffing over a 0x00 delimiter, and CRC-32 checksum framing where the checksum rides the raw payload. The sender frames with <code>frameCrc32</code>; the receiver's <code>unframeCrc32</code> undoes the stuffing and verifies the checksum <em>before</em> it answers, then the tagged walk reads field by field — every failure a positioned error, nothing traps.",
 
     "cookbook.words.title": "Count word frequencies",
     "cookbook.words.body":
@@ -73,11 +73,11 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.csv.title": "把 CSV 行变成 JSON",
     "cookbook.csv.body":
-      "<code>std/csv</code> 解析完整的方言（引号、内嵌换行与分隔符），得到一个 <code>CsvPlan</code>——指向源的字节区间，不复制任何字段——<code>writeJson</code> 则输出 csvjson 工具打印的那份文档：首条记录作为 <code>\"header\"</code>，其余记录放在 <code>\"rows\"</code> 之下。往返用 <code>std/json</code> 收尾：把输出的文档再解析回来，行数正好是 CSV 记录数减一。",
+      "<code>csv/csv</code> 解析完整的方言（引号、内嵌换行与分隔符），得到一个 <code>CsvPlan</code>——指向源的字节区间，不复制任何字段——<code>writeJson</code> 则输出 csvjson 工具打印的那份文档：首条记录作为 <code>\"header\"</code>，其余记录放在 <code>\"rows\"</code> 之下。往返用 <code>std/json</code> 收尾：把输出的文档再解析回来，行数正好是 CSV 记录数减一。",
 
     "cookbook.png.title": "用代码构建并变换一张 PNG",
     "cookbook.png.body":
-      "<code>std/image</code> 写真 PNG 也读真 PNG：<code>encodePng</code> 把像素缓冲存成合法文件的字节（stored-block 编码器），<code>decodePng</code> 逐块走查、校验每个 CRC、解开 zlib 流和五种行过滤器，回答 RGB8——否则以带位置的错误拒绝。变换都是分析前端的经典动作：双线性缩放、BT.601 灰度化，再对结果算一个测试夹具会钉住的 CRC-32。像素布局处处是同一条法律：<code>pixels[(y * width + x) * 3]</code> 是红色字节。",
+      "<code>graphics/image</code> 写真 PNG 也读真 PNG：<code>encodePng</code> 把像素缓冲存成合法文件的字节（stored-block 编码器），<code>decodePng</code> 逐块走查、校验每个 CRC、解开 zlib 流和五种行过滤器，回答 RGB8——否则以带位置的错误拒绝。变换都是分析前端的经典动作：双线性缩放、BT.601 灰度化，再对结果算一个测试夹具会钉住的 CRC-32。像素布局处处是同一条法律：<code>pixels[(y * width + x) * 3]</code> 是红色字节。",
 
     "cookbook.canvas.title": "给画布帧的像素上滤镜",
     "cookbook.canvas.body":
@@ -85,7 +85,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.audio.title": "写出 AudioWorklet 滤镜的运算，并把它钉死",
     "cookbook.audio.body":
-      "AudioWorklet 在浏览器音频线程上跑的效果，就是一个渲染量子内的逐样本循环——<code>process()</code> 每次应答的 128 帧——而这循环是纯粹的算术，可以在出厂之前写好并钉死。这张卡片把 <code>webaudioWorkletProcessorSource()</code> 打包进出货处理器的算术原样拼写出来：四种振荡器形状、线性参数斜坡、增益乘上自己混合进来的输入、目的地求和并一次性钳制。它用 <code>std/webaudio</code> 搭出同一张图——440 Hz 正弦进一个增益，增益在整个块内从 0.8 斜坡降到 0.2——渲染它，再把循环算出的每个样本与引擎的逐位对齐：f64 混音缩窄成目的地写下的 f32 样本之后，位位相同。上下文与它的节点在帧结束时自行关闭（那些 Drop），跑完的程序不留任何活对象。",
+      "AudioWorklet 在浏览器音频线程上跑的效果，就是一个渲染量子内的逐样本循环——<code>process()</code> 每次应答的 128 帧——而这循环是纯粹的算术，可以在出厂之前写好并钉死。这张卡片把 <code>webaudioWorkletProcessorSource()</code> 打包进出货处理器的算术原样拼写出来：四种振荡器形状、线性参数斜坡、增益乘上自己混合进来的输入、目的地求和并一次性钳制。它用 <code>web/webaudio</code> 搭出同一张图——440 Hz 正弦进一个增益，增益在整个块内从 0.8 斜坡降到 0.2——渲染它，再把循环算出的每个样本与引擎的逐位对齐：f64 混音缩窄成目的地写下的 f32 样本之后，位位相同。上下文与它的节点在帧结束时自行关闭（那些 Drop），跑完的程序不留任何活对象。",
 
     "cookbook.hash.title": "哈希文件的字节并校验校验和",
     "cookbook.hash.body":
@@ -93,7 +93,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.frame.title": "从线上解码一个 varint 帧",
     "cookbook.frame.body":
-      "<code>std/codec</code> 是线格式工具箱：LEB128 varint、protobuf 形状的带标签字段、以 0x00 为定界符的 COBS 字节填充，以及校验和骑在原始载荷上的 CRC-32 帧框架。发送方用 <code>frameCrc32</code> 加帧；接收方的 <code>unframeCrc32</code> 先撤销填充、校验校验和，<em>然后</em>才作答，接着带标签的逐字段走读——每个失败都是带位置的错误，没有任何陷阱。",
+      "<code>binary/codec</code> 是线格式工具箱：LEB128 varint、protobuf 形状的带标签字段、以 0x00 为定界符的 COBS 字节填充，以及校验和骑在原始载荷上的 CRC-32 帧框架。发送方用 <code>frameCrc32</code> 加帧；接收方的 <code>unframeCrc32</code> 先撤销填充、校验校验和，<em>然后</em>才作答，接着带标签的逐字段走读——每个失败都是带位置的错误，没有任何陷阱。",
 
     "cookbook.words.title": "统计词频",
     "cookbook.words.body":

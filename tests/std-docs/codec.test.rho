@@ -5,18 +5,18 @@
 // stdout in code, the suite pins it with eqStr, and the line prints after
 // the check — the expectation lives in code, never in a comment header.
 
+import "binary/codec";
+import "binary/inflate";
+import "binary/io";
+import "csv/csv";
+import "ini/ini";
 import "std/base64";
 import "std/bytesio";
-import "std/codec";
-import "std/csv";
 import "std/hash";
 import "std/hex";
-import "std/inflate";
-import "std/ini";
-import "std/io";
 import "std/json";
-import "std/serial";
 import "std/test";
+import "web/serial";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

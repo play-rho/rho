@@ -1,4 +1,3 @@
-// version: 1.9.0
 /// text — string helpers, written in rho on top of the language's built-in
 /// string access (`len`, `chars`, `charAt`, `charsCount`).
 ///
@@ -160,7 +159,7 @@
 ///
 /// `breakPoints` answers the raw list. `lineBreaks` is greedy first-fit
 /// over it with a CALLER-SUPPLIED measurer (`(string) -> i32` — a
-/// character grid, the caller's own scale, or std/font's advance and kern
+/// character grid, the caller's own scale, or graphics/font's advance and kern
 /// summed over the string for real type; this unit carries no font
 /// dependency), trimming each line's trailing ASCII whitespace and
 /// answering the LINES as strings. No hyphenation anywhere in 1.0 — a
@@ -1927,7 +1926,7 @@ pub fn breakPoints(text: string) -> Array[i32] {
 /// as the input text would sit on it (trailing space run included; a
 /// caller that wants visible width trims before measuring) and answers
 /// its width in the caller's units — `charsCount` for a character grid,
-/// the caller's own scale, or std/font's advance (+ kern) summed over
+/// the caller's own scale, or graphics/font's advance (+ kern) summed over
 /// the string for real type; the unit carries no font dependency.
 ///
 /// THE TERMINATION LAW. Every chunk holds at least one character and the

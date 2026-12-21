@@ -1,8 +1,8 @@
-// std/lru driver: the LRU and LFU law tables, one line per case, pinned
+// collections/lru driver: the LRU and LFU law tables, one line per case, pinned
 // line-exactly by tools/std-tests-core.test.mjs. The JS side re-derives every pin
 // from the module header's laws: the victim choices, the pair orders and
 // the degenerate cap law included.
-import "../lru";
+import "collections/lru";
 
 fn main() -> i32 {
   // law1 — the LRU eviction: a get re-stamps, so the third put evicts the

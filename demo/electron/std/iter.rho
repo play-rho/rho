@@ -1,4 +1,3 @@
-// version: 1.5.0
 /// iter — eager combinators over Array[T] plus the lazy view (the
 /// per-element zero-allocation fused pipeline), written in rho.
 ///

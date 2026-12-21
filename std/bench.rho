@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// bench — a tiny benchmarking harness on the host clock: run a closure in
 /// batches, time each batch with std/clock's monotonic reading, and answer
 /// the batch statistics (min, lower median, total) plus the ns-per-op forms.

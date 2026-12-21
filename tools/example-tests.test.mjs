@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -49,7 +50,7 @@ async function runSuite(file) {
   const compiled = compileProject(source, {
     path: join(TESTS_DIR, file),
     resolve: resolveImport,
-    scopes: [{ dir: suiteDir, dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }] }],
+    scopes: [{ dir: suiteDir, dependencies: repoDependencyTable() }],
     dependencyUnits: ["test"],
   });
   assert.equal(

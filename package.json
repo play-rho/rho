@@ -21,6 +21,18 @@
     "clean": "pnpm -r clean"
   },
   "devDependencies": {
+    "@play-rho/std": "workspace:*",
+    "@rho-libs/audio": "workspace:*",
+    "@rho-libs/binary": "workspace:*",
+    "@rho-libs/collections": "workspace:*",
+    "@rho-libs/crypto": "workspace:*",
+    "@rho-libs/csv": "workspace:*",
+    "@rho-libs/decimal": "workspace:*",
+    "@rho-libs/graphics": "workspace:*",
+    "@rho-libs/ini": "workspace:*",
+    "@rho-libs/nn": "workspace:*",
+    "@rho-libs/web": "workspace:*",
+    "@rho-libs/xml": "workspace:*",
     "@types/node": "^22.15.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.8.0"

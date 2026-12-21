@@ -5,14 +5,14 @@
 // answers (and, where it prints, the exact lines it writes — the rendered
 // masks included, character for character).
 
+import "audio/video";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "std/bytesio";
-import "std/geom";
 import "std/hash";
-import "std/image";
 import "std/math";
-import "std/svg";
 import "std/test";
-import "std/video";
 
 // --- 40-image-pipeline.rho: encode, decode, downscale, gray, checksum ---
 

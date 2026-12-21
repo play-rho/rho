@@ -169,23 +169,41 @@ describe("publish gate", () => {
         // they ship dist/src; the CLI and the vite plugin build src only; std
         // ships its .rho sources itself — that is the package's payload.
         // The bundler/loader integrations build src only, like the CLI.
+        // The payload law: the tool packages ship their build output; the
+        // std package ships its units at the package root (the npm layout
+        // law); the CLI ships the units AND the @rho-libs packages its
+        // builtin dependencies resolve to; a library package ships its
+        // modules at its root.
         const distRoot =
           pkg === "cli" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin"
             ? "package/dist/"
-            : pkg === "std"
-              ? "package/std/"
+            : pkg === "std" || pkg.startsWith("rho-libs/")
+              ? "package/"
               : "package/dist/src/";
         for (const file of files) {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
-          // The CLI ships the std units the builtin `std` dependency resolves
-          // to — the one non-dist directory allowed in a tarball.
+          // The CLI ships the std units and the @rho-libs packages the
+          // builtin dependencies resolve to — the non-dist directories
+          // allowed in its tarball.
           if (pkg === "cli" && file.startsWith("package/std/")) {
             assert.match(file, /^package\/std\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
             continue;
           }
+          if (pkg === "cli" && file.startsWith("package/rho-libs/")) {
+            assert.match(
+              file,
+              /^package\/rho-libs\/[a-z-]+\/[a-z0-9]+\.rho$/,
+              `unexpected package file: ${file}`,
+            );
+            continue;
+          }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
           if (pkg === "std") {
-            assert.match(file, /^package\/std\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            assert.match(file, /^package\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            continue;
+          }
+          if (pkg.startsWith("rho-libs/")) {
+            assert.match(file, /^package\/[a-z0-9]+\.rho$/, `unexpected module file: ${file}`);
             continue;
           }
           assert.match(
@@ -202,9 +220,10 @@ describe("publish gate", () => {
             `build junk shipped in the tarball: ${file}`,
           );
         }
-        // Real code ships, not just the manifest's three fixed files. std
-        // ships sources by design — its 47 units are the payload.
-        if (pkg !== "std") {
+        // Real code ships, not just the manifest's three fixed files. The
+        // source packages ship sources by design — their units are the
+        // payload.
+        if (pkg !== "std" && !pkg.startsWith("rho-libs/")) {
           assert.ok(
             files.some((f) => f.endsWith(".js")),
             "no compiled JS in the tarball — was the package built?",
