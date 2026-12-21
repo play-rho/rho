@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **diagnostics carry their structure** — the E0207 monolith (one code for
+  every generics problem) splits into named families: type inference keeps
+  E0207, type-expression arity laws extend E0220, generic declarations and
+  generic methods' own parameters answer E0229, light closure walls answer
+  E0230, and Map/Set key-type refusals answer E0231 (next code E0232). A
+  `Diagnostic` now carries `notes` (span + message), `help`,
+  `suggestion` (structured did-you-mean) and `data`: the CLI prints the
+  rustc shape and keeps the fields in `--diagnostics json`, the LSP maps
+  notes to `relatedInformation` and help to a footer, and every quick fix
+  dispatches on `data` — the extension's message-text regular expressions
+  are deleted. E0200 gains root-cause notes where the checker knows the
+  cause (the annotation that forced the type, the pattern that should have
+  bound the name); the parser answers the shapes of not-yet-language with
+  exactly one diagnostic each (a trait method's default body, the `ref`
+  pattern, `where` clauses); `rho --explain` and the errors page carry the
+  notes' examples.
 - **the indexed-element read's RC elision** — the borrow sandwich's shape
   now reaches the element slot: a read `a[i]` of a heap element through an
   indexed path, whose window holds no call of any kind and whose array
