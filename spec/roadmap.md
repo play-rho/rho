@@ -182,7 +182,11 @@ Landed: exports root the dead-code walk; runtime helpers appear only on demand
 (no formatter without printing, no float code without floats); library units
 compile independently, an unused unit adding no code bytes; dependencies
 contribute only what is used, through reachability and `rho package`; size
-budgets fail the build in CI; byte-identical recompiles.
+budgets fail the build in CI; byte-identical recompiles; the optional offline
+`wasm-opt` post-processing (`rho build --wasm-opt[=1|2|3]`, `[build]
+wasm-opt = true`) when a local Binaryen resolves — never required, never in
+the browser compiler, a failed pass shipping nothing, and the lab record
+reading run-speed parity through rho's own pipeline (`lab/notes/wasmopt.md`).
 
 Remaining:
 
@@ -199,8 +203,6 @@ Remaining:
 - Glue a bundler can shake end to end: one wrapper per export, the wasm fetched
   by the first wrapper used, type-only and constant-only exports shipping no
   runtime code.
-- Optional `wasm-opt` post-processing when installed locally — never required,
-  never in the browser compiler.
 - Several entry points per project sharing one runtime module, and inlining a
   small module into the glue as base64 below a configurable size.
 

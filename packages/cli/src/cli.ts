@@ -129,6 +129,7 @@ import {
 import { installedStdRoot, nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml } from "./toml.js";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
+import { applyWasmOpt, WasmOptError, wasmOptLevel } from "./wasmopt.js";
 import { formatHostLine, resolveHostBuild } from "./hostmode.js";
 import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
@@ -827,6 +828,19 @@ function withManifestErrors<T>(body: () => T): T {
   }
 }
 
+/** Run a wasm-opt step, turning its `WasmOptError` into one clean exit-1 line. */
+function withWasmOptErrors<T>(body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    if (err instanceof WasmOptError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
 /** The `[build]` defaults, for commands running outside any manifest. */
 const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
@@ -834,6 +848,27 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
 const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--stack-budget"];
+
+/**
+ * Run the offline `wasm-opt` pass over a compiled module when the build
+ * asked for it: the `--wasm-opt` flag (explicit — a missing binary refuses,
+ * the user asked for the pass and is owed the error) or the active build
+ * configuration's `wasm-opt = true` (a missing binary skips cleanly with a
+ * note — the project builds unoptimized and says so). The applied pass and
+ * the skip each print one stderr line; a failed pass (nonzero exit, an
+ * invalid output) is one clean exit-1 error and the caller never writes
+ * what it returned — the module is only shipped when the pass succeeded or
+ * never ran. The commands that produce artifacts (`rho build`, `rho
+ * package`) call this; run and test are dev loops and build plain.
+ */
+function wasmOptPass(
+  wasm: Uint8Array<ArrayBufferLike>,
+  opts: { level: "1" | "2" | "3"; explicit: boolean; manifestWasmOpt: boolean | undefined },
+): Uint8Array<ArrayBufferLike> {
+  const outcome = withWasmOptErrors(() => applyWasmOpt(wasm, opts));
+  if (outcome.line !== undefined) console.error(outcome.line);
+  return outcome.wasm;
+}
 
 /**
  * The value of a `--initial-pages` / `--max-pages` flag: a decimal integer
@@ -3895,10 +3930,12 @@ async function runCommand(): Promise<void> {
     // `--report` spelled bare means stdout: `--report[=file]` is a value
     // flag whose value defaults to the `-` sentinel, so the bare spelling
     // is rewritten before the parser sees it and never eats the next
-    // argument as its value.
+    // argument as its value. `--wasm-opt` spelled bare means the default
+    // level the same way: rewritten to an empty value, which the level
+    // validator maps to -O2.
     const buildArgv = args
       .slice(1)
-      .map((a) => (a === "--report" ? "--report=-" : a));
+      .map((a) => (a === "--report" ? "--report=-" : a === "--wasm-opt" ? "--wasm-opt=" : a));
     const allowed = [
       "-o",
       "--diagnostics",
@@ -3908,6 +3945,7 @@ async function runCommand(): Promise<void> {
       "--compare",
       "--profile",
       "--debug",
+      "--wasm-opt",
       ...(libMode ? ["--lib", "--out"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
@@ -3916,13 +3954,30 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
-      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--report", "--compare", "--profile", ...BUILD_VALUE_FLAGS],
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      [
+        "-o",
+        "--diagnostics",
+        ...(libMode ? ["--out"] : []),
+        "--report",
+        "--compare",
+        "--profile",
+        "--wasm-opt",
+        ...BUILD_VALUE_FLAGS,
+      ],
       false,
       true,
     );
     const json = diagnosticsMode("build", values);
     const overrides = buildFlagOverrides(flags, values);
+    // The offline optimizer: the flag's level is validated up front, exactly
+    // like the other flag validators — a bad spelling fails before the
+    // compile. The manifest spelling (`[build] wasm-opt = true`) runs the
+    // same default level; the manifest has no spelling for the level.
+    const wasmOptExplicit = values.has("--wasm-opt");
+    const wasmOptLevelValue: "1" | "2" | "3" = wasmOptExplicit
+      ? withWasmOptErrors(() => wasmOptLevel(values.get("--wasm-opt")))
+      : "2";
     const reportValue = values.get("--report");
     const comparePath = values.get("--compare");
     // The comparison reads a previous report's text, which only exists when
@@ -3991,6 +4046,11 @@ async function runCommand(): Promise<void> {
         buildOpts = { ...buildOpts, library: true };
         const project = compileManifestEntry(manifest, buildOpts, json);
         wasm = project.result.wasm!;
+        wasm = wasmOptPass(wasm, {
+          level: wasmOptLevelValue,
+          explicit: wasmOptExplicit,
+          manifestWasmOpt: base.wasmOpt,
+        });
         libName = manifest.name;
         libModuleName = buildOpts.moduleName ?? manifest.name;
         libOut = values.get("--out") ?? "dist";
@@ -3999,6 +4059,11 @@ async function runCommand(): Promise<void> {
       }
       compiled = compileManifestEntry(manifest, buildOpts, json);
       wasm = compiled.result.wasm!;
+      wasm = wasmOptPass(wasm, {
+        level: wasmOptLevelValue,
+        explicit: wasmOptExplicit,
+        manifestWasmOpt: base.wasmOpt,
+      });
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
       // Declarations are wanted when the flag says so or the active build
       // configuration ([build], with the selected profile's keys over it)
@@ -4015,10 +4080,14 @@ async function runCommand(): Promise<void> {
       // and --profile stays a manifest-concept error.
       const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
       let buildScopes: ProjectScope[];
+      // The file's manifest's `wasm-opt` key, when one sits above the file:
+      // the pass reads it the same way the project build does.
+      let fileManifestWasmOpt: boolean | undefined;
       if (fileManifestPath !== null) {
         const fileManifest = withManifestErrors(() => loadManifest(fileManifestPath));
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
         buildOpts = resolveBuildOptions(base, overrides);
+        fileManifestWasmOpt = base.wasmOpt;
         buildScopes = compilerScopes(fileManifest);
       } else {
         // A single-file build with no manifest: --profile is a manifest
@@ -4056,6 +4125,11 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
       wasm = result.wasm;
+      wasm = wasmOptPass(wasm, {
+        level: wasmOptLevelValue,
+        explicit: wasmOptExplicit,
+        manifestWasmOpt: fileManifestWasmOpt,
+      });
       wantDts = flags.has("--dts");
       if (libMode) {
         writeLibPackage(wasm, libOut, libName, libModuleName);
@@ -6018,7 +6092,14 @@ async function runCommand(): Promise<void> {
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
     const project = compileManifestEntry(manifest, buildOpts);
-    const wasm = project.result.wasm!;
+    // `[build] wasm-opt = true` ships the archive's module optimized, the
+    // same pass `rho build` runs — the artifact-producing commands honor the
+    // key; run and test are dev loops and build plain.
+    const wasm = wasmOptPass(project.result.wasm!, {
+      level: "2",
+      explicit: false,
+      manifestWasmOpt: base.wasmOpt,
+    });
 
     // The archive: the compiled module, the manifest, and exactly the sources
     // that produced the module, under their paths relative to rho.toml.

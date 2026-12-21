@@ -8,6 +8,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The optional offline `wasm-opt` pass — `rho build --wasm-opt[=1|2|3]` and
+  the `[build] wasm-opt = true` manifest key (todo 20's Codegen row)** —
+  Binaryen's optimizer plumbed as build-side tooling, exactly as the
+  roadmap's stage-3 list scoped it ("never required, never in the browser
+  compiler"): the binary resolves through `RHO_WASM_OPT` (an explicit path),
+  `$PATH`, then the Homebrew locations, and the invocation is fixed —
+  `--all-features` (every feature tier rho can emit parses), `--debuginfo`
+  (the `name` section stays; the module's `rho_abi` section survives as any
+  custom section does), and the level flag, bare meaning `-O2`. The speed
+  ladder only: `1`/`2`/`3` map to `-O1`/`-O2`/`-O3`, the size-shrink levels
+  are refused by the validator with the law named — this lever is a
+  run-performance lever, never a byte-size lever. The absence shapes follow
+  the `RHO_BROWSER` pattern: the flag-given spelling refuses with a named
+  message, the manifest spelling skips cleanly with a stderr note, and a
+  set-but-unusable `RHO_WASM_OPT` refuses in both shapes. The semantics
+  guard is the hard half: the pass runs between emission and every consumer
+  (the artifact, the `--web` glue, the declarations, `rho package`'s archive
+  module), and a failed pass ships nothing — a nonzero exit carries
+  wasm-opt's own report as the named cause, an exit-0 run whose output
+  fails `WebAssembly.validate` is refused the same way, and an exit-0 run
+  that wrote nothing too, so a broken module can never pass through
+  silently as the artifact. Behavioral identity is pinned in
+  `packages/cli/test/wasmopt.test.mjs` (13 legs + the two absence legs that
+  trade places with them on a machine without binaryen): a kernel built
+  plain and through the pass prints byte-equal stdout on both, `main()`
+  equal, `__rho_live_objects()` zero on both, the two-node Drop cycle
+  leaker reporting the SAME live count plain and optimized (the allocation
+  log survives the pass), instantiation under BOTH engines (Node's
+  `WebAssembly` and `wasmtime run`, stdout byte-equal across engines), the
+  `[build]`/profile layering legs, `--lib` and `rho package` legs (the
+  archive's module is the optimized one), and the refusal fakes (a real
+  executable through `RHO_WASM_OPT` exiting nonzero, writing garbage,
+  writing nothing — each refused, nothing written). The manifest key parses
+  through the same `[build]` key parser the profiles layer over
+  (`layerProfileOver` gains the key), the known-keys refusals and the help
+  page's key list name it. The honest record (`lab/results/wasmopt.json` +
+  `lab/wasmopt-ab.mjs` + `lab/notes/wasmopt.md`, a walls-ledger row): the
+  four lab kernels, one compiler, three flavors of the same module,
+  exactness held to the JS replicas — parity to slightly worse at run time
+  (V8 0.94–1.11x, wasmtime spawn-dominated 0.92–1.13x, instantiation
+  parity), stated plainly: the pass is an optional offline tool, not a
+  systematic speed win through rho's own pipeline, and the record frames
+  run speed only, never module bytes.
 - **the `tail-call` tier's codegen: the emitter's `return_call` at the
   lowered direct tail shapes (todo 20, the Codegen row)** — `tail-call`
   moves out of the reserved tiers into an opt-in codegen tier: a build
