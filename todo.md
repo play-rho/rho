@@ -1969,10 +1969,8 @@ Wave 0 — the cleanup pass (after every in-flight lane has merged)
   link, one reader (before 78–88 add kinds)
 
 Wave 1 — the production floor
-  89 args/env · 90 IO traits (after 59) · 92 OOM site ·
-  57 aggregate consts · 72 ergonomics · 60 Eq/Cmp · 71 diagnostics ·
-  59 the borrowed-receiver surface ·
-  111 LSP floor · 113 prettier · 86 --set and --build-id · 78 runtime pkg
+  90 IO traits · 60 Eq/Cmp ·
+  113 prettier
 
 Wave 2 — the boundary
   52 (4–6) · 79 tuples and collections · 80 closures/refs/extern class ·
