@@ -1,0 +1,100 @@
+// The dynamic-core shape's shared law: the `rho.core` import key, the
+// memory-layout constants a dynamic module and the core instance it loads
+// against agree on, the classification of which fixed runtime helpers can
+// ride the shared core and which must stay embedded in the module that
+// needs them, and the core version pair — the identity the loader refuses a
+// mismatched pair on (spec/abi.md chapter 1).
+
+import { toolchainCoreVersion } from "../../version.js";
+
+/** The import object key a dynamic module's core surface rides (spec/abi.md chapter 6). */
+export const RHO_CORE_MODULE = "rho.core";
+
+/**
+ * Where a dynamic module's static data (its string-literal pool) sits in the
+ * SHARED linear memory. The core instance owns the low region's own static
+ * data (its pool, at the plain 4096 the static law fixes) and its bump heap
+ * is patched by the loader to start above the dynamic module's data, so the
+ * two layouts never collide: [4096, here) is the core instance's reserve,
+ * [here, the module's heap start) is the dynamic module's pool, everything
+ * above is the shared bump heap both allocate through. The number is the
+ * ABI's (one 64 KiB page above the low region) — big enough for a core
+ * provider's own literals (the build refuses a provider whose data outgrows
+ * the reserve), never a size claim about user data.
+ */
+export const DYNAMIC_POOL_BASE = 65536;
+
+/**
+ * The runtime globals a core instance exports under their registry names,
+ * in their fixed global-index order — the order a dynamic module imports
+ * them in, so the module's own global-index constants (GLOBAL_HEAP_PTR=0
+ * through GLOBAL_STACK_BYTES=3) hold unchanged whether the globals are
+ * defined (a static build) or imported (a dynamic build).
+ */
+export const CORE_GLOBAL_NAMES = ["g_heap_ptr", "g_live_objects", "g_trap_offset", "g_stack"] as const;
+
+/** The core instance's identity export — the version pair the loader checks (spec/abi.md chapter 6). */
+export const CORE_VERSION_EXPORT = "__rho_core_version";
+
+/**
+ * The fixed-runtime ordinals whose bodies are module-shaped and therefore
+ * NEVER ride the shared core: they dispatch on the module's own type tags,
+ * call the module's own drop hooks by absolute index, or carry a
+ * module-specific funcref/type intern — a shared body could not name
+ * another instance's table. They stay embedded in every module whose
+ * inclusion set reaches them (dynamic or static), still calling the
+ * importable helpers through the rho.core imports. The gc family (78..85)
+ * is module-shaped the same way and additionally refuses the dynamic build
+ * outright (a shape table is per-module state), so it is not listed here —
+ * the dynamic-core build refuses the gc flags before this classification
+ * matters.
+ */
+const MODULE_SHAPED_FIXED_ORDS = new Set<number>([
+  2, // rho_drop — the disposal walk dispatches on the module's own type tags and calls its drop hooks by absolute index
+  7, // rho_weak_drop — the weak retirement walks the module's own weak-typed slots
+  36, // __rho_drop_child — the dying-marker write is conditional on the module's own hooks
+  ...range(62, 78), // the composite-key family — the eq-closure dispatch interns a per-module type and calls into the module's funcref table
+  ...range(78, 86), // the cycle-registry family — per-module shape tables (and refused outright in a dynamic build by the flag law)
+]);
+
+function range(from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let i = from; i < to; i++) out.push(i);
+  return out;
+}
+
+/** True when the fixed runtime helper `ord` must stay embedded (never imported from rho.core). */
+export function isModuleShapedFixed(ord: number): boolean {
+  return MODULE_SHAPED_FIXED_ORDS.has(ord);
+}
+
+/**
+ * The core identity: the toolchain's own major.minor pair. Major is
+ * incompatible and tracks the compiler's major; minor is additive (the
+ * spec's versioning chapter). Two builds of one toolchain carry one pair —
+ * the check never fires between them — a core whose major differs cannot
+ * serve the module (the runtime's contract moved under it), and a core
+ * whose minor is lower than the module's required one lacks surface the
+ * module imports. The loader refuses both with a TypeError naming both
+ * sides. `coreVersionExports` spells the packed i64 the identity export
+ * answers: major in the high half, minor in the low.
+ */
+export function coreVersionPair(): { major: number; minor: number } {
+  return toolchainCoreVersion();
+}
+
+/**
+ * The identity export's packed i64 value: `(major << 32) | minor`, read
+ * back unsigned by the loader and split the same way. Packing one i64 keeps
+ * the surface at one function — the provider's export list stays the
+ * registry plus globals plus this.
+ */
+export function packedCoreVersion(major: number, minor: number): bigint {
+  return (BigInt(major) << 32n) | BigInt(minor);
+}
+
+/** Split the identity export's packed i64 back into the pair (the unsigned reading). */
+export function unpackedCoreVersion(packed: bigint): { major: number; minor: number } {
+  const raw = BigInt.asUintN(64, packed);
+  return { major: Number(raw >> 32n), minor: Number(raw & 0xffffffffn) };
+}

@@ -32,16 +32,31 @@
  *   state) every open refuses no-such-device at position 0, byte for byte
  *   the empty-farm law, leak-free. The device leg runs the real transport
  *   only where a port is granted, and says so when one is not.
- *
- * WebGPU has no leg here: the toolchain ships no `rho_webgpu` group yet,
- * so there is no existing contract for a real `GPUAdapter`/`GPUDevice`
- * embedder to meet — that binding is its own future line, and this
- * package's embedder joins it when the group lands. The platform adapter
- * is present (Chrome answers a software adapter under this harness's
- * flags); the gap is the binding, not the hardware.
+ * - webgpu laws: `rho_webgpu` over the real `GPUAdapter`/`GPUDevice`. The
+ *   binding's device methods are synchronous and the platform executes
+ *   asynchronously, so the real leg's shape is the two-thread bridge every
+ *   host of this kind runs: the wasm lives on a worker (its thread may
+ *   block on the bridge's wait), the page owns the platform device and
+ *   serves every call with its loop free, and the submit op answers only
+ *   after the queue's submitted work has landed and every map-read
+ *   buffer's bytes have been re-read through a real `mapAsync` (the
+ *   settle law). One compiled driver runs twice — the Node replay oracle
+ *   over the recorded fixtures, the real adapter in the worker — and the
+ *   structural answers meet byte for byte: every refusal at its position,
+ *   the compute dispatch's squares, the copy round trip's texels. The
+ *   adapter's identity and feature reads are the platform's own answers
+ *   (per-engine pins); the limits answer the spec's defaults on every
+ *   conformant adapter — the recorded values — byte for byte.
+ * - webgpu write-mapped: the mapping half the binding leaves to the real
+ *   embedder. The bytes committed through a real `mapAsync(WRITE)` read
+ *   back through the binding's own copy-and-map law, byte for byte; the
+ *   real spec's map-combination law (a buffer whose usage carries
+ *   MAP_READ carries nothing else but COPY_DST; MAP_WRITE never with
+ *   MAP_READ) refuses invalid-argument by name before any platform call.
  *
  * Without a Chrome or Chromium on the machine (RHO_BROWSER selects one)
- * every leg skips, visibly in the summary.
+ * every leg skips, visibly in the summary. The WebGPU legs answer a skip
+ * of their own when the platform offers no adapter at all.
  */
 
 import { describe, it, before, after } from "node:test";
@@ -55,11 +70,14 @@ import {
   instantiateRho,
   parseSerialTranscript,
   parseWebglTranscript,
+  parseWebgpuTranscript,
   rhoSerialGroupFor,
   rhoWebcodecsGroupFor,
   rhoWebglGroupFor,
+  rhoWebgpuGroupFor,
   replayContextMaker,
   replayDeviceMaker,
+  replayDeviceMakerForWebgpu,
 } from "../../compiler/dist/src/index.js";
 import { repoDependencyTable } from "../../../tools/package-catalog.mjs";
 import { resolverTarget } from "../../../tools/import-resolver.mjs";
@@ -71,11 +89,13 @@ import {
   WEBGL_LAWS,
   WEBGL_PIXELS,
 } from "./drivers.mjs";
+import { WEBGPU_DRIVER } from "./webgpu-driver.mjs";
 
 const HERE = dirname(fileURLToPath(new URL(import.meta.url)));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const FIXTURES = join(REPO, "std", "tests", "fixtures");
 const PAGE_JS = join(HERE, "..", "dist", "page.js");
+const WORKER_JS = join(HERE, "..", "dist", "webgpu-worker.js");
 
 /** Compile a rho source through the real pipeline (the repo's packages as its dependencies). */
 function compileOk(source, path) {
@@ -119,6 +139,17 @@ function loadSerialTranscripts() {
     .filter((name) => name.endsWith(".json"))
     .map((name) => {
       const parsed = parseSerialTranscript(readFileSync(join(FIXTURES, "serial", name), "utf8"));
+      assert.equal(parsed.ok, true, `fixture ${name} must parse`);
+      return parsed.transcript;
+    });
+}
+
+/** The recorded webgpu farm, parsed (the Node oracle's transcripts). */
+function loadWebgpuTranscripts() {
+  return readdirSync(join(FIXTURES, "webgpu"))
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const parsed = parseWebgpuTranscript(readFileSync(join(FIXTURES, "webgpu", name), "utf8"));
       assert.equal(parsed.ok, true, `fixture ${name} must parse`);
       return parsed.transcript;
     });
@@ -182,6 +213,53 @@ const RUN_DRIVER = `(async (b64text, kind, payload) => {
   return { stdout: stdout.text, live: instance.exports.__rho_live_objects() };
 })`;
 
+/**
+ * The webgpu laws leg's page-side runner: the platform device lives here
+ * (the page's loop stays free), the wasm lives on a module worker whose
+ * thread may block on the bridge's wait. Every device call crosses the
+ * shared buffer; the submit op's serve awaits the settle pump before it
+ * answers, so the mapped reads meet the real execution's bytes. One
+ * continuous `main()` — the same compiled driver the Node oracle runs.
+ */
+const RUN_WEBGPU_MAIN = `(async (b64text, names) => {
+  const rho = window.rhoReal;
+  const host = new rho.RealGpuHost(names);
+  if (!(await host.init())) return { skipped: "the platform answered no WebGPU adapter" };
+  await host.ensureSessions(names);
+  const bridge = new rho.WebgpuBridge();
+  const worker = new Worker("/webgpu-worker.js", { type: "module" });
+  const waiting = [];
+  worker.onmessage = (event) => {
+    const m = event.data;
+    if (m.type === "op") {
+      const call = bridge.readCall();
+      rho.serveWebgpuOp(host, call.op, call.dev, call.ints, call.payload).then((answer) => {
+        bridge.writeResult(answer.value, answer.bytes);
+      });
+      return;
+    }
+    const wake = waiting.shift();
+    if (wake) wake(m);
+  };
+  const nextMessage = () => new Promise((resolve) => waiting.push(resolve));
+  worker.postMessage({
+    type: "bootstrap",
+    wasmB64: b64text,
+    sab: bridge.sab,
+    sessions: names.map((name) => rho.proxyDeviceFacts(host.sessionFor(name))),
+  });
+  const ready = await nextMessage();
+  if (ready.error !== undefined) {
+    worker.terminate();
+    throw new Error(ready.error);
+  }
+  worker.postMessage({ type: "main" });
+  const answer = await nextMessage();
+  worker.terminate();
+  if (!answer.ok) throw new Error(answer.error);
+  return { stdout: answer.stdout, live: answer.live };
+})`;
+
 /** The FNV-1a 64 twin (std/hash's byte digest) for the Node-side checks. */
 function fnv1a64(bytes) {
   let hash = 0xcbf29ce484222325n;
@@ -235,10 +313,24 @@ describe("real hardware behind the host replay groups (headless Chrome)", () => 
   before(async function () {
     if (skip !== false) return;
     const pageJs = readFileSync(PAGE_JS, "utf8");
+    const workerJs = readFileSync(WORKER_JS, "utf8");
     server = createServer((request, response) => {
+      // The bridge's SharedArrayBuffer needs a cross-origin isolated
+      // page: the COOP/COEP pair turns the origin into one, and every
+      // resource is same-origin so require-corp costs nothing.
+      response.setHeader("cross-origin-opener-policy", "same-origin");
+      response.setHeader("cross-origin-embedder-policy", "require-corp");
       if (request.url === "/page.js") {
         response.setHeader("content-type", "text/javascript");
         response.end(pageJs);
+        return;
+      }
+      // The webgpu legs' runner: a module worker (the wasm's blocking
+      // side of the bridge), served with a JavaScript MIME type as the
+      // module-worker loader requires.
+      if (request.url === "/webgpu-worker.js") {
+        response.setHeader("content-type", "text/javascript");
+        response.end(workerJs);
         return;
       }
       response.setHeader("content-type", "text/html");
@@ -644,5 +736,165 @@ describe("real hardware behind the host replay groups (headless Chrome)", () => 
       })()`);
       assert.equal(opened, true, "a granted port opens through the embedder");
     }
+  });
+
+  it("webgpu laws: the replay contract's structural answers meet the real adapter byte for byte", { skip }, async () => {
+    const wasm = compileOk(WEBGPU_DRIVER, driverPath("webgpu-driver"));
+    // The Node oracle: the replay engine over the recorded fixtures — the
+    // recorded pins, minus the replay-only mismatch laws (the recording's
+    // own stream opinions), plus the write-map refusal both engines share.
+    const oracle = await runInNode(wasm, rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(loadWebgpuTranscripts())));
+    assert.equal(oracle.live, 0, "the Node oracle run must end leak-free");
+    assert.deepEqual(oracle.stdout.split("\n"), [
+      "absent no such adapter at 0",
+      "facts vendor rho-replay arch recorded device rho-replay-gpu-1 desc the recorded adapter — no GPU behind it",
+      "limits 268435456 134217728 65535",
+      "features true true",
+      "busy device exists already at 0",
+      "re-begin invalid state at 8",
+      "nopipeline invalid state at 8",
+      "bigdispatch invalid argument at 9",
+      "finish-open invalid state at 10",
+      "re-end invalid state at 11",
+      "re-map invalid state at 14",
+      "mapusage invalid argument at 14",
+      "read 32 squares 1 4 9 16 25 36 49 64",
+      "clip invalid argument at 14",
+      "range-unmapped invalid state at 14",
+      "re-unmap invalid state at 14",
+      "mapwrite invalid argument at 14",
+      "bigbuf invalid argument at 14",
+      "zerobuf invalid argument at 14",
+      "badusage invalid argument at 14",
+      "writeleave invalid argument at 14",
+      "resubmit handle not live at 14",
+      "destroyed",
+      "use-after-destroy handle not live at 14",
+      "re-destroy handle not live at 14",
+      "closed",
+      "isLive false",
+      "re-close handle not live at 14",
+      "after-close handle not live at 14",
+      "extent invalid argument at 5",
+      "align invalid argument at 5",
+      "bpr invalid argument at 5",
+      "rpi invalid argument at 5",
+      "offset invalid argument at 5",
+      "copy read 552 first 3 5 11 255 last 206 68 132 255 pad 0",
+      "copy closed",
+      "reopen read 32 squares 1 4 9 16 25 36 49 64",
+      "",
+    ]);
+    // The real leg: the same compiled bytes on a worker, the platform's
+    // adapter behind the same group, every device call crossing the
+    // bridge, the submits settling before the mapped reads answer.
+    const real = await page.evaluate(
+      `${RUN_WEBGPU_MAIN}(${JSON.stringify(b64(wasm))}, ${JSON.stringify(["webgpu.replay-gauss", "webgpu.replay-copy"])})`,
+    );
+    assert.equal(real.skipped, undefined, "the platform adapter must be up under this harness's flags");
+    assert.equal(real.live, 0, "the real-adapter run must end leak-free");
+    const oracleLines = oracle.stdout.split("\n");
+    const realLines = real.stdout.split("\n");
+    assert.equal(
+      realLines.length,
+      oracleLines.length,
+      `the real run must answer the oracle's line count; its stdout: ${JSON.stringify(real.stdout)}`,
+    );
+    // The per-engine lines: the adapter's identity and feature reads are
+    // the platform's own answers; the oracle's are the recording's.
+    assert.match(realLines[1], /^facts vendor .* arch .* device .* desc /);
+    assert.notEqual(realLines[1], oracleLines[1], "the real adapter's identity is its own, not the recording's");
+    assert.match(realLines[3], /^features (true|false) (true|false)$/);
+    // Everything else — the limits (the spec's defaults), every refusal
+    // at its counter position, the dispatch's squares, the copy round
+    // trip's texels — byte for byte.
+    for (let i = 0; i < realLines.length; i++) {
+      if (i === 1 || i === 3) continue;
+      assert.equal(realLines[i], oracleLines[i], `line ${i} must meet the replay engine's byte for byte`);
+    }
+    assert.deepEqual(page.problems, []);
+  });
+
+  it("webgpu write-mapped: the real mapAsync(WRITE) commit reads back through the binding's own law", { skip }, async () => {
+    const wasm = compileOk(WEBGPU_DRIVER, driverPath("webgpu-driver"));
+    const real = await page.evaluate(`(async () => {
+      const rho = window.rhoReal;
+      const names = ["real-write-mapped"];
+      const host = new rho.RealGpuHost(names);
+      if (!(await host.init())) return { skipped: "the platform answered no WebGPU adapter" };
+      await host.ensureSessions(names);
+      const session = host.sessionFor("real-write-mapped");
+      // THE MAP-COMBINATION LAW, pinned by name: a buffer whose usage
+      // carries MAP_READ carries nothing else but COPY_DST, and MAP_WRITE
+      // never rides with MAP_READ — the create refuses invalid-argument
+      // (the embedder's own -5) before any platform call, so the device
+      // is never poisoned.
+      const refused = [
+        session.createBuffer(32, 0x0081), // MAP_READ | STORAGE
+        session.createBuffer(32, 0x0003), // MAP_READ | MAP_WRITE
+      ];
+      // THE WRITE-MAPPED HALF: the bytes ride a real mapAsync(WRITE), the
+      // commit lands at the real unmap.
+      const bytes = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) bytes[i] = i + 1;
+      const committedId = await session.mapWriteCommit(16, bytes);
+      const bridge = new rho.WebgpuBridge();
+      const worker = new Worker("/webgpu-worker.js", { type: "module" });
+      const waiting = [];
+      worker.onmessage = (event) => {
+        const m = event.data;
+        if (m.type === "op") {
+          const call = bridge.readCall();
+          rho.serveWebgpuOp(host, call.op, call.dev, call.ints, call.payload).then((answer) => {
+            bridge.writeResult(answer.value, answer.bytes);
+          });
+          return;
+        }
+        const wake = waiting.shift();
+        if (wake) wake(m);
+      };
+      const nextMessage = () => new Promise((resolve) => waiting.push(resolve));
+      worker.postMessage({
+        type: "bootstrap",
+        wasmB64: ${JSON.stringify(b64(wasm))},
+        sab: bridge.sab,
+        sessions: names.map((name) => rho.proxyDeviceFacts(host.sessionFor(name))),
+      });
+      const ready = await nextMessage();
+      if (ready.error !== undefined) {
+        worker.terminate();
+        throw new Error(ready.error);
+      }
+      // The write-mapped circuit: the binding's own copy-and-map law
+      // reads the committed bytes back — the export carries the param
+      // bytes and the committed id.
+      worker.postMessage({
+        type: "export",
+        fn: "wmRead",
+        ints: [committedId],
+        bytesB64: btoa(String.fromCharCode(...bytes)),
+      });
+      const answer = await nextMessage();
+      worker.terminate();
+      if (!answer.ok) throw new Error(answer.error);
+      return { refused, committedId, value: answer.value, stdout: answer.stdout, live: answer.live };
+    })()`);
+    assert.equal(real.skipped, undefined, "the platform adapter must be up under this harness's flags");
+    assert.deepEqual(
+      real.refused,
+      [-5, -5],
+      "the illegal map combinations must refuse invalid-argument by name, before any platform call",
+    );
+    assert.equal(real.value, 0, `the write-mapped read must answer ok; its stdout: ${JSON.stringify(real.stdout)}`);
+    assert.equal(
+      real.stdout,
+      "writemapped 16 bytes 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16\n",
+      "the committed bytes must read back byte for byte",
+    );
+    // The export's Bytes param rides the boundary's own release law (the
+    // callee's borrow ends at the return); every value the export built
+    // dropped, the device's close with it — leak-free.
+    assert.equal(real.live, 0);
+    assert.deepEqual(page.problems, []);
   });
 });

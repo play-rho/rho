@@ -30,6 +30,7 @@ import {
 } from "../ast.js";
 import { Diagnostic, Span } from "../span.js";
 import {
+  ArrayType,
   DynType,
   EnumDef,
   EnumType,
@@ -40,6 +41,7 @@ import {
   RhoType,
   SimdLanes,
   StructDef,
+  StructType,
   TypeContext,
 } from "../types.js";
 import {
@@ -199,6 +201,19 @@ export interface BuiltinCallInfo {
   | "atomic_cas_i64"
   | "atomic_poll_i32"
   | "atomic_notify_i32"
+  | "raw_load32"
+  | "raw_load64"
+  | "raw_load8"
+  | "raw_store32"
+  | "raw_store64"
+  | "raw_store8"
+  | "raw_mem_size"
+  | "raw_mem_grow"
+  | "raw_trap"
+  | "rho_alloc"
+  | "rho_raw_alloc"
+  | "rho_dup"
+  | "rho_drop"
     | "print"
   | "read_line"
   | "assert"
@@ -872,11 +887,43 @@ export type SliceCarrier =
   | "construction";
 
 /**
+ * The compile-time value of a top-level constant, evaluated ONCE by the
+ * checker. A scalar leaf carries its primitive type (the adapted type the
+ * annotation law fixed) and the value in its natural host reading — `number`
+ * for the families up to 32 bits, `bigint` for i64/u64 — while the aggregate
+ * nodes mirror the declared type's shape: an array's elements in written
+ * order, a struct's fields PARALLEL to `def.fields`, an enum's payload values
+ * parallel to the variant's payloads. The lowering reads the tree to build
+ * the static data segment (heap shapes) or the constant group (value shapes);
+ * nothing re-evaluates an initializer expression at a use site.
+ */
+export type ConstValue =
+  | { k: "int"; type: PrimType; value: number | bigint }
+  | { k: "float"; type: PrimType; value: number }
+  | { k: "bool"; type: PrimType; value: boolean }
+  | { k: "char"; type: PrimType; value: number }
+  | { k: "string"; type: PrimType; value: string }
+  | { k: "array"; type: ArrayType; elems: ConstValue[] }
+  | { k: "struct"; type: StructType; fields: (ConstValue | undefined)[] }
+  | { k: "enum"; type: EnumType; variantIndex: number; payloads: ConstValue[] };
+
+/** The scalar leaves a constant expression may read another constant as. */
+export type ConstScalarValue = Extract<
+  ConstValue,
+  { k: "int" | "float" | "bool" | "char" | "string" }
+>;
+
+/**
  * One top-level constant: the merged (mangled) name, its resolved type and
- * the initializer expression the checker confined to a scalar literal. The
- * initializer is the SOURCE node (its spans address the declaring file), and
- * every use site inlines a copy of it — the constant never reaches the wasm
- * ABI, the data section or the declarations generator.
+ * its initializer. The scalar-literal family (a number, bool, char or string
+ * literal, or a number with a leading `-`) keeps the initializer as the
+ * SOURCE node — every use site inlines a copy of it, exactly like the
+ * literal it names. Every other accepted initializer (an array, struct, enum
+ * or tuple literal — nested — or a constant expression over other constants
+ * of scalar type) is EVALUATED ONCE here into `value`: the aggregate shapes
+ * become static data below the heap start and every mention reads from the
+ * segment. The constant never reaches the wasm ABI or the declarations
+ * generator.
  */
 export interface ConstDef {
   name: string;
@@ -884,6 +931,13 @@ export interface ConstDef {
   type: RhoType;
   init: Expr;
   isPub: boolean;
+  /**
+   * The compile-time value of the constant-expressions-and-aggregates
+   * family, evaluated once by the checker. Undefined on the scalar-literal
+   * family, whose mention path re-evaluates the literal initializer (the
+   * original inlining law, byte-for-byte).
+   */
+  value?: ConstValue;
   /**
    * The wasm tiers the declaration's `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). The checker's E0213 enforces

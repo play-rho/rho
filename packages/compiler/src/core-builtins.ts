@@ -1,6 +1,6 @@
 /**
  * core.builtins — the builtin method surface as rho source, embedded in the
- * compiler (todo item 52, phase 3).
+ * compiler.
  *
  * The placement law (spec/abi.md's who-provides-what table): what the
  * compiler emits calls to is core; what is reachable without an import is
@@ -18,7 +18,7 @@
  * That split keeps the compiler browser-safe — no filesystem anywhere in
  * this path — and keeps the rho readable as rho in the repo tree.
  *
- * TODAY's shape (phase 3's honest slice): the module holds the
+ * TODAY's shape (the honest slice): the module holds the
  * rho-expressible method families (Option/Result combinators, the Array
  * search/end/mutator family) as generic REFERENCE implementations, checked
  * into every compile but called by nothing — every function is generic,
@@ -27,7 +27,7 @@
  * bodies stay the compiled implementation of every method, and the method
  * dispatch (the calls the type checker synthesizes, the inline expansions
  * the lowerer emits) is untouched. spec/internals/core-builtins.md carries
- * the census — which methods rho can spell, which need the phase-6
+ * the census — which methods rho can spell, which need the raw
  * intrinsics (header reads, raw memory, one-instruction wasm) — and the
  * dispatch-flip plan this module's wiring anticipates: the builtins ride
  * LAST in the composite so every existing file keeps its offset, and the
@@ -36,6 +36,7 @@
  */
 
 import { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
+import { CORE_NO_CORE_ENTRY } from "./core-no-core.js";
 
 /**
  * The module's display path: the directory-module shape under the `core`
@@ -46,6 +47,20 @@ import { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
  * deduplicate against a project's own file by accident.
  */
 export const CORE_BUILTINS_ENTRY = "core/builtins/mod.rho";
+
+/**
+ * The core route's reach: the files the raw bootstrap vocabulary (the
+ * address primitives, the trap vocabulary, the RC layer's own entry points)
+ * resolves in. Two synthetic spellings — the embedded builtins module the
+ * loader carries, and the embedded bootstrap module the self-hosting path
+ * compiles — plus the runtime package's own source files on disk, which the
+ * tools compile standalone by their real paths. The checker consults this
+ * through `coreRanges` (composite offsets per file), the core-only law's
+ * answer to the std-only law's `stdRanges`.
+ */
+export function isCoreRoutePath(path: string): boolean {
+  return path === CORE_BUILTINS_ENTRY || path === CORE_NO_CORE_ENTRY || path.startsWith("packages/core/");
+}
 
 /**
  * The core.builtins module's source text, as the loader reads it: one file,

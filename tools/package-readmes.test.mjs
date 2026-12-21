@@ -86,11 +86,11 @@ function installLine(markdown) {
   return block.code.split("\n")[0];
 }
 
-/** The compiler's VERSION, read from its source (publish.test.mjs's law). */
+/** The compiler's VERSION, read from its leaf module's source (publish.test.mjs's law). */
 function sourceVersion() {
-  const source = readFileSync(`${ROOT}packages/compiler/src/index.ts`, "utf8");
+  const source = readFileSync(`${ROOT}packages/compiler/src/version.ts`, "utf8");
   const match = /^export const VERSION = "(.+?)";$/m.exec(source);
-  assert.ok(match, "packages/compiler/src/index.ts must export VERSION");
+  assert.ok(match, "packages/compiler/src/version.ts must export VERSION");
   return match[1];
 }
 
@@ -740,7 +740,7 @@ describe("@play-rho/vite-plugin README", () => {
   });
 
   it("the installed-package marker parses and its abi is the compiler's RHO_ABI_VERSION", () => {
-    const match = /\{ "abi": (\d+), "module": "(\.[^"]*\.wasm)" \}/.exec(markdown);
+    const match = /\{ "abi": (\d+), "module": "(\.[^"]*\.wasm)", "core": \{ "major": \d+, "minor": \d+ \} \}/.exec(markdown);
     assert.ok(match, "the README no longer shows the marker shape — rewrite the check");
     assert.equal(Number(match[1]), abi, "the marker's abi field must track RHO_ABI_VERSION");
     assert.ok(match[2].startsWith("./"), "the module path is package-relative");

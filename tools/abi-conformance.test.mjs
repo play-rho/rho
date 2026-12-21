@@ -21,8 +21,12 @@
  * The reading law's refusals (a truncated payload, a foreign format
  * version) close the leg.
  *
- * Legs (b) and (c) of spec/abi.md's conformance section are phases 4–5;
- * they ride this file only as the spec's pending rows.
+ * Legs (b) and (c) of spec/abi.md's conformance section ride this file's
+ * dynamic-library block: (b) loads a `rho build --lib` artifact against a
+ * core instance from plain JavaScript — a hand-written import object, no rho
+ * package on the page — and (c) refuses a module whose required core major
+ * differs, or whose required core minor the running core does not meet,
+ * with a TypeError naming both.
  */
 
 import { after, describe, it } from "node:test";
@@ -37,6 +41,9 @@ import {
   instantiateRho,
   readRhoAbi,
   readRhoAbiVersion,
+  coreVersionPair,
+  unpackedCoreVersion,
+  DYNAMIC_POOL_BASE,
   RHO_ABI_VERSION,
   RhoAbiMismatch,
 } from "../packages/compiler/dist/src/index.js";
@@ -442,7 +449,7 @@ function parseRhoAbiPayload(wasm, start, end) {
   };
 
   const version = u32();
-  if (version !== 7) fail(`format version ${version}, the spec pins 7`);
+  if (version !== RHO_ABI_VERSION) fail(`format version ${version}, the spec pins ${RHO_ABI_VERSION}`);
   const compilerVersion = name();
   const featureCount = u32();
   const features = [];
@@ -455,7 +462,7 @@ function parseRhoAbiPayload(wasm, start, end) {
   for (let e = 0; e < exportCount; e++) {
     const exportName = name();
     const kindByte = byte();
-    if (kindByte !== 0 && kindByte !== 2) fail(`unknown export kind byte ${kindByte}`);
+    if (kindByte !== 0 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
     const paramCount = u32();
     const params = [];
     const paramNames = [];
@@ -467,7 +474,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     }
     const hasResult = boolByte();
     const result = hasResult ? readValue() : undefined;
-    const entry = { name: exportName, kind: kindByte === 2 ? "memory" : "fn", params, paramNames };
+    const entry = { name: exportName, kind: kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
     if (paramDefaults.some((d) => d !== undefined)) entry.paramDefaults = paramDefaults;
     if (result !== undefined) entry.result = result;
     exports.push(entry);
@@ -496,8 +503,11 @@ function parseRhoAbiPayload(wasm, start, end) {
   const typeCount = u32();
   const types = [];
   for (let t = 0; t < typeCount; t++) types.push(readValue());
+  // v8's core version pair, the payload's last field: two u32s (major,
+  // then minor) — the toolchain identity the dynamic shape loads on.
+  const coreVersion = { major: u32(), minor: u32() };
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
-  return { version, compilerVersion, features, capabilities, exports, imports, types };
+  return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
 }
 
 /** Walk the custom sections; return the `rho_abi` payload's [start, end). */
@@ -712,11 +722,16 @@ describe("abi conformance (spec/abi.md leg a)", () => {
   });
 
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
-    // The identity fields (chapter 2's opening law): version 7 (the
-    // #[export] law's counter), the bare compile records no compiler
-    // version, a pure module records no feature and no capability.
-    assert.equal(FIXTURE_ABI.version, 7);
-    assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION, "the spec's version and the compiler's counter agree");
+    // The identity fields (chapter 2's opening law): the current counter
+    // (v8's law — the core version pair and the global kind byte), the bare
+    // compile records no compiler version, a pure module records no feature
+    // and no capability, and the core pair is this toolchain's own.
+    assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION);
+    assert.equal(FIXTURE_ABI.version, 8, "the spec's counter is 8 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte)");
+    assert.equal(FIXTURE_ABI.compilerVersion, "");
+    assert.deepEqual(FIXTURE_ABI.features, []);
+    assert.deepEqual(FIXTURE_ABI.capabilities, []);
+    assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records this toolchain's own core pair");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
     assert.deepEqual(FIXTURE_ABI.capabilities, []);
@@ -777,14 +792,14 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // numbers (chapter 1's consumer law).
     const [start] = findRhoAbiSection(FIXTURE_WASM);
     const foreign = new Uint8Array(FIXTURE_WASM);
-    foreign[start] = 8; // the version u32's first byte: 7 -> 8 (both single-byte LEBs)
-    assert.equal(readRhoAbiVersion(foreign), 8);
+    foreign[start] = RHO_ABI_VERSION + 1; // the version u32's first byte: one past the current counter (both single-byte LEBs at this size)
+    assert.equal(readRhoAbiVersion(foreign), RHO_ABI_VERSION + 1);
     assert.equal(readRhoAbi(foreign), undefined);
     await assert.rejects(
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.equal(error.moduleVersion, 8);
+        assert.equal(error.moduleVersion, RHO_ABI_VERSION + 1);
         assert.equal(error.hostVersion, RHO_ABI_VERSION);
         assert.match(error.message, /recompile the module/);
         return true;
@@ -824,10 +839,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The application-build leg (item 52 phase 2): the same law against the
-// artifact an application actually ships — `rho build`'s manifest-project
-// output — plus the phase's byte-identity law held at that level: two
-// builds of the one source, in separate scratch trees, are byte-identical.
+// The application-build leg: the same law against the artifact an
+// application actually ships — `rho build`'s manifest-project output —
+// plus the byte-identity law held at that level: two builds of the one
+// source, in separate scratch trees, are byte-identical.
 // ---------------------------------------------------------------------------
 
 /** Run the repo's built CLI from inside `dir`. */
@@ -889,5 +904,218 @@ describe("abi conformance: the application build (rho build)", () => {
     assert.equal(instance.exports.main(), 0);
     assert.equal(host.text(1), "hello abi\nlen=9\n");
     assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The dynamic-library legs (b) and (c): a `rho build --lib` artifact set.
+// Leg (b) is the plain-JavaScript law — the module loads against a core
+// instance with a hand-written import object and no rho package on the
+// page; every heap fact the host needs comes from the shipped abi.json
+// (data, read with JSON.parse), every step from spec/abi.md's chapters 3,
+// 5 and 9. Leg (c) is the version refusal: the artifact set's own loader
+// refuses a core whose major differs, or whose minor does not meet the
+// module's requirement, with a TypeError naming both sides. The block also
+// pins the release-artifact law (no name section; besides the
+// specification and #[export] names only $-prefixed link exports may
+// exist — none today) and the dynamic build's byte identity.
+// ---------------------------------------------------------------------------
+
+/** The dynamic fixture: an annotated struct one export consumes by pointer. */
+const LIB_FIXTURE = `
+#[export]
+pub struct Pair {
+  x: i32,
+  y: i32,
+}
+
+#[export]
+pub fn twice(n: i32) -> i32 {
+  n * 2
+}
+
+#[export]
+pub fn sum(p: Pair) -> i32 {
+  p.x + p.y
+}
+`;
+
+describe("abi conformance: the dynamic library (rho build --lib)", () => {
+  const work = mkdtempSync(join(tmpdir(), "rho-abi-dynamic-"));
+  after(() => rmSync(work, { recursive: true, force: true }));
+
+  /** Scaffold and build the dynamic fixture under `root`; return its dist dir. */
+  function buildLib(root) {
+    const project = join(root, "pairlib");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(
+      join(project, "rho.toml"),
+      '[package]\nname = "pairlib"\nversion = "0.1.0"\n',
+    );
+    writeFileSync(join(project, "src", "main.rho"), LIB_FIXTURE);
+    const built = rhoIn(project, "build", "--lib", "--out", "dist");
+    assert.equal(built.status, 0, `rho build --lib failed:\n${built.stderr}`);
+    return join(project, "dist");
+  }
+
+  /**
+   * A core instance built the plain way: the provider compile, then one
+   * instantiate over the hand-written shims (the exported surface includes
+   * the print helpers, whose bodies call the WASI functions).
+   */
+  async function makeCorePlain() {
+    const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+    assert.equal(provider.ok, true, "the core provider compile failed");
+    const host = wasiShims();
+    const { instance } = await WebAssembly.instantiate(provider.wasm, host.imports);
+    host.attach(instance);
+    return instance.exports;
+  }
+
+  /** The abi.json the artifact set ships, parsed with nothing rho-specific. */
+  function readAbiJson(dist) {
+    return JSON.parse(readFileSync(join(dist, "pairlib.abi.json"), "utf8"));
+  }
+
+  it("(b) loads against a core instance from plain JavaScript with no rho package on the page", async () => {
+    const dist = buildLib(join(work, "plain"));
+    const abiJson = readAbiJson(dist);
+    // The identity the host reads before touching the wasm: the dynamic
+    // link mode, the core pair to require of the offered instance, the
+    // memory law (the module's static data sits at the dynamic base; the
+    // shared heap begins at heapStart).
+    assert.equal(abiJson.link, "dynamic");
+    assert.ok(abiJson.core.major >= 0 && abiJson.core.minor >= 0, "abi.json names the required core pair");
+    assert.equal(abiJson.memory.staticDataBase, DYNAMIC_POOL_BASE);
+    const heapStart = abiJson.memory.heapStart;
+    assert.ok(heapStart >= DYNAMIC_POOL_BASE, "the shared heap begins at or above the relocated pool's end");
+
+    const core = await makeCorePlain();
+    // The import object a plain host writes by hand — exactly the keys the
+    // module's import section names, nothing rho-specific on the page.
+    const mod = new WebAssembly.Module(readFileSync(join(dist, "pairlib.wasm")));
+    const importKeys = [...new Set(WebAssembly.Module.imports(mod).map((i) => i.module))];
+    assert.deepEqual(importKeys, ["rho.core"], "a non-printing dynamic library names the rho.core key alone");
+    // The chapter 3 memory law, as the plain host performs it: grow the
+    // core's shared memory over the module's relocated static data, aim the
+    // shared bump heap above it, then instantiate.
+    const needPages = Math.ceil(heapStart / 65536);
+    const havePages = core.memory.buffer.byteLength / 65536;
+    if (havePages < needPages) core.memory.grow(needPages - havePages);
+    core.g_heap_ptr.value = heapStart;
+    // (An engine may resolve a Module+imports instantiate to the instance
+    // itself; both shapes are handled.)
+    const settled = await WebAssembly.instantiate(mod, { "rho.core": core });
+    const instance = settled.instance ?? settled;
+    // The module runs on the shared heap: a scalar call, then the boundary
+    // law — a Pair constructed through rho_abi_alloc_obj at the offsets the
+    // abi.json type record names, handed to sum by pointer, owned by the
+    // module from the call on.
+    assert.equal(instance.exports.twice(21), 42);
+    const pair = abiJson.types.find((t) => t.kind === "struct" && t.name === "Pair");
+    assert.ok(pair !== undefined, "abi.json carries the exported struct's shape record");
+    const allocObj = instance.exports.rho_abi_alloc_obj;
+    assert.equal(typeof allocObj, "function", "the boundary allocator is exported under the spec name");
+    const fieldOffset = (fieldName) => pair.fields.find((f) => f.name === fieldName).offset;
+    const makePair = (x, y) => {
+      const ptr = allocObj(pair.size, pair.tag);
+      const view = new DataView(core.memory.buffer);
+      view.setInt32(ptr + fieldOffset("x"), x, true);
+      view.setInt32(ptr + fieldOffset("y"), y, true);
+      return ptr;
+    };
+    const p = makePair(20, 22);
+    assert.equal(instance.exports.sum(p), 42, "the constructed object crosses by pointer");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the call consumed the object: the module released it");
+    // A value the host keeps is the host's until one rho_abi_free.
+    const kept = makePair(1, 2);
+    assert.equal(instance.exports.__rho_live_objects(), 1, "the kept object lives on the shared heap");
+    assert.equal(typeof instance.exports.rho_abi_free, "function", "the boundary free is exported under the spec name");
+    instance.exports.rho_abi_free(kept);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "free() releases exactly one constructed value");
+    // The release-artifact law, read off the shipped bytes: no name
+    // section, and besides the specification names and the #[export]
+    // names the export surface carries only $-prefixed link exports —
+    // none today (no cross-module link exists).
+    const sections = WebAssembly.Module.customSections(mod, "name");
+    assert.equal(sections.length, 0, "the release artifact ships no name section");
+    const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+    const residual = WebAssembly.Module.exports(mod)
+      .map((e) => e.name)
+      .filter((name) => !specNames.has(name) && !["twice", "sum"].includes(name));
+    assert.ok(
+      residual.every((name) => name.startsWith("$")),
+      `every non-spec, non-entry export is a $ link export (found: ${JSON.stringify(residual)})`,
+    );
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+  });
+
+  it("(c) refuses a core whose major differs or whose minor is not met, naming both", async () => {
+    const dist = buildLib(join(work, "refuse"));
+    const abiJson = readAbiJson(dist);
+    const { major, minor } = abiJson.core;
+    const core = await makeCorePlain();
+    assert.equal(typeof core.__rho_core_version, "function", "the core instance answers the identity export");
+    assert.deepEqual(unpackedCoreVersion(core.__rho_core_version()), { major, minor }, "the provider reports its own toolchain pair");
+    const loader = (await import(`${`file://${join(dist, "pairlib.js")}`}`)).default;
+    // A differing major: the incompatible-toolchain refusal, both majors named.
+    const foreignMajor = {
+      ...core,
+      __rho_core_version: () => (BigInt(major + 1) << 32n) | BigInt(minor),
+    };
+    await assert.rejects(
+      () => loader({ core: foreignMajor }),
+      (err) => {
+        assert.ok(err instanceof TypeError, "the refusal is a TypeError");
+        assert.match(err.message, /core major mismatch/);
+        assert.match(err.message, new RegExp(`major ${major}\\b`), "the module's required major is named");
+        assert.match(err.message, new RegExp(`major ${major + 1}\\b`), "the offered core's major is named");
+        return true;
+      },
+    );
+    // An older minor: the not-met refusal, both minors named.
+    const olderMinor = {
+      ...core,
+      __rho_core_version: () => (BigInt(major) << 32n) | BigInt(minor - 1),
+    };
+    await assert.rejects(
+      () => loader({ core: olderMinor }),
+      (err) => {
+        assert.ok(err instanceof TypeError, "the refusal is a TypeError");
+        assert.match(err.message, /core minor not met/);
+        assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the module's required minor is named");
+        assert.match(err.message, new RegExp(`minor ${minor - 1}\\b`), "the offered core's minor is named");
+        return true;
+      },
+    );
+    // A newer minor is the additive case: the same major loads and runs.
+    const newerMinor = {
+      ...core,
+      __rho_core_version: () => (BigInt(major) << 32n) | BigInt(minor + 1),
+    };
+    const lib = await loader({ core: newerMinor });
+    assert.equal(lib.twice(21), 42, "a newer minor core serves the module");
+    assert.equal(lib.liveObjects(), 0);
+    // An offered object that answers no identity export is not a core
+    // instance, and the loader says so before anything instantiates.
+    await assert.rejects(
+      () => loader({ core: { ...core, __rho_core_version: undefined } }),
+      (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.match(err.message, /__rho_core_version/);
+        return true;
+      },
+    );
+  });
+
+  it("two lib builds of one source are byte-identical, across separate trees", () => {
+    const first = readFileSync(join(buildLib(join(work, "ident-one")), "pairlib.wasm"));
+    const second = readFileSync(join(buildLib(join(work, "ident-two")), "pairlib.wasm"));
+    assert.ok(first.length > 0, "the lib build produced a module");
+    assert.deepEqual(
+      [...first],
+      [...second],
+      "two rho build --lib runs of one source must be byte-identical",
+    );
   });
 });

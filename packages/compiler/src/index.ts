@@ -70,7 +70,7 @@ import {
   unitImportHints,
 } from "./project.js";
 
-export const VERSION = "0.1.0";
+export { VERSION } from "./version.js";
 
 export interface CompileResult {
   ok: boolean;
@@ -118,8 +118,10 @@ export { moduleAtOffset } from "./project.js";
 // the web debug's module table) skip it — it rides the compiler embedded, no
 // file backs it, and until the dispatch flip it contributes no bytes. The
 // source text rides too, for the pins that read the composite's tail.
-export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 export { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
+export { CORE_NO_CORE_ENTRY, CORE_NO_CORE_FILES } from "./core-no-core.js";
+export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
 
 /**
  * Type-check rho source code without emitting WebAssembly.
@@ -388,6 +390,11 @@ function compileChecked(
   const ir = lowerModule(checked, {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
+    // The static data's base: the dynamic-core shape's relocated pool rides
+    // the same build options the emitter reads — one value, two sides (the
+    // lowering bakes every literal address with it; the emitter segments and
+    // lays out the heap with the same number).
+    ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -1215,13 +1222,16 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
-export type { HostGroupName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
+export { generateAbiJson } from "./abijson.js";
+export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
+export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {

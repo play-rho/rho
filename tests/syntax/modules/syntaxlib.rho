@@ -14,6 +14,13 @@ enum Level {
 
 const LIB_SCALE: i32 = 10;
 
+/// The module's aggregate surface: an array constant the importing program
+/// reads qualified (`syntaxlib.LIB_TABLE`), and a constant expression over
+/// the scalar declared above.
+pub const LIB_TABLE: Array[i32] = [3, 6, 9];
+
+pub const LIB_SPAN: i32 = LIB_SCALE * 2;
+
 fn total(xs: Array[Item]) -> i32 {
   let mut sum = 0;
   for it in xs {

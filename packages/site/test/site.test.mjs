@@ -2548,9 +2548,9 @@ describe("built website", () => {
     // — the header fences render on the unit pages, so the unit chunks
     // gained what the api page's per-item tables dropped (874.60 at 52
     // units); the packages law's cut moved the split-out units to their
-    // own packages, so the api page's chunks are @play-rho/std's 30 units
-    // alone — the union measures 442.6 (the library modules' sources ship
-    // in their own per-package chunks beside these).
+    // own packages, so the api page's chunks are @play-rho/std's 31 units
+    // alone — the union measures 442.6 before wasm joined (the library
+    // modules' sources ship in their own per-package chunks beside these).
     assert.ok(
       unitChunkTotal < 480,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
@@ -3286,12 +3286,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 30 units on
-      // the api page (parallel, todo 20's data-parallel surface, is the
-      // newest), so 31 sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 31 units on
+      // the api page (wasm, the artifact record's reader, is the newest),
+      // so 32 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        31,
+        32,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");

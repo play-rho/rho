@@ -8,27 +8,33 @@ import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS
 import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
-import { OP_END, OP_I32_CONST, REFTYPE_FUNCREF } from "./ops.js";
+import { OP_END, OP_I32_CONST, OP_I64_CONST, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
+import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
-import { TypeTable } from "./typetable.js";
+import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
+import { buildGlobalSectionPayload } from "./runtimeglobals.js";
+import { buildExportSurface, serializeExportSection } from "./exportsurface.js";
+import { buildNameSection } from "./namesection.js";
+import { buildDataSegments, serializeDataSection } from "./datasection.js";
 import { emitStartBody } from "./io.js";
 import { isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
 import { recordedCapabilities } from "../../capabilities.js";
 import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
+import { planConstPoolSegments } from "./constpool.js";
 
 const FuncEmitterFull = WithAccess(WithInstr(FuncEmitter));
 
@@ -65,6 +71,42 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // A library build has no program surface: `main` is neither a root nor an
   // export, so no `_start` wrapper or `proc_exit` import may exist either.
   const libraryBuild = opts?.library === true;
+  // The dynamic-core shape and the core-provider shape (spec/abi.md
+  // chapters 6 and 9): a build is one or the other — the dynamic module
+  // imports the shared core's surface, the provider exports it — never
+  // both, and either way the runtime's bodies must be exactly the default
+  // release build's (the shared core is one implementation; an instrumented
+  // variant would export a core no default dynamic module can match).
+  const dynamicCore = opts?.dynamicCore === true;
+  const coreProvider = opts?.coreProvider === true;
+  if (dynamicCore && coreProvider) {
+    throw new Error("emitWasm: dynamicCore and coreProvider name two shapes of one law — a build is either the dynamic module or the core instance, never both");
+  }
+  if (dynamicCore || coreProvider) {
+    const refuse = (what: string, on: boolean): void => {
+      if (on) {
+        throw new Error(
+          `emitWasm: the ${dynamicCore ? "dynamic-core" : "core-provider"} shape composes with the default release build only — ${what} changes the runtime's bodies or state in ways the shared core cannot match`,
+        );
+      }
+    };
+    refuse("cycleCollector", opts?.cycleCollector === true);
+    refuse("heapReset", opts?.heapReset === true);
+    refuse("allocLog", opts?.allocLog === true);
+    refuse("the debug instruments", opts?.debug === true || opts?.debug === "full");
+    refuse("coverage", opts?.coverage === true);
+    refuse("counters", opts?.counters === true);
+    refuse("staticClosures", opts?.staticClosures === true);
+    refuse('oom: "hook"', opts?.oom === "hook");
+    refuse("the threads tier", opts?.features?.includes("threads") === true);
+  }
+  // The static data's base (the string-literal pool): the plain 4096, or the
+  // dynamic shape's relocated base (`EmitOptions.poolBase`). Validated here
+  // so a bad option fails loudly before any byte is built.
+  const poolBase = opts?.poolBase ?? STRING_POOL_BASE;
+  if (!Number.isInteger(poolBase) || poolBase < 4096 || poolBase % 16 !== 0) {
+    throw new Error(`emitWasm: poolBase must be a 16-aligned integer of at least 4096, found ${String(opts?.poolBase)}`);
+  }
   const requestedPages = opts?.initialPages;
   if (
     requestedPages !== undefined &&
@@ -178,6 +220,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the lowered tail-call shapes emit return_call; every other build keeps
   // the plain call-then-return bytes.
   setTailCallEmit(opts?.features?.includes("tail-call") === true);
+  // The core provider reserves the dynamic window: its bump heap starts at
+  // DYNAMIC_POOL_BASE, leaving [4096, DYNAMIC_POOL_BASE) for its own static
+  // data. A provider whose data outgrows the reserve is refused — the
+  // dynamic module's relocated pool lands exactly there, and the loader
+  // patches the provider's heap pointer above it.
+  if (coreProvider) {
+    if (heapStart > DYNAMIC_POOL_BASE) {
+      throw new Error(
+        `emitWasm: a core provider's static data ends at byte ${heapStart}, past the dynamic window at ${DYNAMIC_POOL_BASE} — a provider's own data must fit below the dynamic module's relocated pool (DYNAMIC_POOL_BASE)`,
+      );
+    }
+    heapStart = DYNAMIC_POOL_BASE;
+  }
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -458,6 +513,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const keptExterns = module.funcs.filter((fn) => fn.extern !== undefined && reachable.has(fn.name));
   const keptFuncs = module.funcs.filter((fn) => fn.extern === undefined && reachable.has(fn.name));
 
+  // The aggregate-constant pool prunes with the tree shaking (the walk lives
+  // in constpool.ts, kept out of this file by the split-layout ceiling); its
+  // segments push into the data section at assembly.
+  const constPoolPlan = planConstPoolSegments(module, keptFuncs);
+
   // Per-function emission plans: which element-access call sites expand in
   // place (the rest keep the runtime call, included by name below), and which
   // temporary round trips fold away. One decision drives both the inclusion
@@ -560,6 +620,21 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
 
   const called = new Set<string>();
+  if (coreProvider) {
+    // The provider exports the whole importable surface, so its own
+    // inclusion set seeds every module-independent helper the registry
+    // defines — its program's needs add nothing to the export law. The
+    // module-shaped helpers (the disposal walk, the composite-key family)
+    // ride only when the closure pulls them, and stay embedded: the
+    // provider never exports them (dynamiccore.ts's classification).
+    runtimeDefs.forEach(([name], ord) => {
+      if (!isModuleShapedFixed(ord)) called.add(name);
+    });
+    for (const helper of wideDefs) called.add(helper.name);
+    for (const helper of borrowDefs) called.add(helper.name);
+    for (const helper of inlineEnumDefs) called.add(helper.name);
+    for (const helper of textHelpers) called.add(helper.name);
+  }
   for (const fn of keptFuncs) {
     collectCalled(fn.body, called, plans.get(fn)?.elementInline);
   }
@@ -808,9 +883,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // exports the plain allocator too — the glue walks the shape's inner
   // allocations through the same pair every composite signature uses.
   const exportedTypes = [...module.structs, ...module.enums].filter((s) => s.exported === true);
+  let hasAnnotatedTypeFree = false;
   if (exportedTypes.length > 0) {
     hasObjBoundary = true;
     called.add("rho_abi_alloc_obj");
+    // The constructed object must be releasable: an annotated type always
+    // exports the boundary free (the disposal walk under its boundary name)
+    // — the class surface's `free()` is the host's release law, and a
+    // scalar-only annotated type needs it exactly like a rich one.
+    hasAnnotatedTypeFree = true;
+    called.add("rho_drop");
     // A rich MEMBER (a string, Bytes or buffer-typed field/payload) needs the
     // plain allocator — the glue allocates each through `rho_abi_alloc`
     // before writing it into the shell object. A composite member needs only
@@ -927,6 +1009,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // externs of one host module are two imports under distinct field names.
   // All imports come first in the function index space, in this order.
   setHeapBase(heapStart);
+  setPoolBaseEmit(poolBase);
   // fd_write comes with the print helpers, direct twins included: a module
   // that only prints integers never carries the string-printing twin but still
   // needs the import.
@@ -998,43 +1081,111 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     });
     funcIndices.set(fn.name, imports.length - 1);
   }
+  // The dynamic-core shape's rho.core imports: one entry per importable
+  // runtime helper the inclusion set reached, module name `rho.core`, field
+  // = the registry name verbatim (the spec names — never shortened), in the
+  // registry's own rank order (fixed defs, then the wide, borrowed,
+  // inline-enum and text families — the same order the static shape defines
+  // them in, so the two shapes' type sections intern in one order). The
+  // module-shaped helpers are absent on purpose: they stay embedded (see
+  // the registration below). The globals and the shared memory land after
+  // the imported-FUNCTION count is fixed (they consume no function index).
+  const coreFunctionIndex = new Map<string, number>();
+  if (dynamicCore) {
+    const coreImport = (name: string, params: number[], results: number[]): void => {
+      imports.push({ module: RHO_CORE_MODULE, name, typeIndex: types.intern(params, results) });
+      coreFunctionIndex.set(name, imports.length - 1);
+    };
+    runtimeDefs.forEach(([name, params, results], ord) => {
+      if (called.has(name) && !isModuleShapedFixed(ord)) coreImport(name, params, results);
+    });
+    for (const helper of usedWide) coreImport(helper.name, helper.params, helper.results);
+    for (const helper of usedBorrow) coreImport(helper.name, helper.params, helper.results);
+    for (const helper of usedInlineEnum) coreImport(helper.name, helper.params, helper.results);
+    for (const helper of usedHelpers) coreImport(helper.name, helper.params, helper.results);
+  }
   // The imported-FUNCTION count fidx builds on: the threads build's
-  // shared-memory import joins the section below but is no function, so
-  // the count reads the array before it is added (threads.ts).
+  // shared-memory import and the dynamic shape's memory/globals join the
+  // section below but are no functions, so the count reads the array before
+  // they are added (threads.ts).
   setImportedFuncs(imports.length);
   if (threadsOn) {
     imports.push(threadsMemoryImport(initialPages, maxPages!));
   }
+  if (dynamicCore) {
+    // The shared linear memory comes from the core instance (its own export,
+    // re-exported here as this module's `memory`): one heap, one bump
+    // pointer, the only way imported core bodies and this module's own
+    // pointers ever name the same bytes. The import carries the minimum only
+    // — the provider's memory defines no maximum, and the loader grows it
+    // over this module's relocated static data before instantiating.
+    imports.push({ module: RHO_CORE_MODULE, name: "memory", memImport: { initial: 1 } });
+    // The four runtime globals, in their fixed index order, so this
+    // module's global-index constants (GLOBAL_HEAP_PTR=0 .. GLOBAL_STACK_BYTES=3)
+    // hold unchanged: the prologue's frame-budget cells, the staged trap
+    // offsets and the disposal walk's live counter are the CORE instance's
+    // own globals, shared by import exactly like the memory.
+    for (const name of CORE_GLOBAL_NAMES) {
+      imports.push({ module: RHO_CORE_MODULE, name, globalImport: { valueType: ValType.I32, mutable: true } });
+    }
+  }
 
   // Fixed runtime helpers: the included ones, densely ranked so the module
-  // carries no dead entries. `rtMap` now holds the final indices; every final
-  // body resolves `rt(...)` through it.
+  // carries no dead entries. The dynamic shape splits the set: the
+  // module-shaped ordinals stay DEFINED here (their bodies dispatch on this
+  // module's own type tags and call its own drop hooks), everything else
+  // resolves to the rho.core import the assembly above already created —
+  // `rtMap` and `funcIndices` carry the import's absolute index, so every
+  // body emitter and inlined call site resolves imports exactly like
+  // defined functions. `rtMap` now holds the final indices either way.
   const usedFixed: number[] = [];
   runtimeDefs.forEach(([name], ord) => {
     if (called.has(name)) usedFixed.push(ord);
   });
+  const definedFixed = dynamicCore ? usedFixed.filter((ord) => isModuleShapedFixed(ord)) : usedFixed;
+  const importedFixed = new Set(usedFixed.filter((ord) => !definedFixed.includes(ord)));
   rtMap.fill(-1);
-  usedFixed.forEach((ord, rank) => {
+  definedFixed.forEach((ord, rank) => {
     rtMap[ord] = fidx(rank);
     const [name, params, results, hasRes] = runtimeDefs[ord]!;
     funcTypeIndices.push(types.intern(params, results));
     funcIndices.set(name, fidx(rank));
     if (hasRes) runtimeWithResult.add(name);
   });
+  if (dynamicCore) {
+    usedFixed.forEach((ord) => {
+      if (!importedFixed.has(ord)) return;
+      const [name, , , hasRes] = runtimeDefs[ord]!;
+      const idx = coreFunctionIndex.get(name)!;
+      rtMap[ord] = idx;
+      funcIndices.set(name, idx);
+      if (hasRes) runtimeWithResult.add(name);
+    });
+  }
 
   // Wide-slot variants the program needs: signatures first, so the snapshot
-  // bodies below can resolve their sibling indices by name.
+  // bodies below can resolve their sibling indices by name. The dynamic
+  // shape imports every one of them (none is module-shaped): the index is
+  // the rho.core import's own, the type interned at the import assembly.
   usedWide.forEach((helper, n) => {
-    funcTypeIndices.push(types.intern(helper.params, helper.results));
-    funcIndices.set(helper.name, fidx(usedFixed.length + n));
+    if (dynamicCore) {
+      funcIndices.set(helper.name, coreFunctionIndex.get(helper.name)!);
+    } else {
+      funcTypeIndices.push(types.intern(helper.params, helper.results));
+      funcIndices.set(helper.name, fidx(usedFixed.length + n));
+    }
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
   });
 
   // Borrowed-receiver variants the program needs, registered right after the
   // wide ones (their bodies resolve only fixed-runtime and wide indices).
   usedBorrow.forEach((helper, n) => {
-    funcTypeIndices.push(types.intern(helper.params, helper.results));
-    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + n));
+    if (dynamicCore) {
+      funcIndices.set(helper.name, coreFunctionIndex.get(helper.name)!);
+    } else {
+      funcTypeIndices.push(types.intern(helper.params, helper.results));
+      funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + n));
+    }
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
   });
 
@@ -1054,36 +1205,50 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // count the discarded-result drop path takes from the entry's results list
   // through `calleeResultSlots`.
   usedInlineEnum.forEach((helper, n) => {
-    funcTypeIndices.push(types.intern(helper.params, helper.results));
-    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    if (dynamicCore) {
+      funcIndices.set(helper.name, coreFunctionIndex.get(helper.name)!);
+    } else {
+      funcTypeIndices.push(types.intern(helper.params, helper.results));
+      funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    }
     runtimeInlineEnumResults.set(helper.name, helper.results.length);
   });
 
   // Fixed runtime helper bodies, in the included order, now that `rtMap`
-  // carries the final dense indices.
-  for (const ord of usedFixed) {
+  // carries the final dense indices. The dynamic shape generates none of the
+  // imported helpers — only the module-shaped embedded ones land here.
+  for (const ord of definedFixed) {
     runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
   }
 
-  // Wide-slot variants, in registration order.
-  usedWide.forEach((helper) => {
-    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
-  });
+  // Wide-slot variants, in registration order. Nothing in the dynamic shape
+  // (every member rides its rho.core import).
+  if (!dynamicCore) {
+    usedWide.forEach((helper) => {
+      runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+    });
 
-  // Borrowed-receiver variants, in registration order.
-  usedBorrow.forEach((helper) => {
-    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
-  });
+    // Borrowed-receiver variants, in registration order.
+    usedBorrow.forEach((helper) => {
+      runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+    });
 
-  // Inline-enum lookup bodies, in registration order — deferred with the
-  // rest (the disposal walk's drop-hook indices must exist first), slotting
-  // in exactly where the type section interned their signatures.
-  usedInlineEnum.forEach((helper) => {
-    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
-  });
+    // Inline-enum lookup bodies, in registration order — deferred with the
+    // rest (the disposal walk's drop-hook indices must exist first), slotting
+    // in exactly where the type section interned their signatures.
+    usedInlineEnum.forEach((helper) => {
+      runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+    });
+  }
 
-  // Text helpers the program uses
+  // Text helpers the program uses. The dynamic shape imports each one: the
+  // index is the import's, no body is generated.
   usedHelpers.forEach((helper, n) => {
+    if (dynamicCore) {
+      funcIndices.set(helper.name, coreFunctionIndex.get(helper.name)!);
+      if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+      return;
+    }
     funcTypeIndices.push(types.intern(helper.params, helper.results));
     funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + n));
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
@@ -1094,10 +1259,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // taking the pieces on the operand stack (see emitRhoStrConcatNBody). They
   // come after the wide variants and the text helpers, in that order. The
   // arities were collected before the inclusion fixpoint (their helpers pull
-  // fixed runtime calls into `called`).
+  // fixed runtime calls into `called`). The rank base counts the DEFINED
+  // runtime functions only — in the dynamic shape the wide/borrow/
+  // inline-enum/text sets ride their rho.core imports, so only the embedded
+  // fixed helpers precede these bodies.
   const concatNArities = new Map<string, number>();
   const sortedShapes = Array.from(concatArityWanted.keys()).sort();
-  const concatNBase = usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + usedHelpers.length;
+  const concatNBase = dynamicCore
+    ? definedFixed.length
+    : usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + usedHelpers.length;
   sortedShapes.forEach((key, n) => {
     const kinds = concatArityWanted.get(key)!;
     funcTypeIndices.push(
@@ -1187,11 +1357,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // a user function the runtime has no business calling, so it means an
   // inclusion edge was missed and the module would be broken.
   const runtimeNames: string[] = [
-    ...usedFixed.map((ord) => runtimeDefs[ord]![0]),
-    ...usedWide.map((h) => h.name),
-    ...usedBorrow.map((h) => h.name),
-    ...usedInlineEnum.map((h) => h.name),
-    ...usedHelpers.map((h) => h.name),
+    ...definedFixed.map((ord) => runtimeDefs[ord]![0]),
+    ...(dynamicCore ? [] : usedWide.map((h) => h.name)),
+    ...(dynamicCore ? [] : usedBorrow.map((h) => h.name)),
+    ...(dynamicCore ? [] : usedInlineEnum.map((h) => h.name)),
+    ...(dynamicCore ? [] : usedHelpers.map((h) => h.name)),
     ...sortedShapes.map((key) => `rho_str_concat_n/${key}`),
     ...groupDefs.map((h) => h.name),
   ];
@@ -1258,6 +1428,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (mainFunc !== undefined) {
     funcTypeIndices.push(types.intern([], []));
     funcIndices.set("_start", fidx(startOrd));
+  }
+  // The core provider's identity export (`__rho_core_version() -> i64`),
+  // the last defined function: a constant body (the toolchain's version
+  // pair packed major-high/minor-low — see dynamiccore.ts's identity law),
+  // no calls, no locals. The dynamic module never imports it (its LOADER
+  // calls it on the core instance before instantiating), so it rides the
+  // provider's export surface alone.
+  const coreVersion = coreVersionPair();
+  let coreVersionOrd = -1;
+  if (coreProvider) {
+    coreVersionOrd = startOrd + (mainFunc !== undefined ? 1 : 0);
+    funcTypeIndices.push(types.intern([], [ValType.I64]));
+    funcIndices.set(CORE_VERSION_EXPORT, fidx(coreVersionOrd));
   }
 
   // Intern every call_indirect signature BEFORE the type section payload is
@@ -1346,9 +1529,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `memory.grow` refuses past it and the allocator's OOM path fires.
   // A threads build defines NO memory: the shared memory arrives as an
   // import (see the import assembly above), so the section is omitted and
-  // the exported "memory" is the imported one.
+  // the exported "memory" is the imported one. The dynamic-core shape
+  // imports it the same way (from `rho.core` — the core instance's own
+  // export).
   const memPayload = new ByteWriter();
-  if (!threadsOn) {
+  if (!threadsOn && !dynamicCore) {
     memPayload.u32(1);
     if (maxPages !== undefined) {
       memPayload.byte(0x01).u32(initialPages).u32(maxPages);
@@ -1357,187 +1542,48 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
-  // g_trap_offset (mut i32 = 0, the staged source offset a checked access
-  // helper's trap path reads), and — with the stack-budget check on — g_stack
-  // (mut i32 = 0, the byte counter the prologues charge and the return paths discharge).
-  // A gc build appends g_gc_head (the cycle registry's head) and — a
-  // collector build — the scratch stack's base/top/cap.
+  // Global section: the runtime globals' payload (runtimeglobals.ts carries
+  // the law). The dynamic-core shape defines none of them — the four
+  // globals are the core instance's, imported in their fixed index order
+  // (see the import assembly) — so this module's global index space is
+  // exactly the imports 0..3 and the section is omitted.
   const gcGlobalCount = gcEmit ? (gcCollectEmit ? 4 : 1) : 0;
-  const globalPayload = new ByteWriter();
-  globalPayload.u32((stackEmit.on ? 4 : 3) + gcGlobalCount);
-  // Global 0: g_heap_ptr
-  globalPayload
-    .byte(ValType.I32)
-    .byte(0x01) // mutable
-    .byte(OP_I32_CONST)
-    .s32(heapStart)
-    .byte(OP_END);
-  // Global 1: g_live_objects
-  globalPayload
-    .byte(ValType.I32)
-    .byte(0x01) // mutable
-    .byte(OP_I32_CONST)
-    .s32(0)
-    .byte(OP_END);
-  // Global 2: g_trap_offset
-  globalPayload
-    .byte(ValType.I32)
-    .byte(0x01) // mutable
-    .byte(OP_I32_CONST)
-    .s32(0)
-    .byte(OP_END);
-  // Global 3: g_stack (stack-budget check on only; see EmitOptions.stackBudget)
-  if (stackEmit.on) {
-    globalPayload
-      .byte(ValType.I32)
-      .byte(0x01) // mutable
-      .byte(OP_I32_CONST)
-      .s32(0)
-      .byte(OP_END);
-  }
-  // The gc globals: g_gc_head (0 = empty registry), then the scratch
-  // stack's base (0 = never reserved), top and capacity.
-  for (let i = 0; i < gcGlobalCount; i++) {
-    globalPayload
-      .byte(ValType.I32)
-      .byte(0x01) // mutable
-      .byte(OP_I32_CONST)
-      .s32(0)
-      .byte(OP_END);
-  }
+  const globalPayloadBytes = buildGlobalSectionPayload({
+    dynamicCore,
+    stackOn: stackEmit.on,
+    gcGlobalCount,
+    heapStart,
+  });
 
-  // Export section: memory, __rho_live_objects (always included, see the
-  // seeding of `called`), main plus its `_start` command wrapper (when main
-  // is defined), and every `pub fn` export under its own name. Each entry
-  // carries the boundary signature the `rho_abi` section records; a library
-  // build — no main — exports only its `pub fns` here, with no `_start` and
-  // no WASI imports anywhere in the module. A rich export points at its
-  // adapter function, not at the wrapped body.
-  const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
-  const exports: AbiExportEntry[] = [
-    {
-      name: "memory",
-      kind: ExportKind.Memory,
-      index: 0,
-    },
-    {
-      name: "__rho_live_objects",
-      kind: ExportKind.Func,
-      index: liveObjectsIdx,
-      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
-    },
-  ];
-  // The rich boundary's host-side pair, exported only when some export needs
-  // them: `rho_abi_alloc` hands the host a parameter buffer, `rho_abi_free`
-  // — the runtime's own `rho_drop`, exported under its boundary name —
-  // releases a host-owned result (the ownership contract lives in
-  // wasm/abiwrappers.ts). The section records them like any export, so the
-  // generated glue and declarations know they exist (and never declare
-  // them). `rho_abi_alloc` pulls `rho_alloc` in through RUNTIME_DEPS;
-  // `hasRichBoundary` seeded `rho_drop` for the free side.
-  if (hasRichBoundary) {
-    exports.push({
-      name: "rho_abi_alloc",
-      kind: ExportKind.Func,
-      index: funcIndices.get("rho_abi_alloc")!,
-      sig: {
-        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
-        paramNames: ["", ""],
-        result: { kind: "scalar", name: "i32" },
-      },
-    });
-    exports.push({
-      name: "rho_abi_free",
-      kind: ExportKind.Func,
-      index: funcIndices.get("rho_drop")!,
-      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
-    });
-  }
-  if (hasObjBoundary) {
-    exports.push({
-      name: "rho_abi_alloc_obj",
-      kind: ExportKind.Func,
-      index: funcIndices.get("rho_abi_alloc_obj")!,
-      sig: {
-        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
-        paramNames: ["", ""],
-        result: { kind: "scalar", name: "i32" },
-      },
-    });
-  }
-  // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
-  // registry, answering the cycles freed) and `rho_abi_reset` (drop
-  // everything, rewind the allocator, answer the objects dropped). The
-  // section records them like any export, so the generated glue and
-  // declarations know they exist (and never declare them as API).
-  if (gcCollectEmit) {
-    exports.push({
-      name: "rho_gc_collect",
-      kind: ExportKind.Func,
-      index: funcIndices.get("rho_gc_collect")!,
-      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
-    });
-  }
-  if (opts?.heapReset === true) {
-    exports.push({
-      name: "rho_abi_reset",
-      kind: ExportKind.Func,
-      index: funcIndices.get("rho_abi_reset")!,
-      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
-    });
-  }
-  // main and its `_start` wrapper export only in a program build. A library
-  // build never reaches here with main reachable unless a pub export's body
-  // calls `main()` itself — the guard keeps even that corner a library.
-  const mainIdx = libraryBuild ? undefined : funcIndices.get("main");
-  if (mainIdx !== undefined) {
-    const mainIr = allFuncs.get("main")!;
-    // main is checker-restricted to i32, i64 and unit results, so its
-    // boundary value is always a scalar (and unit leaves the result off).
-    const mainResult =
-      mainIr.retType.kind === "prim" && mainIr.retType.name !== "unit"
-        ? boundaryAbiValue(mainIr.retType)
-        : undefined;
-    exports.push({
-      name: "main",
-      kind: ExportKind.Func,
-      index: mainIdx,
-      sig: { params: [], paramNames: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
-    });
-    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [], paramNames: [] } });
-  }
-  for (const fn of keptFuncs) {
-    if (fn.exported !== true || fn.name === "main") continue;
-    const idx = funcIndices.get(fn.name);
-    if (idx === undefined) {
-      throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
-    }
-    // The ABI records the boundary values as written (a `byte` or `bool`
-    // value rides a wasm i32 but reads back by its own name; a string or a
-    // byte buffer reads back by its kind — every export passed the checker's
-    // boundary set, so the classifier never misses here). The source
-    // parameter names ride along verbatim (ABI v2): an exported `pub fn`'s
-    // parameters are user declarations, so each carries its identifier. A
-    // trailing default rides its folded constant value (ABI v4): the
-    // generated glue fills an omitted JS argument with it.
-    const sig: ExportSig = {
-      params: fn.params.map((p) => boundaryAbiValue(p.type)!),
-      paramNames: fn.params.map((p) => p.name ?? ""),
-      ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
-    };
-    if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
-    // The entry-export naming law: an `#[export("jsName")]` rename names the
-    // wasm export (the name the ABI section, the declarations and the glue
-    // carry); the bare `#[export]` and the default mode's `pub fn` exports
-    // keep the rho name verbatim.
-    exports.push({ name: fn.exportName ?? fn.name, kind: ExportKind.Func, index: idx, sig });
-  }
-  const exportPayload = new ByteWriter();
-  exportPayload.u32(exports.length);
-  for (const exp of exports) {
-    exportPayload.name(exp.name).byte(exp.kind).u32(exp.index);
-  }
+  // Export section: every entry, assembled in exportsurface.ts — memory,
+  // __rho_live_objects (always included, see the seeding of `called`), the
+  // boundary allocators, the core provider's surface, main and its
+  // `_start` command wrapper (when main is defined), and every `pub fn`
+  // export under its own name. Each entry carries the boundary signature
+  // the `rho_abi` section records; a library build — no main — exports
+  // only its `pub fns` here, with no `_start` and no WASI imports anywhere
+  // in the module. A rich export points at its adapter function, not at
+  // the wrapped body.
+  const exports = buildExportSurface({
+    funcIndices,
+    hasRichBoundary,
+    hasAnnotatedTypeFree,
+    hasObjBoundary,
+    gcCollectEmit,
+    heapReset: opts?.heapReset === true,
+    coreProvider,
+    libraryBuild,
+    usedFixed,
+    runtimeDefs,
+    usedWide,
+    usedBorrow,
+    usedInlineEnum,
+    usedHelpers,
+    allFuncs,
+    keptFuncs,
+    startIdx: fidx(startOrd),
+  });
+  const exportPayloadBytes = serializeExportSection(exports);
 
   // Code section: runtime helpers + user functions (+ the `_start` wrapper).
   // main's prologue clears the trap record, so every entry into the program —
@@ -1621,8 +1667,23 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
     bodies.push(body);
   });
+  let startBody: Uint8Array | undefined;
   if (mainFunc !== undefined) {
-    bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));
+    startBody = emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet);
+    bodies.push(startBody);
+  }
+  if (coreProvider) {
+    // The identity export's constant body: the empty locals vector, then
+    // `i64.const <packed>` — the version pair packed major-high/minor-low,
+    // read back as an unsigned i64 bigint by the loader's
+    // `__rho_core_version()` call and split the same way.
+    const versionBytes = new ByteWriter();
+    versionBytes.raw(encodeLocals([]));
+    versionBytes
+      .byte(OP_I64_CONST)
+      .s64(BigInt.asIntN(64, packedCoreVersion(coreVersion.major, coreVersion.minor)))
+      .byte(OP_END);
+    bodies.push(versionBytes.bytes);
   }
   const codePayload = new ByteWriter();
   codePayload.u32(bodies.length);
@@ -1655,7 +1716,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     });
   });
   if (mainFunc !== undefined) {
-    const start = bodies[bodies.length - 1]!;
+    const start = startBody!;
     reportFunctions.push({
       kind: "start",
       name: "_start",
@@ -1674,126 +1735,55 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (tablePayload !== undefined && elemPayload !== undefined) {
     out.section(SectionId.Table, tablePayload.bytes);
   }
-  if (!threadsOn) {
+  if (!threadsOn && !dynamicCore) {
     out.section(SectionId.Memory, memPayload.bytes);
   }
-  out.section(SectionId.Global, globalPayload.bytes);
-  out.section(SectionId.Export, exportPayload.bytes);
+  if (!dynamicCore) {
+    out.section(SectionId.Global, globalPayloadBytes);
+  }
+  out.section(SectionId.Export, exportPayloadBytes);
   if (elemPayload !== undefined) {
     out.section(SectionId.Elem, elemPayload.bytes);
   }
   out.section(SectionId.Code, codePayload.bytes);
 
-  // Data section: the string literal pool at STRING_POOL_BASE (only if
-  // non-empty), then the entry source path at TRAP_SOURCE_NAME (see ir.ts) —
-  // a u32 byte count, then the UTF-8 bytes, so a host reading the trap record
-  // can label the location even without the source. A path longer than the
-  // region's capacity, or no path at all, emits no segment: the memory
-  // zero-initializes, which reads as count 0 (unknown).
-  const dataSegments: { addr: number; bytes: number[] }[] = [];
+  // Data section: the segments assemble in datasection.ts (the pool, the
+  // trap-name region, the gc shape table, the static-closures pool). The
+  // ASCII marking mutates the pool in place and is idempotent, so a second
+  // emission of the same module produces the same bytes.
+  const dataSegments = buildDataSegments({
+    stringPool: module.stringPool,
+    poolBase,
+    ...(sourcePath !== undefined ? { sourcePath } : {}),
+    skipSourceName: coreProvider,
+    ...(gcShapeInfo !== undefined ? { gcShapeWords: gcShapeInfo.words } : {}),
+    gcShapesBase,
+    ...(closurePoolBytes !== undefined ? { closurePoolBytes } : {}),
+    closurePoolBase,
+    constPoolSegments: constPoolPlan.segments,
+  });
+  const dataPayloadBytes = serializeDataSection(dataSegments);
   let dataSectionBytes = 0;
-  if (module.stringPool.bytes.length > 0) {
-    // The ASCII flag is a compile-time fact for every literal: scan each
-    // pool object's bytes and set bit 31 of its capacity word (byte 3 of the
-    // little-endian word) exactly when all of them are below 0x80. The
-    // rewrite is idempotent, so a second emission of the same module
-    // produces the same bytes. Heap copies of literals re-scan in
-    // `rho_alloc_string`; the immortals themselves are what interpolation
-    // pieces and direct references see.
-    for (const entry of module.stringPool.entries.values()) {
-      let ascii = true;
-      const data = entry.offset + STR_DATA;
-      for (let i = 0; i < entry.len; i++) {
-        if (module.stringPool.bytes[data + i]! >= 0x80) {
-          ascii = false;
-          break;
-        }
-      }
-      if (ascii) {
-        module.stringPool.bytes[entry.offset + STR_CAP + 3]! |= 0x80;
-      }
-    }
-    dataSegments.push({ addr: STRING_POOL_BASE, bytes: module.stringPool.bytes });
-  }
-  if (sourcePath !== undefined) {
-    const encoded = new TextEncoder().encode(sourcePath);
-    if (encoded.length <= TRAP_SOURCE_NAME_CAPACITY) {
-      // Fixed-width little-endian byte count first (a host reads one
-      // getUint32), then the UTF-8 bytes, no trailing NUL.
-      const nameBytes = [
-        encoded.length & 0xff,
-        (encoded.length >>> 8) & 0xff,
-        (encoded.length >>> 16) & 0xff,
-        (encoded.length >>> 24) & 0xff,
-        ...encoded,
-      ];
-      dataSegments.push({ addr: TRAP_SOURCE_NAME, bytes: nameBytes });
-    }
-  }
-  // The gc build's shape table (see the registry section): the directory
-  // first, then the records — hook words already patched with their
-  // funcref-table slots. The base is the 8-aligned reservation the memory
-  // layout sized above.
-  if (gcShapeInfo !== undefined) {
-    const bytes: number[] = [];
-    for (const word of gcShapeInfo.words) {
-      bytes.push(word & 0xff, (word >>> 8) & 0xff, (word >>> 16) & 0xff, (word >>> 24) & 0xff);
-    }
-    dataSegments.push({ addr: gcShapesBase, bytes });
-  }
-  // The static-closures build's immortal closure pool: one segment holding
-  // every block the assignment pass laid out (absent when the build is off
-  // or the program had no non-capturing site).
-  if (closurePoolBytes !== undefined) {
-    dataSegments.push({ addr: closurePoolBase, bytes: closurePoolBytes });
-  }
-  if (dataSegments.length > 0) {
-    const dataPayload = new ByteWriter();
-    dataPayload.u32(dataSegments.length); // active segments
-    for (const seg of dataSegments) {
-      dataPayload.byte(0x00); // memory index 0, active
-      dataPayload.byte(OP_I32_CONST).s32(seg.addr).byte(OP_END);
-      dataPayload.u32(seg.bytes.length).raw(seg.bytes);
-    }
-    out.section(SectionId.Data, dataPayload.bytes);
-    dataSectionBytes = 1 + u32LebLength(dataPayload.bytes.length) + dataPayload.bytes.length;
+  if (dataPayloadBytes !== undefined) {
+    out.section(SectionId.Data, dataPayloadBytes);
+    dataSectionBytes = 1 + u32LebLength(dataPayloadBytes.length) + dataPayloadBytes.length;
   }
 
-  // Custom section `name` — the standard name section's profiler subset:
-  // the module name (when the caller gave one) and every function's name,
-  // imports included, so a profile stack reads `rho_fmt_i32` instead of
-  // `wasm-function[42]`. Subsections: id byte, u32 size, contents.
-  const namePayload = new ByteWriter();
-  {
-    if (opts?.moduleName !== undefined) {
-      const sub = new ByteWriter();
-      sub.name(opts.moduleName);
-      namePayload.byte(0x00).u32(sub.bytes.length).raw(sub.bytes);
-    }
-    // Imports first (indices 0..importedFuncs-1, named as imported — the
-    // compiler's WASI/oom shims and the reachable externs' field names), then
-    // every defined function sorted by index. The map's entries below
-    // importedFuncs are the externs themselves; their names came from the
-    // import list already.
-    const names: { index: number; name: string }[] = imports.map((imp, i) => ({
-      index: i,
-      name: imp.name,
-    }));
-    for (const [name, index] of funcIndices) {
-      if (index < importedFuncs) continue;
-      names.push({ index, name });
-    }
-    names.sort((a, b) => a.index - b.index);
-    const sub = new ByteWriter();
-    sub.u32(names.length);
-    for (const entry of names) {
-      sub.u32(entry.index).name(entry.name);
-    }
-    namePayload.byte(0x01).u32(sub.bytes.length).raw(sub.bytes);
+  // Custom section `name` — the standard name section's profiler subset
+  // (namesection.ts carries the law). The release artifact law for the
+  // dynamic library shape strips it (`EmitOptions.names` default true;
+  // `--names` keeps it on a --lib build).
+  if (opts?.names !== false) {
+    out.section(
+      SectionId.Custom,
+      buildNameSection({
+        imports,
+        importedFuncs,
+        funcIndices,
+        ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
+      }),
+    );
   }
-  const nameSection = new ByteWriter();
-  nameSection.name("name").raw(namePayload.bytes);
-  out.section(SectionId.Custom, nameSection.bytes);
 
   // Custom section `rho_debug` — the instrumented build's step-hook map
   // (`EmitOptions.debug === "full"`, present only when the lowering
@@ -1938,6 +1928,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     usedTailCall,
     ...(opts !== undefined ? { opts } : {}),
     exportedTypes,
+    coreVersion,
   });
 
   // The report leaves last, over finished bytes: every number in it was
@@ -1951,6 +1942,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       moduleBytes,
       stringPoolEntries: module.stringPool.entries.size,
       stringPoolBytes: module.stringPool.bytes.length,
+      ...(constPoolPlan.bytesTotal > 0 ? { constPoolBytes: constPoolPlan.bytesTotal } : {}),
       imports: imports.map((imp) => `${imp.module}.${imp.name}`),
       externsKept: keptExterns.map((fn) => fn.name),
       externsDropped: module.funcs
@@ -1966,6 +1958,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         ? { coverage: { base: covBase, stmts: module.coverage.stmts.map((s) => ({ start: s.start, end: s.end })) } }
         : {}),
       ...(debugSectionReport !== undefined ? { debugSection: debugSectionReport } : {}),
+      coreVersion,
+      heapStart,
     });
   }
 

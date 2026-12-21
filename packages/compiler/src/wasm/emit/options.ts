@@ -340,6 +340,85 @@ export interface EmitOptions {
    * the plain shape.
    */
   heapReset?: boolean;
+  /**
+   * The dynamic-core shape (`rho build --lib`): the module
+   * does not embed the fixed runtime — every importable helper its inclusion
+   * set reaches becomes an IMPORT under the `rho.core` key (module
+   * `rho.core`, field = the registry name), the four runtime globals import
+   * the same way in their fixed index order (so the emitter's global-index
+   * constants hold unchanged), and the linear memory is an import too (the
+   * core instance exports it). The module-shaped helpers stay embedded (they
+   * dispatch on this module's own type tags and call its own drop hooks and
+   * funcref table — a shared instance could not serve them), still calling
+   * the imported surface. The static data relocates to `poolBase` (the
+   * dynamic layout's reserve law) and the module carries no name section
+   * unless `names` is set — the release-artifact law.
+   *
+   * The shape composes with the default release build only: the gc flags,
+   * threads, the hook-OOM import, the alloc log, the debug/coverage/counter
+   * instrumentation and the static-closure pool each change the runtime's
+   * bodies or state in ways the shared core cannot match, so a build that
+   * combines any of them with this flag is refused at compile time naming
+   * the law. `library` is the natural sibling (a library's API is its pub
+   * exports) but is not forced: the flag decides the runtime's shape, not
+   * the reachability roots.
+   */
+  dynamicCore?: boolean;
+  /**
+   * The core-provider shape: the build EXPORTS the shared core's surface so
+   * a dynamic module can load against it — every module-independent fixed
+   * runtime helper the registry defines (all of them, regardless of what the
+   * build's own program reaches), the four runtime globals under their
+   * registry names, the linear memory (every module's export), and
+   * `__rho_core_version() -> i64` (the toolchain's version pair packed
+   * major-high/minor-low, the identity the loader checks the module's
+   * requirement against, spec/abi.md chapter 1). The build keeps
+   * its own program's shape exactly as a static build's (its own inclusion
+   * set, its own module-shaped helpers embedded) and additionally reserves
+   * the dynamic window: its bump heap starts at `DYNAMIC_POOL_BASE`, leaving
+   * [4096, DYNAMIC_POOL_BASE) to its own static data — a build whose data
+   * outgrows the reserve is refused naming the law. The provider must be a
+   * default release build (the same refusals as `dynamicCore`): the exported
+   * bodies ARE the core, and an instrumented variant would export a core a
+   * default dynamic module cannot match. The source-name segment is skipped
+   * (the dynamic module instantiated later owns that slot) and `poolBase`
+   * stays the plain 4096.
+   */
+  coreProvider?: boolean;
+  /**
+   * Emit the standard `name` custom section (default true). The release
+   * artifact law for the dynamic library shape strips it — a shipped
+   * `<name>.wasm` carries no function names — and `rho build --lib --names`
+   * keeps it for profilers. Every other build keeps today's law: the name
+   * section is always present.
+   */
+  names?: boolean;
+  /**
+   * The static data's base address (default STRING_POOL_BASE, 4096): where
+   * the string-literal pool sits and where the bump-heap layout starts. The
+   * dynamic shape relocates a module's pool to DYNAMIC_POOL_BASE (the value
+   * rides `rho build --lib`'s dynamic build) so a core instance's own static
+   * data at the plain base never collides with it in the shared linear
+   * memory. The number threads through the lowering (every literal address
+   * the IR bakes) and the emitter (the data segment, the heap-start layout)
+   * as one value — a build whose two sides disagree is impossible by
+   * construction because `compile` passes the option to both.
+   */
+  poolBase?: number;
+  /**
+   * The run/test exit check's opt-out, recorded into the module's `rho_abi`
+   * section (default false): true writes the `allow-leaks` name into the
+   * section's capability list — the module's own statement that its build is
+   * ALLOWED to leave heap objects alive at exit (a daemon that never drops
+   * its state, a fixture that leaks on purpose) — and a conforming host
+   * reads the record and skips the exit check it would otherwise fail the
+   * module with. The flag shapes no emitted byte beyond the recorded name:
+   * the leak counter, the allocation machinery and every other instrument
+   * compile exactly as the plain shape, so turning the opt-out on or off
+   * changes the module's self-description alone. Absent (the default): the
+   * module records nothing and every host's exit check applies.
+   */
+  allowLeaks?: boolean;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */
@@ -393,6 +472,13 @@ export interface EmitReport {
   /** Distinct string literals and their total weight in the static data. */
   stringPoolEntries: number;
   stringPoolBytes: number;
+  /**
+   * The aggregate-constant pool's total weight when the program mentions at
+   * least one heap-shaped `const` (an `Array`, a heap struct or tuple, a
+   * boxed enum): the one static segment those objects ride, 8-aligned above
+   * the string pool. Absent on every other build.
+   */
+  constPoolBytes?: number;
   /** The module's imports, in section order, as `module.name`. */
   imports: string[];
   /** Reachable extern declarations that became imports (IR names, in order). */
@@ -429,4 +515,19 @@ export interface EmitReport {
    * plain build carries no section and reports none.
    */
   debugSection?: { bytes: number; frames: number; locals: number; steps: number };
+  /**
+   * The core version pair this build's section records (the `rho_abi` v8
+   * fields): the toolchain major.minor identity a dynamic module's loader
+   * checks the offered core instance against. Every build records one — the
+   * pair is the toolchain's own, not a mode switch.
+   */
+  coreVersion: { major: number; minor: number };
+  /**
+   * The module's heap start: the byte address the bump allocator begins at
+   * (its own `heapStart` layout fact — the static data's end, 16-aligned).
+   * For a dynamic module this is the number the loader patches the core
+   * instance's `g_heap_ptr` global to, so the shared heap begins above the
+   * module's relocated static data.
+   */
+  heapStart: number;
 }

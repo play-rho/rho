@@ -12,9 +12,11 @@ import {
   rhoWebglGroupFor,
   rhoSerialGroupFor,
   rhoWebcodecsGroupFor,
+  rhoWebgpuGroupFor,
   replayContextMaker,
   replayDeviceMaker,
   replayEncoderMaker,
+  replayDeviceMakerForWebgpu,
   parseSerialTranscript,
 } from "@play-rho/compiler";
 import { realWebglContextMaker, RealWebglContext } from "./webgl.js";
@@ -26,15 +28,18 @@ import {
   type RealEncoderSession,
   type RealDecodedFrame,
 } from "./webcodecs.js";
+import { RealGpuHost, WebgpuBridge, serveWebgpuOp, proxyDeviceFacts, WEBGPU_OPS } from "./webgpu.js";
 
 const rhoReal = {
   instantiateRho,
   rhoWebglGroupFor,
   rhoSerialGroupFor,
   rhoWebcodecsGroupFor,
+  rhoWebgpuGroupFor,
   replayContextMaker,
   replayDeviceMaker,
   replayEncoderMaker,
+  replayDeviceMakerForWebgpu,
   parseSerialTranscript,
   realWebglContextMaker,
   RealWebglContext,
@@ -44,6 +49,11 @@ const rhoReal = {
   recordRealEncoderSession,
   decodeRealChunks,
   canonicalFrameBytes,
+  RealGpuHost,
+  WebgpuBridge,
+  serveWebgpuOp,
+  proxyDeviceFacts,
+  WEBGPU_OPS,
 };
 
 export type RhoReal = typeof rhoReal;

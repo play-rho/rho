@@ -106,7 +106,7 @@ import {
   TypeExpr,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
-import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
@@ -635,7 +635,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     undefined,
     undefined,
   );
-  // core.builtins rides EVERY compile (todo item 52, phase 3): the builtin
+  // core.builtins rides EVERY compile: the builtin
   // method surface's rho source, embedded in the compiler, loaded after the
   // root and its imports — the position the placement law wants (the module
   // is there whether or not anything reaches it) without moving a single
@@ -646,7 +646,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
   // rho can spell, they never monomorphize in a program that cannot name
   // them, and the reachability walk tree-shakes them whole — the emitted
   // module is unchanged. The dispatch flip (which lowers a method's call
-  // sites into the matching monomorphized instance) is phase 6's landing;
+  // sites into the matching monomorphized instance) lands one method at a time;
   // spec/internals/core-builtins.md carries the census and the plan. The
   // module identity is a synthetic display path no host resolver can answer
   // (dependency displays are absolute; local ones carry the project's own
@@ -2340,12 +2340,24 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       }
     }
   }
+  // The core route's reach: the files inside the runtime's own rho source
+  // (the embedded builtins module this compile carries, the embedded
+  // bootstrap module's synthetic path, and the runtime package's files on
+  // disk). The checker resolves the raw bootstrap vocabulary only inside
+  // these ranges — the core-only law's answer to the std-only law.
+  const coreRanges: { start: number; end: number }[] = [];
+  for (const info of state.order) {
+    if (isCoreRoutePath(info.path)) {
+      coreRanges.push({ start: info.base, end: info.base + info.source.length });
+    }
+  }
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),
+    ...(coreRanges.length > 0 ? { coreRanges } : {}),
   });
   // The lint voice: the documentation and style lints over the modules the
   // caller asked for (rho lint's per-file targets, the whole-compile voice,

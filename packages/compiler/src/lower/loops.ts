@@ -33,7 +33,6 @@ import {
   IrInstr,
   IrLocal,
   MAP_MUTATED_TRAP_MESSAGE,
-  STRING_POOL_BASE,
   TRAP_KIND_MAP_MUTATED,
 } from "../ir.js";
 import {
@@ -610,7 +609,7 @@ return class extends Base {
         const siteT = this.emitConstI32(iterable.expr.span.start, "forTrapSite");
         const msgEntry = this.addString(MAP_MUTATED_TRAP_MESSAGE);
         const msgPtr = this.emitConstI32(
-          STRING_POOL_BASE + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
+          this.poolBase + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
           "forTrapMsgPtr",
         );
         const msgLen = this.emitConstI32(msgEntry.len, "forTrapMsgLen");
@@ -1490,7 +1489,7 @@ return class extends Base {
             const siteT = this.emitConstI32(elemAccessSpan.start, "forTrapSite");
             const msgEntry = this.addString(MAP_MUTATED_TRAP_MESSAGE);
             const msgPtr = this.emitConstI32(
-              STRING_POOL_BASE + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
+              this.poolBase + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
               "forTrapMsgPtr",
             );
             const msgLen = this.emitConstI32(msgEntry.len, "forTrapMsgLen");

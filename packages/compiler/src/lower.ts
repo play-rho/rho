@@ -23,6 +23,7 @@ import {
   align16,
 } from "./lower/shared.js";
 import { Lowerer } from "./lower/core.js";
+import { buildConstPool } from "./lower/constpool.js";
 import { WithFunctions } from "./lower/functions.js";
 import { WithDebug } from "./lower/debug.js";
 import { WithLabels } from "./lower/labels.js";
@@ -112,7 +113,7 @@ function externStub(sig: FnSignature): IrFunc {
  */
 export function lowerModule(
   check: CheckResult,
-  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string },
+  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string; poolBase?: number },
 ): IrModule {
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
@@ -125,6 +126,10 @@ export function lowerModule(
       : undefined,
     debugFull,
     covOn,
+    // The static data's base: the plain 4096, or the dynamic-core shape's
+    // relocated pool (EmitOptions.poolBase, threaded from the same build
+    // options the emitter reads — one value, two sides).
+    opts?.poolBase,
   );
   const funcs: IrFunc[] = [];
 
@@ -163,7 +168,7 @@ export function lowerModule(
       // +20 skips the pool string object's header (strong_rc, weak_rc, type
       // tag, len, capacity — the layout addString lays out) to the UTF-8
       // bytes the trace entry names.
-      traceNames.set(fn.name, { ptr: STRING_POOL_BASE + entry.offset + 20, len: entry.len });
+      traceNames.set(fn.name, { ptr: lowerer.poolBase + entry.offset + 20, len: entry.len });
     }
   }
 
@@ -237,6 +242,15 @@ export function lowerModule(
   const coverage: IrModule["coverage"] =
     covOn && lowerer.coverageSites.length > 0 ? { stmts: lowerer.coverageSites } : undefined;
 
+  // The aggregate-constant pool: the static objects every mentioned
+  // heap-shaped constant names. Every body (hoisted closure bodies
+  // included) has lowered by now, so the mention list is complete, the
+  // string pool is final (nested string elements intern into it), and the
+  // builder can assign absolute addresses below the heap start and patch
+  // the mention placeholders in place. A program that mentions no
+  // heap-shaped constant builds no pool and keeps the exact no-pool layout.
+  const constPool = buildConstPool(lowerer);
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
@@ -253,7 +267,14 @@ export function lowerModule(
         ]),
       ),
     },
-    heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
+    ...(constPool !== undefined ? { constPool: { base: constPool.base, objects: constPool.objects } } : {}),
+    heapStart:
+      constPool !== undefined
+        ? align16(
+            constPool.base +
+              constPool.objects.reduce((max, obj) => Math.max(max, obj.offset + obj.bytes.length), 0),
+          )
+        : align16(lowerer.poolBase + lowerer.poolBytes.length),
     ...(traceNames !== undefined ? { traceNames } : {}),
     ...(debugInfo !== undefined ? { debugInfo } : {}),
     ...(coverage !== undefined ? { coverage } : {}),

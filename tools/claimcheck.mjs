@@ -2529,8 +2529,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 }
 
 
-// MATH CONSTANTS: std/math's named constants — pure fns, since the language
-// has no `pub const` in 0.1.x — answer the exact doubles: pi equals
+// MATH CONSTANTS: std/math's named constants — pure fns, so call sites
+// re-derive the value — answer the exact doubles: pi equals
 // acos(-1.0) bit for bit, e is its own literal, and both print in the
 // shortest-digits form the host spells.
 {
@@ -3904,6 +3904,255 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+
+// AGGREGATE CONSTANTS — READ PATHS: a `const` of array, struct, enum or
+// tuple type (nested) is one static object; every mention reads it —
+// directly in the module, through a closure, and across two modules —
+// rc-verified and leak-free.
+{
+  const name = "consts/aggregate-read-paths";
+  const libSrc = [
+    "pub const TABLE: Array[i32] = [3, 6, 9];",
+    "",
+    "pub fn third() -> i32 { TABLE[2] }",
+  ].join("\n");
+  const src = [
+    'import "lib";',
+    "",
+    "struct Range { lo: Array[i32], hi: Array[i32] }",
+    "enum Mark { Dot, Span(i32) }",
+    "const SPANS: Range = Range { lo: [1, 3, 5], hi: [2, 4, 6] };",
+    "const PAIR: (i32, i32) = (7, 8);",
+    "const MARK: Mark = Mark.Span(8);",
+    "",
+    "fn main() -> i32 {",
+    "  let read = fn() -> i32 { SPANS.lo[1] + SPANS.hi[2] };",
+    "  let viaClosure = read();",
+    "  let mark = match MARK {",
+    "    Mark.Dot => 0,",
+    "    Mark.Span(v) => v,",
+    "  };",
+    "  lib.third() * 1000 + viaClosure * 10 + mark + lib.TABLE[0]",
+    "}",
+  ].join("\n");
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-const-main.rho"),
+    resolve: (imp, importingFile) => {
+      if (imp === "lib" || imp === "lib.rho") return libSrc;
+      try { return readFileSync(resolverTarget(imp, importingFile), "utf8"); } catch { return null; }
+    },
+  });
+  const why = [];
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    let out = "";
+    const instance = await instantiateRho(pc.result.wasm.slice(), (t) => { out += t; });
+    if (out !== "") why.push("stdout " + JSON.stringify(out) + ", want \"\"");
+    const got = instance.exports.main();
+    // lib.third()=9 -> 9000; closure reads 3+6=9 -> 90; MARK.Span(8) -> 8; lib.TABLE[0]=3.
+    if (got !== 9101) why.push("main()=" + got + ", want 9101");
+    if (instance.exports.__rho_live_objects() !== 0) why.push("leak counter " + instance.exports.__rho_live_objects());
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> nested struct/array/tuple/enum constants read exactly from main, a closure and a second module (9101), rc-verified, leak counter 0");
+  }
+}
+
+// AGGREGATE CONSTANTS — ZERO-ALLOCATION READS: a module whose hot loop
+// reads an array constant carries NO allocation call site at all (the
+// alloc-log side table is never reserved — its base cell answers 0, the
+// "never reserved" mark), while the zero-arg-function shape it replaces
+// allocates per call: with a sink the promotion cannot dissolve, the log
+// reserves and answers 200+ tombstoned entries for the same loop count.
+{
+  const name = "consts/zero-allocation-reads";
+  const constShape = [
+    "const LO: Array[i32] = [1, 4, 9, 16, 25];",
+    "",
+    "fn main() -> i32 {",
+    "  let mut s = 0;",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    s += LO[i % 5];",
+    "    i += 1;",
+    "  }",
+    "  if s != 2200 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const fnShape = [
+    "fn lo() -> Array[i32] { [1, 4, 9, 16, 25] }",
+    "",
+    "fn main() -> i32 {",
+    "  let mut sink: Array[Array[i32]] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    sink.push(lo());",
+    "    i += 1;",
+    "  }",
+    "  if sink.len() != 200 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const allocRead = async (source) => {
+    const c = compile(source, { build: { allocLog: true } });
+    if (!c.ok) return { fail: "compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?") };
+    const instance = await instantiateRho(c.wasm.slice(), () => {});
+    if (instance.exports.main() !== 0) return { fail: "main()=" + instance.exports.main() + ", want 0" };
+    const view = new DataView(instance.exports.memory.buffer);
+    // base 0 marks "never reserved": the module carries no allocation call
+    // site, so the other cells are meaningless and the claim is already
+    // proven. A reserved log answers used + tombstones.
+    const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+    const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    return { base, allocs: used + tombs, live: instance.exports.__rho_live_objects() };
+  };
+  const why = [];
+  const cn = await allocRead(constShape);
+  if (cn.fail) why.push("const shape " + cn.fail);
+  else if (cn.base !== 0 && cn.allocs !== 0) why.push("const shape allocates " + cn.allocs + ", want 0");
+  else if (cn.base !== 0) why.push("const shape reserves the alloc log (base " + cn.base + "), want no allocation call site at all");
+  else if (cn.live !== 0) why.push("const shape leaves " + cn.live + " live objects");
+  const fn = await allocRead(fnShape);
+  if (fn.fail) why.push("fn shape " + fn.fail);
+  else if (fn.base === 0) why.push("fn shape reserves no alloc log, want the per-call rebuild recorded");
+  else if (fn.allocs < 200) why.push("fn shape allocates only " + fn.allocs + ", want the per-call rebuild (>= 200)");
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the const shape reserves no alloc log (zero allocation call sites in the module), the escaping rebuild shape records " + fn.allocs + " allocations for the same loop count, both answers exact, leak counter 0");
+  }
+}
+
+// AGGREGATE CONSTANTS — UNUSED EMITS NOTHING: a heap-shaped constant no
+// body mentions contributes no const-pool bytes (the report's
+// constPoolBytes is 0), the mentioned twin carries them, and heapStart
+// still reserves the pool so a compile-time-known layout cannot collide.
+{
+  const name = "consts/unused-emits-nothing";
+  let unusedReport;
+  let usedReport;
+  const unused = compile("const BIG: Array[i32] = [1, 2, 3, 4, 5];\nfn main() -> i32 { 40 + 2 }\n", { path: "probe-const-unused.rho", build: { onReport: (r) => { unusedReport = r; } } });
+  const used = compile("const BIG: Array[i32] = [1, 2, 3, 4, 5];\nfn main() -> i32 { BIG[0] + 41 }\n", { path: "probe-const-used.rho", build: { onReport: (r) => { usedReport = r; } } });
+  const why = [];
+  for (const [label, r] of [["unused", unused], ["used", used]]) {
+    if (!r.ok) why.push(label + " compile: " + (r.diagnostics[0] ? r.diagnostics[0].message : "?"));
+  }
+  if (why.length === 0) {
+    if ((unusedReport.constPoolBytes ?? 0) !== 0) {
+      why.push("unused constPoolBytes " + unusedReport.constPoolBytes + ", want 0");
+    }
+    if ((usedReport.constPoolBytes ?? 0) <= 0) {
+      why.push("used constPoolBytes " + usedReport.constPoolBytes + ", want the object's bytes");
+    }
+    const iu = await instantiateRho(unused.wasm.slice(), () => {});
+    const ii = await instantiateRho(used.wasm.slice(), () => {});
+    if (iu.exports.main() !== 42) why.push("unused main()=" + iu.exports.main() + ", want 42");
+    if (ii.exports.main() !== 42) why.push("used main()=" + ii.exports.main() + ", want 42");
+    if (ii.exports.__rho_live_objects() !== 0) why.push("used leaves " + ii.exports.__rho_live_objects() + " live objects");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> an unmentioned array constant emits no const-pool bytes (report 0), the mentioned twin carries the object (report " + usedReport.constPoolBytes + "), both answer 42, leak counter 0");
+  }
+}
+
+// AGGREGATE CONSTANTS — WRITES REFUSE: assignment through a constant
+// (whole, indexed, field) and a mut-method call on it are checker errors
+// naming the constant and the bind-first fix; a `let mut` copy of the
+// value writes freely (the value is the constant's, the object is not).
+{
+  const name = "consts/writes-refuse";
+  const cases = [
+    ["whole", "const T: Array[i32] = [1, 2];\nfn main() { T = [3, 4]; }\n", "T = "],
+    ["indexed", "const T: Array[i32] = [1, 2];\nfn main() { T[0] = 9; }\n", "T[0] = "],
+    ["field", "struct P { v: i32 }\nconst P0: P = P { v: 1 };\nfn main() { P0.v = 2; }\n", "P0.v = "],
+  ];
+  const why = [];
+  for (const [label, src] of cases) {
+    const c = compile(src, { path: "probe-const-write.rho" });
+    if (c.ok) {
+      why.push(label + " write compiled, want refusal");
+    } else {
+      const d = c.diagnostics[0];
+      if (!/is a constant/.test(d.message)) why.push(label + " refusal " + JSON.stringify(d.message) + ", want the 'is a constant' wording");
+    }
+  }
+  const copySrc = "const T: Array[i32] = [1, 2];\nfn main() -> i32 { let mut a = T; a[0] = 9; a[0] + T[0] }\n";
+  const copy = compile(copySrc, { path: "probe-const-copy.rho" });
+  if (!copy.ok) {
+    why.push("bind-first copy: " + (copy.diagnostics[0] ? copy.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(copy.wasm.slice(), () => {});
+    if (instance.exports.main() !== 18) why.push("copy main()=" + instance.exports.main() + ", want 18 (the alias shares the reference, so the write lands in the one object)");
+    if (instance.exports.__rho_live_objects() !== 0) why.push("copy leaves " + instance.exports.__rho_live_objects() + " live objects");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> whole/indexed/field writes through a constant refuse with the 'is a constant' wording; a let-mut alias of the constant is an ordinary shared reference (the write lands in the one object, 18), leak counter 0");
+  }
+}
+
+// AGGREGATE CONSTANTS — CONSTANT EXPRESSIONS FOLD: arithmetic over
+// constants of scalar type (N * 2, -N, a cast chain) folds once in the
+// checker; the read path answers the folded values, a division by zero
+// in the expression refuses at compile time, and a non-constant
+// initializer (a call) still refuses with the E0217 law message.
+{
+  const name = "consts/constant-expressions-fold";
+  const src = [
+    "const N: i32 = 21;",
+    "const TWICE: i32 = N * 2;",
+    "const NEG: i32 = -N;",
+    "const WIDE: i64 = N as i64 * 1000;",
+    "",
+    "fn main() -> i32 {",
+    "  if TWICE != 42 { return 1; }",
+    "  if NEG != 0 - 21 { return 2; }",
+    "  if WIDE != 21000 { return 3; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const why = [];
+  const c = compile(src, { path: "probe-const-expr.rho" });
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice(), () => {});
+    if (instance.exports.main() !== 0) why.push("main()=" + instance.exports.main() + ", want 0");
+  }
+  const divSrc = "const N: i32 = 1;\nconst BAD: i32 = N / 0;\nfn main() -> i32 { BAD }\n";
+  const div = compile(divSrc, { path: "probe-const-div.rho" });
+  if (div.ok) why.push("division by zero in a constant expression compiled, want refusal");
+  else if (!/divides by zero/.test(div.diagnostics[0].message)) why.push("div refusal " + JSON.stringify(div.diagnostics[0].message));
+  const callSrc = "fn one() -> i32 { 1 }\nconst N: i32 = one();\nfn main() -> i32 { N }\n";
+  const call = compile(callSrc, { path: "probe-const-call.rho" });
+  if (call.ok) why.push("call initializer compiled, want the E0217 refusal");
+  else if (!/\(E0217\)/.test(call.diagnostics[0].message)) why.push("call refusal " + JSON.stringify(call.diagnostics[0].message));
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> N * 2 / -N / cast-chain constant expressions fold to exact values (0), division by zero refuses at compile time, a call initializer refuses with the E0217 law message");
+  }
+}
 
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin } from "../dist/index.js";
 
@@ -55,19 +55,42 @@ function makeLib(dir, name, source) {
 
 /**
  * The scratch app: both tarballs installed, an entry importing both
- * packages by bare specifier, the plugin wired. Returns the app dir.
+ * packages by bare specifier. A `rho build --lib` package is a DYNAMIC
+ * library: its module imports the shared rho.core
+ * surface, so its loader's options carry a core instance — the package's
+ * own shipped loader is the consuming artifact, and the app supplies a
+ * core instance per load. The app imports the loaders and one core provider
+ * (instantiated per package: two shared heaps), which runs identically in
+ * the vite build and the dev server.
  */
 function makeApp(dir, tarballs) {
   const app = join(dir, "app");
   mkdirSync(join(app, "src"), { recursive: true });
+  // The dynamic shape's core: one provider compiled once, its bytes
+  // embedded in a tiny core module the app imports (a build asset needs no
+  // plumbing this way — the same module instantiates in the build and the
+  // dev server). Two loads answer two instances: two shared heaps.
+  writeFileSync(
+    join(app, "src", "core.mjs"),
+    [
+      `const BYTES = Buffer.from(${JSON.stringify(CORE_PROVIDER_WASM.toString("base64"))}, "base64");`,
+      "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
+      "export async function loadCore() {",
+      "  const { instance } = await WebAssembly.instantiate(BYTES, wasi);",
+      "  return instance.exports;",
+      "}",
+      "",
+    ].join("\n"),
+  );
   writeFileSync(
     join(app, "src", "index.ts"),
     [
       'import loadGeomlib from "geomlib";',
       'import loadStrlib from "strlib";',
+      'import { loadCore } from "./core.mjs";',
       "",
-      "const geom = await loadGeomlib();",
-      "const strlib = await loadStrlib();",
+      "const geom = await loadGeomlib({ core: await loadCore() });",
+      "const strlib = await loadStrlib({ core: await loadCore() });",
       "const v = { x: 5, y: 12 };",
       "const scaled = geom.scale(v, 2);",
       'console.log(strlib.pad(`dot=${geom.dot(scaled, v)}`, 20).trim());',
@@ -129,12 +152,19 @@ const STRLIB = [
   "",
 ].join("\n");
 
+/** The dynamic shape's core provider: the compiler's provider mode, compiled once in the suite's before. */
+let CORE_PROVIDER_WASM;
+
 describe("@play-rho/vite-plugin: installed rho packages", () => {
   const EXPECTED = "dot=338\nvite two modules!\nlive=0\n";
   let fixtureDir;
   let app;
 
-  before(() => {
+  before(async () => {
+    const { compile } = await import(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href);
+    const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+    assert.equal(provider.ok, true, "the core provider compile failed");
+    CORE_PROVIDER_WASM = Buffer.from(provider.wasm);
     fixtureDir = mkdtempSync(join(tmpdir(), "rho-vite-pkg-"));
     const geomTgz = makeLib(fixtureDir, "geomlib", GEOMLIB);
     const strTgz = makeLib(fixtureDir, "strlib", STRLIB);

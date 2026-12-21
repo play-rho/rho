@@ -1,0 +1,743 @@
+// std/wasm test driver: the reading law over hand-built modules, exact
+// fields asserted in-code (std/test Suite; main answers the exit status).
+// The fixtures spell the section grammar's bytes directly — the positive
+// shapes, the refusals, and the edges (the first-section law, the unsigned
+// u32 default reading, the truncations) — one law per check, the same law
+// the tools/std-tests-wasm replay leg holds against a real artifact.
+import "std/test";
+import "std/wasm";
+
+// ----------------------------------------------------------------------
+// The byte builders: a minimal wasm module wrapper and the payload shapes
+// ----------------------------------------------------------------------
+
+/// The unsigned LEB128 u32, appended to `out`.
+fn leb(mut out: Bytes, v: u32) {
+  let mut x = v;
+  let mut i = 0;
+  while i < 5 {
+    let mut byte = (x & 127) as i32;
+    x = x >> 7;
+    if x != 0 {
+      byte = byte | 128;
+    }
+    out.push(byte);
+    if x == 0 {
+      return;
+    }
+    i += 1;
+  }
+}
+
+/// A length-prefixed name, appended to `out`.
+fn nameBytes(mut out: Bytes, s: string) {
+  let raw = string.intoBytes(s);
+  leb(out, raw.len() as u32);
+  for b in raw {
+    out.push(b);
+  }
+}
+
+/// One scalar VALUE record (kind 0, the prim name), appended to `out`.
+fn scalarValue(mut out: Bytes, prim: string) {
+  out.push(0);
+  nameBytes(out, prim);
+}
+
+/// A custom section (id 0) named `sectionName` carrying `body`, appended to
+/// a module that starts with the fixed eight-byte header.
+fn section(mut m: Bytes, sectionName: string, body: Bytes) {
+  m.push(0);
+  let mut framed = Bytes.new();
+  nameBytes(framed, sectionName);
+  for b in body {
+    framed.push(b);
+  }
+  leb(m, framed.len() as u32);
+  for b in framed {
+    m.push(b);
+  }
+}
+
+/// A non-custom section of id `id` carrying `body`, appended to `m`.
+fn rawSection(mut m: Bytes, id: i32, body: Bytes) {
+  m.push(id & 255);
+  leb(m, body.len() as u32);
+  for b in body {
+    m.push(b);
+  }
+}
+
+/// The fixed eight-byte module header.
+fn moduleHeader() -> Bytes {
+  let mut m = Bytes.new();
+  m.push(0);
+  m.push(0x61);
+  m.push(0x73);
+  m.push(0x6D);
+  m.push(1);
+  m.push(0);
+  m.push(0);
+  m.push(0);
+  m
+}
+
+/// The core version pair (v8, the payload's last field): the toolchain
+/// identity 0.1, major then minor.
+fn corePair(mut p: Bytes) {
+  leb(p, 0);
+  leb(p, 1);
+}
+
+/// A `rho_abi` payload: version `v`, then counts (features, capabilities,
+/// exports, imports, types), then the core version pair — the empty
+/// module's whole section, spelling `v`. A `v` other than 8 is the
+/// foreign-version edge: a well-formed section this reader refuses whole.
+fn payloadEmpty(v: u32) -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, v);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload of one scalar export `add(a: i32, b: i32) -> i32`.
+fn payloadOneExport() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "9.9.9");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 1);
+  nameBytes(p, "add");
+  p.push(0);
+  leb(p, 2);
+  scalarValue(p, "i32");
+  nameBytes(p, "a");
+  p.push(0);
+  scalarValue(p, "i32");
+  nameBytes(p, "b");
+  p.push(0);
+  p.push(1);
+  scalarValue(p, "i32");
+  leb(p, 0);
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload of one export whose parameter carries a scalar default: the
+/// row kind 0, the prim name `i32`, the s32 value 640.
+fn payloadDefault() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 1);
+  nameBytes(p, "render");
+  p.push(0);
+  leb(p, 1);
+  scalarValue(p, "i32");
+  nameBytes(p, "width");
+  p.push(1);
+  p.push(0);
+  nameBytes(p, "i32");
+  // 640 as signed LEB128.
+  p.push(128);
+  p.push(5);
+  p.push(1);
+  scalarValue(p, "i32");
+  leb(p, 0);
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload of one export whose parameter carries a `u32` default with
+/// the all-ones bit pattern: the unsigned reading is 4294967295, never -1.
+fn payloadU32Default() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 1);
+  nameBytes(p, "mask");
+  p.push(0);
+  leb(p, 1);
+  scalarValue(p, "u32");
+  nameBytes(p, "limit");
+  p.push(1);
+  p.push(0);
+  nameBytes(p, "u32");
+  // -1 as signed LEB128: five bytes, the unsigned reading back is 2^32-1.
+  p.push(255);
+  p.push(255);
+  p.push(255);
+  p.push(255);
+  p.push(127);
+  p.push(1);
+  scalarValue(p, "u32");
+  leb(p, 0);
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload of one export carrying a string default.
+fn payloadStringDefault() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 1);
+  nameBytes(p, "greet");
+  p.push(0);
+  leb(p, 1);
+  scalarValue(p, "string");
+  nameBytes(p, "who");
+  p.push(1);
+  p.push(1);
+  nameBytes(p, "world");
+  p.push(1);
+  scalarValue(p, "string");
+  leb(p, 0);
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload of one memory export beside one fn export, plus one import
+/// (the clock group's shape: `now() -> f64`).
+fn payloadMemoryAndImport() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 1);
+  nameBytes(p, "rho_clock");
+  leb(p, 2);
+  nameBytes(p, "memory");
+  p.push(2);
+  leb(p, 0);
+  p.push(0);
+  nameBytes(p, "tick");
+  p.push(0);
+  leb(p, 0);
+  p.push(1);
+  scalarValue(p, "f64");
+  leb(p, 1);
+  nameBytes(p, "rho_clock");
+  nameBytes(p, "now");
+  leb(p, 1);
+  scalarValue(p, "i32");
+  nameBytes(p, "ms");
+  p.push(1);
+  scalarValue(p, "f64");
+  leb(p, 0);
+  corePair(p);
+  p
+}
+
+/// The payload whose type table carries a struct and an enum, their nested
+/// records landing in the pool first (the pool lists each record after its
+/// own nested records).
+fn payloadTypes() -> Bytes {
+  let mut p = Bytes.new();
+  leb(p, 8);
+  nameBytes(p, "");
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 0);
+  leb(p, 2);
+  p.push(4);
+  nameBytes(p, "Pixel");
+  leb(p, 20);
+  leb(p, 16);
+  leb(p, 2);
+  nameBytes(p, "x");
+  leb(p, 12);
+  scalarValue(p, "i32");
+  nameBytes(p, "on");
+  leb(p, 16);
+  scalarValue(p, "bool");
+  p.push(5);
+  nameBytes(p, "Mode");
+  leb(p, 16);
+  leb(p, 17);
+  leb(p, 2);
+  nameBytes(p, "Off");
+  leb(p, 0);
+  nameBytes(p, "Tag");
+  leb(p, 1);
+  leb(p, 12);
+  scalarValue(p, "i32");
+  corePair(p);
+  p
+}
+
+// ----------------------------------------------------------------------
+// The answer helpers: 1 when the reading law refused, 0 when it accepted
+// ----------------------------------------------------------------------
+
+fn refused(m: Bytes) -> i32 {
+  match wasm.readAbi(m) {
+    Option.None => 1,
+    Option.Some(_) => 0,
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The positive: the empty section reads, exact identity fields.
+  let empty = moduleHeader();
+  section(empty, "rho_abi", payloadEmpty(8));
+  s.eqI32("empty section accepted", 0, refused(empty));
+  match wasm.readAbi(empty) {
+    Option.Some(abi) => {
+      s.eqI32("empty: version", 8, abi.version as i32);
+      s.eqStr("empty: compiler", "", abi.compiler);
+      s.eqI32("empty: features", 0, abi.features.len());
+      s.eqI32("empty: capabilities", 0, abi.capabilities.len());
+      s.eqI32("empty: exports", 0, abi.exports.len());
+      s.eqI32("empty: imports", 0, abi.imports.len());
+      s.eqI32("empty: types", 0, abi.types.len());
+      s.eqI32("empty: core major", 0, abi.coreMajor as i32);
+      s.eqI32("empty: core minor", 1, abi.coreMinor as i32);
+      s.eqI32("empty: pool", 0, abi.values.len());
+    },
+    Option.None => {
+      s.eqI32("empty: the section must read", 0, 1);
+    },
+  }
+
+  // The fast path answers the same module's version.
+  match wasm.abiVersion(empty) {
+    Option.Some(v) => {
+      s.eqI32("abiVersion: 8", 8, v as i32);
+    },
+    Option.None => {
+      s.eqI32("abiVersion: the module carries a section", 0, 1);
+    },
+  }
+
+  // abiSection hands back the raw payload bytes, verbatim.
+  let payload = payloadOneExport();
+  let oneExport = moduleHeader();
+  section(oneExport, "rho_abi", payload);
+  let mut sectionBytes = 0;
+  match wasm.abiSection(oneExport) {
+    Option.Some(raw) => {
+      sectionBytes = raw.len();
+    },
+    Option.None => {},
+  }
+  s.eqI32("abiSection: the payload's length", payload.len(), sectionBytes);
+
+  // The one-export module: exact rows.
+  s.eqI32("one export accepted", 0, refused(oneExport));
+  match wasm.readAbi(oneExport) {
+    Option.Some(abi) => {
+      s.eqStr("one export: compiler", "9.9.9", abi.compiler);
+      s.eqI32("one export: count", 1, abi.exports.len());
+      let e = abi.exports[0];
+      s.eqStr("one export: name", "add", e.name);
+      let mut kind = 0;
+      match e.kind {
+        wasm.ExportKind.Fn => {
+          kind = 1;
+        },
+        wasm.ExportKind.Memory => {
+          kind = 2;
+        },
+        wasm.ExportKind.Global => {
+          kind = 3;
+        },
+      }
+      s.eqI32("one export: kind fn", 1, kind);
+      s.eqI32("one export: params", 2, e.params.len());
+      s.eqStr("one export: param name", "a", e.params[0].name);
+      let p0 = abi.values[e.params[0].typeIndex];
+      let mut p0Kind = 0;
+      match p0.kind {
+        wasm.ValueKind.Scalar => {
+          p0Kind = 1;
+        },
+        _ => {},
+      }
+      s.eqI32("one export: param value is a scalar", 1, p0Kind);
+      s.eqStr("one export: param prim", "i32", p0.name);
+      s.eqI32("one export: pool holds the signature's three values", 3, abi.values.len());
+      let mut hasResultWord = 0;
+      if e.hasResult {
+        hasResultWord = 1;
+      }
+      s.eqI32("one export: has result", 1, hasResultWord);
+      let r0 = abi.values[e.resultIndex];
+      s.eqStr("one export: result prim", "i32", r0.name);
+    },
+    Option.None => {
+      s.eqI32("one export: the section must read", 0, 1);
+    },
+  }
+
+  // The default rows: the folded scalar, the unsigned u32 reading, the
+  // string row.
+  let defaulted = moduleHeader();
+  section(defaulted, "rho_abi", payloadDefault());
+  match wasm.readAbi(defaulted) {
+    Option.Some(abi) => {
+      let d = abi.exports[0].params[0].defaultValue;
+      let mut width = 0 - 1;
+      match d {
+        Option.Some(row) => {
+          width = row.intValue as i32;
+        },
+        Option.None => {},
+      }
+      s.eqI32("scalar default: 640", 640, width);
+    },
+    Option.None => {
+      s.eqI32("scalar default: the section must read", 0, 1);
+    },
+  }
+
+  let u32ed = moduleHeader();
+  section(u32ed, "rho_abi", payloadU32Default());
+  match wasm.readAbi(u32ed) {
+    Option.Some(abi) => {
+      let d = abi.exports[0].params[0].defaultValue;
+      let mut limit: i64 = 0;
+      match d {
+        Option.Some(row) => {
+          limit = row.intValue;
+        },
+        Option.None => {},
+      }
+      s.eqI64("u32 default: the unsigned reading", 4294967295, limit);
+    },
+    Option.None => {
+      s.eqI32("u32 default: the section must read", 0, 1);
+    },
+  }
+
+  let stringed = moduleHeader();
+  section(stringed, "rho_abi", payloadStringDefault());
+  match wasm.readAbi(stringed) {
+    Option.Some(abi) => {
+      let d = abi.exports[0].params[0].defaultValue;
+      let mut who = "";
+      match d {
+        Option.Some(row) => {
+          who = row.strValue;
+        },
+        Option.None => {},
+      }
+      s.eqStr("string default: world", "world", who);
+    },
+    Option.None => {
+      s.eqI32("string default: the section must read", 0, 1);
+    },
+  }
+
+  // The memory export and the import table.
+  let memmod = moduleHeader();
+  section(memmod, "rho_abi", payloadMemoryAndImport());
+  match wasm.readAbi(memmod) {
+    Option.Some(abi) => {
+      let mut kind = 0;
+      match abi.exports[0].kind {
+        wasm.ExportKind.Fn => {
+          kind = 1;
+        },
+        wasm.ExportKind.Memory => {
+          kind = 2;
+        },
+        wasm.ExportKind.Global => {
+          kind = 3;
+        },
+      }
+      s.eqI32("memory export: kind", 2, kind);
+      s.eqI32("import count", 1, abi.imports.len());
+      s.eqStr("import: module", "rho_clock", abi.imports[0].module);
+      s.eqStr("import: field", "now", abi.imports[0].field);
+      s.eqI32("import: params", 1, abi.imports[0].params.len());
+      let r = abi.values[abi.imports[0].resultIndex];
+      s.eqStr("import: result prim", "f64", r.name);
+      let prm = abi.values[abi.imports[0].params[0].typeIndex];
+      s.eqStr("import: param prim", "i32", prm.name);
+      // An import refuses defaults: every row answers None.
+      let mut importDefault = 0;
+      match abi.imports[0].params[0].defaultValue {
+        Option.None => {
+          importDefault = 1;
+        },
+        Option.Some(_) => {},
+      }
+      s.eqI32("import: no defaults", 1, importDefault);
+    },
+    Option.None => {
+      s.eqI32("memory/import: the section must read", 0, 1);
+    },
+  }
+
+  // The type table and the flat pool's post-order.
+  let typed = moduleHeader();
+  section(typed, "rho_abi", payloadTypes());
+  match wasm.readAbi(typed) {
+    Option.Some(abi) => {
+      s.eqI32("types: count", 2, abi.types.len());
+      s.eqI32("pool: five records", 5, abi.values.len());
+      s.eqI32("types: the struct is pool row 2", 2, abi.types[0]);
+      s.eqI32("types: the enum is pool row 4", 4, abi.types[1]);
+      let px = abi.values[2];
+      s.eqStr("struct: name", "Pixel", px.name);
+      s.eqI32("struct: size", 20, px.size as i32);
+      s.eqI32("struct: tag", 16, px.tag as i32);
+      s.eqI32("struct: fields", 2, px.fields.len());
+      s.eqStr("struct: field name", "x", px.fields[0].name);
+      s.eqI32("struct: field offset", 12, px.fields[0].offset as i32);
+      s.eqI32("struct: field type is row 0", 0, px.fields[0].typeIndex);
+      let mode = abi.values[4];
+      s.eqStr("enum: name", "Mode", mode.name);
+      s.eqI32("enum: variants", 2, mode.variants.len());
+      s.eqStr("enum: variant name", "Tag", mode.variants[1].name);
+      s.eqI32("enum: payload slots", 1, mode.variants[1].slots.len());
+      s.eqI32("enum: slot offset", 12, mode.variants[1].slots[0].offset as i32);
+      s.eqI32("enum: slot type is row 3", 3, mode.variants[1].slots[0].typeIndex);
+    },
+    Option.None => {
+      s.eqI32("types: the section must read", 0, 1);
+    },
+  }
+
+  // The walk steps over non-custom sections and names every custom one.
+  let noisy = moduleHeader();
+  rawSection(noisy, 1, payloadEmpty(8));
+  let mut custom = Bytes.new();
+  nameBytes(custom, "producers");
+  custom.push(42);
+  section(noisy, "producers", custom);
+  section(noisy, "rho_abi", payloadEmpty(8));
+  let mut tail = Bytes.new();
+  nameBytes(tail, "linking");
+  section(noisy, "linking", tail);
+  s.eqI32("noisy module accepted", 0, refused(noisy));
+  let names = wasm.sectionNames(noisy);
+  s.eqI32("section names: count", 3, names.len());
+  s.eqStr("section names: first", "producers", names[0]);
+  s.eqStr("section names: middle", "rho_abi", names[1]);
+  s.eqStr("section names: last", "linking", names[2]);
+
+  // The first section decides: a valid-but-empty rho_abi before a richer
+  // one answers the empty one.
+  let twins = moduleHeader();
+  section(twins, "rho_abi", payloadEmpty(8));
+  section(twins, "rho_abi", payloadOneExport());
+  match wasm.readAbi(twins) {
+    Option.Some(abi) => {
+      s.eqI32("twins: the first decides", 0, abi.exports.len());
+    },
+    Option.None => {
+      s.eqI32("twins: the module must read", 0, 1);
+    },
+  }
+
+  // The refusals: the reading law's own edges.
+  // The foreign versions: the previous grammar's own shape (v7 — its
+  // payload ends before the core version pair) and a future one. Both read
+  // as NO SECTION; the fast path names what it found.
+  let foreign = moduleHeader();
+  section(foreign, "rho_abi", payloadEmpty(7));
+  s.eqI32("foreign version refused", 1, refused(foreign));
+  match wasm.abiVersion(foreign) {
+    Option.Some(v) => {
+      s.eqI32("foreign version: the fast path reports 7", 7, v as i32);
+    },
+    Option.None => {
+      s.eqI32("foreign version: the fast path reports", 0, 1);
+    },
+  }
+  let foreigner = moduleHeader();
+  section(foreigner, "rho_abi", payloadEmpty(9));
+  s.eqI32("future version refused", 1, refused(foreigner));
+  match wasm.abiVersion(foreigner) {
+    Option.Some(v) => {
+      s.eqI32("future version: the fast path reports 9", 9, v as i32);
+    },
+    Option.None => {
+      s.eqI32("future version: the fast path reports", 0, 1);
+    },
+  }
+
+  // The version-only fast path reads a section the full reader refuses:
+  // the reader's own version byte, nothing after — the version is honest,
+  // the payload is not a section.
+  let stubby = moduleHeader();
+  let mut stub = Bytes.new();
+  stub.push(8);
+  section(stubby, "rho_abi", stub);
+  s.eqI32("stubby payload refused", 1, refused(stubby));
+  match wasm.abiVersion(stubby) {
+    Option.Some(v) => {
+      s.eqI32("stubby: the version still reads", 8, v as i32);
+    },
+    Option.None => {
+      s.eqI32("stubby: the version must read", 0, 1);
+    },
+  }
+
+  // A truncated payload: the section size is honest, the rows run off the
+  // end — the reader refuses without guessing.
+  let whole = payloadOneExport();
+  let mut cut = Bytes.new();
+  let mut i = 0;
+  let keep = 12;
+  while i < keep {
+    cut.push(whole[i]);
+    i += 1;
+  }
+  let truncated = moduleHeader();
+  section(truncated, "rho_abi", cut);
+  s.eqI32("truncated payload refused", 1, refused(truncated));
+
+  // A lying size: the section claims more bytes than the module has.
+  let mut liar = moduleHeader();
+  liar.push(0);
+  liar.push(255);
+  liar.push(255);
+  liar.push(255);
+  liar.push(255);
+  liar.push(15);
+  nameBytes(liar, "rho_abi");
+  s.eqI32("lying size refused", 1, refused(liar));
+  s.eqI32("lying size: no section", 0, match wasm.abiSection(liar) {
+    Option.None => 0,
+    Option.Some(_) => 1,
+  });
+
+  // An unknown kind byte: the type table names one row and the row's kind
+  // byte spells nothing the grammar defines.
+  let alien = moduleHeader();
+  let mut alienPayload = Bytes.new();
+  leb(alienPayload, 8);
+  nameBytes(alienPayload, "");
+  leb(alienPayload, 0);
+  leb(alienPayload, 0);
+  leb(alienPayload, 0);
+  leb(alienPayload, 0);
+  leb(alienPayload, 1);
+  alienPayload.push(14);
+  corePair(alienPayload);
+  section(alien, "rho_abi", alienPayload);
+  s.eqI32("unknown kind refused", 1, refused(alien));
+
+  // Trailing bytes after the core version pair.
+  let trailing = moduleHeader();
+  let mut trailingPayload = payloadEmpty(8);
+  trailingPayload.push(0);
+  section(trailing, "rho_abi", trailingPayload);
+  s.eqI32("trailing bytes refused", 1, refused(trailing));
+
+  // A bool-position byte that is neither 0 nor 1: the export row's
+  // has-result byte.
+  let booly = moduleHeader();
+  let mut boolyPayload = Bytes.new();
+  leb(boolyPayload, 8);
+  nameBytes(boolyPayload, "");
+  leb(boolyPayload, 0);
+  leb(boolyPayload, 0);
+  leb(boolyPayload, 1);
+  nameBytes(boolyPayload, "f");
+  boolyPayload.push(0);
+  leb(boolyPayload, 0);
+  boolyPayload.push(2);
+  corePair(boolyPayload);
+  section(booly, "rho_abi", boolyPayload);
+  s.eqI32("bad bool byte refused", 1, refused(booly));
+
+  // A name length that runs past the payload.
+  let longName = moduleHeader();
+  let mut longPayload = Bytes.new();
+  leb(longPayload, 8);
+  longPayload.push(200);
+  longPayload.push(1);
+  longPayload.push(104);
+  section(longName, "rho_abi", longPayload);
+  s.eqI32("overlong name refused", 1, refused(longName));
+
+  // No rho_abi section at all; another custom section does not answer.
+  let absent = moduleHeader();
+  let mut other = Bytes.new();
+  nameBytes(other, "linking");
+  section(absent, "linking", other);
+  s.eqI32("no section refused", 1, refused(absent));
+  let mut absentVersion = 0;
+  match wasm.abiVersion(absent) {
+    Option.None => {
+      absentVersion = 1;
+    },
+    Option.Some(_) => {},
+  }
+  s.eqI32("no section: no version", 1, absentVersion);
+
+  // A foreign header: bad magic and bad version byte.
+  let mut magic = Bytes.new();
+  magic.push(0);
+  magic.push(0x61);
+  magic.push(0x73);
+  magic.push(0x6E);
+  magic.push(1);
+  magic.push(0);
+  magic.push(0);
+  magic.push(0);
+  section(magic, "rho_abi", payloadEmpty(8));
+  s.eqI32("bad magic refused", 1, refused(magic));
+
+  // A truncated module: the header alone.
+  let mut bare = Bytes.new();
+  bare.push(0);
+  bare.push(0x61);
+  bare.push(0x73);
+  bare.push(0x6D);
+  s.eqI32("bare header refused", 1, refused(bare));
+  s.eqI32("bare header: no names", 0, wasm.sectionNames(bare).len());
+
+  // A Bytes-payload double check: abiSection over a hand-built module
+  // answers bytes equal to the payload it was built from.
+  let mut same = 1;
+  match wasm.abiSection(oneExport) {
+    Option.Some(raw) => {
+      if raw.len() != payload.len() {
+        same = 0;
+      }
+      let mut k = 0;
+      while k < payload.len() && k < raw.len() {
+        if raw[k] != payload[k] {
+          same = 0;
+        }
+        k += 1;
+      }
+    },
+    Option.None => {
+      same = 0;
+    },
+  }
+  s.eqI32("abiSection: bytes verbatim", 1, same);
+
+  println("wasm_api ${s.checked()} checks");
+  let failures = s.report();
+  if failures != "" {
+    println(failures);
+  }
+  s.exitCode()
+}

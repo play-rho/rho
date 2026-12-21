@@ -78,9 +78,17 @@ import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./fea
  * self-describing "what does this module need" list the capability page and
  * `rho doc --capabilities` read (see capabilities.ts). The import table
  * stays unchanged: an extern refuses defaults, so an imported signature
- * never carries one.
+ * never carries one. 7 appended the exported-type table after the import
+ * table (the `#[export]` law's shape records). 8 appended the CORE HASH —
+ * the core surface's identity, one hex string after the exported-type
+ * table — and widened the export-kind byte with 3 (global): the
+ * core-provider build exports the runtime globals and the identity hash,
+ * and the section mirrors the wasm export section, globals included. Both
+ * moves kept every existing field in place (additive appends) and both
+ * moved the counter, because an old reader's law refuses trailing bytes
+ * rather than stepping over them.
  */
-export const RHO_ABI_VERSION = 7;
+export const RHO_ABI_VERSION = 8;
 
 
 /**

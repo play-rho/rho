@@ -21,7 +21,8 @@ import { SHARED_REGION_BYTES, THREADS_DEFAULT_MAX_PAGES } from "./layout.js";
  */
 export type WasmImport =
   | { module: string; name: string; typeIndex: number }
-  | { module: string; name: string; memImport: { initial: number; maximum: number } };
+  | { module: string; name: string; memImport: { initial: number; maximum?: number } }
+  | { module: string; name: string; globalImport: { valueType: number; mutable: boolean } };
 
 /**
  * The shared linear memory's import entry: module `rho`, field `memory`
@@ -42,12 +43,22 @@ export function threadsMemoryImport(initialPages: number, maximum: number): Wasm
   return { module: "rho", name: "memory", memImport: { initial: initialPages, maximum } };
 }
 
-/** One import entry's bytes: function shape (kind 0 + type index), or the memory's (kind 0x02 + shared limits). */
+/** One import entry's bytes: function shape (kind 0 + type index), the memory's (kind 0x02 + limits), or a global's (kind 0x03 + value type + mutability). */
 export function writeWasmImport(payload: ByteWriter, imp: WasmImport): void {
   payload.name(imp.module).name(imp.name);
   if ("memImport" in imp) {
-    // Memory import: limits flags 0x03 (has maximum, shared), min, max.
-    payload.byte(0x02).byte(0x03).u32(imp.memImport.initial).u32(imp.memImport.maximum);
+    if (imp.memImport.maximum !== undefined) {
+      // Memory import with a maximum: limits flags 0x03 (has maximum, shared), min, max.
+      payload.byte(0x02).byte(0x03).u32(imp.memImport.initial).u32(imp.memImport.maximum);
+    } else {
+      // Minimum only: the dynamic shape's shared-memory import — the
+      // provider's memory declares no maximum, and an import naming one
+      // would refuse it.
+      payload.byte(0x02).byte(0x00).u32(imp.memImport.initial);
+    }
+  } else if ("globalImport" in imp) {
+    // Global import: kind 0x03, the value type byte, the mutability flag.
+    payload.byte(0x03).byte(imp.globalImport.valueType).byte(imp.globalImport.mutable ? 1 : 0);
   } else {
     payload.byte(0x00).u32(imp.typeIndex);
   }

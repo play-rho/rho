@@ -489,9 +489,17 @@ describe("drop hooks: the byte-identity law", () => {
   // pre-escape) − 259 (escape's documented delta) = 5146, re-recorded on
   // the composite after the behavior run stayed clean and the other three
   // pins stayed byte-exact — no universal codegen drift, the move is the
-  // section's arithmetic.
+  // section's arithmetic. The aggregate-constant landing then moved every
+  // pin whose module pulls a runtime helper with a free-list push: the
+  // allocator's static-immortal guard (a pointer below the heap base never
+  // enters the free lists — one compare per push) rode every push body.
+  // Re-measured on the ABI v8 composite: structs +198 (5148 → 5346), weak
+  // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
+  // more push sites) — each pin's code delta is the guard's own bytes, the
+  // hashes recomputed over the same sources. trivial stays byte-exact (no
+  // helper, no push).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 456, sha256: "2835353566e5bc0adbbd706cf132224ddb47ac0420641f41f9989a07ee9227a8" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -511,8 +519,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5146,
-      sha256: "acbd618a10e1dfdc6c8b9d8f479bad967adb7788e0583fb5350ddcf39a3f859d",
+      bytes: 5346,
+      sha256: "4985d2d009069e122b7d2a48f808ad1861f6a55bde679bce5b46607a1ff92c85",
     },
     {
       name: "weak",
@@ -526,15 +534,18 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3735,
-      sha256: "3eccb0d2a2825d2d160e841cd477c436fff059fad63717ae674040fd3bb9b82c",
+      bytes: 3935,
+      sha256: "4ff5f7f9a9bf4929fb23d338a8717f88934f668b07a796ad0853be865497711d",
     },
     {
       name: "strings",
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes.
+      // compiler). Every other pin stays at its pre-hook bytes. All four
+      // re-pinned (+2) when ABI v8 appended the core version pair to the
+      // rho_abi section — two u32s, one LEB byte each — with the hashes
+      // recomputed over the same sources.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -553,8 +564,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7293,
-      sha256: "97c9f03e7cc1efa36b0af98f3bc5fcc9bbbaead7b43324cc5c0206d60951a88f",
+      bytes: 7515,
+      sha256: "acfa1be67e786a2238608eec6f1c277fd40b10345df2d5ce3c170b11fca4435b",
     },
   ];
 

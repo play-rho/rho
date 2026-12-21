@@ -99,38 +99,44 @@ pub fn blob() -> string {
 
 /// Bucket START offsets (28 entries: bucket b's slice of the blob is
 /// [bucketEnds()[b], bucketEnds()[b + 1]); the last entry is the blob's
-/// exclusive end.
+/// exclusive end. The table is an aggregate constant — one static object
+/// below the heap start, every mention reads it, a word's hyphenation
+/// allocates nothing for the table.
+const BUCKET_ENDS: Array[i32] = [
+  0,
+  1310,
+  3282,
+  3983,
+  5163,
+  6152,
+  8875,
+  9487,
+  10251,
+  11049,
+  13016,
+  13072,
+  13322,
+  14650,
+  15660,
+  17037,
+  18743,
+  19930,
+  19958,
+  21873,
+  23343,
+  24766,
+  25882,
+  26408,
+  26679,
+  26854,
+  27199,
+  27301,
+];
+
+/// The bucket starts as one read: the constant's object, addressed
+/// directly — the accessor keeps the call sites' spelling.
 pub fn bucketEnds() -> Array[i32] {
-  [
-    0,
-    1310,
-    3282,
-    3983,
-    5163,
-    6152,
-    8875,
-    9487,
-    10251,
-    11049,
-    13016,
-    13072,
-    13322,
-    14650,
-    15660,
-    17037,
-    18743,
-    19930,
-    19958,
-    21873,
-    23343,
-    24766,
-    25882,
-    26408,
-    26679,
-    26854,
-    27199,
-    27301,
-  ]
+  BUCKET_ENDS
 }
 
 /// DEK's exception list, tokens as printed: hyphens mark the pinned
@@ -308,7 +314,7 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
 /// the hyphen mins, or with no winning odd gap, contributes nothing);
 /// exception words answer their pinned points verbatim.
 pub fn hyphenate(word: string) -> Array[i32] {
-  hyphenateOne(word, blob().chars(), bucketEnds())
+  hyphenateOne(word, blob().chars(), BUCKET_ENDS)
 }
 
 // One word under the law: the padded tables, the bucket scans, the min

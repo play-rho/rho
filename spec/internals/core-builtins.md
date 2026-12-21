@@ -6,16 +6,18 @@ The builtin method surface of `Array`, `Map`, `Set`, `Bytes`, `Slice`,
 emitter's runtime tables (`packages/compiler/src/wasm/emit/runtimedefs.ts`
 and friends) carry the bodies, the lowerer (`src/lower/builtins-*.ts`)
 synthesizes the calls and the inline expansions, and the type checker
-(`src/checker/methods.ts`) resolves the surface. Item 52's placement law
-says what this layer IS: what the compiler emits calls to is core; what is
+(`src/checker/methods.ts`) resolves the surface. The placement law says
+what this layer IS: what the compiler emits calls to is core; what is
 reachable without an import is core.builtins; what needs an import is std.
-Phase 3 begins the move of the method surface into rho source —
+The move of the method surface into rho source began —
 `packages/core/builtins/`, embedded in the compiler, loaded into every
 compile — and this document records the census that decided the slice, the
-design the rest of the move follows, and what phase 6 (the `no_core`
-bootstrap) must supply before the rest can move.
+design the rest of the move follows, and the vocabulary the landing
+supplied: the raw bootstrap primitives, resolved only inside the core
+route, and the `no_core` module that proves core's own law expressible in
+rho.
 
-## The layer's shape after phase 3
+## The layer's shape
 
 - `packages/core/builtins/mod.rho` — the rho source of the method families
   a rho program CAN spell, as their reference implementations. The file is
@@ -129,36 +131,47 @@ Of the builtin METHOD surface's ~95 spellings (the constructors, the
 extern-group callers, iteration and the compiler-provided `show` impls are
 separate surfaces): **24 are rho-expressible today** — 19 landed in
 `packages/core/builtins/mod.rho`, 5 in `std/checked.rho` — and **~71 require
-the phase-6 intrinsics**: roughly 40 read headers or raw memory (every
+the raw intrinsics**: roughly 40 read headers or raw memory (every
 container primitive, all of Bytes/Slice/Map/Set/string/Weak), ~25 spell one
 wasm instruction (the float and integer bit intrinsics, the v128 families),
 and the rest synthesize a trap record (`Option.unwrap`) or a v128 window.
 
-## What the intrinsics must give rho (phase 6, the no_core bootstrap)
+## What the raw vocabulary gives rho (the no_core bootstrap)
 
-Four vocabulary groups, each the minimum that makes the remaining ~71
-expressible, and each testable alone:
+The landing supplied three vocabulary groups as core-route-only
+primitives — the checker resolves them (`CORE_ONLY_PRIMITIVES` behind
+`coreRanges`, the std-only law's mechanism with no user-surface twin to
+name) only inside the runtime's own rho source — each the minimum that
+makes the remaining ~71 methods expressible, and each testable alone:
 
-1. **Address primitives** — take an object reference to its raw address,
-   load and store i32/i64/f32/byte words at offsets, and ask the header
-   words (len at +12, cap at +16, data at +20 on the containers). These are
-   the emitter's own instruction shapes; the primitives expose them to rho
-   under names the checker resolves only inside the core route (the
-   std-only law's `stdRanges` mechanism is the precedent — a coreRanges
-   for `packages/core/`).
-2. **Allocator primitives** — `rho_alloc`, `rho_raw_alloc`, `rho_free`,
-   `rho_dup`, `rho_release`: the RC layer's own entry points, callable
-   where the RC pass will not insert them (the bootstrap allocator's law).
-3. **The trap vocabulary** — fill the trap record's kinds with a caller
-   message: `Option.unwrap`'s kind-8 record today, the bounds records'
-   shape when a moved method stages its own checks. The record's offset
-   word is the honest part: an inlined builtin names the CALL SITE; a rho
-   implementation names its own line. The flip's contract must keep the
-   kind, the message pool entry and the record shape, and either stage the
-   caller's offset (the emitter knows it) or re-pin the difference.
-4. **Instruction intrinsics** — `sqrt`, `rotl`, the v128 families: names
-   that compile to exactly one wasm instruction, the same placement law
-   the method spellings already document in `checker/surfaces.ts`.
+1. **Address primitives** — `raw_load32`/`raw_load64`/`raw_load8` and the
+   `raw_store` twins take a raw i32 address each; `raw_mem_size` and
+   `raw_mem_grow` are `memory.size`/`memory.grow`. Each expands to its one
+   wasm instruction at the site (the atomic inlines' law, plain opcodes);
+   the object header law reads and writes these at the documented offsets
+   (len at +12, cap at +16, data at +20 on the containers).
+2. **Allocator-entry primitives** — `rho_alloc`, `rho_raw_alloc`,
+   `rho_dup`, `rho_drop`: the RC layer's own entry points, callable where
+   the RC pass will not insert them (the bootstrap allocator's law).
+3. **The trap vocabulary** — `raw_trap(kind, index, length, offset)`
+   stages the record's first four words with the caller's operands and
+   traps (zero message words; the message kinds stay the emitted bodies',
+   which name the CALL SITE — the honest part the flip's contract must
+   keep when a moved method stages its own checks).
+
+The fourth group — **instruction intrinsics** (`sqrt`, `rotl`, the v128
+families, `clz`) — needs no new spelling: the scalar methods already are
+the one-wasm-instruction surface, documented in `checker/surfaces.ts`.
+
+The proof the vocabulary suffices is `packages/core/no_core/mod.rho`, the
+bootstrap core: the block law, the 32-class ladder and its inverse, the
+free lists, the bump over `memory.grow`, the release law over the strong
+and weak counts, and the leak counter — spelled in rho, compiling into an
+artifact that instantiates from plain JavaScript with the empty import
+object (`tools/core-no-core.test.mjs`). What the slice deliberately leaves
+the emitted walk: the disposal walk (container children before the block)
+and the layout registry every declared type's recycle needs — knowledge a
+fixed rho source cannot have; that moves with the walk's own move.
 
 ## The dispatch flip (how a method moves)
 

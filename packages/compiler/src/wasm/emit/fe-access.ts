@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SIMD_WINDOW_OF, SLOT_OF } from "./plan.js";
@@ -11,6 +11,30 @@ import { emitBoundsCheck, emitWindowBoundsCheck } from "./traps.js";
 import { emitSlotLoad, emitSlotStore } from "./collections.js";
 import { flattenWasmResults, groupTypeMembers } from "../../types.js";
 import { rt, sharedRegionEmit } from "./state.js";
+
+/**
+ * The core route's raw memory inline (the bootstrap vocabulary's address
+ * group, `packages/core/no_core`): one plain memory instruction replacing
+ * the call. No runtime body exists for any of these names, so the plan never
+ * sees the site — the call case looks the lowered name up in `RAW_INLINE`
+ * and expands it here. The checker pins the names and their arities (the
+ * core route's own law); this type carries only the emission.
+ */
+export type RawInlineOp =
+  | { op: "load" | "store"; width: "i32" | "i64" | "byte" }
+  | { op: "size" | "grow" };
+
+/** The raw group's lowered names and their one instruction, in emit order. */
+export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
+  ["rho_raw_load32", { op: "load", width: "i32" }],
+  ["rho_raw_load64", { op: "load", width: "i64" }],
+  ["rho_raw_load8", { op: "load", width: "byte" }],
+  ["rho_raw_store32", { op: "store", width: "i32" }],
+  ["rho_raw_store64", { op: "store", width: "i64" }],
+  ["rho_raw_store8", { op: "store", width: "byte" }],
+  ["rho_raw_mem_size", { op: "size", width: "i32" }],
+  ["rho_raw_mem_grow", { op: "grow", width: "i32" }],
+]);
 
 export function WithAccess<TBase extends FuncEmitterCtor>(Base: TBase) {
 return class extends Base {
@@ -123,6 +147,82 @@ return class extends Base {
       }
       default:
         throw new Error(`internal: emitAtomicInline met the non-atomic shape '${(shape as { kind: string }).kind}'`);
+    }
+  }
+
+  /**
+   * The core route's raw memory inline (the bootstrap vocabulary's address
+   * group): the call becomes its one plain memory instruction — a load or
+   * store at the raw address, or memory.size / memory.grow. Operands push in
+   * argument order (the plan's folds and const-at-use apply to each exactly
+   * as they do to a call's arguments), the memarg carries the natural
+   * alignment (2 for the i32 forms, 3 for i64, byte 0), and a result local
+   * stores or defers exactly like a call's. Nothing else exists at the site:
+   * no bounds check (the address is the caller's discipline), no RC traffic
+   * (the operands are raw scalar words), no trap path (a plain load or store
+   * cannot trap inside linear memory's model; a refused grow answers -1 and
+   * the caller — the bootstrap allocator — owns the OOM law).
+   */
+  emitRawInline(
+    instr: Extract<IrInstr, { k: "call" }>,
+    op: RawInlineOp,
+    fail: (what: string) => never,
+  ): void {
+    const w = this.w;
+    const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
+    const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
+    // One argument push: a planned fold's slot is already on the operand
+    // stack (the value rides — skip), a const-at-use emits its constant's
+    // bytes, anything else is the plain local.get.
+    const pushArg = (i: number): void => {
+      const idx = this.wIdx(instr.args[i]!) ?? fail("argument");
+      if (this.folds(instr)[i === 0 ? "first" : "second"] === idx) return;
+      const use = this.constAt(instr, instr.args[i]!);
+      if (use !== undefined) {
+        this.emitConstBytes(use.constInstr);
+        return;
+      }
+      this.g(idx);
+    };
+    const deferOrSet = (): void => {
+      if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+    };
+    switch (op.op) {
+      case "load": {
+        pushArg(0);
+        if (op.width === "byte") {
+          w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+        } else if (op.width === "i64") {
+          w.byte(OP_I64_LOAD).u32(3).u32(0);
+        } else {
+          w.byte(OP_I32_LOAD).u32(2).u32(0);
+        }
+        deferOrSet();
+        return;
+      }
+      case "store": {
+        pushArg(0);
+        pushArg(1);
+        if (op.width === "byte") {
+          w.byte(OP_I32_STORE8).u32(0).u32(0);
+        } else if (op.width === "i64") {
+          w.byte(OP_I64_STORE).u32(3).u32(0);
+        } else {
+          w.byte(OP_I32_STORE).u32(2).u32(0);
+        }
+        return;
+      }
+      case "size": {
+        w.byte(OP_MEMORY_SIZE).byte(0x00);
+        deferOrSet();
+        return;
+      }
+      case "grow": {
+        pushArg(0);
+        w.byte(OP_MEMORY_GROW).byte(0x00);
+        deferOrSet();
+        return;
+      }
     }
   }
 
