@@ -8,6 +8,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Escape promotion: non-escaping struct constructors never allocate (the
+  stack-allocation half of item 20's Allocation-and-RC row)** — a
+  conservative escape analysis over the pre-RC IR
+  (`packages/compiler/src/escape.ts`, wired after the loop rewrites and
+  immediately before rc-insert) qualifies a heap-struct binding whose every
+  write is the constructor's own pairing (`allocStruct` followed adjacently
+  by the binding of its result — declaration or loop-carried reassignment
+  alike) and whose every other mention is a field access (a direct
+  `loadField`/`storeField` base, or a plain read temp whose every mention is
+  a base role), then dissolves the object into plain frame slots: the fields
+  become ordinary locals — heap-typed field slots carry the standard
+  owned-reference discipline (reads dup, overwrites release the old value,
+  the frame-end and break/continue walks release them exactly where the
+  object's own disposal walk used to) — and the allocation, the header and
+  the container's `rho_drop` never exist. The rewrite obeys the positional
+  mirror (every value-carrying mention of the binding is replaced at the
+  same instruction position by the matching slot mention, bare deferred
+  declarations included), which is what keeps rc-insert's frame homing
+  honest for the inliner's early-return carriers — the shape whose first
+  draft mis-homed the slots inside the synthesized block and tripped the
+  balance verifier (`struct-update.rho` was the catcher; the suite pins it
+  now). The refusals are the soundness fence, each pinned in
+  `packages/compiler/test/escape.test.ts`: a return, a call argument, a
+  store into another object, a closure capture, a whole-struct copy, a
+  mut-method receiver (direct or through a borrowed field read), a
+  branch-select merge, a user `Drop` hook on the struct or a direct field
+  (the hook fires at count-zero and reads the dying fields — and the walk's
+  declaration-order disposal would reorder sibling hooks against frame
+  slots' reverse-initialization drops), a weak field, and a group-typed or
+  V128 field. A refused constructor compiles byte-identically to the no-pass
+  shape (the drop-hook suite's weak pin stays byte-exact);
+  `__rho_live_objects` and the allocation counters never see a promoted
+  object because it never existed. Boxed enums are the named widening path
+  (a tag slot plus per-variant payload slots; `enumTag` reads a packed type
+  word the slot shape must reproduce); tuples already ride the zero-heap
+  group shapes. Measured (era compilers, master 9de5d4ad base at a detached
+  worktree; `lab/escape-stack.mjs` committed per the walls ledger's
+  escape-proto TODO; TEN lanes on the machine, legs interleaved per round,
+  min-of-12 with the churn guard green, stdout equality and leaks 0 on every
+  run of every leg; three refusal controls byte-identical across the
+  compilers; lab/results/escape-stack.json): the standing struct-churn shape
+  at 2M — the borrow-sandwich prototype's honest +9.3% regression, whose
+  mechanism analysis named the remaining alloc/drop cycle as the cost —
+  drops its loop's 2M allocs and 2M drops entirely (x0.029 on V8,
+  x0.147 on wasmtime); the per-iteration Vec3 shape x0.06
+  (V8); the heap-field struct x0.15 with the field's own
+  per-iteration release honestly remaining; the refusal controls ride the
+  byte-identical band (the boxed-enum churn and the array-stored structs
+  compile to identical modules, x1.02 and
+  x1 on V8, x1.09 and
+  x0.778 on wasmtime under load-70+
+  spawn noise); and the compile-scaling record itself is the linearization's
+  proof: 2000 six-line functions (4000 constructor pairings) whole-compile at
+  x0.983 of master. The
+  prize probe (counters through the real pipeline before any change) is
+  lab/results/escape-prize.json; the notes are lab/notes/escape.md; the
+  law's contributor summary lives in spec/internals/memory.md.
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers

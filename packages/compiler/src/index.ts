@@ -22,6 +22,7 @@ import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
 import { elideBorrowSandwiches } from "./rcborrow.js";
+import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -392,6 +393,15 @@ function compileChecked(
   // strength-reduction and coalescing passes annotate and fold each copy
   // independently afterwards.
   unrollCountingLoops(ir);
+  // Escape promotion dissolves every non-escaping struct constructor into
+  // plain frame slots before rc-insert runs: the allocation and the
+  // whole-object drop disappear, the fields become ordinary locals whose
+  // reads, overwrites and frame-end releases ride the standard RC
+  // discipline rc-insert applies to any user local. The rewrite is defined
+  // against the lowerer's pre-insert shapes (see escape.ts for the
+  // qualification law), so it sits in the pre-insert window like the loop
+  // rewrites above it.
+  promoteNonEscapingStructs(ir);
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'
@@ -408,7 +418,7 @@ function compileChecked(
   // reads of heap locals (field/tag reads, storeField bases, borrowed call
   // arguments) — pure RC traffic the read never needed. The balance
   // verifier re-checks the module after it, like after every IR pass.
-    elideBorrowSandwiches(ir);
+  elideBorrowSandwiches(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {

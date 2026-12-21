@@ -68,11 +68,17 @@ async function runMain(
 }
 
 describe("borrow-sandwich elision: the IR shapes", () => {
+  // The fixtures take their struct from a call: a constructor bound straight
+  // into a local whose mentions are all field bases is escape-promotion
+  // material (the allocation dissolves and no dup/drop shape exists at all —
+  // escape.test.ts pins that). The sandwich shapes these tests pin live on
+  // the heap path, so the struct here is born escaping and stays heap.
   it("a read-only loop's field reads lose every dup/drop pair", () => {
     const result = compile(`
       struct P { x: i32, y: i32 }
+      fn mk() -> P { P { x: 10, y: 20 } }
       fn main() -> i32 {
-        let p = P { x: 10, y: 20 };
+        let p = mk();
         let mut t = 0;
         let mut i = 0;
         while i < 5 {
@@ -96,8 +102,9 @@ describe("borrow-sandwich elision: the IR shapes", () => {
   it("a storeField base temp spanning inner read sandwiches loses all three pairs", () => {
     const result = compile(`
       struct P { x: i32, y: i32 }
+      fn mk() -> P { P { x: 10, y: 20 } }
       fn main() -> i32 {
-        let mut p = P { x: 10, y: 20 };
+        let mut p = mk();
         let mut i = 0;
         while i < 5 {
           p.x = p.x + p.y;
@@ -120,8 +127,9 @@ describe("borrow-sandwich elision: the IR shapes", () => {
   it("a heap field read borrows its base but keeps the field copy's dupReg", () => {
     const result = compile(`
       struct Named { name: string }
+      fn mk() -> Named { Named { name: "abc" } }
       fn main() -> i32 {
-        let n = Named { name: "abc" };
+        let n = mk();
         let mut t = 0;
         let mut i = 0;
         while i < 3 {
@@ -291,8 +299,9 @@ describe("borrow-sandwich elision composed with the borrowed-env convention", ()
   it("a fn-value call loop keeps its borrow-load callee temps and elides only the field-read windows", () => {
     const result = compile(`
       struct Named { name: string, y: i32 }
+      fn mk() -> Named { Named { name: "abc", y: 4 } }
       fn main() -> i32 {
-        let p = Named { name: "abc", y: 4 };
+        let p = mk();
         let f = fn(s: string) -> i32 { return s.len(); };
         let mut t = 0;
         let mut i = 0;

@@ -156,6 +156,13 @@ probe at 0.
 
 ## Design: stack allocation for non-escaping structs and enums
 
+(The design below was named but NOT built by that prototype lane. The lane
+that landed this half chose a narrower route — scalar replacement into frame
+slots, `packages/compiler/src/escape.ts`, no shadow stack and no emitter
+change — and its story, measurement and widening path live in
+`lab/notes/escape.md`. The shadow-stack hooks below remain the route for
+shapes that need a real address to exist.)
+
 The qualification analysis is IR-level (the lane this note belongs to owns
 it); the emission needs hooks in `wasm/emit.ts` and the runtime bodies —
 named here, not implemented (the emitter split is in flight on another lane).

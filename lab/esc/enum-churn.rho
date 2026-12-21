@@ -1,0 +1,24 @@
+// title: enumChurn(500_000) — a boxed enum built and matched every iteration
+
+enum Shape {
+  Pt(i32),
+  Round(f64, string),
+}
+
+fn enumChurn(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut i = 1;
+  while i <= n {
+    let s = if i % 2 == 0 { Shape.Pt(i) } else { Shape.Round(i as f64, "unit") };
+    match s {
+      Shape.Pt(v) => { acc += v; }
+      Shape.Round(w, u) => { acc += w as i32 + u.len() as i32; }
+    }
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  enumChurn(500_000)
+}
