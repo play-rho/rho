@@ -106,4 +106,30 @@ design.fillPolyShader (media/gfx). See the commits for what each pin proves.
 
 ## Modernization candidates (reported, not changed)
 
-See the lane report; to be re-surveyed by a future lane.
+The examples are largely on the modern spellings — `?` rides 03-result,
+69-json, 73-bytesio-format; `if let` rides 05-weak, 17, 41, 69, 73; `when`
+guards ride 03/17/25/30/36; struct punning has its own 79; slice views have
+75 and 74. The remaining pre-feature shapes, for a future lane:
+
+1. The threads tier has NO example: `std/atomic` under `rho run --workers`
+   appears nowhere under examples/ (its proofs live only in
+   tests/language/workers-*.rho and tools/threads.test.mjs). An example
+   project (a parallel checksum over a shared `atomic.regionBase()` region)
+   would show the tier's whole story: `#[cfg(threads)]`, the region, the
+   claim partition, `--workers`.
+2. The i32/f64 receiver method-sugar seam (`x.abs()`, `x.clamp(lo, hi)`,
+   `a.max(b)` resolving into std/math) is pinned by std/tests/math_edge.rho
+   but never appears in any example — grep for `.abs(`/`.clamp(`/`.max(`
+   over examples/*.rho answers nothing. examples/07-numbers.rho is the
+   natural home.
+3. Slice views outside the dedicated examples: only 74/75 spell `xs[a..b]`.
+   Byte-walk loops that would read as views over a Bytes root:
+   examples/51-audio-from-stdin.rho:19 (emit's `while i < b.len()` over
+   `b[i]`), examples/64-heart-svg.rho and 46-picture-ppm.rho's row walks.
+4. Manual index loops that are plain counting walks (`for i in 0..n` is
+   current; `let mut i = 0; while i < n` is the pre-feature spelling) — the
+   clearest: examples/projects/errgo/src/main.rho:69 (a copy loop that is
+   `for x in xs` outright), examples/38-leaderboard.rho:101, examples/43-
+   mlp-xor.rho:31, examples/projects/odds/src/comb.rho:24. The loop-carried
+   walks (errgo's insertion sort k/j, 25-word-frequency's) are fine as they
+   are — the index is the state.
