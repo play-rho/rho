@@ -625,7 +625,7 @@
       "kind": "ab-eras",
       "harness": null,
       "reason": "the prototype's A/B harness was session-local and never committed (the lever's merge 387816c5 carried only the record, the note and the pass); the borrow-sandwich lever itself landed, so the prototype's with/without pair is not reconstructible by spawn",
-      "note": "TODO for a future lane: if the escape A/B magnitude is still quoted, commit a lab/escape-ab.mjs harness (rcvlen-ab.mjs's shape) against 387816c5^ vs master and re-take then"
+      "note": "TODO for a future lane: if the escape A/B magnitude is still quoted, commit a lab/escape-ab.mjs harness (rcvlen-ab.mjs's shape) against 387816c5^ vs master and re-take then — the landed lever's switch A/B now rides lab/results/rcborrow.json with its harness committed (lab/rcborrow-ab.mjs), though that pair is switch-off/on, not the prototype's era pair"
     },
     {
       "record": "len-read-collapse.json",
@@ -791,6 +791,28 @@
         ]
       },
       "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
+    },
+    {
+      "record": "rcborrow.json",
+      "kind": "absolute",
+      "harness": "lab/rcborrow-ab.mjs",
+      "engines": "rho on V8 (per round: 3 warm-ups, min-of-9 timed, 5-run churn re-check within 1.5x; rounds interleave the off/on flavors; one compiler, the pass's own borrowSandwichOpt switch makes both sides)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/rcborrow-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/rcborrow.json",
+        "headlines": [
+          "walls.particles@2M.ratio",
+          "walls.structChurn@2M.ratio",
+          "walls.json@8MiB.ratio"
+        ]
+      },
+      "note": "the borrow-sandwich lever's landed record (lane-rcelide20b): particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read — carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
     }
   ]
 }

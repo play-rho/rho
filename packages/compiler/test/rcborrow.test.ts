@@ -49,11 +49,41 @@ function kindCounts(ir: NonNullable<ReturnType<typeof compile>["ir"]>, funcName:
   return counts;
 }
 
+/**
+ * The same counts, but summed over everything that executes inside a
+ * `while` (condition and body, nested regions included) under `funcName` —
+ * the loop's per-iteration RC traffic is what the pass takes, and a
+ * whole-function count would hide it among the straight-line tail's
+ * windows.
+ */
+function loopCounts(ir: NonNullable<ReturnType<typeof compile>["ir"]>, funcName: string): Record<string, number> {
+  const fn = ir.funcs.find((f) => f.name === funcName);
+  assert.ok(fn, `function ${funcName} missing`);
+  const counts: Record<string, number> = {};
+  const walk = (instrs: IrInstr[], inside: boolean): void => {
+    for (const instr of instrs) {
+      if (inside) counts[instr.k] = (counts[instr.k] ?? 0) + 1;
+      if (instr.k === "if") {
+        walk(instr.then, inside);
+        walk(instr.else, inside);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs, true);
+        walk(instr.body, true);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body, inside);
+      }
+    }
+  };
+  walk(fn.body, false);
+  return counts;
+}
+
 /** Compile, run main, and return its value, stdout and the leak counter. */
 async function runMain(
   source: string,
+  opts?: Parameters<typeof compile>[1],
 ): Promise<{ ret: number | bigint; out: string; liveObjects: number }> {
-  const result = compile(source);
+  const result = compile(source, opts);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   assert.ok(result.wasm, "expected wasm output");
   assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
@@ -395,6 +425,301 @@ describe("borrow-sandwich elision composed with the borrowed-env convention", ()
       }
     `);
     assert.equal(ret, 2 * (0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16 + 17 + 18 + 19));
+    assert.equal(liveObjects, 0);
+  });
+});
+
+describe("borrow-sandwich elision: the widened windows (each side compiled by one compiler)", () => {
+  it("a field-base window feeding a consuming runtime call loses the pair, keeps the call and the field copy", () => {
+    // `n.name.len()` lowers to `dup t <- n; loadField f <- t; dupReg f;
+    // drop t; call rho_str_len(f)` — the base window borrows (the read is
+    // contiguous, the call lands AFTER the window's drop), the field COPY
+    // is the transfer the call consumes. The pass sits after inlining and
+    // devirtualization, so the calls it sees here are final: the elision
+    // must delete only the base pair and leave the call's argument
+    // machinery untouched.
+    const src = `
+      struct Named { name: string }
+      fn main() -> i32 {
+        let n = Named { name: "abcd" };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 3 {
+          t += n.name.len();
+          i += 1;
+        }
+        t
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    assert.ok(off.rcVerify?.ok);
+    const offLoop = loopCounts(off.ir!, "main");
+    assert.equal(offLoop.dup, 1);
+    assert.equal(offLoop.drop, 1);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onLoop = loopCounts(on.ir!, "main");
+    // The pair is gone; the heap field copy's bump (dupReg) and the len
+    // call itself stay — the callee consumes the copy, not the base.
+    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.drop ?? 0, 0);
+    assert.equal(onLoop.dupReg, 1);
+    assert.equal(onLoop.call, 1);
+  });
+
+  it("a heap-field overwrite's storeField base window (dropField + storeField) loses its pair", () => {
+    // `n.name = "x"` opens the container-base window
+    // `dup t <- n; dropField t.name; storeField t <- src; drop t` — the
+    // source evaluation happened BEFORE the window opened (expression
+    // evaluation lowers contiguously). The dropField is the OLD value's
+    // release: semantics, not traffic — it must survive the elision
+    // unchanged, as must the new value's copy.
+    const src = `
+      struct Named { name: string }
+      fn main() -> i32 {
+        let mut n = Named { name: "abc" };
+        let mut i = 0;
+        while i < 3 {
+          n.name = "x";
+          i += 1;
+        }
+        n.name.len()
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const offLoop = loopCounts(off.ir!, "main");
+    assert.equal(offLoop.dup, 1);
+    assert.equal(offLoop.drop, 1);
+    assert.equal(offLoop.dropField, 1);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onLoop = loopCounts(on.ir!, "main");
+    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.drop ?? 0, 0);
+    // the old string's release stays (semantics), the new value's
+    // provisioning stays (a static string needs no bump to store)
+    assert.equal(onLoop.dropField, 1);
+    assert.equal(onLoop.loadStaticString, 1);
+  });
+
+  it("a cross-struct field copy's two base windows elide through the nesting, the value copy stays", () => {
+    // `b.name = a.name` opens b's container-base window FIRST (its
+    // dropField + storeField span the whole right-hand side), and a's read
+    // window opens inside it — the nested form the pass rewrites
+    // outer-first. Both pairs go; the loaded string's copy (the stored
+    // transfer) stays.
+    const src = `
+      struct Named { name: string }
+      fn main() -> i32 {
+        let a = Named { name: "aaa" };
+        let mut b = Named { name: "bbb" };
+        let mut i = 0;
+        while i < 3 {
+          b.name = a.name;
+          i += 1;
+        }
+        b.name.len()
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const offLoop = loopCounts(off.ir!, "main");
+    assert.equal(offLoop.dup, 2);
+    assert.equal(offLoop.drop, 2);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onLoop = loopCounts(on.ir!, "main");
+    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.drop ?? 0, 0);
+    assert.equal(onLoop.dupReg, 1);
+    assert.equal(onLoop.dropField, 1);
+  });
+
+  it("the get/mutate/set loop loses every per-iteration pair: the loop body keeps only its borrowed calls", () => {
+    // The escape-proto particles dance: `let mut p = ps.get(i); p.a =
+    // p.a + p.b; ps.set(i, p)` — per statement, three dup/drop pairs (the
+    // storeField base spanning the two field-read windows, nested
+    // outer-first) around borrows of the freshly gotten element. The loop
+    // body's RC traffic goes to zero; the borrowed get/set calls (the
+    // array's element machinery — a container the shadow stack never
+    // owns) stay, and the element transfers into set stay consumed.
+    const src = `
+      struct P { a: i32, b: i32 }
+      fn main() -> i32 {
+        let mut ps: Array[P] = Array.new(4, fn(i: i32) -> P { return P { a: i, b: 2 * i }; });
+        let mut i = 0;
+        while i < 4 {
+          let mut p = ps.get(i);
+          p.a = p.a + p.b;
+          p.b = p.a - p.b;
+          ps.set(i, p);
+          i += 1;
+        }
+        ps.get(0).a + ps.get(3).b
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const offLoop = loopCounts(off.ir!, "main");
+    assert.equal(offLoop.dup, 6);
+    assert.equal(offLoop.drop, 6);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onLoop = loopCounts(on.ir!, "main");
+    assert.equal(onLoop.dup ?? 0, 0);
+    assert.equal(onLoop.dupReg ?? 0, 0);
+    assert.equal(onLoop.drop ?? 0, 0);
+    // the two borrowed element calls per iteration are not RC traffic
+    assert.equal(onLoop.call, offLoop.call);
+  });
+
+  it("one escaping use keeps its whole pair while the borrows around it elide", () => {
+    // `t += p.y + give(p)` — two windows over the same source: p.y's read
+    // pair (borrow-only, elided) and give(p)'s argument pair (a real
+    // transfer: the callee drops its parameter and the loop-carried p
+    // needs its own reference for the next iteration). The elision is
+    // per-window all-or-nothing: the kept window must keep BOTH halves
+    // AND its reads must still name the dup's own temp — a partial
+    // rewrite that pointed the argument at p would hand the callee the
+    // caller's reference and zero p's slot mid-loop.
+    const src = `
+      struct P { x: i32, y: i32 }
+      fn give(p: P) -> i32 { p.x }
+      fn main() -> i32 {
+        let p = P { x: 10, y: 20 };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 3 {
+          t += p.y + give(p);
+          i += 1;
+        }
+        t
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const offLoop = loopCounts(off.ir!, "main");
+    assert.equal(offLoop.dup, 3);
+    assert.equal(offLoop.drop, 3);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onLoop = loopCounts(on.ir!, "main");
+    assert.equal(onLoop.dup, 1);
+    assert.equal(onLoop.drop, 1);
+    // The surviving pair is the transfer: the callee (inlined here into a
+    // blockScope region, or left as a call) still consumes the DUP'S OWN
+    // temp — a consuming position releases the reference itself, so no
+    // drop of the temp exists — and never a rewrite to p.
+    const fn = on.ir!.funcs.find((f) => f.name === "main")!;
+    let dupDst = -1;
+    let dupSrc = -1;
+    let tempConsumed = false;
+    let consumerNamesSource = false;
+    const scan = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "dup") { dupDst = instr.dst; dupSrc = instr.src; }
+        if (dupDst >= 0) {
+          if (instr.k === "storeLocal" && instr.src === dupDst) tempConsumed = true;
+          if (instr.k === "call" && instr.args.includes(dupDst)) tempConsumed = true;
+          // a partial rewrite would hand the consumer the source slot
+          if (instr.k === "storeLocal" && instr.src === dupSrc) consumerNamesSource = true;
+        }
+        if (instr.k === "if") { scan(instr.then); scan(instr.else); }
+        else if (instr.k === "while") { scan(instr.condInstrs); scan(instr.body); }
+        else if (instr.k === "blockScope") scan(instr.body);
+      }
+    };
+    scan(fn.body);
+    assert.ok(dupDst >= 0, "the escaping dup must survive");
+    assert.ok(tempConsumed, "the transfer must still consume the dup's own temp");
+    assert.equal(consumerNamesSource, false, "no rewrite may point the consumer at the source slot");
+  });
+
+  it("a consuming string concat keeps its pair unchanged (the rebind shape)", () => {
+    // `s = s + "y"`: the read of s feeds rho_str_concat's CONSUMING
+    // argument — the copy is the semantics (the callee releases the old
+    // string's reference as it builds the new one), so both sides compile
+    // the identical loop. This is 17-churn-mixed's shape, unchanged by
+    // design.
+    const src = `
+      fn main() -> i32 {
+        let mut s = "x";
+        let mut i = 0;
+        while i < 4 {
+          s = s + "y";
+          i += 1;
+        }
+        s.len()
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.equal(on.wasm!.length, off.wasm!.length);
+    const offLoop = loopCounts(off.ir!, "main");
+    const onLoop = loopCounts(on.ir!, "main");
+    assert.equal(onLoop.dup, offLoop.dup);
+    assert.equal(onLoop.drop, offLoop.drop);
+    assert.ok((onLoop.dup ?? 0) >= 1, "the concat's consuming copy must keep its dup");
+  });
+});
+
+describe("borrow-sandwich elision: the off build", () => {
+  it("borrowSandwichOpt: false keeps every pair the on build deletes, balanced and leak-free", () => {
+    // The off switch exists for the lab A/B harness and this pin — the
+    // default build always runs the pass. Off, the same source compiles
+    // with rc-insert's full read discipline (every window's dup/drop
+    // pair present), the balance verifier still passes, and the program
+    // still answers identically with no leaks: the switch moves RC
+    // traffic and nothing else.
+    const src = `
+      struct P { x: i32, y: i32 }
+      fn main() -> i32 {
+        let p = P { x: 10, y: 20 };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 1000 {
+          t += p.x + p.y;
+          i += 1;
+        }
+        t
+      }
+    `;
+    const off = compile(src, { borrowSandwichOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    assert.ok(off.rcVerify?.ok, `RC verify failed on the off build: ${JSON.stringify(off.rcVerify)}`);
+    const offCounts = kindCounts(off.ir!, "main");
+    // both read windows keep their pairs, plus p's own scope-end release
+    assert.equal(offCounts.dup, 2);
+    assert.equal(offCounts.drop, 3);
+    const on = compile(src, { borrowSandwichOpt: true });
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    const onCounts = kindCounts(on.ir!, "main");
+    assert.equal(onCounts.dup ?? 0, 0);
+    assert.equal(onCounts.drop, 1);
+  });
+
+  it("the off build answers the same values, leak-free", async () => {
+    const { ret, liveObjects } = await runMain(
+      `
+      struct P { x: i32, y: i32 }
+      fn main() -> i32 {
+        let p = P { x: 10, y: 20 };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 1000 {
+          t += p.x + p.y;
+          i += 1;
+        }
+        t
+      }
+    `,
+      { borrowSandwichOpt: false },
+    );
+    assert.equal(ret, 30000);
     assert.equal(liveObjects, 0);
   });
 });
