@@ -2128,7 +2128,7 @@ In flight (lanes)
   (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
   (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
-  guard (loadguard) · the site's Chrome pins (sitepins)
+  guard (loadguard)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
