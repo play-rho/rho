@@ -115,6 +115,8 @@
 /// whole, and a higher abiMinor loads (its unknown clear-bit records skip).
 pub const RHO_ABI_MAJOR: u32 = 1;
 
+/// The minor half of the pair: an addition to the section bumps it and an
+/// older reader skips what it does not know — it never refuses at load.
 pub const RHO_ABI_MINOR: u32 = 0;
 
 /// The record kinds, in the fixed order the emitter writes them. Bit 7 of
