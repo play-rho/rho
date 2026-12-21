@@ -906,6 +906,29 @@
         ]
       },
       "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+    },
+    {
+      "record": "engine-startup.json",
+      "kind": "absolute",
+      "harness": "tools/engine-startup.mjs",
+      "engines": "node's V8 (the harness engine, always present), the macOS system jsc and bun's embedded JSC when present, SpiderMonkey skip-if-absent with a named SKIP row; per engine the boot/module/instance/first/steady split over the same compiled kernels",
+      "retake": {
+        "command": [
+          "node",
+          "tools/engine-startup.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/engine-startup.json",
+        "headlines": [
+          "boot_ms.node",
+          "results.node.mandel.first_ms",
+          "results.node.mandel.steady_ms",
+          "results.node.json.steady_ms"
+        ]
+      },
+      "note": "the engine start-up split (todo 20's Measurement row): committed lab kernels (mandel, fft, resize, json at the tool's own small size table) compiled once, then per engine the boot spawn wall, in-driver module compile, instance creation, first main() and min-of-N steady calls — engines interleaved per round, the starting engine rotating, churn-guarded, loadavg in the record; a measurement tool that asserts values only (checksums, leak-freedom) and never wall-clock; SpiderMonkey's absence is a named SKIP row and the run still exits 0"
     }
   ]
 }

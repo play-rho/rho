@@ -8,6 +8,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The wasm engine start-up split and the per-commit regression-flag gate
+  (todo 20's Measurement row, measurement-only lane)** — two tools and one
+  committed record, no compiler change. `tools/engine-startup.mjs` measures,
+  per engine available on the machine, what it costs to take a compiled rho
+  kernel from nothing to steady execution — boot (the engine process on an
+  empty script, the same spawnSync wall for every engine), module (bytes →
+  `WebAssembly.Module`), instance (the WASI imports bound), first `main()`
+  and steady (min-of-N calls, churn re-check under a wall budget) — engines
+  interleaved inside every round with the starting engine rotating,
+  min-of-rounds recorded, loadavg in the record; the committed lab kernels
+  (mandel, fft, resize, json at the tool's own small size table) compile
+  once and every engine is held to the golden checksum line plus zero live
+  heap objects, values only, never wall-clock. The reference machine's
+  split (lab/results/engine-startup.json, ledger row added): the macOS
+  system jsc (framework 21623), bun 1.3.13's embedded JSC and Node v26's
+  V8 14.6 converge at steady state (mandel 0.77/0.80/0.72ms, json
+  7.69/7.36/7.17ms — JSC's OMG tier catches the hot loops), and the
+  start-up phases are where they differ (module compile: V8 0.01-0.02ms vs
+  the JSC family 0.10-0.22ms; boot: jsc 5.3ms, bun 10.8ms, node 29.5ms;
+  every kernel's first call costs 2-30x its steady call); SpiderMonkey is
+  absent on this machine and answers a named SKIP row while the run exits
+  0 (the RHO_BROWSER skip-if-absent pattern; never brew-installed for a
+  measurement). The note is lab/notes/engines.md; the fast leg
+  (tools/engine-startup.test.mjs) runs the tool end-to-end and pins the
+  record's shape. `tools/regression-flags.mjs` is the manual/pre-release
+  per-commit gate — invocation in its header and the note, NOT wired into
+  the fast suite: it re-runs the committed lab kernel records
+  (compute-baseline, escape-stack, rcborrow, vec-autovec — the bars are the
+  current side of each: rho_ms, post, on, scalar+simd) against fresh runs
+  on the current compiler and flags only when fresh min > committed bar ×
+  1.5 beyond BOTH churn guards on a machine the compiler's calibration
+  kernel proves healthy — a uniformly slowed machine skips with the named
+  reason and exits 0 (observed live: calibration 3.8x over the anchor →
+  clean skip), a failed bar or fresh churn re-check is unjudged, and a
+  checksum that disagrees with the record's committed value is STALE —
+  reported loudly, never compared. Exit 1 means "re-measure under the
+  quiet-window recipe", not "guilty". Its fast leg (tools/regression-flags.test.mjs)
+  drives fixture bars — huge → exit 0, tiny → exit 1, moved checksum →
+  STALE — and accepts the calibration skip and churn-unjudged rows, so the
+  leg stays green on a loaded machine.
 - **spec/abi.md amends to the v7 section — the exported-type table and the
   `#[export]` law stated (todo 52 phase 1's seam with todo 51 phase b)** —
   the spec's chapter 1 now states the module format version as 7 and the
