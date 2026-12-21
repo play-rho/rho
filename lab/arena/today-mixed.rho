@@ -1,0 +1,39 @@
+// title: frame-mixed, today's pipeline — per-frame entities holding a nested struct and a fresh string each
+
+// The compounding frame shape: every element of the frame's collection is
+// itself two more heap objects (a nested Pos struct and a fresh tag string),
+// so each frame's scope exit walks three objects per element — the
+// parse-tree / scene-graph pattern. 1000 frames x 64 entities = 192k object
+// lifecycles per run.
+
+struct Pos {
+  x: f64,
+  y: f64,
+}
+
+struct Ent {
+  id: i32,
+  tag: string,
+  pos: Pos,
+}
+
+fn main() -> i32 {
+  let mut acc = 0.0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut ents: Array[Ent] = [];
+    let mut i = 0;
+    while i < 64 {
+      ents.push(Ent { id: i, tag: "t${i}", pos: Pos { x: i as f64, y: (i * 2) as f64 } });
+      i += 1;
+    }
+    let mut j = 0;
+    while j < ents.len() {
+      acc += ents[j].pos.x * 0.5 + ents[j].pos.y * 0.25 + ents[j].tag.len() as f64;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${(acc * 1e6) as i64}");
+  0
+}

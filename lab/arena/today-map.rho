@@ -1,0 +1,29 @@
+// title: frame-map, today's pipeline — a fresh Map[string, i32] built, probed and dropped every frame
+
+// The frame shape where the collection AND its string keys are all
+// frame-bounded: each frame builds a fresh map of 64 string-keyed entries,
+// probes it 64 times, and the scope exit frees the map, its table and every
+// key string. No reuse alternative: the keys are fresh strings every frame
+// and the map's internal table is rebuilt on every insert batch. 1000
+// frames.
+
+fn main() -> i32 {
+  let mut total: i64 = 0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut m: Map[string, i32] = Map.new();
+    let mut i = 0;
+    while i < 64 {
+      m.set("k${i}", i);
+      i += 1;
+    }
+    let mut j = 0;
+    while j < 64 {
+      total += m.getOr("k${j}", 0) as i64;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${total}");
+  0
+}

@@ -1,0 +1,477 @@
+{
+  "date": "2026-12-21",
+  "lever": "item 20's Layout row — arena scopes that reset per frame: the prize probe (escaping-but-frame-bounded allocation measured through today's pipeline BEFORE any lever, with the bump-allocator cost model hand-simulated beside it)",
+  "base": "this worktree's compiler (no arena lever exists yet; single-compiler probe)",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "Parallel agent lanes run on this machine. The legs interleave inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so all legs of a family sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load. The traffic numbers are exact counter reads and load-independent.",
+    "loadavg_start": [
+      49.11,
+      55.72,
+      55.3
+    ],
+    "loadavg_mid": [
+      49.11,
+      55.72,
+      55.3
+    ],
+    "loadavg_end": [
+      49.11,
+      55.72,
+      55.3
+    ]
+  },
+  "method": "Single compiler, legs interleaved per round within each family; stdout equality across a family's legs and live-objects == 0 asserted on every run of every leg. V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per leg (engine startup inside the wall — only ratios are claims). Traffic from separate counters builds (EmitOptions.counters), summed over the module, plus the per-frame rate (1000 frames per run). The sim legs are the bump-allocator cost model: sim-structs also carries packed strided field access (upper bound), sim-strings hand-copies the same byte count through slower per-byte writes (understates).",
+  "families": {
+    "structs": {
+      "shape": "1000 frames x 64 particles (4 x f64 heap struct): per-frame Array[Particle] built, read, dropped",
+      "legs": {
+        "today": "today's pipeline",
+        "reuse": "cost model (today's arithmetic)",
+        "sim": "cost model (today's arithmetic)"
+      },
+      "module_bytes": {
+        "today": 4711,
+        "reuse": 5032,
+        "sim": 4802
+      }
+    },
+    "strings": {
+      "shape": "1000 frames x 64 scratch strings (\"p${i}!\"): per-frame Array[string] built, read, dropped",
+      "legs": {
+        "today": "today's pipeline",
+        "sim": "cost model (today's arithmetic)"
+      },
+      "module_bytes": {
+        "today": 5127,
+        "sim": 4912
+      }
+    },
+    "map": {
+      "shape": "1000 frames x a fresh Map[string, i32] of 64 fresh-string entries, probed 64x, dropped with the frame",
+      "legs": {
+        "today": "today's pipeline"
+      },
+      "module_bytes": {
+        "today": 6768
+      }
+    },
+    "mixed": {
+      "shape": "1000 frames x 64 entities (Ent { id, tag: string, pos: Pos }): three heap objects per element, dropped with the frame",
+      "legs": {
+        "today": "today's pipeline"
+      },
+      "module_bytes": {
+        "today": 5281
+      }
+    }
+  },
+  "traffic": {
+    "structs": {
+      "today": {
+        "allocs": 129001,
+        "dups": 256000,
+        "drops": 257000,
+        "live": 0,
+        "per_frame": {
+          "allocs": 129.001,
+          "dups": 256,
+          "drops": 257
+        }
+      },
+      "reuse": {
+        "allocs": 130,
+        "dups": 256000,
+        "drops": 256001,
+        "live": 0,
+        "per_frame": {
+          "allocs": 0.13,
+          "dups": 256,
+          "drops": 256.001
+        }
+      },
+      "sim": {
+        "allocs": 2,
+        "dups": 0,
+        "drops": 1,
+        "live": 0,
+        "per_frame": {
+          "allocs": 0.002,
+          "dups": 0,
+          "drops": 0.001
+        }
+      }
+    },
+    "strings": {
+      "today": {
+        "allocs": 129001,
+        "dups": 64000,
+        "drops": 1000,
+        "live": 0,
+        "per_frame": {
+          "allocs": 129.001,
+          "dups": 64,
+          "drops": 1
+        }
+      },
+      "sim": {
+        "allocs": 3,
+        "dups": 0,
+        "drops": 2,
+        "live": 0,
+        "per_frame": {
+          "allocs": 0.003,
+          "dups": 0,
+          "drops": 0.002
+        }
+      }
+    },
+    "map": {
+      "today": {
+        "allocs": 193001,
+        "dups": 0,
+        "drops": 1000,
+        "live": 0,
+        "per_frame": {
+          "allocs": 193.001,
+          "dups": 0,
+          "drops": 1
+        }
+      }
+    },
+    "mixed": {
+      "today": {
+        "allocs": 257001,
+        "dups": 384000,
+        "drops": 321000,
+        "live": 0,
+        "per_frame": {
+          "allocs": 257.001,
+          "dups": 384,
+          "drops": 321
+        }
+      }
+    }
+  },
+  "v8": {
+    "structs": {
+      "legs": {
+        "today": {
+          "min_ms": 1.264,
+          "re_min_ms": 1.243,
+          "churn_ok": true,
+          "all": [
+            4.456,
+            1.327,
+            1.387,
+            1.298,
+            1.39,
+            1.383,
+            9.173,
+            2.237,
+            1.31,
+            17.455,
+            1.264,
+            1.314,
+            1.315,
+            1.328,
+            1.513,
+            1.243,
+            2.574,
+            1.264,
+            1.438,
+            1.312
+          ]
+        },
+        "reuse": {
+          "min_ms": 0.539,
+          "re_min_ms": 0.536,
+          "churn_ok": true,
+          "all": [
+            0.551,
+            0.592,
+            0.581,
+            0.591,
+            0.593,
+            0.579,
+            3.97,
+            0.548,
+            0.566,
+            0.539,
+            5.377,
+            9.615,
+            0.551,
+            0.671,
+            0.624,
+            0.536,
+            0.539,
+            0.551,
+            0.593,
+            0.566
+          ]
+        },
+        "sim": {
+          "min_ms": 0.19,
+          "re_min_ms": 0.193,
+          "churn_ok": true,
+          "all": [
+            0.58,
+            0.216,
+            0.206,
+            0.215,
+            0.215,
+            0.206,
+            0.224,
+            0.204,
+            0.205,
+            0.198,
+            0.19,
+            1.467,
+            0.198,
+            0.241,
+            0.225,
+            0.193,
+            0.198,
+            0.198,
+            0.216,
+            0.205
+          ]
+        }
+      },
+      "checksum": "2036812500000",
+      "ratios": {
+        "reuse_vs_today": 0.426,
+        "sim_vs_today": 0.15
+      }
+    },
+    "strings": {
+      "legs": {
+        "today": {
+          "min_ms": 1.167,
+          "re_min_ms": 1.183,
+          "churn_ok": true,
+          "all": [
+            1.276,
+            1.183,
+            1.2,
+            1.237,
+            1.266,
+            1.265,
+            22.958,
+            1.167,
+            6.169,
+            1.32,
+            3.514,
+            1.537,
+            1.183,
+            1.948,
+            1.312,
+            1.213,
+            1.264,
+            1.308,
+            1.817,
+            2.153
+          ]
+        },
+        "sim": {
+          "min_ms": 0.155,
+          "re_min_ms": 0.153,
+          "churn_ok": true,
+          "all": [
+            0.256,
+            0.16,
+            0.163,
+            0.168,
+            0.166,
+            0.174,
+            0.155,
+            0.168,
+            1.506,
+            0.372,
+            0.171,
+            0.162,
+            0.159,
+            0.177,
+            0.651,
+            0.153,
+            0.167,
+            0.177,
+            0.155,
+            1.215
+          ]
+        }
+      },
+      "checksum": "246000",
+      "ratios": {
+        "sim_vs_today": 0.133
+      }
+    },
+    "map": {
+      "legs": {
+        "today": {
+          "min_ms": 3.682,
+          "re_min_ms": 3.622,
+          "churn_ok": true,
+          "all": [
+            4.079,
+            6.625,
+            11.995,
+            4.06,
+            3.682,
+            3.893,
+            3.754,
+            3.729,
+            4.129,
+            4.043,
+            3.868,
+            3.702,
+            3.847,
+            3.622,
+            3.689,
+            3.765,
+            3.642,
+            3.786,
+            97.613,
+            3.943
+          ]
+        }
+      },
+      "checksum": "2016000",
+      "ratios": {}
+    },
+    "mixed": {
+      "legs": {
+        "today": {
+          "min_ms": 2.712,
+          "re_min_ms": 2.859,
+          "churn_ok": true,
+          "all": [
+            2.872,
+            4.337,
+            36.548,
+            2.811,
+            2.712,
+            2.951,
+            3.068,
+            2.876,
+            2.928,
+            2.936,
+            2.931,
+            58.511,
+            6.163,
+            4.1,
+            2.993,
+            3.059,
+            23.5,
+            4.133,
+            2.859,
+            2.966
+          ]
+        }
+      },
+      "checksum": "2198000000000",
+      "ratios": {}
+    }
+  },
+  "wasmtime": {
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "families": {
+      "structs": {
+        "legs": {
+          "today": {
+            "min_ms": 11.117,
+            "all": [
+              14.186,
+              14.239,
+              14.918,
+              12.501,
+              11.117
+            ]
+          },
+          "reuse": {
+            "min_ms": 7.901,
+            "all": [
+              12.251,
+              10.898,
+              10.67,
+              11.612,
+              7.901
+            ]
+          },
+          "sim": {
+            "min_ms": 8.597,
+            "all": [
+              9.562,
+              10.023,
+              8.597,
+              10.535,
+              11.88
+            ]
+          }
+        },
+        "ratios": {
+          "reuse_vs_today": 0.711,
+          "sim_vs_today": 0.773
+        }
+      },
+      "strings": {
+        "legs": {
+          "today": {
+            "min_ms": 9.943,
+            "all": [
+              9.943,
+              17.871,
+              14.898,
+              15.452,
+              16.507
+            ]
+          },
+          "sim": {
+            "min_ms": 7.718,
+            "all": [
+              8.659,
+              11.628,
+              12.508,
+              8.837,
+              7.718
+            ]
+          }
+        },
+        "ratios": {
+          "sim_vs_today": 0.776
+        }
+      },
+      "map": {
+        "legs": {
+          "today": {
+            "min_ms": 14.355,
+            "all": [
+              15.754,
+              15.3,
+              15.489,
+              14.355,
+              15.961
+            ]
+          }
+        },
+        "ratios": {}
+      },
+      "mixed": {
+        "legs": {
+          "today": {
+            "min_ms": 14.955,
+            "all": [
+              15.52,
+              18.015,
+              18.687,
+              16.363,
+              14.955
+            ]
+          }
+        },
+        "ratios": {}
+      }
+    }
+  }
+}

@@ -8,6 +8,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The arena-per-frame prize probe (todo 20's Layout row, report-only
+  lane)** — what escaping-but-frame-bounded allocation (a game frame's
+  collections, scratch strings, maps) costs through today's pipeline,
+  measured before any lever, with the bump allocator's cost model
+  hand-simulated beside it. Four families of frame kernels
+  (`lab/arena/*.rho`, 1000 frames each) run leg-interleaved through
+  `lab/arena-probe.mjs` — today's churn shape, the hoisted-reuse
+  alternative (the collection allocated once, fields overwritten in
+  place per frame), and the bump cost model (one region, an offset per
+  frame, reset at the frame's end; the strings sim copies the same byte
+  count by hand into a Bytes scratch, so it understates) — with exact
+  allocation counters from separate builds and min-of-12 walls under the
+  churn guard (`lab/results/arena-probe.json`, ledger row added; the
+  note is `lab/notes/arena.md`). The verdict is report-only: the reuse
+  alternative already banks ~68% of the struct frame's ceiling prize
+  (today 1.264 ms, reuse 0.539 ms, sim 0.190 ms per 1000 frames of 64
+  particles — x0.426/x0.150, stable across four same-day runs), so the
+  compiler-recognized arena's honest residual on that shape is small and
+  partly layout, not RC; the no-reuse shapes carry the real prize
+  (per-frame scratch strings x0.133 — strings are immutable, hoisting
+  does not exist for them) but capturing it means arena-backed string
+  values, the row's largest surface (a second value representation
+  through every string op, the RC walks, the balance verifier's scope
+  pairs, the gating), staged on a workload census showing hot programs
+  dominated by unhoistable per-frame strings/maps; and a pure-rho
+  `std/arena` packaging is refused in the note because its accessor
+  calls would pay the very receiver dup/release traffic the lever
+  exists to remove. The probe also surfaces a cheaper adjacent lever:
+  the indexed-element field read lowers to `rho_array_get_b` (the
+  element's bump inside the call) + one `rho_drop` per read — 256k
+  bump+drop pairs per frame set, identical in the churn and the reuse
+  shapes — which an RC-elision lever on existing representations could
+  fold without any arena.
 - **`@play-rho/core` — the runtime extracted as a package, the emitted
   bytes identical (todo 52 phase 2)** — the runtime the compiler emits
   into every module (allocator, reference counting, object headers,

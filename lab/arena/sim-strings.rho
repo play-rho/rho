@@ -1,0 +1,57 @@
+// title: frame-strings, the arena simulation — a Bytes region bumped per frame, handles recorded, reset at the frame's end
+
+// The string arena's cost model, hand-simulated: one preallocated Bytes
+// scratch, a bump offset per frame, each frame's "string" written as raw
+// bytes at the bump (the same byte count today's concat copies: 'p', the
+// decimal digits of i, '!'), a (offset, length) handle pair stored into a
+// preallocated i32 array — and the offset reset to zero when the frame ends.
+// Zero allocations and zero RC traffic per frame. The hand-rolled byte
+// writes cost more per byte than the runtime's internal concat memcpy, so
+// this leg, if anything, UNDERSTATES the arena's prize. Same computed
+// lengths as today-strings — the printed checksum must agree.
+
+fn digitsLen(i: i32) -> i32 {
+  if i < 10 {
+    1
+  } else {
+    2
+  }
+}
+
+fn main() -> i32 {
+  let mut scratch = Bytes.new(4096, 0);
+  let mut handles: Array[i32] = Array.new(128, 0);
+  let mut total: i64 = 0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut off = 0;
+    let mut i = 0;
+    while i < 64 {
+      let start = off;
+      scratch.set(off, 112);
+      off += 1;
+      if i < 10 {
+        scratch.set(off, 48 + i);
+        off += 1;
+      } else {
+        scratch.set(off, 48 + i / 10);
+        off += 1;
+        scratch.set(off, 48 + i % 10);
+        off += 1;
+      }
+      scratch.set(off, 33);
+      off += 1;
+      handles[2 * i] = start;
+      handles[2 * i + 1] = off - start;
+      i += 1;
+    }
+    let mut j = 0;
+    while j < 64 {
+      total += handles[2 * j + 1] as i64;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${total}");
+  0
+}

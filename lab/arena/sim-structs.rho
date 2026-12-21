@@ -1,0 +1,38 @@
+// title: frame-structs, the arena simulation — one scalar region bumped per frame and reset at the frame's end
+
+// The arena cost model, hand-simulated over what rho offers today: one
+// preallocated f64 region (256 slots = 4 fields x 64 particles), a bump
+// offset that advances through the frame and resets to zero at the frame's
+// end — one reset instead of N per-object lifecycles, zero RC traffic on
+// anything the frame builds. The field accesses ride packed strided offsets,
+// so this leg also carries the packed-layout component of the prize; that
+// makes its delta against today-structs an UPPER BOUND on what an
+// RC-transparent arena lever could win on this shape. Same arithmetic as
+// today-structs and reuse-structs — the printed checksum must agree.
+
+fn main() -> i32 {
+  let mut region: Array[f64] = Array.new(256, 0.0);
+  let mut acc = 0.0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut off = 0;
+    let mut i = 0;
+    while i < 64 {
+      region[off] = i as f64;
+      region[off + 1] = (i * 2) as f64;
+      region[off + 2] = 1.0 + (i % 7) as f64 * 0.5;
+      region[off + 3] = 0.25;
+      off += 4;
+      i += 1;
+    }
+    let mut j = 0;
+    while j < 64 {
+      acc += region[j * 4] * 0.5 + region[j * 4 + 1] * 0.25 + region[j * 4 + 2] * 0.125 +
+        region[j * 4 + 3] * 0.0625;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${(acc * 1e6) as i64}");
+  0
+}
