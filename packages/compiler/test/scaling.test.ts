@@ -4,14 +4,12 @@ import type { TestContext } from "node:test";
 import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
 import {
-  CHURN_FACTOR,
   churnReading,
+  revalidateWallPin,
   skipOnLoadedMachine,
-  skipOnMidPinChurn,
   skipOnReloadedMachine,
   skipOnSaturatedMachine,
   skipWallPin,
-  wallPinsForced,
 } from "./wall-pins.js";
 
 /**
@@ -46,9 +44,10 @@ import {
  * That failure was observed for real: the instance-heavy ceiling red at
  * 7567ms against its 5000ms bound while the same pin's gate probe read
  * quiet seconds earlier. So every pin re-validates the clock immediately
- * before it asserts (wall-pins.ts's guards 3 and 4: a kernel re-read, the
- * pin's own round times spread-checked, the gate's probe re-run against
- * its gate-time floor), and a bound that BREACHES does not throw on the
+ * before it asserts (wall-pins.ts's revalidateWallPin: the 1-minute load
+ * average against the saturation bar, a kernel re-read, the pin's own
+ * round times spread-checked, the gate's probe re-run against its
+ * gate-time floor), and a bound that BREACHES does not throw on the
  * first reading — it skips on load, or takes one more re-measure round on
  * a re-validated quiet clock (min across rounds: load inflates a reading,
  * never deflates it) and throws only a breach that survives it. The
@@ -239,36 +238,12 @@ function timedCompileMs(source: string): number {
 
 /**
  * The post-measurement re-validation, run immediately before a pin
- * asserts — the gate's verdict is seconds stale by then, and a burst that
- * lands inside the pin's measurement window is invisible to it. Four
- * checks, in order: the load average against the saturation bar
- * (wall-pins.ts's guard 5 — the uniform same-priority inflation no kernel
- * sees), the calibration kernel re-read (guard 3, a calibration-class
- * guard — it fires on the forced leg too), the pin's own round times
- * spread-checked (guard 4), and the gate's probe workload re-run against
- * its gate-time floor (spread-class). Returns true when the clock reads
- * loaded and the pin must skip-and-return; false when it reads quiet and
- * the assertions may run.
+ * asserts, is wall-pins.ts's revalidateWallPin — the shared kit every
+ * timed pin in the suites uses (the gate's verdict is seconds stale by
+ * then, and a burst that lands inside the pin's measurement window is
+ * invisible to it). This file hands it the gate's probe workload and its
+ * gate-time floor, plus the pin's own round times to spread-check.
  */
-function revalidateAfterMeasurement(
-  t: TestContext,
-  gate: Extract<WallGate, { skipped: false }>,
-  ...readings: number[][]
-): boolean {
-  if (skipOnSaturatedMachine(t)) return true;
-  if (skipOnReloadedMachine(t)) return true;
-  if (skipOnMidPinChurn(t, ...readings)) return true;
-  if (!wallPinsForced()) {
-    const rerun = churnReading(compileProbe);
-    if (rerun.min > gate.probeMinMs * CHURN_FACTOR) {
-      t.skip(
-        `the gate's probe workload re-run reads ${rerun.min.toFixed(1)}ms against its gate-time floor ${gate.probeMinMs.toFixed(1)}ms — the machine slowed after the gate passed it; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
-      );
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * The single-reading ceiling pin's law: the bound throws only after the
@@ -285,7 +260,7 @@ function assertSingleCeiling(
   remeasure: () => number,
   message: (finalMs: number) => string,
 ): void {
-  if (revalidateAfterMeasurement(t, gate)) return;
+  if (revalidateWallPin(t, compileProbe, gate.probeMinMs)) return;
   if (ms < boundMs) return;
   const again = remeasure();
   if (skipOnReloadedMachine(t)) return;
@@ -319,7 +294,7 @@ function assertScalingCadence(
   // The re-validation runs before every assertion, passing or not: the
   // rounds were measured on whatever the machine did during them, and the
   // gate's verdict is minutes stale by here.
-  if (revalidateAfterMeasurement(t, gate, smallTimes, largeTimes)) return;
+  if (revalidateWallPin(t, compileProbe, gate.probeMinMs, smallTimes, largeTimes)) return;
   const overLimit = () => largeMs >= ABSOLUTE_CEILING_MS || largeMs > RATIO_LIMIT * smallMs + RATIO_SLACK_MS;
   if (overLimit()) {
     // One more alternating round on a re-validated quiet clock, then the

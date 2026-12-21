@@ -13,6 +13,9 @@ import {
   calibrationSkipMessage,
   churnReading,
   classifyCalibration,
+  probeDriftedPastFloor,
+  probeDriftSkipMessage,
+  revalidateWallPin,
   skipOnLoadedMachine,
   skipOnMidPinChurn,
   skipOnReloadedMachine,
@@ -267,6 +270,65 @@ describe("saturation re-read law (synthetic load numbers)", () => {
       const forced = fakeContext();
       assert.equal(skipOnSaturatedMachine(forced.t, bar + 48), false);
       assert.equal(forced.skips.length, 0);
+    });
+  });
+});
+
+describe("gate-floor drift law (synthetic probe numbers)", () => {
+  it("a re-run strictly over floor * CHURN_FACTOR is drift; exactly at it is quiet", () => {
+    const floor = 40.0;
+    assert.equal(probeDriftedPastFloor(floor, floor), false);
+    assert.equal(probeDriftedPastFloor(floor, floor * 1.5), false);
+    assert.equal(probeDriftedPastFloor(floor, floor * 1.5 + 0.1), true);
+    assert.equal(probeDriftedPastFloor(floor, floor * 3), true);
+    // A faster re-run is never drift: load inflates a reading, never deflates it.
+    assert.equal(probeDriftedPastFloor(floor, floor / 2), false);
+  });
+
+  it("the drift skip message names both readings and the forced-leg law", () => {
+    const message = probeDriftSkipMessage(40.0, 130.0);
+    assert.match(message, /130\.0ms/);
+    assert.match(message, /40\.0ms/);
+    assert.match(message, /gate-time floor/);
+    assert.match(message, /RHO_WALLPINS=1 forces them/);
+  });
+});
+
+describe("the pre-assert re-validation kit's wiring", () => {
+  // The kit composes the four guards in one order (saturation, kernel
+  // re-read, readings spread, probe floor) and returns on the first that
+  // fires. Each guard's decision law is synthetic-tested above; this pins
+  // the composition itself on this machine's live state, whatever it is:
+  // at most one skip may fire, the verdict and the recorded skips must
+  // agree, and a fired reason must be one of the four guards' messages.
+  const guardReasons = [
+    /machine is saturated/,
+    /went uniformly slow mid-pin/,
+    /readings spread mid-measurement/,
+    /gate's probe workload re-run reads/,
+  ];
+
+  it("at most one guard fires, and a true verdict always carries its skip", () => {
+    const { t, skips } = fakeContext();
+    const skip = revalidateWallPin(t, () => {}, 1.0, [5, 5, 5], [7, 7, 7]);
+    assert.equal(skip, skips.length === 1);
+    assert.ok(skips.length <= 1);
+    if (skips.length === 1) {
+      assert.ok(guardReasons.some((pattern) => pattern.test(skips[0]!)), `the skip named no guard: ${skips[0]}`);
+    }
+  });
+
+  it("the forced leg runs the calibration-class re-read but not the spread checks", () => {
+    withEnv("RHO_WALLPINS", "1", () => {
+      const { t, skips } = fakeContext();
+      const skip = revalidateWallPin(t, () => {}, 1.0, [5, 500, 5]);
+      // Guard 4 would fire on [5, 500, 5] unforced; forced, only a loaded
+      // machine's kernel re-read or the saturation bar may stop the pin.
+      assert.equal(skip, skips.length === 1);
+      if (skips.length === 1) {
+        assert.doesNotMatch(skips[0]!, /readings spread mid-measurement/);
+        assert.doesNotMatch(skips[0]!, /gate's probe workload re-run reads/);
+      }
     });
   });
 });

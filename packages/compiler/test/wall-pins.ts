@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import os from "node:os";
 import type { TestContext } from "node:test";
-import { CALIBRATION_LOAD_FACTOR, calibrationReading } from "../src/calibration.js";
+import { CALIBRATION_LOAD_FACTOR, SATURATION_LOADAVG_PER_CORE, calibrationReading } from "../src/calibration.js";
 import type { CalibrationReading } from "../src/calibration.js";
 
 /**
@@ -17,6 +17,7 @@ export {
   CALIBRATION_REFERENCE_MS,
   KERNEL_CHECKSUM,
   KERNEL_ITERATIONS,
+  SATURATION_LOADAVG_PER_CORE,
   calibrationReading,
   classifyCalibration,
 } from "../src/calibration.js";
@@ -269,27 +270,37 @@ export function skipOnMidPinChurn(t: TestContext, ...readings: number[][]): bool
 }
 
 /**
- * The saturation bar, per core, for the 1-minute load average — the same
- * bar the spawn-heavy tool legs' load gate reads (tools/load-gate.mjs);
- * keep the two in step. The runner-death evidence sits at load 130-230 on
- * the 12-core reference machine (~11-19x); a working multi-lane day rides
- * 5-10x and must keep running.
+ * The gate-floor drift decision, pure so tests can drive it with
+ * synthetic numbers: the gate probe's fastest rep is the floor, and the
+ * re-run's fastest rep against it. Load inflates a reading, never
+ * deflates it, so a re-run materially slower than its gate-time floor
+ * means the machine slowed after the gate passed the probe. Strictly over
+ * floor * CHURN_FACTOR is drift; exactly at it is quiet (the same
+ * median-vs-min factor and boundary the churn probe applies).
  */
-export const SATURATION_LOADAVG_PER_CORE = 10;
+export function probeDriftedPastFloor(floorMs: number, observedMs: number): boolean {
+  return observedMs > floorMs * CHURN_FACTOR;
+}
 
-/** The machine's current 1-minute load average in units of the bar. */
-export function saturationRatio(): number {
-  return os.loadavg()[0]! / (SATURATION_LOADAVG_PER_CORE * os.availableParallelism());
+/** The one consistent skip reason every probe-floor drift skip carries. */
+export function probeDriftSkipMessage(floorMs: number, observedMs: number): string {
+  return (
+    `the gate's probe workload re-run reads ${observedMs.toFixed(1)}ms against its gate-time floor ${floorMs.toFixed(1)}ms — the machine slowed after the gate passed it; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`
+  );
 }
 
 /**
  * Guard 5, the saturation re-read: the 1-minute load average against the
- * saturation bar, at gate time and again before asserting. This is the
- * one cheap signal that sees the load shape every kernel-based guard is
- * blind to — same-priority saturation inflating the compiler's workload
- * uniformly (no churn spread, no drift against a floor taken under the
- * same load) while the calibration kernel holds its quiet band. At the
- * bar is already saturated (the house boundary: strictly under it runs).
+ * saturation bar (src/calibration.ts's SATURATION_LOADAVG_PER_CORE, the
+ * same constant the spawn-heavy tool legs' load gate reads), at gate time
+ * and again before asserting. This is the one cheap signal that sees the
+ * load shape every kernel-based guard is blind to — same-priority
+ * saturation inflating the compiler's workload uniformly (no churn
+ * spread, no drift against a floor taken under the same load) while the
+ * calibration kernel holds its quiet band. Measured live at a 1-minute
+ * load average of 168 (12 cores): a 24000-instance compile read 12.5s
+ * against its 5s ceiling while every other guard read quiet. At the bar
+ * is already saturated (the house boundary: strictly under it runs).
  * Spread-class in force semantics: RHO_WALLPINS=1 bypasses it, the
  * calibration-class guards never. Returns true when the caller must
  * `return` at once.
@@ -303,4 +314,42 @@ export function skipOnSaturatedMachine(t: TestContext, loadavg1m?: number): bool
     `the machine is saturated (1-minute load average ${load.toFixed(1)} over the saturation bar ${bar} — ${SATURATION_LOADAVG_PER_CORE}x ${os.availableParallelism()} cores) — same-priority saturation can leave the calibration kernel near its quiet band while the compiler's workload inflates past every bound; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
   );
   return true;
+}
+
+/**
+ * The post-measurement re-validation every timed pin runs immediately
+ * before it asserts: the gate's verdicts are seconds stale by then (a
+ * cadence pin compiles for ten seconds and more between its probe and its
+ * bounds), and a burst landing inside the measurement window inflates
+ * every deciding round together — no spread for the gate to see, the gate
+ * long passed. Four checks, in order: the 1-minute load average against
+ * the saturation bar (guard 5 — the uniform same-priority inflation no
+ * kernel sees), the calibration kernel re-read (guard 3, calibration-
+ * class: it fires on the forced leg too), the pin's own round times
+ * spread-checked (guard 4), and the gate's probe workload re-run against
+ * its gate-time floor (spread-class, bypassed by the forced leg).
+ * `probe` is the gate's probe workload and `probeMinMs` its fastest
+ * gate-time rep; `readings` are the pin's own round-time arrays. Returns
+ * true when the clock reads loaded and the pin must skip-and-return
+ * (t.skip() does not stop a test body, so ALWAYS pair with an immediate
+ * return); false when the clock re-validated quiet and the assertions may
+ * run.
+ */
+export function revalidateWallPin(
+  t: TestContext,
+  probe: () => void,
+  probeMinMs: number,
+  ...readings: number[][]
+): boolean {
+  if (skipOnSaturatedMachine(t)) return true;
+  if (skipOnReloadedMachine(t)) return true;
+  if (skipOnMidPinChurn(t, ...readings)) return true;
+  if (!wallPinsForced()) {
+    const rerun = churnReading(probe);
+    if (probeDriftedPastFloor(probeMinMs, rerun.min)) {
+      t.skip(probeDriftSkipMessage(probeMinMs, rerun.min));
+      return true;
+    }
+  }
+  return false;
 }

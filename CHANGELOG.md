@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the wall-pin load guard** — the fast suite never asserts wall-clock
+  against a loaded machine, on three layers, every guard's decision law
+  pinned by tests that drive it with synthetic numbers (no real sleeping,
+  no live-load dependence). The wall pins (`packages/compiler/test/wall-pins.ts`,
+  behind `constprop.test.ts`'s perf pin and `scaling.test.ts`'s cadence and
+  ceilings) run five guards: the fixed-kernel calibration gate and the
+  churn probe they had, plus the mid-pin re-validation every timed pin now
+  pays immediately before it asserts — the 1-minute load average against a
+  saturation bar, a kernel re-read, the pin's own round times
+  spread-checked, the gate's probe re-run against its gate-time floor —
+  and a bound that breaches skips on load or re-measures once on a
+  re-validated quiet clock before it throws, so the ceilings still bite a
+  real regression on a quiet machine. The saturation bar lives once in
+  `src/calibration.ts` next to the calibration kernel, and the spawn-heavy
+  tool legs (walls-retake, wasmparity, initool, reliability, the
+  std-tests drivers) read it through `tools/load-gate.mjs`'s pre-flight:
+  on a saturated machine they skip with a named reason and exit 0, because
+  the observed failure there is not a false red but a dead runner.
+  `RHO_WALLPINS=1` forces the wall pins past the spread guards and
+  `RHO_LOADGATE=1` the tool legs past the load bar; neither can force past
+  a misbiased calibration.
+
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
