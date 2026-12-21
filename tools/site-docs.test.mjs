@@ -86,6 +86,11 @@ function stdUnitName(imported) {
   return bare === null ? undefined : bare[1];
 }
 
+/** The import paths a rho source declares, in order. */
+function declaredImportsOf(source) {
+  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1] ?? "");
+}
+
 /** The [package, module] pair a `<pkg>/<module>` need names, per the catalog. */
 function libUnitOf(imported) {
   const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(imported);
@@ -99,6 +104,11 @@ async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
     const files = new Map([["main.rho", source]]);
+    // The fetch walks the import closure, exactly the runtime fetcher's
+    // law (std-units.ts fetchStdUnit): a fetched unit's own imports join
+    // too — a std unit's bare siblings under `std/`, a package module's
+    // bare siblings under its package, a dependency spelling by its key.
+    const queue = [];
     for (const unit of needs) {
       const lib = libUnitOf(unit);
       const name = lib !== undefined ? lib[1] : stdUnitName(unit);
@@ -115,6 +125,36 @@ async function runSnippet(source, needs, externs) {
       for (const key of keys) {
         if (!files.has(key)) files.set(key, sourceText);
       }
+      queue.push({ from: keys[0], text: sourceText });
+    }
+    while (queue.length > 0) {
+      const { from, text } = queue.shift();
+      const fromPkg = from.includes("/") && !from.startsWith("std/") ? from.split("/")[0] : undefined;
+      for (const imported of declaredImportsOf(text)) {
+        let target;
+        if (imported.startsWith("std/")) {
+          target = `std/${stdUnitName(imported)}.rho`;
+        } else if (libUnitOf(imported) !== undefined) {
+          target = `${imported}.rho`;
+        } else if (imported.includes("/")) {
+          continue;
+        } else {
+          // A bare sibling: the importing unit's own tier.
+          target =
+            fromPkg !== undefined
+              ? `${fromPkg}/${imported}.rho`
+              : `std/${imported}.rho`;
+        }
+        if (files.has(target)) continue;
+        const pair = /^([\w-]+)\/([\w-]+)\.rho$/.exec(target);
+        const dir =
+          pair !== null && pair[1] !== "std"
+            ? join(ROOT, "packages", "rho-libs", pair[1])
+            : STD;
+        const sourceText = readFileSync(join(dir, pair !== null && pair[1] !== "std" ? pair[2] : target.slice(4)), "utf8");
+        files.set(target, sourceText);
+        queue.push({ from: target, text: sourceText });
+      }
     }
     // The PROJECT compile, exactly the runtime's shape: the file map holds
     // the `.rho`-formed keys, and a bare sibling inside a fetched module
@@ -125,10 +165,12 @@ async function runSnippet(source, needs, externs) {
         // The law the browser resolver (project.ts projectResolver) runs:
         // a candidate carrying a directory reads as written (the
         // dependency-routed spellings the map keys hold), a bare sibling
-        // joins against the importing file's directory.
+        // joins against the importing file's directory — and a dir-less
+        // root's bare unit falls back to the std tier's canonical key
+        // (the map's `std/<stem>.rho`), exactly the single-file scope.
         const cut = importingFile.lastIndexOf("/");
         const target = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
-        const text = files.get(target);
+        const text = files.get(target) ?? (cut === -1 ? files.get(`std/${path}`) : undefined);
         if (text === undefined) return null;
         return { source: text, display: target };
       },
