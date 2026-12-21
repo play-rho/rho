@@ -1,6 +1,6 @@
 /**
  * Black-box tests of `rho run`'s built-in host serial ports: the
- * `rho_serial` replay group std/serial wraps, bound on every run — the
+ * `rho_serial` replay group web/serial wraps, bound on every run — the
  * empty recorded farm by default (every open refuses with the
  * no-such-device condition, and the module still instantiates),
  * `--serial-transcripts <dir>` naming the fixture directory the group
@@ -43,9 +43,9 @@ async function inScratch(body) {
 
 /** The round-trip program: codec's CRC framing out, the recorded answer in. */
 const ROUNDTRIP = [
-  'import "std/codec";',
-  'import "std/io";',
-  'import "std/serial";',
+  'import "binary/codec";',
+  'import "binary/io";',
+  'import "web/serial";',
   "",
   "fn main() -> i32 {",
   "  let p = match serial.open(\"/dev/tty.replay-sensor\", serial.settings(9600)) {",
@@ -195,7 +195,7 @@ describe("rho run: the built-in host serial ports", () => {
       writeFileSync(
         join(dir, "serial.test.rho"),
         [
-          'import "std/serial";',
+          'import "web/serial";',
           'import "std/test";',
           "",
           "fn main() -> i32 {",

@@ -1,6 +1,6 @@
 # @rho-libs/web
 
-The host web surfaces: the 2D canvas drawing surface and the offline WebAudio graph, through the rho_canvas and rho_webaudio extern groups.
+The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph and the serial port, through the rho_canvas, rho_webaudio and rho_serial extern groups.
 
 The package ships rho sources at its root: a project depending on it
 with

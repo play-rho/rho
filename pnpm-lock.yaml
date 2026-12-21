@@ -129,27 +129,74 @@ importers:
         specifier: workspace:^
         version: link:../compiler
 
-  packages/rho-libs/audio: {}
+  packages/rho-libs/audio:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/binary: {}
+  packages/rho-libs/binary:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/collections: {}
+  packages/rho-libs/collections:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/crypto: {}
+  packages/rho-libs/crypto:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/csv: {}
+  packages/rho-libs/csv:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/decimal: {}
+  packages/rho-libs/decimal:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/graphics: {}
+  packages/rho-libs/graphics:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+      '@rho-libs/binary':
+        specifier: workspace:^
+        version: link:../binary
 
-  packages/rho-libs/ini: {}
+  packages/rho-libs/ini:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/nn: {}
+  packages/rho-libs/nn:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/web: {}
+  packages/rho-libs/web:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
-  packages/rho-libs/xml: {}
+  packages/rho-libs/xml:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
 
   packages/site:
     dependencies:

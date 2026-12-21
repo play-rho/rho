@@ -100,8 +100,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
-    "std.unit.io":
-      "the host-facing system service: the `rho_stream` adapter every supported host supplies, written in rho.",
+    "std.unit.io": "the host-facing system service: the `rho_stream` adapter.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -219,7 +218,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "面向宿主的系统服务：每个受支持宿主都提供的 `rho_stream` 适配器，以 rho 编写。",
+    "std.unit.io": "面向宿主的系统服务：`rho_stream` 适配器。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":

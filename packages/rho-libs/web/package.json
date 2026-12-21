@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/web",
   "version": "0.1.0",
-  "description": "The host web surfaces: the 2D canvas drawing surface and the offline WebAudio graph, through the rho_canvas and rho_webaudio extern groups.",
+  "description": "The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph and the serial port, through the rho_canvas, rho_webaudio and rho_serial extern groups.",
   "keywords": [
     "rho",
     "webassembly",
@@ -22,11 +22,15 @@
   },
   "type": "module",
   "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^"
+  },
   "exports": {
     "./*": "./*"
   },
   "files": [
     "canvas.rho",
+    "serial.rho",
     "webaudio.rho",
     "README.md",
     "LICENSE"

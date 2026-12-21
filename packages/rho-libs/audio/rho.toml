@@ -8,4 +8,4 @@ name = "audio"
 version = "0.1.0"
 
 [dependencies]
-std = { npm = "@play-rho/std" }
+"@play-rho/std" = { npm = "^0.1.0" }

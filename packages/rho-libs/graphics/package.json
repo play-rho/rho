@@ -22,6 +22,10 @@
   },
   "type": "module",
   "sideEffects": false,
+  "dependencies": {
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/binary": "workspace:^"
+  },
   "exports": {
     "./*": "./*"
   },

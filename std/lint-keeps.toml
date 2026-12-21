@@ -1,4 +1,5 @@
-# The std tree's deliberate lint keeps: findings the sweep judged and chose
+# The std tree's deliberate lint keeps (the @rho-libs packages carry their
+# own, one lint-keeps.toml per package root): findings the sweep judged and chose
 # to leave, one [keep.<label>] table each. `rho lint` suppresses exactly
 # these findings and refuses a stale entry (one whose finding moved or was
 # fixed), so this list stays every keep's honest home: `rho lint std` exits
@@ -13,77 +14,53 @@
 # form's would advance it). Each reason quotes the diagnostic's own refusal
 # clause; the notes add what the loop is.
 
-[keep.dsp-ifft-normalize]
-code = "W0210"
-path = "dsp.rho"
-line = 190
-reason = "the body touches the sequence by name: ifft's normalize calls re.set/im.set on the walked arrays, so the for form's cached bound would not be the same loop"
-
 [keep.fmt-bump-decimal-copy]
 code = "W0210"
 path = "fmt.rho"
-line = 804
+line = 803
 reason = "the counter is read after the loop: bumpDecimal copies head's chars with this walk and restarts the same counter at 1 below, where a for-bound counter would no longer exist"
-
-[keep.geom-crossings-edge-pairs]
-code = "W0210"
-path = "geom.rho"
-line = 1042
-reason = "the body writes the counter elsewhere and there is no trailing += 1: crossingsOf walks f64 edge records in pairs (edges[e+1..e+3]), stepping two per iteration mid-body"
 
 [keep.json-big-from-digits]
 code = "W0210"
 path = "json.rho"
-line = 1640
+line = 1639
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
-
-[keep.pdf-glyph-walk]
-code = "W0210"
-path = "pdf.rho"
-line = 570
-reason = "the body touches the sequence by name: the glyph walk reads its char sequence beyond the indexed element, so the rewrite's once-evaluated bound is refused"
 
 [keep.regex-exits-merge]
 code = "W0210"
 path = "regex.rho"
-line = 1155
+line = 1154
 reason = "the counter is read after the loop: the epsilon-exits merge copies exits with this walk and reuses the same counter for the outs loop right after"
 
 [keep.regex-expand-replacement]
 code = "W0210"
 path = "regex.rho"
-line = 1767
+line = 1766
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: expand's $-replacement walk steps by two for a literal $$"
 
 [keep.text-utf16-decode]
 code = "W0210"
 path = "text.rho"
-line = 1750
+line = 1749
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: utf16ToCodePoints consumes surrogate pairs two units at a time"
 
 [keep.unicode-compose-continue]
 code = "W0210"
 path = "unicode.rho"
-line = 400
+line = 399
 reason = "the body writes the counter elsewhere and a continue targets the loop: compose steps past a composed pair mid-body, and the while form's continue skips the step where the for form's would advance it"
 
 [keep.unicode-gcb-starts]
 code = "W0210"
 path = "unicode.rho"
-line = 621
+line = 620
 reason = "the counter is read after the loop: the grapheme-boundary class walk feeds cls, then the same counter restarts at 1 for the run walk below"
 
 [keep.unicode-graphemes-starts]
 code = "W0210"
 path = "unicode.rho"
-line = 676
+line = 675
 reason = "the body touches the sequence by name: graphemes reads starts.len() and starts[k + 1] inside the walk, so the for form's once-evaluated bound would not be the same loop"
-
-[keep.xml-attr-walk]
-code = "W0210"
-path = "xml.rho"
-line = 402
-reason = "the body touches the sequence by name: the attribute dedup walk reads attrs[i].name through a member chain, which the mechanical rewrite refuses beside the indexed read"
 
 [keep.tests-arrays-driver]
 code = "W0210"
@@ -174,4 +151,3 @@ code = "W0210"
 path = "tests/utf8feed_api.rho"
 line = 49
 reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"
-

@@ -35,19 +35,29 @@
 ///
 /// ```rho
 /// import "std/io" as hostIo;
-/// import "binary/io";
+/// import "binary/io" as cursor;
 ///
 /// fn main() -> i32 {
-///   // The pull function of host stream 1, composed into a cursor. On a
-///   // host that binds no rho_stream group this module refuses at
-///   // instantiate naming the import — the system-service contract.
-///   let pull = hostIo.hostFill(1);
-///   let _ = pull;
-///   0
+///   // A program whose readers are all buffered names both modules and
+///   // drags no host group: the composition
+///   // `cursor.overFill(hostIo.hostFill(id))` is the one call site the
+///   // rho_stream import reaches — a program that never spells it never
+///   // declares the extern, and instantiates from the empty import object.
+///   // On a host that binds no rho_stream group, a program whose closure
+///   // RUNS refuses at instantiate naming the import — the
+///   // system-service contract.
+///   let mut r = cursor.overBytes("".intoBytes());
+///   if r.remaining() == 0 {
+///     0
+///   } else {
+///     1
+///   }
 /// }
 /// ```
 ///
-/// Compiles everywhere; the closure runs only where a stream 1 exists.
+/// Compiles everywhere, instantiates from the empty import object when no
+/// call site reaches the extern; the closure runs only where a stream
+/// exists.
 ///
 /// Deterministic behavior: the adapter is as deterministic as the host's
 /// stream; no input traps.

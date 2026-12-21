@@ -105,11 +105,35 @@ async function runDocBlock(file, block) {
   const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
   const audioBinding = rhoWebAudioGroupFor(compiled.wasm);
   const serialBinding = rhoSerialGroupFor(compiled.wasm, replayDeviceMaker(loadSerialTranscripts()));
+  // The host stream shim, for the std/io fences: every stream answers
+  // end-of-stream immediately (an empty chunk is the clean end), so the
+  // composed cursor's read answers Ok(None) — deterministic on any host.
+  // The binding attaches after instantiate: building a Bytes value writes
+  // through the instance's own memory.
+  let streamInstance = null;
+  const streamBinding = WebAssembly.Module.imports(
+    await WebAssembly.compile(compiled.wasm),
+  ).some((imp) => imp.module === "rho_stream")
+    ? {
+        imports: {
+          rho_stream: {
+            "io.streamRead": (id, max) => {
+              const { rho_abi_alloc } = streamInstance.exports;
+              return rho_abi_alloc(0, 2);
+            },
+          },
+        },
+        attach: (instance) => {
+          streamInstance = instance;
+        },
+      }
+    : null;
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
     ...(audioBinding?.imports ?? {}),
     ...(serialBinding?.imports ?? {}),
+    ...(streamBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
@@ -121,6 +145,7 @@ async function runDocBlock(file, block) {
   canvasBinding?.attach(instance);
   audioBinding?.attach(instance);
   serialBinding?.attach(instance);
+  streamBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();

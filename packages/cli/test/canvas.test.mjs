@@ -1,7 +1,7 @@
 /**
  * Black-box tests of `rho run`'s built-in host canvas: the `rho_canvas`
  * extern namespace the CLI provides by default (the software canvas
- * std/canvas wraps), overridable through `--extern rho_canvas=<module.mjs>`
+ * web/canvas wraps), overridable through `--extern rho_canvas=<module.mjs>`
  * like any other namespace. Pinned here: the default group runs a drawing
  * program with no flag and its pixel answers are the software canvas's
  * exact recorded values, the override swaps in a deterministic table (a
@@ -39,9 +39,9 @@ async function inScratch(body) {
   }
 }
 
-/** The std/canvas program every happy-path test runs: exact pixel pins. */
+/** The web/canvas program every happy-path test runs: exact pixel pins. */
 const PROGRAM = [
-  'import "std/canvas";',
+  'import "web/canvas";',
   "",
   "fn main() -> i32 {",
   "  let c = canvas.open(4, 2);",
@@ -57,7 +57,7 @@ const PROGRAM = [
 ].join("\n");
 
 describe("rho run: the built-in host canvas", () => {
-  it("a std/canvas program runs with no flag: the software canvas answers exactly", () =>
+  it("a web/canvas program runs with no flag: the software canvas answers exactly", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       const result = rho("run", join(dir, "prog.rho"));
@@ -90,7 +90,7 @@ describe("rho run: the built-in host canvas", () => {
       writeFileSync(
         join(dir, "prog.rho"),
         [
-          'import "std/canvas";',
+          'import "web/canvas";',
           "",
           "fn main() -> i32 {",
           "  let c = canvas.open(2, 2);",
@@ -170,7 +170,7 @@ describe("rho run: the built-in host canvas", () => {
       writeFileSync(
         join(dir, "canvas.test.rho"),
         [
-          'import "std/canvas";',
+          'import "web/canvas";',
           "",
           "fn main() -> i32 {",
           "  let c = canvas.open(2, 1);",

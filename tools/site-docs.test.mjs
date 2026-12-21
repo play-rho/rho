@@ -727,20 +727,20 @@ describe("site docs: the pages only show code that is real", () => {
     }
 
     // The units the runnable cards import were copied beside the assets. A
-    // need is spelled the way the card's import spells it (`std/base64`, the
-    // builtin dependency's route, or a bare sibling name of a std unit's own
-    // import); the file it names is `std/<unit>.rho`, copied flat.
+    // need is spelled the way the card's import spells it (`std/<name>`, the
+    // builtin dependency's route, or `<pkg>/<module>` for a @rho-libs
+    // package — item 55's assets root holds both, the packages under
+    // assets/std/<pkg>/<module>.rho).
     const needs = new Set(
       [...pages.values()].flatMap((p) =>
         [...p.matchAll(/data-needs="([^"]+)"/g)].flatMap(([, list]) => list.split(/\s+/)),
       ),
     );
     for (const unit of needs) {
-      // `data-needs` is authored in the first-class `std/<name>` spelling;
-      // the shipped asset is `assets/std/<name>.rho`.
-      const name = stdUnitName(unit);
-      assert.ok(name !== undefined, `a data-needs entry is not a std unit: '${unit}'`);
-      assert.ok(existsSync(join(DIST, "assets", "std", `${name}.rho`)), `dist is missing the std unit '${unit}'`);
+      const lib = libUnitOf(unit);
+      const name = lib !== undefined ? `${lib[0]}/${lib[1]}.rho` : `${stdUnitName(unit)}.rho`;
+      assert.ok(name !== undefined, `a data-needs entry is not a library unit: '${unit}'`);
+      assert.ok(existsSync(join(DIST, "assets", "std", name)), `dist is missing the unit '${unit}'`);
     }
   });
 

@@ -145,6 +145,7 @@ describe("web/canvas", () => {
       'import "web/canvas";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
       {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: (p, from) => {
@@ -313,6 +314,7 @@ describe("web/webaudio", () => {
       'import "web/webaudio";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
       {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.
         resolve: (p, from) => {

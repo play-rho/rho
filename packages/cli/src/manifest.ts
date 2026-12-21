@@ -272,6 +272,20 @@ function disp(filePath: string): string {
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** An npm package's scoped spelling: `@scope/name`, both segments non-empty. */
+const SCOPED_NAME_PATTERN = /^@[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * The route a dependency's imports spell: the name as written, except a
+ * scoped npm name (`@rho-libs/graphics`) routes under its unscoped suffix
+ * (`graphics`) — the packages law's naming rule, the dependency key in
+ * rho.toml is the import prefix, and the scope is the registry identity
+ * npm installs under (node_modules/@rho-libs/graphics).
+ */
+function routeName(depName: string): string {
+  const at = depName.lastIndexOf("/");
+  return depName.startsWith("@") && at > 0 ? depName.slice(at + 1) : depName;
+}
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 
 /** The wasm memory-limit range: pages are 64 KiB, the limit field is 16-bit. */
@@ -449,12 +463,17 @@ function parseDependenciesSection(
   const deps: ManifestDependency[] = [];
   for (const name of Object.keys(table)) {
     const value = table[name];
-    if (!NAME_PATTERN.test(name)) {
+    if (!NAME_PATTERN.test(name) && !SCOPED_NAME_PATTERN.test(name)) {
       throw new ManifestError(
-        `${disp(filePath)}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+        `${disp(filePath)}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit; a scoped npm package spells '@scope/name'`,
       );
     }
     if (typeof value === "string") {
+      if (SCOPED_NAME_PATTERN.test(name)) {
+        throw new ManifestError(
+          `${disp(filePath)}: dependency '${name}' — a scoped name is an npm package; spell it '${name}' = { npm = "..." }`,
+        );
+      }
       if (value.length === 0) {
         throw new ManifestError(`${disp(filePath)}: dependency '${name}' has an empty path`);
       }
@@ -891,7 +910,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
     // Each dependency's root, resolved once: a path dep's parsed root, or
     // the npm dep's installed package (which may throw the install hint).
     const roots = m.dependencies.map((d) => ({
-      name: d.name,
+      name: routeName(d.name),
       root: d.kind === "path" ? d.root : rootOfNpmDependency(m, d),
     }));
     scopes.push({ dir: m.dir, manifestPath: m.filePath, dependencies: roots });
@@ -901,7 +920,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       // manifest-shaped mistakes the walk names precisely. An npm
       // dependency's root is the walk's own answer: it only ever returns a
       // directory that exists.
-      const declared = m.dependencies.find((d) => d.name === dep.name)!;
+      const declared = m.dependencies.find((d) => routeName(d.name) === dep.name)!;
       if (declared.kind === "path") {
         let stats;
         try {

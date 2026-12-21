@@ -152,9 +152,9 @@
 /// variant's name and its payload, one line (`error: Font(Truncated("..."))
 /// at example.rho:41:9`).
 
-import "std/fmt";
 import "font";
 import "hyphen";
+import "std/fmt";
 
 // ------------------------------------------------------------- errors --
 

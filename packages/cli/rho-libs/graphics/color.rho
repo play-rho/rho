@@ -150,8 +150,8 @@
 /// error; no input traps, and every run is leak-free (the test drivers
 /// end at zero live objects).
 
-import "std/hex";
 import "image";
+import "std/hex";
 import "std/math";
 
 // ------------------------------------------------------------- errors --

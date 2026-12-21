@@ -8,5 +8,5 @@ name = "graphics"
 version = "0.1.0"
 
 [dependencies]
-std = { npm = "@play-rho/std" }
-binary = { npm = "@rho-libs/binary" }
+"@play-rho/std" = { npm = "^0.1.0" }
+"@rho-libs/binary" = { npm = "^0.1.0" }

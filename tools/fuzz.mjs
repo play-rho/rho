@@ -3714,7 +3714,7 @@ function genExternProgram(r) {
 // an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
 // waved through) is a failure with the failing stream in the dump.
 const INFLATE_MSGS = new Set(
-  [...readFileSync(join(repo, "std", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+  [...readFileSync(join(repo, "packages", "rho-libs", "binary", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
 );
 
 // A payload whose compression exercises different deflate shapes: plain

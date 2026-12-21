@@ -23,6 +23,7 @@
  */
 
 import { describe, it } from "node:test";
+import { LIBRARIES } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,24 +33,34 @@ import { offsetToLineCol } from "../packages/compiler/dist/src/span.js";
 import { fnSignature } from "../packages/cli/dist/doc.js";
 import { formatFnSignature, lineColAt } from "../packages/lsp/dist/src/analysis/index.js";
 
-const STD = fileURLToPath(new URL("../std/", import.meta.url));
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const STD = join(ROOT, "std");
 
 /** Every std unit parsed clean: source text plus its top-level FnDecls. */
 function stdCorpus() {
   const units = [];
-  for (const name of readdirSync(STD).filter((n) => n.endsWith(".rho"))) {
-    const text = readFileSync(join(STD, name), "utf8");
-    const parsed = parse(text);
-    assert.deepEqual(
-      parsed.diagnostics,
-      [],
-      `std/${name} must parse clean for the corpus to be meaningful`,
-    );
-    units.push({
-      name,
-      text,
-      fns: parsed.module.items.filter((item) => item.kind === "FnDecl"),
-    });
+  // The whole library surface: the std tree and every @rho-libs package —
+  // the same set rho doc documents and the LSP serves.
+  const trees = [{ dir: STD, label: (n) => n }];
+  for (const lib of LIBRARIES) {
+    const dir = join(ROOT, "packages", "rho-libs", lib.pkg);
+    trees.push({ dir, label: (n) => n });
+  }
+  for (const tree of trees) {
+    for (const name of readdirSync(tree.dir).filter((n) => n.endsWith(".rho"))) {
+      const text = readFileSync(join(tree.dir, name), "utf8");
+      const parsed = parse(text);
+      assert.deepEqual(
+        parsed.diagnostics,
+        [],
+        `${name} must parse clean for the corpus to be meaningful`,
+      );
+      units.push({
+        name,
+        text,
+        fns: parsed.module.items.filter((item) => item.kind === "FnDecl"),
+      });
+    }
   }
   return units;
 }

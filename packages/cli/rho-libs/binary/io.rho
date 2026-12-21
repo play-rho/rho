@@ -109,6 +109,11 @@ pub enum IoErr {
   NegativeLength(i32),
 }
 
+// The endian writers and the grow-buffer helpers are bytesio's — one home
+// per function (see the module doc); this module imports the std unit and
+// spells the cursor over it.
+import "std/bytesio";
+
 /// The failure's short text: "truncated", "out of range" or "negative
 /// length" — display text, not an API; match the variants.
 pub fn errMsg(e: IoErr) -> string {
