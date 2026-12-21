@@ -179,6 +179,9 @@ const DESIGN_OUT = [
   "F.clip 4 0",
   "F.alpha0 0",
   "F.mask true",
+  // fillPolyShader: the triangle's quarter-row coverage through the
+  // paint law (the hypotenuse cuts both pixels off whole).
+  "F.poly 2 191,0,0,191 64,0,0,64",
   "E.err a b c",
   "E.err composite needs a non-empty canvas size",
 ].join("\n") + "\n";
