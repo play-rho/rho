@@ -2314,8 +2314,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
   128 the trap law · 113 prettier ·
-  114 bundler plugins with the ABI check · 86 --set and --build-id ·
-  78 runtime pkg
+  114 bundler plugins with the ABI check · 78 runtime pkg
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·
