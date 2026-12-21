@@ -19,6 +19,12 @@
  *
  * The Chrome leg (browser.test.mjs) pins the in-page console shape of the
  * dev trap and the page-unload leak report; everything here runs in Node.
+ *
+ * A final block pins the release overflow opt-in: the manifest's
+ * `[build] overflow = "trap"` reaches the vite compiles in every mode —
+ * the wasm bytes carry the checks and the rho_abi record — while the glue
+ * keeps the release shape (no debug carry), and a `[profiles.release]`
+ * override restores the wrap law byte for byte.
  */
 
 import { describe, it } from "node:test";
@@ -27,6 +33,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, createServer } from "vite";
+import { readRhoAbi } from "@play-rho/compiler";
 import { rhoPlugin } from "../dist/index.js";
 
 const FIXTURE = new URL("./fixture", import.meta.url).pathname;
@@ -351,6 +358,44 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       } finally {
         await server.close();
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest", () => {
+  it("[build] overflow = \"trap\" reaches the vite compiles in every mode; the wasm carries the checks and records the policy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-ovtrap-"));
+    try {
+      makeApp(dir, { manifest: '[build]\noverflow = "trap"\n' });
+      // The dev server compiles with the check on: boom() throws. No debug
+      // instrument rides along, so the glue carries no located rendering —
+      // the bare engine trap, the same shape every release trap takes.
+      const served = await serveBoom(dir, {});
+      assert.ok(served.trapped, "the opt-in's overflow check traps under the dev server");
+      assert.doesNotMatch(served.message, /integer overflow at/, "no debug carry: the glue stays the release shape");
+      assert.doesNotMatch(served.message, /at overflow \(/, "no shadow stack under the trap line");
+      // The release build carries the checks in the bytes and records the
+      // policy; the plain release build wraps instead. The compile embeds
+      // the source path, so the byte-identity pin builds in place: one
+      // directory, three manifests.
+      const opted = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(opted.failed, undefined, `${opted.failed?.message ?? ""}${opted.lines.join("\n")}`);
+      assert.ok(opted.wasmBytes, "the wasm asset emitted");
+      assert.deepEqual(readRhoAbi(new Uint8Array(opted.wasmBytes))?.capabilities, ["overflow-trap"]);
+      makeApp(dir, {});
+      const plainBuild = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(plainBuild.failed, undefined, `${plainBuild.failed?.message ?? ""}`);
+      assert.deepEqual(readRhoAbi(new Uint8Array(plainBuild.wasmBytes))?.capabilities, []);
+      assert.notDeepEqual(opted.wasmBytes, plainBuild.wasmBytes, "the opt-in changes the release bytes");
+
+      // A [profiles.release] override restores the wrap law byte for byte
+      // — the profile layers over [build] exactly as debug's does.
+      makeApp(dir, { manifest: '[build]\noverflow = "trap"\n\n[profiles.release]\noverflow = "wrap"\n' });
+      const overridden = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(overridden.failed, undefined, `${overridden.failed?.message ?? ""}${overridden.lines.join("\n")}`);
+      assert.deepEqual(overridden.wasmBytes, plainBuild.wasmBytes, "the override restores the release bytes");
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }

@@ -259,23 +259,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 position; `rho test` runs the file tests in a temporary directory it
 removes.
 
-### 93. Overflow traps in release, opt-in
-
-**Why.** `2147483647 + 1` prints `-2147483648` under `rho run` and traps
-only under `--debug`. Protocol and money code wants the trap in production
-too, and today has no way to ask for it short of a debug build.
-
-**Change.** `[build] overflow = "trap"` turns the debug builds' i32/i64
-`+`/`-`/`*` overflow checks on in a release build; the default stays
-`"wrap"` (the wasm law, documented); the setting is recorded in
-`rho_abi`'s feature list so the capability page and the bench records see
-it.
-
-**Acceptance.** The same program wraps under the default and traps with a
-located record under `"trap"`; the build bytes differ only inside the
-functions that carry the checks; the bench of a kernel under `"trap"` is
-recorded once so the cost is a number, not a guess.
-
 ### 94. The SPSC ring buffer and memory statistics
 
 **Why.** The single-producer single-consumer queue waited for the threads

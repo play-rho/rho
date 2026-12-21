@@ -9,7 +9,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -147,10 +147,15 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // host groups among the import table's namespaces, in canonical order —
   // the self-describing "what does this module need" list the capability
   // page and `rho doc --capabilities` read (capabilities.ts) — then the
-  // build-policy names: `allow-leaks` when the build opted out of the
-  // hosts' exit-time live-objects check (EmitOptions.allowLeaks), the
-  // record a conforming host reads to skip the check for this module.
-  const policies = opts?.allowLeaks === true ? [ALLOW_LEAKS_POLICY] : [];
+  // build-policy names, in the vocabulary's canonical order:
+  // `allow-leaks` when the build opted out of the hosts' exit-time
+  // live-objects check (EmitOptions.allowLeaks), the record a conforming
+  // host reads to skip the check for this module; `overflow-trap` when the
+  // build turned the release overflow checks on (EmitOptions.overflow ===
+  // "trap"), the record the capability page and the bench records read.
+  const policies: string[] = [];
+  if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
+  if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),

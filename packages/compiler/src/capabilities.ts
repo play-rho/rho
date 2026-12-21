@@ -33,14 +33,17 @@
  * - *Pure*: the empty set. A module with no recorded capability instantiates
  *   from the empty import object on any baseline engine.
  *
- * A fourth, currently single-member group rides the same recorded list: the
+ * A fourth group rides the same recorded list: the
  * *build-policy names* a module states about ITSELF (not needs — decisions
  * the build made), appended after the host groups. `allow-leaks` says the
  * build opted out of the hosts' exit-time live-objects check (the manifest's
  * `[build] allow-leaks = true`); a conforming host reads the record and
- * skips the check. The name is never stateable in source (no `cfg` or
- * `requires` spelling) — it is the manifest's decision, and the section
- * records it so every host that runs the module sees it.
+ * skips the check. `overflow-trap` says the build turned the i32/i64
+ * `+`/`-`/`*` overflow checks on in a release build (the manifest's
+ * `[build] overflow = "trap"`); the record is what the capability page and
+ * the bench records read. Neither name is stateable in source (no `cfg` or
+ * `requires` spelling) — they are the manifest's decisions, and the section
+ * records them so every host that runs the module sees them.
  *
  * The consumers: the project driver applies `attributeSelects` to drop the
  * `#[cfg]` variants a build does not select before anything type-checks; the
@@ -90,14 +93,22 @@ export function isHostGroupName(name: string): name is HostGroupName {
  * opted out of the hosts' exit-time live-objects check (`[build]
  * allow-leaks = true` — a daemon that never drops, a fixture that leaks on
  * purpose); a conforming host reads the record and skips the check.
+ * `overflow-trap`: the build turned the i32/i64 `+`/`-`/`*` overflow checks
+ * on in a release build (`[build] overflow = "trap"` — the protocol and
+ * money code that wants the trap in production); the record is what the
+ * capability page and the bench records read, a runtime behavior of the
+ * module's own code (no host support involved).
  */
-export const BUILD_POLICY_NAMES = ["allow-leaks"] as const;
+export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap"] as const;
 
 /** One build-policy name. */
 export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
 
 /** The one build-policy name a manifest's opt-out records. */
 export const ALLOW_LEAKS_POLICY: BuildPolicyName = "allow-leaks";
+
+/** The one build-policy name the release overflow opt-in records. */
+export const OVERFLOW_TRAP_POLICY: BuildPolicyName = "overflow-trap";
 
 /**
  * The host group's short column label on the capability page and in

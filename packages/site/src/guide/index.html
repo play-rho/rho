@@ -1439,7 +1439,13 @@ simd = false</code></pre>
             named, and a trap prints a rho backtrace under its own line — <code>at sum
             (list.rho:5:5) ← main (list.rho:10:3)</code>, innermost first — from a shadow call
             stack the frames keep in linear memory, so it reads the same under every engine.
-            Release builds carry none of it and stay byte-identical to the unchecked shape.
+            Release builds carry none of it and stay byte-identical to the unchecked shape. One
+            check has a release spelling: <code>[build] overflow = "trap"</code> keeps the
+            <code>i32</code>/<code>i64</code> <code>+</code>/<code>-</code>/<code>*</code>
+            overflow traps — the same located record — in a build that carries no other instrument
+            (no <code>debug_assert</code>, no shadow stack), for the protocol and money code that
+            wants the trap in production too; the default stays <code>"wrap"</code>, the wasm
+            wrapping law.
           </p>
           <p data-i18n-html="guide.debugging.body2">
             <code>debug = "full"</code> is the instrumented build: everything the checked build

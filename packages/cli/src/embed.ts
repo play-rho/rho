@@ -104,6 +104,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
     ...(build.features !== undefined ? { features: build.features } : {}),
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
+    ...(build.overflow !== undefined ? { overflow: build.overflow } : {}),
     ...(build.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),

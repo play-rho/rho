@@ -113,7 +113,15 @@ function externStub(sig: FnSignature): IrFunc {
  */
 export function lowerModule(
   check: CheckResult,
-  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string; poolBase?: number },
+  opts?: {
+    debug?: boolean | "full";
+    coverage?: boolean;
+    /** The release build's overflow-check opt-in (`EmitOptions.overflow`). */
+    overflow?: "wrap" | "trap";
+    source?: string;
+    path?: string;
+    poolBase?: number;
+  },
 ): IrModule {
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
@@ -130,6 +138,11 @@ export function lowerModule(
     // relocated pool (EmitOptions.poolBase, threaded from the same build
     // options the emitter reads — one value, two sides).
     opts?.poolBase,
+    // The release build's overflow-check opt-in (`EmitOptions.overflow ===
+    // "trap"`, threaded from the same build options the emitter reads):
+    // stamps the source-level i32/i64 arithmetic sites exactly as a debug
+    // build does, with no other debug instrument joining.
+    opts?.overflow === "trap",
   );
   const funcs: IrFunc[] = [];
 

@@ -108,6 +108,21 @@ export interface BuildConfig {
    */
   debug?: boolean | "full";
   /**
+   * The release build's overflow-check opt-in, spelled as the `overflow`
+   * key: `"trap"` turns the debug builds' i32/i64 `+`/`-`/`*` overflow traps
+   * on in a build that carries no other debug instrument — `debug_assert`
+   * stays dropped, the shadow call stack stays off — so protocol and money
+   * code gets the trap in production (`integer overflow at
+   * <file>:<line>:<col>`, the debug build's located record). `"wrap"` (the
+   * default) keeps the wasm wrapping contract: `2147483647 + 1` is
+   * `-2147483648`, silent, documented. The spelling is recorded into the
+   * module's `rho_abi` section (the `overflow-trap` build-policy name) so
+   * the capability page and the bench records see it. A debug build traps
+   * regardless — the key shapes a release build only. Absent: the
+   * compiler's default applies.
+   */
+  overflow?: "wrap" | "trap";
+  /**
    * The allocation log behind `rho run --leak-report`: true builds the
    * module with the leak-report side table (every heap allocation records
    * its type and source line; the run's exit walk prints the histogram);
@@ -775,6 +790,13 @@ function parseBuildTable(
         );
       }
       build.debug = value;
+    } else if (key === "overflow") {
+      if (value !== "wrap" && value !== "trap") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'overflow' must be "wrap" or "trap", found ${typeName(value)}`,
+        );
+      }
+      build.overflow = value;
     } else if (key === "alloc-log") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -826,7 +848,7 @@ function parseBuildTable(
       build.allowLeaks = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
       );
     }
   }
@@ -1153,6 +1175,14 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# nothing (its condition stays type-checked but never run) and",
       "# keeps the raw operators at the silent wasm wrap.",
       "# debug = false",
+      '# The release build\'s overflow opt-in: "trap" turns the debug builds\'',
+      "# integer overflow traps (+ - * on i32/i64) on in a release build —",
+      "# the located record, no debug_assert, no shadow stack — for the",
+      "# protocol and money code that wants the trap in production too. The",
+      "# spelling rides the module's rho_abi record (the overflow-trap",
+      '# policy name). The default ("wrap") keeps the wasm wrapping law:',
+      "# 2147483647 + 1 is -2147483648, silent, documented.",
+      '# overflow = "wrap"',
       "# The allocation log behind `rho run --leak-report`: every heap",
       "# allocation records its type and source line, and the report prints",
       "# the live-set histogram at exit. debug = true and debug = \"full\"",

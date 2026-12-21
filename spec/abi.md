@@ -295,7 +295,7 @@ operands and the message pointer/length pair:
 | 6 | extern result allocation failure | 0 | 0 | the extern call site | 0 |
 | 7 | `main` returned Err | the payload string's address when E is string, else 0 | 0 | the site that produced the Err | 0 |
 | 8 | `unwrap()` on None | 0 | 0 | the call site | the fixed message "unwrap on None" |
-| 9 | integer overflow (debug builds) | the right operand's low 32 bits | the left operand's low 32 bits | the operator's site | 0 |
+| 9 | integer overflow (debug builds, and a release build through the `overflow = "trap"` opt-in) | the right operand's low 32 bits | the left operand's low 32 bits | the operator's site | 0 |
 | 10 | negative constructor count | the count as computed | 0 | the call site | 0 |
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
 

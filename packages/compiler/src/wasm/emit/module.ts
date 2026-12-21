@@ -266,13 +266,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (threadsOn) maxPages = threadsMaxPages(maxPages, initialPages);
   setOomEmit(oom);
   setFixedMemoryEmit(opts?.fixedMemory === true);
-  // The debug build's overflow checks (`EmitOptions.debug`): the sites the
-  // lowering stamped carry their per-op test and the kind-9 record; a
+  // The debug build's overflow checks (`EmitOptions.debug`), plus the
+  // release opt-in (`EmitOptions.overflow = "trap"`): the sites the
+  // lowering stamped carry their per-op test and the kind-9 record; a plain
   // release build stamps nothing, so the predicate can never fire and the
   // module stays byte-identical to the unchecked shape. The instrumented
   // `"full"` build carries every plain-debug instrument too.
   const debugOn = opts?.debug === true || opts?.debug === "full";
-  setOverflowChecksEmit(debugOn);
+  setOverflowChecksEmit(debugOn || opts?.overflow === "trap");
   // The same flag's shadow call stack: calls push (caller name, call site)
   // onto the linear-memory trace stack, returns pop. The name map comes from
   // the lowering (debug builds intern every function's name into the pool).

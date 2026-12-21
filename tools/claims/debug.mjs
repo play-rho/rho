@@ -187,6 +187,14 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 9, index: -1, build: { debug: true } }],
   ["op/i32-add-release-wraps", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n', "", -2147483648],
   ["op/i64-mul-release-wraps", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n', "", -9223372036854775807n - 1n],
+  // The release opt-in: `overflow = "trap"` turns the debug builds' kind-9
+  // checks on in a build that carries no other instrument — the same record
+  // shape (operands' low words, the operator's site) in a build whose
+  // default spelling wraps.
+  ["trap/i32-add-overflow-release-optin", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n',
+    "TRAP-KIND", { kind: 9, index: 1, length: 2147483647, build: { overflow: "trap" } }],
+  ["trap/i64-mul-overflow-release-optin", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n',
+    "TRAP-KIND", { kind: 9, index: -1, build: { overflow: "trap" } }],
 
   // ---- debug builds keep a shadow call stack: every call pushes (caller
   // name, call site) onto a linear-memory stack and every return pops, so a

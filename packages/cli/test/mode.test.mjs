@@ -12,6 +12,13 @@
  * Each run starts the built CLI as a new process, exactly the way a user
  * does; the overflow trap and the shadow stack are the observables for the
  * debug keys.
+ *
+ * A second block pins the release overflow opt-in:
+ * `[build] overflow = "trap"` turns the i32/i64 `+`/`-`/`*` traps on in a
+ * build that carries no other debug instrument, the default stays "wrap",
+ * and the key rides the same profile layering as debug — [profiles.release]
+ * overriding [build] for the release mode while the dev build keeps the
+ * trap; the opt-in itself warns nothing.
  */
 
 import { describe, it } from "node:test";
@@ -73,6 +80,31 @@ const OVERFLOW = [
   "",
   "fn main() -> i32 {",
   "  inner(2)",
+  "}",
+].join("\n");
+
+/**
+ * The same overflow, wrapped in a main whose own return is 0: the release
+ * shape's wrapped result never becomes the process exit status, so the
+ * opt-in's exit codes are the trap's alone. inner(2) computes
+ * 2147483647 + 822, which wraps to -2147482827 — the check the release run
+ * satisfies silently.
+ */
+const OVERFLOW_DISCARD = [
+  "fn inner(x: i32) -> i32 {",
+  "  let mut s = x;",
+  ...Array.from({ length: 40 }, (_, k) => `  s += ${k + 1};`),
+  "  let big = 2147483647;",
+  "  s + big",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let keep = inner(2);",
+  "  if keep == -2147482827 {",
+  "    0",
+  "  } else {",
+  "    1",
+  "  }",
   "}",
 ].join("\n");
 
@@ -290,5 +322,70 @@ describe("the host's mode decides debug (item 53)", () => {
       const run = rhoIn(project, "run");
       assert.equal(run.stderr, "", "no [profiles.dev] table, nothing selected, nothing said");
       assert.doesNotMatch(run.stderr, /integer overflow/, "the release shape wraps: no trap");
+    }));
+});
+
+describe("the release overflow opt-in rides the same precedence", () => {
+  it("[build] overflow = \"trap\" traps in every mode with the located record and no other instrument", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "app", '[build]\noverflow = "trap"\n', OVERFLOW_DISCARD);
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 1, "the opt-in's overflow check traps");
+      assert.match(run.stderr, /error: integer overflow at src\/main\.rho:44:3/, "the record is located");
+      assert.doesNotMatch(
+        run.stderr,
+        /at main \(src\/main\.rho:48:3\)/,
+        "no shadow stack prints: the debug carry stays off",
+      );
+      assert.doesNotMatch(run.stderr, /rho: warning:/, "the opt-in is the deliberate production setting, not a warned shape");
+
+      // The release-mode build carries the check too: the built module
+      // traps when run, still without the shadow stack.
+      const build = rhoIn(project, "build");
+      assert.equal(build.status, 0, build.stderr);
+      const runBuilt = rhoIn(project, "run", "target/app/app.wasm");
+      assert.equal(runBuilt.status, 1, "the built module carries the check");
+      assert.match(runBuilt.stderr, /integer overflow/);
+      assert.doesNotMatch(runBuilt.stderr, /at main \(/);
+    }));
+
+  it("the default stays the wasm wrap law: the same project without the key runs clean", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "app", "", OVERFLOW_DISCARD);
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.doesNotMatch(run.stdout + run.stderr, /integer overflow/, "the release shape wraps: no trap");
+      // The explicit "wrap" spelling is the same law.
+      const spelled = makeProject(dir, "app2", '[build]\noverflow = "wrap"\n', OVERFLOW_DISCARD);
+      const runSpelled = rhoIn(spelled, "run");
+      assert.equal(runSpelled.status, 0, runSpelled.stderr);
+    }));
+
+  it("[profiles.release] overflow = \"wrap\" overrides [build] for the release mode; the dev build keeps the trap", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "app", '[build]\noverflow = "trap"\n\n[profiles.release]\noverflow = "wrap"\n', OVERFLOW_DISCARD);
+      const build = rhoIn(project, "build");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stderr, /profile 'release' \(\[profiles\.release\] over \[build\]\)/, "the decision names the profile");
+      const runBuilt = rhoIn(project, "run", "target/app/app.wasm");
+      assert.equal(runBuilt.status, 0, "the release build wraps: the profile overrode [build]");
+      // Dev mode maps to [profiles.dev], absent here — [build] stands, traps.
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 1, "the dev build carries [build]'s trap");
+      assert.match(run.stderr, /integer overflow at src\/main\.rho:44:3/);
+    }));
+
+  it("a release build with debug = true still warns; the overflow opt-in does not join the warning law", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "app", '[build]\ndebug = true\noverflow = "trap"\n', OVERFLOW_DISCARD);
+      const build = rhoIn(project, "build");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(
+        build.stderr,
+        /rho: warning: release build with debug = true — /,
+        "the debug warning still fires",
+      );
+      const warnings = build.stderr.split("\n").filter((line) => line.startsWith("rho: warning:"));
+      assert.equal(warnings.length, 1, `the opt-in itself warns nothing:\n${build.stderr}`);
     }));
 });
