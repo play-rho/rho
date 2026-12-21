@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { driverLines, jsAlphaOf, jsCombineAlpha, jsBlendChannel } from "./std-test-shared.mjs";
+import { gatedDescribe, driverLines, jsAlphaOf, jsCombineAlpha, jsBlendChannel } from "./std-test-shared.mjs";
 
 // Adler-32 (RFC 1950) over a buffer: the zlib trailer value the image
 // encoder cross-checks compare against the raster recurrence's prediction.
@@ -413,7 +413,7 @@ function jsResizeBicubic(img, w2, h2) {
   return { width: w2, height: h2, pixels: out };
 }
 
-describe("std/image", () => {
+gatedDescribe("std/image", () => {
   it("decodes every fixture exactly, round-trips byte-exactly, and rejects every malformed input", async () => {
     const out = await driverLines("image_api.rho");
     // The JS oracle states each fixture's facts first; the pinned lines
@@ -933,7 +933,7 @@ function convTwin(px, w, h) {
   return out;
 }
 
-describe("std/image at scale", () => {
+gatedDescribe("std/image at scale", () => {
   it("pushes a generated 512x512 raster through the real pipeline, pinned byte for byte", async () => {
     const out = await driverLines("image_scale_api.rho");
     const g = lcgRaster(512, 512);

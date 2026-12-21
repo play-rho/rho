@@ -18,7 +18,7 @@ import {
   rhoSerialGroupFor,
   replayDeviceMaker,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "serial");
 
@@ -69,7 +69,7 @@ function countingSerialGroup(wasm, transcripts) {
   return { binding, counts: () => ({ created, closed }) };
 }
 
-describe("web/serial", () => {
+gatedDescribe("web/serial", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every built device closed", async () => {
     const wasm = compileDriver("serial_api.rho");
     const { binding, counts } = countingSerialGroup(wasm, loadTranscripts());
