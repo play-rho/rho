@@ -8,7 +8,8 @@ import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
 import { poolBaseEmit } from "./state.js";
-import { IrInstr, NarrowLaw, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
+import { RAW_INLINE } from "./fe-access.js";
+import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
 import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
@@ -1197,6 +1198,19 @@ return class extends Base {
         if (instr.covSlot !== undefined && covEmitBase >= 0) {
           this.bumpCoverage(instr.covSlot);
           if (instr.debugStep === undefined || debugStepEmit === undefined) return;
+        }
+        // The core route's raw memory inlines (the bootstrap vocabulary's
+        // address group, fe-access's RAW_INLINE): no runtime body exists, so
+        // the plan never sees the site — the lowered name expands here to its
+        // one plain memory instruction over the call's own argument pushes.
+        // The checker pins the names and their arities; no dup/drop/flag or
+        // bounds planning rides (raw scalar words, the caller's addresses).
+        const raw = RAW_INLINE.get(instr.func);
+        if (raw !== undefined) {
+          this.emitRawInline(instr, raw, (what) => {
+            throw new Error(`internal: raw memory call '${instr.func}' has no wasm ${what} local`);
+          });
+          return;
         }
         const calleeIdx = this.funcIndices.get(instr.func);
         if (calleeIdx === undefined) {

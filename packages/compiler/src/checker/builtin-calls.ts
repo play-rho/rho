@@ -13,7 +13,7 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
-import { STD_ONLY_PRIMITIVES } from "./naming-lints.js";
+import { CORE_ONLY_PRIMITIVES, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
@@ -483,6 +483,21 @@ return class extends Base {
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
     }
+    // The core-only law: the raw bootstrap vocabulary (address loads and
+    // stores, the trap record's writer, the RC layer's own entry points)
+    // resolves only at a site inside the core route — the runtime's own rho
+    // source. There is no user-surface twin to name: these are implementer
+    // primitives, the vocabulary the bootstrap core is spelled over, and the
+    // refusal is the plain unknown-name voice with the route named.
+    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span)) {
+      this.error(
+        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/)`,
+        expr.callee.span,
+        "E0205",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
     // A builtin function is never generic: an explicit type-argument list on
     // it (`parse[i32]("…")`) refuses instead of being silently ignored, and
     // an undefined name that reaches here keeps its own voice below.
@@ -616,6 +631,123 @@ return class extends Base {
         this.unify(v, secondType, expr.args[1]!.span, name === "atomic_poll_i32" ? "atomic_poll_i32 expected" : "atomic_notify_i32 count");
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
+      }
+      // The core route's raw bootstrap vocabulary (the core-only law gated
+      // the spelling above): the address group lowers to one wasm memory
+      // instruction each, the trap vocabulary stages the record and traps,
+      // and the allocator-entry group calls the RC layer's own bodies. The
+      // addresses are raw i32 — the caller's discipline, no bounds check,
+      // the same law the atomic primitives state. Every name answers in its
+      // own width; the stores and the trap are unit (the trap never returns,
+      // but the site still types as unit the way `assert`'s arms do).
+      case "raw_load32":
+      case "raw_load8": {
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "raw_load64": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_load64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_load64 address");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i64;
+      }
+      case "raw_store32":
+      case "raw_store8": {
+        if (expr.args.length !== 2) {
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        const v = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(v, this.ctx.i32, expr.args[1]!.span, `${name} value`);
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "raw_store64": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_store64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_store64 address");
+        const v = this.checkExpr(expr.args[1]!, this.ctx.i64);
+        this.unify(v, this.ctx.i64, expr.args[1]!.span, "raw_store64 value");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "raw_mem_size": {
+        if (expr.args.length !== 0) {
+          this.error(`raw_mem_size expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "raw_mem_grow": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_mem_grow expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const pages = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(pages, this.ctx.i32, expr.args[0]!.span, "raw_mem_grow pages");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "raw_trap": {
+        if (expr.args.length !== 4) {
+          this.error(`raw_trap expects 4 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        for (let i = 0; i < 4; i++) {
+          const a = this.checkExpr(expr.args[i]!, this.ctx.i32);
+          this.unify(a, this.ctx.i32, expr.args[i]!.span, `raw_trap operand ${i}`);
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "rho_alloc": {
+        if (expr.args.length !== 2) {
+          this.error(`rho_alloc expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const size = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(size, this.ctx.i32, expr.args[0]!.span, "rho_alloc size");
+        const tag = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(tag, this.ctx.i32, expr.args[1]!.span, "rho_alloc tag");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "rho_raw_alloc": {
+        if (expr.args.length !== 1) {
+          this.error(`rho_raw_alloc expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const size = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(size, this.ctx.i32, expr.args[0]!.span, "rho_raw_alloc size");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "rho_dup":
+      case "rho_drop": {
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const p = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(p, this.ctx.i32, expr.args[0]!.span, `${name} pointer`);
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
       }
       case "array_new": {
         if (expr.args.length !== 0) {

@@ -700,6 +700,11 @@ export interface FuncEmitter {
   tryEmitTailCall(list: IrInstr[], retIndex: number, instr: IrInstr): boolean;
   g(i: number): void;
   emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
+  emitRawInline(
+    instr: Extract<IrInstr, { k: "call" }>,
+    op: { op: "load" | "store"; width: "i32" | "i64" | "byte" } | { op: "size" | "grow" },
+    fail: (what: string) => never,
+  ): void;
   calleeResultSlots(name: string): number;
   isRichExternResult(name: string): boolean;
   concatNArity(instr: Extract<IrInstr, { k: "concatN" }>): number;

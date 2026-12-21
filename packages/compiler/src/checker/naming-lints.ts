@@ -107,6 +107,41 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * The core-only law: the raw bootstrap vocabulary resolves only inside the
+ * core route — the runtime's own source files (`packages/core/`, the
+ * embedded builtins and no_core modules the compiler carries; see
+ * `coreRanges`). Where the std-only primitives above have a user-surface
+ * twin to name in the refusal, these have none: a raw address load, a trap
+ * record write, and the RC layer's own entry points are implementer
+ * territory, the vocabulary that lets core's own law be spelled in rho (the
+ * bootstrap core) rather than only as hand-written wasm — never a user
+ * surface. Outside the core route the name is simply unknown (E0205), the
+ * same voice any unresolved name gets, with the route named in the message.
+ */
+export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
+  // The address group: raw words in linear memory, one wasm instruction
+  // each. The object header law (spec/abi.md's heap chapter) reads and
+  // writes these at the documented offsets.
+  "raw_load32",
+  "raw_load64",
+  "raw_load8",
+  "raw_store32",
+  "raw_store64",
+  "raw_store8",
+  "raw_mem_size",
+  "raw_mem_grow",
+  // The trap vocabulary: stage a checked-failure record with the caller's
+  // kind and operands, then trap. The record's shape is the runtime's own.
+  "raw_trap",
+  // The allocator-entry group: the RC layer's own entry points, callable
+  // where the RC pass will not insert them — the bootstrap allocator's law.
+  "rho_alloc",
+  "rho_raw_alloc",
+  "rho_dup",
+  "rho_drop",
+]);
+
+/**
  * The struct-reference-cycle lint (W0207), the checker's voice for the type
  * graph's leak shape: a strongly connected component of size > 1 in the
  * struct field-type graph whose every edge is a strong field. Reference

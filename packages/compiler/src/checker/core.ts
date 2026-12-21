@@ -731,6 +731,20 @@ export class Checker {
   readonly stdRanges: readonly { start: number; end: number }[] | undefined;
 
   /**
+   * The composite-source ranges (start, end offsets) of the files the compile
+   * resolved inside the core route — the runtime's own rho source: the
+   * embedded builtins and no_core modules the loader carries, and the
+   * runtime package's files on disk. The core-only law (CORE_ONLY_PRIMITIVES)
+   * consults this: the raw bootstrap vocabulary (address loads and stores,
+   * the trap record's writer, the RC layer's own entry points) resolves only
+   * at a site inside one of these ranges; everywhere else the name is
+   * unknown. Undefined or empty: the compile names no core file, and no
+   * raw primitive resolves. The ranges ride composite coordinates, the same
+   * space call spans live in.
+   */
+  readonly coreRanges: readonly { start: number; end: number }[] | undefined;
+
+  /**
    * The open-expectation carrier: the frame of the call currently checking
    * its arguments, recording the diagnostics list position and the error
    * count at the call's entry. A light closure argument reads the frame to
@@ -798,12 +812,14 @@ export class Checker {
     simdDisabled?: boolean;
     moduleHints?: ReadonlyMap<string, string>;
     stdRanges?: readonly { start: number; end: number }[];
+    coreRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
     this.stdRanges = opts?.stdRanges;
+    this.coreRanges = opts?.coreRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
   }
@@ -817,6 +833,21 @@ export class Checker {
    */
   isStdSite(span: Span): boolean {
     const ranges = this.stdRanges;
+    if (ranges === undefined) return false;
+    for (const r of ranges) {
+      if (span.start >= r.start && span.start < r.end) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a call site sits inside a file of the core route — the runtime's
+   * own rho source (the embedded modules, the runtime package's files). The
+   * only place the raw bootstrap vocabulary resolves (CORE_ONLY_PRIMITIVES),
+   * by the same cheap linear walk `isStdSite` keeps.
+   */
+  isCoreSite(span: Span): boolean {
+    const ranges = this.coreRanges;
     if (ranges === undefined) return false;
     for (const r of ranges) {
       if (span.start >= r.start && span.start < r.end) return true;
