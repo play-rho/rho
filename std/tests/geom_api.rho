@@ -1,11 +1,11 @@
-// std/geom test driver: the affine laws (constructors, the compose order,
+// graphics/geom test driver: the affine laws (constructors, the compose order,
 // the exact inverse, the singular refusal), the curve evaluators pinned
 // bit-exactly at t = 0/0.5/1, the flattener's counts and point runs, the
 // point-in-polygon sampling law, the Liang-Barsky clip table, and the
 // scanline fill's coverage counts — every number recomputed on the JS side
 // (tools/std-tests-gfx.test.mjs), one line per case. Zero live objects on exit.
-import "../geom";
-import "../image";
+import "graphics/geom";
+import "graphics/image";
 
 // The (x, y) of a matApply, as text.
 fn at(m: geom.Mat2d, x: f64, y: f64) -> string {

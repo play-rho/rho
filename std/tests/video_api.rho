@@ -1,4 +1,4 @@
-// std/video test driver: every y4m byte is synthesized here (header lines
+// audio/video test driver: every y4m byte is synthesized here (header lines
 // and planar frames built by the helpers below — no binary fixture), the
 // accepted parameter subset is decoded field by field, the plane copies
 // and the analysis numbers are pinned exactly, every documented error
@@ -6,7 +6,7 @@
 // round-trip through the reader. One line per case. The checksum is
 // std/hash's fnv1a32Bytes masked to 31 bits.
 import "../hash";
-import "../video";
+import "audio/video";
 
 // ASCII bytes of a string literal.
 fn ascii(s: string) -> Bytes {

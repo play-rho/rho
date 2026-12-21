@@ -9,7 +9,7 @@ import "std/arrays";
 import "std/case";
 import "std/fmt";
 import "std/hex";
-import "std/hyphen";
+import "graphics/hyphen";
 import "std/parse";
 import "std/regex";
 import "std/test";

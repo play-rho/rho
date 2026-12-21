@@ -12,6 +12,7 @@ import {
   compileProject,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { stdDir, testsDir, driverLines, f32str, rhoFloat } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------------- nn --
@@ -385,6 +386,7 @@ describe("std/linalg", () => {
     const src = readFileSync(join(testsDir, "linalg.rho"), "utf8");
     const project = compileProject(src, {
       path: join(testsDir, "linalg.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         // The candidate law probes both module shapes; a missing shape is a
         // null answer, not an error.

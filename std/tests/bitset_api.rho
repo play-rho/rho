@@ -1,9 +1,9 @@
-// std/bitset test driver: every public function at the documented edges —
+// collections/bitset test driver: every public function at the documented edges —
 // bit 0, the word boundary 63/64, the last bit of a word, negative
 // indices, sparse large indices, range clamping, the complement universe
 // law, structural equality via impl Eq, and ascending iteration. JS
 // asserts the exact lines and mirrors the seeded grid.
-import "../bitset";
+import "collections/bitset";
 
 fn main() -> i32 {
   // Empty laws.

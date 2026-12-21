@@ -4,7 +4,7 @@
 // holds 64 members: set/clear/flip are single-bit writes, count is a
 // population count per word, and the whole set compares with ==.
 // The classic presence-map workload is a sieve.
-import "std/bitset";
+import "collections/bitset";
 import "std/iter";
 import "std/text";
 

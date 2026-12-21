@@ -1,0 +1,720 @@
+/// xml — a lenient XML/HTML tokenizer in rholex's recovery style: a flat
+/// character scan that never traps and never stops, and a positioned
+/// recovery note for everything the input got wrong. Written in rho, self-
+/// contained (no sibling imports); the stream it answers is the whole
+/// product.
+///
+/// WHY LENIENT. Web work meets XML and HTML constantly, and real input is
+/// truncated, misnested, half-escaped. A refusing lexer answers "no"; this
+/// tokenizer answers "here is what the input said, and here is everything
+/// wrong with it" — the recovery law the rho lexer itself follows
+/// (demo/tools/rholex): the scan never stops and never traps, recovered
+/// constructs still yield their natural token with everything the input
+/// carried, and each problem is one positioned Recovery the caller can
+/// count, print or ignore.
+///
+/// THE STREAM. `xml.overStr(s)` builds a `Tokenizer` over the string; the
+/// `impl` methods pull tokens: `next(mut self)` answers `Option[Tok]` — a
+/// token per call, then the `Tok.Eof` token once, then `None` forever. A
+/// token's position rides IN it: every variant carries, as its FIRST
+/// payload, the character index the token starts at (`Tok.Eof` alone
+/// carries none). Positions are CHARACTER indices into the input — the
+/// positions `chars()` yields, std/regex's law — not byte offsets. The
+/// scan is one flat loop over a materialized `chars()` array: nothing
+/// recurses, so nesting depth is irrelevant to it — a document of ten
+/// thousand nested tags tokenizes exactly like one of two.
+///
+/// THE TOKENS. Eight kinds, the XML/HTML surface:
+/// - `Tok.Text` — character data between tags, RAW: references stay
+///   unresolved (`&amp;` rides as the six characters it is), bare `>` and
+///   a `<` that begins no markup are ordinary text. A reference stays raw
+///   because decoding is a parser's concern; naming the broken ones is
+///   this unit's (the recovery law below).
+/// - `Tok.Open` — `<name attr="v">` or `<name ... />`: the name, the
+///   attributes in document order, and the self-closing bit.
+/// - `Tok.Close` — `</name>`.
+/// - `Tok.Comment` — `<!-- ... -->`, the text between the delimiters.
+/// - `Tok.CData` — `<![CDATA[ ... ]]>`, the text between the delimiters,
+///   exactly as written (CDATA carries no references at all).
+/// - `Tok.Doctype` — any other `<!...>` declaration (`<!DOCTYPE html>`,
+///   an internal subset's brackets honored: a `>` inside `[...]` does not
+///   close it), the text between `<!` and `>`.
+/// - `Tok.Pi` — `<?target ... ?>`, the target and the content after the
+///   target's leading whitespace run, which is not content.
+/// - `Tok.Eof` — the end, once.
+///
+/// ATTRIBUTES. An `Attr` carries `name`, `value` and `quoted` — true when
+/// a matching `"` or `'` wrapped the value, false for an unquoted run
+/// (HTML's lenient form: up to whitespace or `>`). An attribute with no
+/// `=` takes the empty value (HTML's boolean-attribute law); a duplicate
+/// name keeps the FIRST occurrence and recovers (the HTML law — XML would
+/// refuse). A value's quotes are scanned to the matching quote only, so a
+/// `>` inside quotes never ends the tag.
+///
+/// THE RECOVERY LAW. Every construct the input cuts short still yields its
+/// token with everything the input carried, plus ONE recovery positioned
+/// at the construct's start: a tag cut off at EOF is an Open/Close token
+/// with the attributes parsed so far, a comment without `-->` is a Comment
+/// with what was there. The recovery set, exactly:
+/// - "truncated tag" — a tag (open or close) that EOF interrupts
+/// - "unterminated attribute value" — EOF inside a quoted value
+/// - "duplicate attribute" — a name already seen in the same open tag
+/// - "whitespace after '</'" — `</ name>` (XML refuses; `</name >` is
+///   ordinary and carries no recovery)
+/// - "close tag carries attributes" — `</name attr="x">`, attributes
+///   parsed and discarded
+/// - "truncated comment" / "truncated CDATA section" / "truncated
+///   declaration" / "truncated processing instruction" — EOF before the
+///   construct's closer
+/// - "unterminated reference" — an ampersand that begins a reference
+///   (name characters or `#`) which no `;` terminates before the next
+///   `<` or the end
+/// - "empty reference" — `&;`
+/// An ampersand that cannot BEGIN a reference (`& ` in prose, `&&`) is
+/// ordinary text and recovers nothing — the honest law for text that
+/// means an ampersand. `recoveries()` answers the list so far, each
+/// `{msg, pos}` with `pos` the character index the problem starts at.
+///
+/// THE TEXT SEAM. One home per operation: this unit owns tokenizing;
+/// decoding references, building a tree, matching open/close pairs and
+/// asking whether a name is HTML-vs-XML legal are parsers' work and live
+/// nowhere yet. No tree is built here — the flat stream is the product.
+///
+/// FLAT LAYOUT NOTE: this unit sits flat in `std/` today; the tier
+/// reorganization (todo item 33) will move it to `std/data/xml.rho` with
+/// its import path becoming `import "std/data/xml";`.
+///
+/// Deterministic behavior: every token, position and recovery is a pure
+/// function of the input; the same input always yields the same stream;
+/// no input traps, however hostile, and every run ends at zero live
+/// objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "xml/xml";
+///
+/// fn main() -> i32 {
+///   // One pass over a small document: open, text (raw reference),
+///   // close, comment — each with its start position.
+///   let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note -->");
+///   while let Option.Some(tok) = t.next() {
+///     match tok {
+///       xml.Tok.Open(p, name, attrs, selfClosed) => println("${p} open ${name} ${attrs.len()} ${selfClosed}"),
+///       xml.Tok.Close(p, name) => println("${p} close ${name}"),
+///       xml.Tok.Text(p, s) => println("${p} text ${s}"),
+///       xml.Tok.Comment(p, s) => println("${p} comment ${s}"),
+///       _ => println("other"),
+///     }
+///   }
+///   0
+/// }
+/// ```
+
+// -------------------------------------------------------------- surface --
+
+/// One attribute of an open tag: its name, its value, and whether a
+/// matching quote wrapped the value (false for an unquoted HTML-style
+/// run, and for the valueless attribute, whose value is ""). Fields are
+/// read-only data: the tokenizer builds them, callers read them.
+pub struct Attr {
+  name: string,
+  value: string,
+  quoted: bool,
+}
+
+/// One token of the stream. Every variant's FIRST payload is the
+/// character index the token starts at (the module header's position
+/// law); `Tok.Eof` alone carries no payload. `Tok.Text` and the
+/// delimited constructs carry their RAW inner text; `Tok.Open` carries
+/// the name, the attributes in document order and the self-closing bit;
+/// `Tok.Pi` carries the target then the content.
+pub enum Tok {
+  Text(i32, string),
+  Open(i32, string, Array[Attr], bool),
+  Close(i32, string),
+  Comment(i32, string),
+  CData(i32, string),
+  Doctype(i32, string),
+  Pi(i32, string, string),
+  Eof,
+}
+
+/// One problem the input carried: `msg` is a short reason (the exact
+/// strings the module header's recovery law lists) and `pos` the
+/// character index the problem starts at. A recovery is not an error —
+/// the stream around it is complete — it is the positioned note that
+/// something was wrong.
+pub struct Recovery {
+  msg: string,
+  pos: i32,
+}
+
+/// The tokenizer state: the input's characters, the read position, the
+/// end flag and the recoveries so far. Build one with `overStr`; the
+/// `impl` methods are the whole surface — treat the fields as private
+/// otherwise. A copied tokenizer is another view of the SAME cursor.
+pub struct Tokenizer {
+  cs: Array[char],
+  n: i32,
+  pos: i32,
+  done: bool,
+  recs: Array[Recovery],
+}
+
+/// A tokenizer over `s`: the cursor starts at 0 with no recoveries. The
+/// input is materialized once as its character array — the scan never
+/// re-walks the string.
+///
+/// # Params
+///
+/// - s: the document to tokenize, well-formed or not
+///
+/// # Returns
+///
+/// - a `Tokenizer` at position 0 over `s`
+///
+/// # Example
+///
+/// ```rho
+/// import "xml/xml";
+///
+/// fn main() -> i32 {
+///   // Build, drain, and count: one Eof closes the stream, and the next
+///   // call after it answers None forever.
+///   let mut t = xml.overStr("<br/>");
+///   let mut count = 0;
+///   while let Option.Some(tok) = t.next() {
+///     if let xml.Tok.Eof = tok {
+///       println("eof");
+///     }
+///     count += 1;
+///   }
+///   println(count);
+///   println(t.next().isNone());
+///   0
+/// }
+/// ```
+///
+/// Prints `eof`, then `2` (the Open and the Eof), then `true` — the
+/// stream ends once.
+pub fn overStr(s: string) -> Tokenizer {
+  let cs = s.chars();
+  Tokenizer { cs: cs, n: cs.len(), pos: 0, done: false, recs: Array.new() }
+}
+
+/// The tokenizer's pull surface: `next` advances the cursor (a `let mut`
+/// root required), `recoveries` and `pos` only read. See the module
+/// header's stream and recovery laws.
+impl Tokenizer {
+  /// The next token: one per call, then `Tok.Eof` exactly once, then
+  /// `None` forever. Never traps on any input — a hostile document
+  /// tokenizes into the same eight kinds plus recoveries.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(token)` while input remains (the Eof token included), `None`
+  ///   after the stream ended
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "xml/xml";
+  ///
+  /// fn main() -> i32 {
+  ///   // The self-closing bit rides the Open token; the close's name
+  ///   // matches; text stays raw.
+  ///   let mut t = xml.overStr("<img src='x.png'/>");
+  ///   if let Option.Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
+  ///     println("${name} ${attrs.len()} ${selfClosed} at ${p}");
+  ///     println(attrs[0].value);
+  ///     println(attrs[0].quoted);
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `img 1 true at 0`, then `x.png`, then `true` — one Open token
+  /// carrying the attribute and the self-closing bit.
+  pub fn next(mut self) -> Option[Tok] {
+    let none: Option[Tok] = Option.None;
+    if self.done {
+      return none;
+    }
+    if self.pos >= self.n {
+      self.done = true;
+      let eof: Tok = Tok.Eof;
+      let some: Option[Tok] = Option.Some(eof);
+      return some;
+    }
+    let c = self.cs[self.pos];
+    if c == '<' && self.pos + 1 < self.n {
+      let c2 = self.cs[self.pos + 1];
+      if c2 == '/' {
+        let some: Option[Tok] = Option.Some(self.scanClose());
+        return some;
+      }
+      if c2 == '!' {
+        let some: Option[Tok] = Option.Some(self.scanBang());
+        return some;
+      }
+      if c2 == '?' {
+        let some: Option[Tok] = Option.Some(self.scanPI());
+        return some;
+      }
+      if isNameStart(c2) {
+        let some: Option[Tok] = Option.Some(self.scanOpen());
+        return some;
+      }
+    }
+    let some: Option[Tok] = Option.Some(self.scanText());
+    some
+  }
+
+  /// The recoveries so far, as a NEW array of `{msg, pos}` — a snapshot
+  /// the caller keeps while the scan goes on. Recoveries arrive in input
+  /// order; a clean document answers the empty array.
+  ///
+  /// # Returns
+  ///
+  /// - every recovery recorded so far, oldest first
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "xml/xml";
+  ///
+  /// fn main() -> i32 {
+  ///   // Hostile input never traps: the truncated comment still yields
+  ///   // its token, and the recovery names where the problem starts.
+  ///   let mut t = xml.overStr("<b>ok</b><!-- cut off");
+  ///   while let Option.Some(_) = t.next() {}
+  ///   for r in t.recoveries() {
+  ///     println("${r.msg}@${r.pos}");
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `truncated comment@9` — the only problem the input carried.
+  pub fn recoveries(self) -> Array[Recovery] {
+    let mut out: Array[Recovery] = Array.new();
+    for r in self.recs {
+      out.push(r);
+    }
+    out
+  }
+
+  /// The read position: the character index the next `next` call will
+  /// scan from (past the input once the stream ended).
+  ///
+  /// # Returns
+  ///
+  /// - the cursor's character index
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn pos(self) -> i32 {
+    self.pos
+  }
+
+  // ------------------------------------------------------------ scans --
+
+  // The open tag: name, attributes in document order, the self-closing
+  // bit. EOF mid-tag still yields the Open with everything parsed (the
+  // recovery law), one "truncated tag" at the tag's '<'.
+  fn scanOpen(mut self) -> Tok {
+    let start = self.pos;
+    self.pos += 1;
+    let name = self.nameRun();
+    let mut attrs: Array[Attr] = Array.new();
+    let mut selfClosed = false;
+    loop {
+      self.skipWs();
+      if self.pos >= self.n {
+        self.recover("truncated tag", start);
+        break;
+      }
+      let c = self.cs[self.pos];
+      if c == '>' {
+        self.pos += 1;
+        break;
+      }
+      if c == '/' {
+        self.pos += 1;
+        if self.pos < self.n && self.cs[self.pos] == '>' {
+          selfClosed = true;
+          self.pos += 1;
+          break;
+        }
+        // A stray solidus rides as a separator (the HTML law: ignored).
+        continue;
+      }
+      // An attribute: name, optional = value (quoted or an unquoted run).
+      let at = self.pos;
+      let aname = self.nameRun();
+      if aname.len() == 0 {
+        // A character that cannot start an attribute: skip it and go on
+        // (the bogus-attribute law); the loop always advances.
+        self.pos += 1;
+        continue;
+      }
+      self.skipWs();
+      let mut value = "";
+      let mut quoted = false;
+      if self.pos < self.n && self.cs[self.pos] == '=' {
+        self.pos += 1;
+        self.skipWs();
+        if self.pos < self.n && (self.cs[self.pos] == '"' || self.cs[self.pos] == '\'') {
+          let q = self.cs[self.pos];
+          self.pos += 1;
+          let vs = self.pos;
+          while self.pos < self.n && self.cs[self.pos] != q {
+            self.pos += 1;
+          }
+          value = self.slice(vs, self.pos);
+          quoted = true;
+          if self.pos >= self.n {
+            self.recover("unterminated attribute value", vs);
+          } else {
+            self.pos += 1;
+          }
+        } else {
+          let vs = self.pos;
+          while self.pos < self.n && !isWs(self.cs[self.pos]) && self.cs[self.pos] != '>' {
+            self.pos += 1;
+          }
+          value = self.slice(vs, self.pos);
+        }
+      }
+      // A duplicate name keeps the first occurrence and recovers once.
+      let mut dup = false;
+      let mut i = 0;
+      while i < attrs.len() {
+        if attrs[i].name == aname {
+          dup = true;
+        }
+        i += 1;
+      }
+      if dup {
+        self.recover("duplicate attribute", at);
+      } else {
+        attrs.push(Attr { name: aname, value: value, quoted: quoted });
+      }
+    }
+    Tok.Open(start, name, attrs, selfClosed)
+  }
+
+  // The close tag: the name, tolerating the XML refusals leniently. A
+  // whitespace run directly after '</' recovers; anything attribute-like
+  // recovers once and rides to the closer; EOF recovers and yields the
+  // Close with the name parsed so far.
+  fn scanClose(mut self) -> Tok {
+    let start = self.pos;
+    self.pos += 2;
+    if self.pos < self.n && isWs(self.cs[self.pos]) {
+      self.recover("whitespace after '</'", self.pos);
+      self.skipWs();
+    }
+    let name = self.nameRun();
+    let mut discard = false;
+    loop {
+      self.skipWs();
+      if self.pos >= self.n {
+        self.recover("truncated tag", start);
+        break;
+      }
+      if self.cs[self.pos] == '>' {
+        self.pos += 1;
+        break;
+      }
+      if !discard {
+        self.recover("close tag carries attributes", self.pos);
+        discard = true;
+      }
+      self.pos += 1;
+    }
+    Tok.Close(start, name)
+  }
+
+  // The '!' dispatch: a comment, a CDATA section, or any other
+  // declaration (DOCTYPE and kin, brackets honored). Each yields its
+  // token even when EOF cuts it short, with its own recovery.
+  fn scanBang(mut self) -> Tok {
+    let start = self.pos;
+    if self.matchAt(start, "<!--") {
+      self.pos = start + 4;
+      let end = self.findSeq("-->");
+      if end < 0 {
+        self.recover("truncated comment", start);
+        let inner = self.slice(start + 4, self.n);
+        self.pos = self.n;
+        return Tok.Comment(start, inner);
+      }
+      let inner = self.slice(start + 4, end);
+      self.pos = end + 3;
+      return Tok.Comment(start, inner);
+    }
+    if self.matchAt(start, "<![CDATA[") {
+      self.pos = start + 9;
+      let end = self.findSeq("]]>");
+      if end < 0 {
+        self.recover("truncated CDATA section", start);
+        let inner = self.slice(start + 9, self.n);
+        self.pos = self.n;
+        return Tok.CData(start, inner);
+      }
+      let inner = self.slice(start + 9, end);
+      self.pos = end + 3;
+      return Tok.CData(start, inner);
+    }
+    // Any other declaration: scan to the '>' at bracket depth 0.
+    self.pos = start + 2;
+    let mut depth = 0;
+    while self.pos < self.n {
+      let c = self.cs[self.pos];
+      if c == '[' {
+        depth += 1;
+      } else {
+        if c == ']' {
+          depth -= 1;
+        } else {
+          if c == '>' && depth == 0 {
+            break;
+          }
+        }
+      }
+      self.pos += 1;
+    }
+    if self.pos >= self.n {
+      self.recover("truncated declaration", start);
+      let inner = self.slice(start + 2, self.n);
+      return Tok.Doctype(start, inner);
+    }
+    let inner = self.slice(start + 2, self.pos);
+    self.pos += 1;
+    Tok.Doctype(start, inner)
+  }
+
+  // The processing instruction: a target name, then the content up to
+  // '?>', the content's leading whitespace run not content. EOF yields
+  // the PI with everything carried and its recovery.
+  fn scanPI(mut self) -> Tok {
+    let start = self.pos;
+    self.pos = start + 2;
+    let target = self.nameRun();
+    self.skipWs();
+    let cs0 = self.pos;
+    let end = self.findSeq("?>");
+    if end < 0 {
+      self.recover("truncated processing instruction", start);
+      let inner = self.slice(cs0, self.n);
+      self.pos = self.n;
+      return Tok.Pi(start, target, inner);
+    }
+    let inner = self.slice(cs0, end);
+    self.pos = end + 2;
+    Tok.Pi(start, target, inner)
+  }
+
+  // The text run: everything up to the next markup-starting '<', with
+  // references recognized (raw), prose ampersands kept literal, and the
+  // broken references recovered at their '&'. Always non-empty: the
+  // caller dispatches to it only when the current character starts no
+  // construct.
+  fn scanText(mut self) -> Tok {
+    let start = self.pos;
+    loop {
+      if self.pos >= self.n {
+        break;
+      }
+      let c = self.cs[self.pos];
+      if c == '<' {
+        if self.pos + 1 < self.n {
+          let c2 = self.cs[self.pos + 1];
+          if isNameStart(c2) || c2 == '/' || c2 == '!' || c2 == '?' {
+            break;
+          }
+        }
+        // A lone '<' at EOF, or one that begins no markup: literal.
+        self.pos += 1;
+        continue;
+      }
+      if c == '&' {
+        let end = refEnd(self.cs, self.n, self.pos);
+        if end == -2 {
+          // The reference began and never closed (or closed empty):
+          // one recovery at the '&', which rides raw.
+          if self.pos + 1 < self.n && self.cs[self.pos + 1] == ';' {
+            self.recover("empty reference", self.pos);
+          } else {
+            self.recover("unterminated reference", self.pos);
+          }
+          self.pos += 1;
+          continue;
+        }
+        if end == -1 {
+          // Nothing reference-shaped began: an ordinary ampersand.
+          self.pos += 1;
+          continue;
+        }
+        self.pos = end;
+        continue;
+      }
+      self.pos += 1;
+    }
+    Tok.Text(start, self.slice(start, self.pos))
+  }
+
+  // ----------------------------------------------------------- helpers --
+
+  // Record one recovery.
+  fn recover(mut self, msg: string, pos: i32) {
+    self.recs.push(Recovery { msg: msg, pos: pos });
+  }
+
+  // The characters from index a (inclusive) to b (exclusive) as a NEW
+  // string, built from the materialized array (no re-walk of the source).
+  fn slice(self, a: i32, b: i32) -> string {
+    let mut out = "";
+    let mut i = a;
+    while i < b {
+      out += "${self.cs[i]}";
+      i += 1;
+    }
+    out
+  }
+
+  // Does the input hold `pat` exactly at `at`?
+  fn matchAt(self, at: i32, pat: string) -> bool {
+    let pc = pat.chars();
+    let pn = pc.len();
+    if at + pn > self.n {
+      return false;
+    }
+    let mut j = 0;
+    while j < pn {
+      if self.cs[at + j] != pc[j] {
+        return false;
+      }
+      j += 1;
+    }
+    true
+  }
+
+  // The index of the first `seq` at or after the cursor, or -1 — the
+  // scan for a construct's closer ('-->', ']]>', '?>').
+  fn findSeq(mut self, seq: string) -> i32 {
+    let sc = seq.chars();
+    let sn = sc.len();
+    while self.pos + sn <= self.n {
+      let mut j = 0;
+      let mut ok = true;
+      while j < sn {
+        if self.cs[self.pos + j] != sc[j] {
+          ok = false;
+        }
+        j += 1;
+      }
+      if ok {
+        return self.pos;
+      }
+      self.pos += 1;
+    }
+    0 - 1
+  }
+
+  // The longest name run at the cursor, advancing it: a name-start
+  // character, then name characters (XML's ASCII name set: letters,
+  // digits, '_', ':', '-', '.'). An empty run advances nothing.
+  fn nameRun(mut self) -> string {
+    let start = self.pos;
+    if self.pos < self.n && isNameStart(self.cs[self.pos]) {
+      self.pos += 1;
+      while self.pos < self.n && isNameChar(self.cs[self.pos]) {
+        self.pos += 1;
+      }
+    }
+    self.slice(start, self.pos)
+  }
+
+  // Skip the ASCII whitespace run at the cursor (space, tab, CR, LF —
+  // XML's four; the tokenizer treats no other character as structure).
+  fn skipWs(mut self) {
+    while self.pos < self.n && isWs(self.cs[self.pos]) {
+      self.pos += 1;
+    }
+  }
+}
+
+// Is `c` an XML whitespace character? The four the spec names.
+fn isWs(c: char) -> bool {
+  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+// Can `c` begin a name? An ASCII letter, '_' or ':'.
+fn isNameStart(c: char) -> bool {
+  c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == ':'
+}
+
+// Can `c` continue a name? The name-start set plus digits, '-' and '.'.
+fn isNameChar(c: char) -> bool {
+  isNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == '.'
+}
+
+// Is `c` a hexadecimal digit? The numeric reference's `&#x...;` form.
+fn isHexDigit(c: char) -> bool {
+  c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+// The reference starting at `amp`: the index just past its ';' when the
+// shape is complete (`&#123;`, `&#x1F;`, `&name;`), -1 when the '&'
+// cannot begin a reference at all (an ordinary prose ampersand — literal,
+// no recovery), -2 when a reference began but no ';' closes it before the
+// next '<' or the end (the caller recovers and the '&' rides raw).
+fn refEnd(cs: Array[char], n: i32, amp: i32) -> i32 {
+  let mut j = amp + 1;
+  if j >= n {
+    return 0 - 1;
+  }
+  let c0 = cs[j];
+  if c0 == '#' {
+    j += 1;
+    if j < n && cs[j] == 'x' {
+      j += 1;
+    }
+    let d0 = j;
+    while j < n && isHexDigit(cs[j]) {
+      j += 1;
+    }
+    if j == d0 {
+      return 0 - 2;
+    }
+    if j < n && cs[j] == ';' {
+      return j + 1;
+    }
+    return 0 - 2;
+  }
+  if c0 == ';' {
+    return 0 - 2;
+  }
+  if !isNameChar(c0) {
+    return 0 - 1;
+  }
+  while j < n && isNameChar(cs[j]) {
+    j += 1;
+  }
+  if j < n && cs[j] == ';' {
+    return j + 1;
+  }
+  0 - 2
+}

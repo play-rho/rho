@@ -10,7 +10,7 @@
 // emptiness — a doc driver that drew would refuse to instantiate here,
 // which is the unit's own refusal law).
 
-import "std/crypto";
+import "crypto/crypto";
 import "std/hex";
 import "std/securerandom";
 import "std/test";

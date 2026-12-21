@@ -15,6 +15,7 @@ import {
   run,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- hash --
@@ -674,6 +675,7 @@ describe("std/securerandom", () => {
     const src = readFileSync(join(testsDir, "securerandom_api.rho"), "utf8");
     const project = compileProject(src, {
       path: join(testsDir, "securerandom_api.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try {
           return readFileSync(resolverTarget(p, importingFile), "utf8");

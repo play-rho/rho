@@ -1,12 +1,12 @@
 // title: Image pipeline — PNG encode, decode, resize, gray
 
-// A small pipeline over std/image: build a gradient-plus-checker picture,
+// A small pipeline over graphics/image: build a gradient-plus-checker picture,
 // encode it as a PNG (the stored-block encoder), decode those bytes back
 // and prove the pixels survived, then run the classic two steps of an
 // analysis front end — a bilinear downscale and a BT.601 gray conversion —
 // and checksum the result the way a test fixture would pin it.
 import "std/hash";
-import "std/image";
+import "graphics/image";
 
 fn main() -> i32 {
   // The source: a horizontal gradient with a 4x4 checker overlay, so both

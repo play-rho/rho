@@ -1,4 +1,3 @@
-// version: 1.4.0
 /// math — floating-point functions, written in rho with NO wasm
 /// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
 /// casts.
@@ -8,8 +7,8 @@
 /// carries the SCALAR-INTEGER family the tree kept re-spelling by hand —
 /// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
 /// each a two-line exact walk with its law stated at the fn (the survey
-/// that landed them counted private copies in std/color, std/design,
-/// std/image, std/geom and std/audio before the one home existed); 1.4
+/// that landed them counted private copies in graphics/color, graphics/design,
+/// graphics/image, graphics/geom and audio/audio before the one home existed); 1.4
 /// added `round`, the ties-AWAY-FROM-ZERO integer rounding the builtin
 /// `nearest` (ties to EVEN) deliberately does not carry. THE
 /// METHOD SEAM: f64 and f32 receivers keep the language's own methods for

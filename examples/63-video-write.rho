@@ -1,7 +1,7 @@
 // title: Video write — a generated animation into a y4m stream
 
 // A bright 6x6 block walks two columns per frame across a dark 24x18
-// field, six frames of it, and std/video's writer assembles the whole
+// field, six frames of it, and audio/video's writer assembles the whole
 // y4m stream: the header line (the container law — W H F Ip C, the
 // parameter order ffmpeg writes, C420mpeg2 for the 4:2:0 plane layout),
 // then one bare FRAME line and the planar bytes per frame. The reader
@@ -11,7 +11,7 @@
 // exactly 10). The checksum pins the bytes themselves: std/hash's
 // FNV-1a-32 over the whole stream the writer produced.
 import "std/hash";
-import "std/video";
+import "audio/video";
 
 fn main() -> i32 {
   let w = 24;

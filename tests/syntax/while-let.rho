@@ -3,7 +3,7 @@
 // The expression re-evaluates at the top of every pass: a match runs the body
 // with fresh bindings, a non-match ends the loop with no `break`.
 
-import "std/deque";
+import "collections/deque";
 import "std/test";
 
 fn main() -> i32 {

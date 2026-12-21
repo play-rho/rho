@@ -3,7 +3,11 @@
  * the playground (playground.ts). The cards fetch a unit's source over HTTP
  * (fetchStdUnit, ensureStdImports); the playground resolves its std imports
  * against the toolchain's embedded sources through planStdImports — no
- * fetch, and no unit ever becomes a project tab.
+ * fetch, and no unit ever becomes a project tab. The set is @play-rho/std's
+ * own — the packages law's default, implicit set: the @rho-libs units live
+ * in their own packages and the playground serves none of them, so an
+ * import spelling `<package>/<module>` reaches the compiler unresolved and
+ * the cannot-resolve diagnostic names the manifest law it needs.
  *
  * The MODULES convention: a program's std imports are first-class
  * `import "std/<name>";` — the pages' `data-needs` are authored in that
@@ -29,9 +33,9 @@ const STD_BASE = new URL("./std/", import.meta.url);
  * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "codec", "case", "color", "csv", "crypto",
-  "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
+  "arrays", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
+  "io", "iter", "json", "log", "math", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
+  "test", "text", "time", "unicode",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */

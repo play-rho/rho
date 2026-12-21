@@ -10,8 +10,8 @@ import "../paint";
 import "../scene";
 import "../scenes";
 import "std/base64";
-import "std/geom";
-import "std/image";
+import "graphics/geom";
+import "graphics/image";
 
 fn main() -> i32 {
   let names = scenes.galleryNames();

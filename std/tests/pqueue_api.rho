@@ -1,8 +1,8 @@
-// std/pqueue test driver: every public method, the heap-order law at the
+// collections/pqueue test driver: every public method, the heap-order law at the
 // boundaries (empty, single, all-equal), an ascending and a descending
 // comparator, and records with tie-heavy keys. JS asserts the exact lines;
 // the seeded grid in the harness checks the pop multiset.
-import "../pqueue";
+import "collections/pqueue";
 
 struct Rec {
   key: i32,

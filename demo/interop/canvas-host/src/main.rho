@@ -2,7 +2,7 @@
 //
 // The canvas-filter scenario, as one rho project: `render` draws the
 // demo scene through the host canvas (the `rho_canvas` externs
-// std/canvas wraps — under `rho run` the deterministic software canvas,
+// web/canvas wraps — under `rho run` the deterministic software canvas,
 // in the TypeScript host the host's own software surface, in a worker a
 // real OffscreenCanvas) and hands the pixels back as the module's own
 // `Bytes`; `roundTrip` proves the ImageData identity (put then get
@@ -17,7 +17,7 @@
 // output on the software canvas and a real browser surface alike.
 
 import "filter" as blur;
-import "std/canvas";
+import "web/canvas";
 
 fn main() -> i32 {
   // The report a `rho run` shows: the same module the TypeScript host

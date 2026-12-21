@@ -1,4 +1,4 @@
-// std/dsp scale driver: the transform at its practical limit — n = 65536
+// audio/dsp scale driver: the transform at its practical limit — n = 65536
 // through the real pipeline, the size where the per-call twiddle tables and
 // the log2(n) butterfly stages either stay linear or show it. Parseval's
 // identity and the fft->ifft round trip are pinned at this size (the JS
@@ -6,7 +6,7 @@
 // bin-centered sine keeps its peak law at 64x the api driver's size, and
 // the size laws still refuse before touching anything at scale. One line
 // per case.
-import "../dsp";
+import "audio/dsp";
 import "../math";
 
 // One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).

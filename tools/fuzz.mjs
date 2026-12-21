@@ -3787,7 +3787,7 @@ function genInflateCase(r) {
   // the dec64/show shape the std inflate drivers use, one call, one line.
   const src = `import "../base64";
 import "../hash";
-import "../inflate";
+import "binary/inflate";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {

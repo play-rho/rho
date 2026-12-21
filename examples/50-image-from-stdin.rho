@@ -12,7 +12,7 @@
 // the canvas. Without a loaded file the run reads end of input at once.
 import "std/base64";
 import "std/bytesio";
-import "std/image";
+import "graphics/image";
 
 // One byte per print, cast through `byte` so each lands in the Latin-1
 // range a char may hold — the same wire the media view decodes on the page.

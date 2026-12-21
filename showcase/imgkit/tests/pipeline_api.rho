@@ -6,19 +6,19 @@
 // layers cover earlier where opaque, blend where not), the gradient's
 // exact per-pixel values, the winding rules through the mask machinery,
 // the ellipse's cubic rasterization, the stroke band's geometry, the
-// cross-render law (imgkit's canvas == std/svg's render of imgkit's
+// cross-render law (imgkit's canvas == graphics/svg's render of imgkit's
 // emitted paths, byte for byte, for an opaque flat design), the
 // determinism replay, and the positioned refusals the parser owes.
 // main() is 0 when every line prints ok; tools/imgkit.test.mjs pins the
 // whole stdout.
-import "../color";
+import "graphics/color";
 import "../paint";
 import "../scene";
 import "../shapes";
 import "../svgout";
-import "std/geom";
-import "std/image";
-import "std/svg";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 
 fn main() -> i32 {
   alphaLaws();
@@ -174,7 +174,7 @@ fn transformLaws() -> Result[i32, string] {
     4,
   )?;
   check("T.trans", r3);
-  // matCompose order, straight from std/geom: T(10,0) after R(90) maps
+  // matCompose order, straight from graphics/geom: T(10,0) after R(90) maps
   // (1,0) to (10,1) — the inner transform applies first.
   let q = geom.matApply(
     geom.matCompose(geom.matTranslate(10.0, 0.0), geom.matRotateRad(1.5707963267948966)),
@@ -361,7 +361,7 @@ fn strokeLaw() -> Result[i32, string] {
   }
   check("S.band", ok && !isRed(img, 0, 10) && !isRed(img, 19, 10) && !isRed(img, 1, 11));
   // A round cap extends half the width PAST the segment ends (SVG's
-  // law, restored by the std/geom sweep fix this showcase found: the
+  // law, restored by the graphics/geom sweep fix this showcase found: the
   // arc had swept through the reversed direction and the cap bit INTO
   // the stroke): the pixels just past both ends paint, and the butt
   // twin leaves them unpainted.
@@ -374,7 +374,7 @@ fn strokeLaw() -> Result[i32, string] {
 }
 
 // THE CROSS-RENDER LAW: for an opaque, flat design, rendering the
-// emitted paths through std/svg's own renderer produces the byte-identical
+// emitted paths through graphics/svg's own renderer produces the byte-identical
 // canvas (the geometry is the same numbers through the same flattener;
 // the paints are exact copies at ea = 255).
 fn crossRenderLaw() -> Result[bool, string] {

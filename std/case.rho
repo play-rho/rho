@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// case — the full simple case mappings of Unicode, written in rho.
 ///
 /// FAMILY. std/text's toUpper and toLower carry the mappings a byte-cast

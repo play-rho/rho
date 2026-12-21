@@ -1,6 +1,6 @@
 // The acceptance driver: a recorded serial frame — a fixed byte sequence
-// exactly as a UART link would carry it — decodes through std/io and
-// std/codec with NO manual index arithmetic: the reader's readUntil hands
+// exactly as a UART link would carry it — decodes through binary/io and
+// binary/codec with NO manual index arithmetic: the reader's readUntil hands
 // the delimited frame over, the codec verifies the checksum and walks
 // the tagged fields with typed reads. The recording carries every wire
 // type, a zero-bearing payload (the stuffing's exercise), and the
@@ -9,9 +9,9 @@
 // positioned refusal, never a trap and never a half-frame. JS asserts
 // the exact lines and rebuilds the recording independently (its own
 // varint, COBS and CRC-32 oracles) to prove the recorded bytes honest.
-import "../codec";
+import "binary/codec";
 import "../hex";
-import "../io";
+import "binary/io";
 
 // The recording: one frame as it came off the wire — the COBS codeword
 // of (payload ++ CRC-32(payload) little-endian), then the 0x00

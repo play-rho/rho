@@ -1,19 +1,19 @@
 // title: An audio spectrum — wav and dsp together
 
 // Sound a 500 Hz tone for a sixteenth of a second and encode it as a PCM
-// wave, then put the analysis hat on: std/wav decodes the bytes back,
-// std/dsp's Hann window and radix-2 FFT take the spectrum, and the tone
+// wave, then put the analysis hat on: audio/wav decodes the bytes back,
+// audio/dsp's Hann window and radix-2 FFT take the spectrum, and the tone
 // lands on bin 32 — frequency bin * rate / n names the 500 Hz again —
 // with its mirror bin carrying the conjugate twin.
-import "std/dsp";
+import "audio/dsp";
 import "std/math";
-import "std/wav";
+import "audio/wav";
 
 fn main() -> i32 {
   let rate = 8000;
   let n = 512;
   let hz = 500;
-  // 0.5 of full scale in std/wav's i32-normalized lane (samples are
+  // 0.5 of full scale in audio/wav's i32-normalized lane (samples are
   // left-aligned, so every bit width shares this generator).
   let halfScale = 1073741824;
   let twoPi = 2.0 * math.pi();
@@ -31,7 +31,7 @@ fn main() -> i32 {
     Result.Ok(d) => {
       println("decoded ${wav.frameCount(d)} frames, fft size ${n}");
       // The decoded samples ride the same i32 lane; shift down to the
-      // [-1, 1) f64 lane std/dsp works in, apply the Hann window, and
+      // [-1, 1) f64 lane audio/dsp works in, apply the Hann window, and
       // transform in place.
       let w = dsp.hann(n);
       let mut re: Array[f64] = Array.new();

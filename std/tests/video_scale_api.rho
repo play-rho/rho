@@ -1,4 +1,4 @@
-// std/video scale driver: a 60-frame 64x48 C420 clip — 30x the api
+// audio/video scale driver: a 60-frame 64x48 C420 clip — 30x the api
 // driver's frames and 24x its pixels — synthesized byte for byte here (the
 // same helpers, no binary fixture), then pushed through the reader, the
 // plane copies and the motion analysis at the size where the per-frame
@@ -6,7 +6,7 @@
 // frame with wraparound, so the clip carries clipped-bar frames whose
 // means and pair differences the JS side recomputes exactly. One line per
 // case.
-import "../video";
+import "audio/video";
 
 // ASCII bytes of a string literal.
 fn ascii(s: string) -> Bytes {

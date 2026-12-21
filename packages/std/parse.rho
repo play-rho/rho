@@ -1,0 +1,1006 @@
+/// parse — string to number conversions, written in rho.
+///
+/// Everything returns `Result[.., ParseErr]`: rho has no exceptions, and a
+/// failed parse is an expected, recoverable outcome. `ParseErr.pos` is the
+/// CHARACTER index (the positions `chars()` yields) where parsing stopped:
+/// a shape error names the offending character ("12x" stops at 2); a range
+/// error (`integer out of range`) names the digit that crossed the limit —
+/// the first digit whose consumption left no representable value
+/// ("2147483648" stops at the last digit, 9; "99999999999999999999" stops
+/// at the 19th nine, 18, although a 20th digit follows); 0 only before
+/// anything is consumed (empty input, unsupported radix).
+///
+/// WHITESPACE LAW: the input must be exactly the literal. No leading or
+/// trailing whitespace is skipped, and an empty string is always an error.
+/// Callers who want lenient input trim it first (std/text).
+///
+/// parseI32 / parseI64 / parseI32In / parseI64In
+///   - Optional leading '+' or '-', then digits per the radix, then end of
+///     string. Leading zeros are fine ("007" is 7).
+///   - Radix 10 or 16 only (anything else is an `unsupported radix` error);
+///     radix 16 additionally accepts a leading "0x" / "0X", and mixes upper
+///     and lower case hex digits.
+///   - Overflow is detected digit by digit (the accumulation runs in the
+///     negative i64 space, Java-style, so the most negative value of each
+///     type is reachable), against the sign-adjusted type limit:
+///     parseI32 accepts -2147483648..2147483647, parseI64 accepts
+///     -9223372036854775808..9223372036854775807, and everything beyond is
+///     `integer out of range` at the crossing digit — the first digit whose
+///     consumption pushed the value out of the type's range. Later digits,
+///     and any junk after them, are never examined ("21474836480" stops at
+///     9, not at the trailing 0; "99999999999999999999x" stops at 18, not
+///     at the x).
+///
+/// parseF64
+///   - Grammar: [+|-] digits [ . digits ] [ (e|E) [+|-] digits ], where a
+///     lone "." needs digits on at least one side (".5" and "5." both
+///     parse), the exponent needs at least one digit, and "inf"/"nan" are
+///     NOT accepted (spell them yourself if you need them).
+///   - Conversion is CORRECTLY ROUNDED (round to nearest, ties to even —
+///     the IEEE 754 default), the same law JavaScript's parseFloat follows:
+///   - Fast path: a mantissa below 2^53 with a decimal exponent in
+///     [-22, 22] is one exactly-rounded multiply/divide against a table of
+///     the exactly-representable powers 10^0..10^22 (Clinger's bound).
+///   - Slow path: an exact small bignum (30-bit limbs) computes the value
+///     as an integer or a rational times a power of two, and rounds ONCE,
+///     directly at the final precision — no double rounding. Subnormals
+///     (down to 5e-324) and overflow to ±inf are part of the exact path.
+///     Inputs with more than 1080 significant digits are capped with a
+///     sticky tail, which per the classical analysis cannot change the
+///     correctly rounded binary64 result.
+///   - The test harness compiles drivers that print parsed values and
+///     compares them bit-for-bit against Node's own parseFloat on a grid
+///     spanning 1e-324 .. 1e308.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same string always yields the same Result, and no input traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // The negative-space accumulation reaches the most negative i32 —
+///   // one step beyond is the documented error naming the crossing digit
+///   // (the first digit of "-2147483649" that left no representable
+///   // value, index 10), and the whitespace law refuses a leading space
+///   // outright (pos 0, where parsing stopped).
+///   match parse.parseI32("-2147483648") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseI32("-2147483649") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseI32(" 1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
+
+// ------------------------------------------------------------- errors --
+
+/// One failed conversion: `msg` is a short reason and `pos` the CHARACTER
+/// index where parsing stopped — a shape error names the offending
+/// character; a range error (`integer out of range`) names the digit that
+/// crossed the type's limit.
+pub struct ParseErr {
+  msg: string,
+  pos: i32,
+}
+
+fn failI(msg: string, pos: i32) -> Result[i64, ParseErr] {
+  Result.Err(ParseErr { msg, pos })
+}
+
+fn failScanned(msg: string, pos: i32) -> Result[Scanned, ParseErr] {
+  Result.Err(ParseErr { msg, pos })
+}
+
+// ------------------------------------------------- integer conversion --
+
+// Digit value of `c` in `radix` (2..16), or -1 when `c` is not a digit.
+fn digitVal(c: char, radix: i32) -> i32 {
+  let v = c as i32;
+  let mut d = -1;
+  if v >= 0x30 && v <= 0x39 {
+    d = v - 0x30;
+  } else {
+    if v >= 0x41 && v <= 0x46 {
+      d = v - 0x41 + 10;
+    } else {
+      if v >= 0x61 && v <= 0x66 {
+        d = v - 0x61 + 10;
+      }
+    }
+  }
+  if d >= radix {
+    -1
+  } else {
+    d
+  }
+}
+
+// Shared shape of parseI32In / parseI64In: sign + prefix handling, then the
+// negative accumulator against the sign-adjusted type bound. `maxNeg` is
+// the negated type maximum (what a POSITIVE literal may still reach);
+// `minNeg` is the type's most negative value. The scan picks the bound by
+// the sign it just saw — a negative literal may step onto the type's
+// minimum, a positive one stops at the negated maximum — so range
+// enforcement happens digit by digit: the accumulator can never leave the
+// type's range, and `integer out of range` is reported at the crossing
+// digit, never post-scan.
+fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, ParseErr] {
+  if radix != 10 && radix != 16 {
+    return failI("unsupported radix (use 10 or 16)", 0);
+  }
+  let cs = s.chars();
+  if cs.len() == 0 {
+    return failI("empty string", 0);
+  }
+  let mut i = 0;
+  let mut negative = false;
+  if cs[0] == '+' || cs[0] == '-' {
+    negative = cs[0] == '-';
+    i = 1;
+  }
+  if radix == 16 && i + 1 < cs.len() && cs[i] == '0' {
+    let c1 = cs[i + 1];
+    if c1 == 'x' || c1 == 'X' {
+      i += 2;
+    }
+  }
+  let limit: i64 = if negative {
+    minNeg
+  } else {
+    maxNeg
+  };
+  let acc = accumNegFrom(cs, i, radix, limit)?;
+  if negative {
+    return Result.Ok(acc);
+  }
+  Result.Ok(-acc)
+}
+
+// accumNeg over an already-materialized char array (saves a second decode).
+// `limit` is the caller's sign-adjusted accumulator floor: the negated type
+// maximum for a positive literal, the type minimum for a negative one.
+// Overflow is pinned to the crossing digit: the first digit whose
+// consumption pushes the accumulator below `limit` fails right there, and
+// later digits — plus any junk after them — are never examined. The two
+// checks are Java's proven pair: `result < multmin` proves that even a
+// zero digit would overflow after the multiply, `result < limit + d` that
+// this digit does; either way the value is outside the type's range the
+// moment the digit lands, and `result * radix` above never wraps because
+// the first check keeps it in range.
+fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i64, ParseErr] {
+  let multmin = limit / radix;
+  let mut result: i64 = 0;
+  let mut i = from;
+  let mut digits = 0;
+  while i < cs.len() {
+    let d = digitVal(cs[i], radix);
+    if d < 0 {
+      return failI("invalid digit", i);
+    }
+    if result < multmin {
+      return failI("integer out of range", i);
+    }
+    result = result * radix;
+    if result < limit + d {
+      return failI("integer out of range", i);
+    }
+    result = result - d;
+    digits += 1;
+    i += 1;
+  }
+  if digits == 0 {
+    return failI("no digits", from);
+  }
+  Result.Ok(result)
+}
+
+/// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
+/// the literal (see the whitespace law): "-2147483648" parses, " -1" and
+/// "12x" and "" are errors carrying the stopping position.
+///
+/// # Example
+///
+/// Prints `-2147483648`, then `err at 10: integer out of range` and `err at 0: invalid digit` — the whitespace law refuses a leading space outright.
+pub fn parseI32(s: string) -> Result[i32, ParseErr] {
+  Result.Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
+}
+
+/// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
+/// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
+pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
+  Result.Ok(parseIntIn(s, radix, -2147483647i64, -2147483648)? as i32)
+}
+
+/// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.
+pub fn parseI64(s: string) -> Result[i64, ParseErr] {
+  parseIntIn(s, 10, -9223372036854775807i64, -9223372036854775807i64 - 1)
+}
+
+/// Parse `s` as a 64-bit signed integer in radix 10 or 16.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // Radix 16 accepts a leading 0x and mixes hex cases; radix 10
+///   // reaches both ends of i64; any other radix is refused outright.
+///   match parse.parseI64In("0xFF", 16) {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseI64("-9223372036854775808") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseI64In("10", 8) {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `255`, `-9223372036854775808`, then `err at 0: unsupported radix (use 10 or 16)`.
+pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
+  parseIntIn(s, radix, -9223372036854775807i64, -9223372036854775807i64 - 1)
+}
+
+// ------------------------------------------------- float conversion --
+
+// The exactly-representable powers of ten, 10^0 .. 10^22: every one of
+// these is a binary64 value, so the fast path's single multiply or divide
+// by the table entry incurs exactly one rounding step (Clinger's bound:
+// with |e10| <= 22 and mantissa < 2^53 the result is correctly rounded).
+// One match arm per power; callers keep k in 0..22, and the fallback arm
+// spells the same value the old if-chain fell through to, so a stray
+// argument changes nothing.
+fn pow10Fast(k: i32) -> f64 {
+  match k {
+    0 => 1.0,
+    1 => 10.0,
+    2 => 100.0,
+    3 => 1000.0,
+    4 => 10000.0,
+    5 => 100000.0,
+    6 => 1000000.0,
+    7 => 10000000.0,
+    8 => 100000000.0,
+    9 => 1000000000.0,
+    10 => 10000000000.0,
+    11 => 100000000000.0,
+    12 => 1000000000000.0,
+    13 => 10000000000000.0,
+    14 => 100000000000000.0,
+    15 => 1000000000000000.0,
+    16 => 10000000000000000.0,
+    17 => 100000000000000000.0,
+    18 => 1000000000000000000.0,
+    19 => 10000000000000000000.0,
+    20 => 100000000000000000000.0,
+    21 => 1000000000000000000000.0,
+    _ => 10000000000000000000000.0,
+  }
+}
+
+// ---------------------------------------------------- bignum (30-bit) --
+
+// Little-endian limbs of 30 bits each; the value zero is the empty array.
+// Every product below stays under 2^62: limb * multiplier where both are
+// below 2^31.
+
+fn limbMask() -> i64 {
+  0x3FFFFFFF
+}
+
+fn bigTrim(mut a: Array[i64]) {
+  while a.len() > 0 && a[a.len() - 1] == 0 {
+    a.pop();
+  }
+}
+
+fn bigIsZero(a: Array[i64]) -> bool {
+  a.len() == 0
+}
+
+// Number of significant bits; 0 for zero.
+fn bigBitLen(a: Array[i64]) -> i32 {
+  if a.len() == 0 {
+    return 0;
+  }
+  let mut v = a[a.len() - 1];
+  let mut bits = 0;
+  while v > 0 {
+    v = v >> 1;
+    bits += 1;
+  }
+  (a.len() - 1) * 30 + bits
+}
+
+// Three-way compare: -1 when a < b, 0 when equal, 1 when a > b.
+fn bigCmp(mut a: Array[i64], b: Array[i64]) -> i32 {
+  if a.len() != b.len() {
+    if a.len() < b.len() {
+      return -1;
+    }
+    return 1;
+  }
+  let mut i = a.len();
+  while i > 0 {
+    i -= 1;
+    let x = a[i];
+    let y = b[i];
+    if x < y {
+      return -1;
+    }
+    if x > y {
+      return 1;
+    }
+  }
+  0
+}
+
+// a = a * mul + add, in place. mul < 2^31, add < 2^62.
+fn bigMulSmallAdd(mut a: Array[i64], mul: i64, add: i64) {
+  let mut carry = add;
+  for i in 0..a.len() {
+    let cur = a[i] * mul + carry;
+    a[i] = cur & limbMask();
+    carry = cur >> 30;
+  }
+  while carry > 0 {
+    a.push(carry & limbMask());
+    carry = carry >> 30;
+  }
+}
+
+// A fresh bignum holding `v` (v >= 0).
+fn bigFrom(v: i64) -> Array[i64] {
+  let mut a: Array[i64] = Array.new();
+  if v > 0 {
+    let mut rest = v;
+    while rest > 0 {
+      a.push(rest & limbMask());
+      rest = rest >> 30;
+    }
+  }
+  a
+}
+
+// A fresh bignum holding 2^k (k >= 0): `left` whole zero limbs, then the
+// top limb 2^(left mod 30) — the top limb is always present, even when the
+// shift count is an exact multiple of 30.
+fn bigPow2(k: i32) -> Array[i64] {
+  let mut a: Array[i64] = Array.new();
+  let mut left = k;
+  while left >= 30 {
+    a.push(0);
+    left -= 30;
+  }
+  a.push(1i64 << left);
+  a
+}
+
+// a << k as a NEW bignum (k >= 0).
+fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
+  let limbShift = k / 30;
+  let bitShift = k - limbShift * 30;
+  let mut out: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < limbShift {
+    out.push(0);
+    i += 1;
+  }
+  let mut carry: i64 = 0;
+  for j in 0..a.len() {
+    let cur = a[j] << bitShift | carry;
+    out.push(cur & limbMask());
+    carry = cur >> 30;
+  }
+  if carry > 0 {
+    out.push(carry);
+  }
+  bigTrim(out);
+  out
+}
+
+// a >> k as a NEW bignum, plus whether any shifted-out bit was nonzero
+// (the caller's sticky bit). k >= 0; shifting zero stays zero.
+fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
+  if k == 0 {
+    let mut copy: Array[i64] = Array.new();
+    for i in 0..a.len() {
+      copy.push(a[i]);
+    }
+    return (copy, false);
+  }
+  let limbShift = k / 30;
+  let bitShift = k - limbShift * 30;
+  let mut sticky = false;
+  // Bits below the cut: everything in limbs [0, limbShift) moved out whole,
+  // plus the low `bitShift` bits of limb `limbShift`.
+  let mut i = 0;
+  while i < limbShift && i < a.len() {
+    if a[i] != 0 {
+      sticky = true;
+    }
+    i += 1;
+  }
+  if !sticky && bitShift > 0 && limbShift < a.len() {
+    if a[limbShift] & (1i64 << bitShift) - 1 != 0 {
+      sticky = true;
+    }
+  }
+  let mut out: Array[i64] = Array.new();
+  if limbShift >= a.len() {
+    return (out, sticky);
+  }
+  let mut j = limbShift;
+  while j < a.len() {
+    // Every output limb is a full 30-bit limb of the shifted value: high
+    // bits of limb j shifted down, low bits borrowed from limb j+1.
+    let mut cur = a[j] >> bitShift;
+    if j + 1 < a.len() && bitShift > 0 {
+      cur = cur | a[j + 1] << 30 - bitShift;
+    }
+    out.push(cur & limbMask());
+    j += 1;
+  }
+  bigTrim(out);
+  (out, sticky)
+}
+
+// a = a - b in place; requires a >= b (callers guarantee it).
+fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
+  let mut borrow: i64 = 0;
+  for i in 0..a.len() {
+    let sub: i64 = if i < b.len() {
+      b[i]
+    } else {
+      0
+    };
+    let mut cur = a[i] - sub - borrow;
+    if cur < 0 {
+      cur = cur + (limbMask() + 1);
+      borrow = 1;
+    } else {
+      borrow = 0;
+    }
+    a[i] = cur & limbMask();
+  }
+  bigTrim(a);
+}
+
+// Binary long division: floor(dividend / divisor) and dividend mod divisor
+// as NEW bignums. Simple and exact: one bit per step, compare + subtract on
+// the remainder. Divisor must be nonzero.
+fn bigDivmod(dividend: Array[i64], divisor: Array[i64]) -> (Array[i64], Array[i64]) {
+  let total = bigBitLen(dividend);
+  let quo: Array[i64] = Array.new();
+  let mut rem: Array[i64] = Array.new();
+  let mut bit = total;
+  while bit > 0 {
+    bit -= 1;
+    // rem = rem << 1 | bitOf(dividend, bit)
+    let carryIn = bigBitAt(dividend, bit);
+    rem = bigShl1With(rem, carryIn);
+    if bigCmp(rem, divisor) >= 0 {
+      bigSubInPlace(rem, divisor);
+      bigSetBit(quo, bit);
+    }
+  }
+  bigTrim(quo);
+  bigTrim(rem);
+  (quo, rem)
+}
+
+// Bit `k` (0 = least significant) of `a`.
+fn bigBitAt(mut a: Array[i64], k: i32) -> i64 {
+  let limb = k / 30;
+  if limb >= a.len() {
+    return 0;
+  }
+  let shifted = a[limb] >> k - limb * 30;
+  shifted & 1
+}
+
+// rem = (rem << 1) | bit, in place-ish (returns the grown remainder).
+fn bigShl1With(mut a: Array[i64], bit: i64) -> Array[i64] {
+  let mut carry = bit;
+  for i in 0..a.len() {
+    let cur = a[i] << 1 | carry;
+    a[i] = cur & limbMask();
+    carry = cur >> 30;
+  }
+  if carry > 0 {
+    a.push(carry);
+  }
+  a
+}
+
+// Set bit `k` of `a`, growing it as needed.
+fn bigSetBit(mut a: Array[i64], k: i32) {
+  let limb = k / 30;
+  while a.len() <= limb {
+    a.push(0);
+  }
+  a[limb] |= 1i64 << k - limb * 30;
+}
+
+// The bignum holding the decimal digits `ds` (most significant first),
+// values 0..9.
+fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
+  let a: Array[i64] = Array.new();
+  for i in 0..ds.len() {
+    bigMulSmallAdd(a, 10, ds[i]);
+  }
+  a
+}
+
+// ------------------------------------------------------- parseF64 core --
+
+// What the grammar scan produces: negated-digit payload and exponent.
+struct Scanned {
+  neg: bool,
+  digits: Array[i64],
+  exp10: i64,
+}
+
+// Scan the grammar: [+|-] digits [. digits] [(e|E) [+|-] digits]. Returns
+// the significant decimal digits (in order, zeros included — zero stripping
+// happens later) and the power-of-ten exponent still to apply. Any other
+// shape is an error naming the stopping position.
+fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n == 0 {
+    return failScanned("empty string", 0);
+  }
+  let mut i = 0;
+  let mut neg = false;
+  if cs[0] == '+' || cs[0] == '-' {
+    neg = cs[0] == '-';
+    i = 1;
+  }
+  let intStart = i;
+  while i < n && digitVal(cs[i], 10) >= 0 {
+    i += 1;
+  }
+  let intLen = i - intStart;
+  let mut fracLen = 0;
+  if i < n && cs[i] == '.' {
+    let fracStart = i + 1;
+    let mut j = fracStart;
+    while j < n && digitVal(cs[j], 10) >= 0 {
+      j += 1;
+    }
+    fracLen = j - fracStart;
+    i = j;
+  }
+  if intLen == 0 && fracLen == 0 {
+    return failScanned("no digits", i);
+  }
+  let mut exp10: i64 = 0;
+  if i < n && (cs[i] == 'e' || cs[i] == 'E') {
+    i += 1;
+    let mut expNeg = false;
+    if i < n && (cs[i] == '+' || cs[i] == '-') {
+      expNeg = cs[i] == '-';
+      i += 1;
+    }
+    let expStart = i;
+    while i < n && digitVal(cs[i], 10) >= 0 {
+      i += 1;
+    }
+    if i == expStart {
+      return failScanned("exponent has no digits", i);
+    }
+    // Accumulate with a clamp: exponents beyond a million are far outside
+    // the double range, and the decExp shortcut only needs the sign and
+    // rough size of the value, so the clamp cannot change any result.
+    let mut k = expStart;
+    let mut huge = false;
+    while k < i {
+      if exp10 > 1000000 {
+        huge = true;
+      }
+      if !huge {
+        exp10 = exp10 * 10 + digitVal(cs[k], 10);
+      }
+      k += 1;
+    }
+    if huge {
+      exp10 = 1000001;
+    }
+    if expNeg {
+      exp10 = -exp10;
+    }
+  }
+  if i != n {
+    return failScanned("unexpected character", i);
+  }
+  // Concatenate integer and fraction digits; the fraction length moves the
+  // exponent (value = digits * 10^(exp10 - fracLen)).
+  let mut digits: Array[i64] = Array.new();
+  let mut k = intStart;
+  while k < intStart + intLen {
+    digits.push(digitVal(cs[k], 10) as i64);
+    k += 1;
+  }
+  let mut k2 = intStart + intLen + 1;
+  while k2 < intStart + intLen + 1 + fracLen {
+    digits.push(digitVal(cs[k2], 10) as i64);
+    k2 += 1;
+  }
+  Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen })
+}
+
+// 2^k as an exact f64, -1074 <= k <= 1023: every intermediate is a power of
+// two inside the representable range, so every step is exact.
+fn pow2(k: i32) -> f64 {
+  let mut out = 1.0;
+  let mut left = k;
+  while left > 0 {
+    out = out * 2.0;
+    left -= 1;
+  }
+  while left < 0 {
+    out = out / 2.0;
+    left += 1;
+  }
+  out
+}
+
+/// The one-stop float conversion: correctly rounded, ties to even.
+/// Overflow to ±inf and underflow to ±0 are successful conversions, not
+/// errors — `ParseErr` here only ever reports a shape problem, with `pos`
+/// at the offending character.
+
+/// Parse `s` as one f64 by JavaScript's parseFloat law: correctly rounded,
+/// exponent shifts exact, a whitespace prefix refused, and `inf`/`nan` not
+/// accepted (spell them yourself if you need them).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // Correctly rounded like JavaScript's parseFloat: 0.1 is the same
+///   // double JS spells 0.1, and an exponent shifts the point exactly
+///   // (rho prints the fixed form, never an exponent spelling);
+///   // "inf"/"nan" are NOT accepted — spell them yourself if you need
+///   // them — and the whitespace law refuses a leading space.
+///   match parse.parseF64("0.1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseF64("2.5e-3") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse.parseF64(" 1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `0.1`, `0.0025`, then `err at 0: no digits` — `inf`/`nan` are not accepted.
+pub fn parseF64(s: string) -> Result[f64, ParseErr] {
+  let sc = scanNumber(s)?;
+  let neg = sc.neg;
+  // Strip leading zeros.
+  let mut start = 0;
+  while start < sc.digits.len() && sc.digits[start] == 0 {
+    start += 1;
+  }
+  // Strip trailing zeros (each one shifts the exponent, not the value).
+  let mut end = sc.digits.len();
+  let mut exp10 = sc.exp10;
+  while end > start && sc.digits[end - 1] == 0 {
+    end -= 1;
+    exp10 += 1;
+  }
+  if start == end {
+    // All zeros: signed zero, and the sign is preserved ("−0" is -0.0).
+    if neg {
+      return Result.Ok(-0.0);
+    }
+    return Result.Ok(0.0);
+  }
+  // Keep at most 1080 significant digits; a nonzero tail becomes the
+  // sticky bit (it can only ever break an exact tie upward, and the
+  // classical analysis shows ties that far out cannot occur in binary64 —
+  // the flag is kept anyway so the rounding code stays honest).
+  let total = end - start;
+  let keep = if total > 1080 {
+    1080
+  } else {
+    total
+  };
+  let mut sticky = false;
+  let mut k = start + keep;
+  while k < end {
+    if sc.digits[k] != 0 {
+      sticky = true;
+    }
+    k += 1;
+  }
+  let mut digs: Array[i64] = Array.new();
+  let mut k2 = start;
+  while k2 < start + keep {
+    digs.push(sc.digits[k2]);
+    k2 += 1;
+  }
+  // Decimal exponent of the leading digit decides overflow/underflow
+  // without any bignum work: the value lies in [10^decExp, 10^(decExp+1)).
+  let l = keep;
+  let decExp = exp10 + (l - 1);
+  if decExp >= 309 {
+    // Every value of this decade exceeds the largest finite double.
+    if neg {
+      return Result.Ok(-1.0 / 0.0);
+    }
+    return Result.Ok(1.0 / 0.0);
+  }
+  if decExp <= -325 {
+    // Every value of this decade is below half the smallest subnormal.
+    if neg {
+      return Result.Ok(-0.0);
+    }
+    return Result.Ok(0.0);
+  }
+  // The exponent still to apply to the kept digits. After the shortcuts
+  // above it lies in a small window and fits i32 comfortably.
+  let e10 = exp10 as i32;
+  if e10 >= -22 && e10 <= 22 && keep <= 19 {
+    // Fast path (Clinger): mantissa below 2^53 times an exact table power
+    // is one exact rounding.
+    let mut m: i64 = 0;
+    let mut i = 0;
+    while i < keep {
+      m = m * 10 + digs[i];
+      i += 1;
+    }
+    if m < 9007199254740992 {
+      let mf = m as f64;
+      if e10 >= 0 {
+        return Result.Ok(applySign(neg, mf * pow10Fast(e10)));
+      }
+      return Result.Ok(applySign(neg, mf / pow10Fast(-e10)));
+    }
+  }
+  // Slow path: exact bignum conversion.
+  let d = bigFromDigits(digs);
+  if e10 >= 0 {
+    // value = D * 5^e10 * 2^e10, an exact integer in V. With e10 >= 0 the
+    // value is at least 10^0 = 1 (decExp >= l - 1 >= 0 here), so this path
+    // is always in the normal range: no subnormal or underflow case exists.
+    let mut v = d;
+    let mut left = e10;
+    while left >= 13 {
+      bigMulSmallAdd(v, 1220703125, 0);
+      left -= 13;
+    }
+    if left > 0 {
+      bigMulSmallAdd(v, pow5Small(left), 0);
+    }
+    v = bigShl(v, e10);
+    let bits = bigBitLen(v);
+    let e2raw = bits - 1;
+    // Normal: 53 significant bits, one rounding from the exact integer.
+    let s = bits - 53;
+    let mut sig = roundRight(v, s, sticky);
+    let mut e2 = e2raw;
+    if sig >= 9007199254740992 {
+      // 2^53: the rounding carried into the next binade.
+      sig = 4503599627370496;
+      e2 += 1;
+    }
+    if e2 > 1023 {
+      return Result.Ok(applySign(neg, 1.0 / 0.0));
+    }
+    return Result.Ok(applySign(neg, sig as f64 * pow2(e2 - 52)));
+  }
+  // e10 < 0: value = D / (5^k * 2^k), a rational. Probe the exponent with
+  // a 55-bit quotient, then round ONCE at the final precision.
+  let k = -e10;
+  let p5 = pow5Bignum(k);
+  // Probe: Q = round(D * 2^t0 / P) with Q near 55 bits, to learn e2.
+  let mut t0 = 55 + bigBitLen(p5) - bigBitLen(d);
+  let mut probe = divmodRound(d, p5, t0, false);
+  let mut fixups = 0;
+  while bigBitLen(probe.0) != 55 && fixups < 3 {
+    t0 = t0 + 55 - bigBitLen(probe.0);
+    probe = divmodRound(d, p5, t0, false);
+    fixups += 1;
+  }
+  let e2 = 54 - t0 - k;
+  if e2 >= -1022 {
+    // Normal: sig = round(value * 2^(52 - e2)). With value = D / (P * 2^k),
+    // D * 2^t / P = value * 2^(t + k), so t1 = 52 - e2 - k.
+    let t1 = 52 - e2 - k;
+    let rounded = divmodRound(d, p5, t1, sticky);
+    let mut sig = toI64Small(rounded.0);
+    let mut e2f = e2;
+    if sig >= 9007199254740992 {
+      sig = 4503599627370496;
+      e2f += 1;
+    }
+    if e2f > 1023 {
+      return Result.Ok(applySign(neg, 1.0 / 0.0));
+    }
+    return Result.Ok(applySign(neg, sig as f64 * pow2(e2f - 52)));
+  }
+  // Subnormal: sig = round(value * 2^1074) = round(D * 2^(1074 - k) / P).
+  let t2 = 1074 - k;
+  let rounded2 = divmodRound(d, p5, t2, sticky);
+  let sig2 = toI64Small(rounded2.0);
+  return Result.Ok(applySign(neg, sig2 as f64 * pow2(-1074)));
+}
+
+// 5^n for 1 <= n <= 12, below the small-multiplier bound.
+fn pow5Small(n: i32) -> i64 {
+  match n {
+    1 => 5,
+    2 => 25,
+    3 => 125,
+    4 => 625,
+    5 => 3125,
+    6 => 15625,
+    7 => 78125,
+    8 => 390625,
+    9 => 1953125,
+    10 => 9765625,
+    11 => 48828125,
+    _ => 244140625,
+  }
+}
+
+fn applySign(neg: bool, v: f64) -> f64 {
+  if neg {
+    -v
+  } else {
+    v
+  }
+}
+
+// pow5Bignum(k): 5^k as a bignum, k >= 1, built by chunked multiplication
+// with 5^13 = 1220703125 (below the 2^31 product bound).
+fn pow5Bignum(k: i32) -> Array[i64] {
+  let a = bigFrom(1);
+  let mut left = k;
+  while left >= 13 {
+    bigMulSmallAdd(a, 1220703125, 0);
+    left -= 13;
+  }
+  if left > 0 {
+    bigMulSmallAdd(a, pow5Small(left), 0);
+  }
+  a
+}
+
+// Round V >> s to nearest, ties to even, as an i64 (V has at most ~54
+// significant bits after the shift by construction of the callers).
+// `sticky` is an already-known nonzero tail BELOW V (from capped input
+// digits) and breaks an exact tie upward; the shifted-out remainder is
+// compared in full, exactly, so it is not sticky at all.
+fn roundRight(v: Array[i64], s: i32, sticky: bool) -> i64 {
+  let shifted = bigShrSticky(v, s);
+  let q = shifted.0;
+  let rem = bigShrRemainder(v, s);
+  let half = bigPow2(s - 1);
+  let cmp = bigCmp(rem, half);
+  let mut out = toI64Small(q);
+  if cmp > 0 {
+    out += 1;
+  } else {
+    if cmp == 0 && sticky {
+      out += 1;
+    } else {
+      if cmp == 0 {
+        // Exact tie: round to even.
+        if out % 2 != 0 {
+          out += 1;
+        }
+      }
+    }
+  }
+  out
+}
+
+// v mod 2^s as a bignum (the shifted-out bits).
+fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
+  if s <= 0 {
+    let zero: Array[i64] = Array.new();
+    return zero;
+  }
+  let limbShift = s / 30;
+  let bitShift = s - limbShift * 30;
+  let mut out: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < limbShift && i < v.len() {
+    out.push(v[i]);
+    i += 1;
+  }
+  if bitShift > 0 && limbShift < v.len() {
+    out.push(v[limbShift] & (1i64 << bitShift) - 1);
+  }
+  bigTrim(out);
+  out
+}
+
+// Bignum with fewer than 63 bits to i64 (callers guarantee the size).
+fn toI64Small(a: Array[i64]) -> i64 {
+  let mut out: i64 = 0;
+  let mut i = a.len();
+  while i > 0 {
+    i -= 1;
+    out = out << 30 | a[i];
+  }
+  out
+}
+
+// One exact rounding of D * 2^t / P to a bignum quotient, nearest-even.
+// A negative t pre-shifts D down first; the shifted-out bits are strictly
+// below the half divisor in the only case that could matter, so they never
+// change the rounding. `sticky` (a caller-side tail flag) is accepted but
+// intentionally unused: see the comment above the comparison below.
+fn divmodRound(d: Array[i64], p5: Array[i64], t: i32, sticky: bool) -> (Array[i64], bool) {
+  let mut dd = d;
+  if t < 0 {
+    dd = bigShrSticky(dd, -t).0;
+  } else {
+    if t > 0 {
+      dd = bigShl(dd, t);
+    }
+  }
+  let qr = bigDivmod(dd, p5);
+  let q = qr.0;
+  let r = qr.1;
+  // Round: r > P/2 rounds up. P = 5^k is odd, so an exact tie (r == P/2)
+  // cannot happen; when t < 0 the pre-shift's shifted-out bits only ever
+  // sit strictly BELOW the half divisor in that boundary case, so the
+  // sticky flag never changes the verdict here either.
+  let halfDown = shrHalf(p5);
+  let cmp = bigCmp(r, halfDown);
+  let mut carried = false;
+  if cmp > 0 {
+    bigAddOne(q);
+  }
+  let out = (q, carried);
+  out
+}
+
+// P >> 1 (floor), a fresh bignum.
+fn shrHalf(p: Array[i64]) -> Array[i64] {
+  bigShrSticky(p, 1).0
+}
+
+// q += 1 in place (small carry).
+fn bigAddOne(mut q: Array[i64]) {
+  let mut i = 0;
+  let mut carry: i64 = 1;
+  while i < q.len() && carry > 0 {
+    let cur = q[i] + carry;
+    q[i] = cur & limbMask();
+    carry = cur >> 30;
+    i += 1;
+  }
+  if carry > 0 {
+    q.push(carry);
+  }
+}

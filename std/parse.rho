@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// parse — string to number conversions, written in rho.
 ///
 /// Everything returns `Result[.., ParseErr]`: rho has no exceptions, and a

@@ -20,6 +20,7 @@ import {
   webaudioWorkletProcessorSource,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------- canvas --
@@ -59,6 +60,7 @@ function compileDriver(name) {
   const source = readFileSync(join(testsDir, name), "utf8");
   const project = compileProject(source, {
     path: join(testsDir, name),
+    scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
         return readFileSync(resolverTarget(p, importingFile), "utf8");
@@ -852,7 +854,7 @@ describe("std/video", () => {
 // instantiations (hash pulls text transitively). Every bare variant
 // constructor must resolve by the expected type its own unit carries — no
 // unit's instantiation may answer another unit's bare name.
-import "../video";
+import "audio/video";
 import "../text";
 import "../hash";
 
@@ -1310,6 +1312,7 @@ describe("std/clock + std/bench", () => {
     ].join("\n");
     const project = compileProject(src, {
       path: join(testsDir, "clock_imports.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try {
           return readFileSync(resolverTarget(p, importingFile), "utf8");

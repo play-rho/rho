@@ -2,7 +2,7 @@
 //
 // The demo's filter unit: a 3x3 box blur over straight RGBA bytes, the
 // pure-rho half of the canvas-filter scenario. It reads no host and
-// imports nothing — the pixel law it implements is the one std/canvas
+// imports nothing — the pixel law it implements is the one web/canvas
 // states (four bytes per pixel, straight RGBA, row-major, top to
 // bottom), and its rounding law is integer truncation, so the recorded
 // expected output in ../recorded/ pins it byte for byte on every host.

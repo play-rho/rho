@@ -1,6 +1,6 @@
-// title: An audio chain — from one sine to a level, in std/audio calls
+// title: An audio chain — from one sine to a level, in audio/audio calls
 
-// One pass through the layer above std/wav and std/dsp: a 440 Hz tone,
+// One pass through the layer above audio/wav and audio/dsp: a 440 Hz tone,
 // a linear fade-in so it does not click, a feedback echo with clamped
 // taps, a normalize to full scale — and the metering law read off the
 // finished clip in dBFS. Every step answers a Result and every write
@@ -8,7 +8,7 @@
 // delay-length tails) is the number main returns. main IS a Result main:
 // `?` hands each refusal to the failed run — one pointed line on stderr,
 // a nonzero exit — while the Ok value rides out as main's own value.
-import "std/audio";
+import "audio/audio";
 
 // The three ways an audio call can refuse, as text for the console.
 fn say(e: audio.AudioErr) -> string {

@@ -1,7 +1,7 @@
-// std/xml driver: the happy-path token law table, one line per token,
+// xml/xml driver: the happy-path token law table, one line per token,
 // pinned line-exactly by tools/std-tests-core.test.mjs. The hostile half (truncation
 // sweeps, bad references, deep nesting) lives in xml_hostile.rho.
-import "../xml";
+import "xml/xml";
 
 // One token as one pinned line: kind, position, payload.
 fn show(t: xml.Tok) -> string {

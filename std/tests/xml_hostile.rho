@@ -1,4 +1,4 @@
-// std/xml hostile-input driver: truncation at EVERY character position and
+// xml/xml hostile-input driver: truncation at EVERY character position and
 // single-character corruption at EVERY position of a sample document that
 // carries every construct, run through the full tokenizer — every case
 // answers a complete token stream, never a trap; every recovery is
@@ -7,7 +7,7 @@
 // (10,000 nested tags, 10,000 stray '<') rides the same flat loop.
 // tools/std-tests-core.test.mjs asserts the exact count lines.
 import "../text";
-import "../xml";
+import "xml/xml";
 
 fn drainCount(src: string) -> (i32, i32, bool) {
   let mut t = xml.overStr(src);

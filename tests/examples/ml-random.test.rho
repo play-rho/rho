@@ -8,7 +8,7 @@
 import "std/checked";
 import "std/fmt";
 import "std/iter";
-import "std/nn";
+import "nn/nn";
 import "std/props";
 import "std/random";
 import "std/test";
@@ -64,7 +64,7 @@ fn seededDartsEx37() -> (i32, string) {
   }
 }
 
-// --- 43-mlp-xor.rho: the fixed-weight gate through std/nn's forward pass ---
+// --- 43-mlp-xor.rho: the fixed-weight gate through nn/nn's forward pass ---
 
 // The example's exact printed lines and main's Ok value, built the same way.
 fn mlpXorEx43() -> (i32, string) {

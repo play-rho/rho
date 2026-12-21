@@ -1,0 +1,963 @@
+/// color — RGB8 colors: the named constructor and the CSS named set, hex
+/// parse and format with exact refusals, integer HSL, fixed-point mixing,
+/// the WCAG contrast ratio and the terminal palettes, written in rho.
+///
+/// THE COLOR. A color is `Color { r, g, b }` — three 0..255 byte-valued
+/// channels, the RGB8 triple graphics/image's pixels carry. The named
+/// constructor is `rgb(r, g, b) -> Result[Color, ColorErr]`: the strict
+/// face of the unit, refusing any channel outside 0..255 with the
+/// offending channel named and indexed (the unit's one range refusal —
+/// every other constructor is total and clamps or wraps, its law stated
+/// on the fn). The constants are the CSS base 16 (`aqua` through
+/// `yellow`, the HTML named colors as a set) plus a compact named set of
+/// eight design-common colors; they are total nullary fns (std/math's
+/// `pi()` shape) and answer the exact CSS bytes.
+///
+/// THE HEX. `fromHex` takes exactly three shapes — `#RGB`, `#RRGGBB`,
+/// `#RRGGBBAA` — digits either case, mixed freely (std/hex's decode law);
+/// `#RGB` doubles each digit (`#f0a` is `#ff00aa`). The parse is the
+/// strict face: a leading `#`, then 3, 6 or 8 hex digits, or a positioned
+/// refusal. The `AA` form is the alpha-preserving face: `fromHexRgba`
+/// answers the `Rgba` pair below, while `fromHex` itself keeps the color
+/// and DROPS the alpha byte — the documented law, graphics/image.decodePng's
+/// own ("a transparent pixel keeps its own color"); a file that must keep
+/// the byte parses through `fromHexRgba`. `toHex` spells the canonical
+/// lower-case `#RRGGBB` back, `toHexRgba` the `#RRGGBBAA` form; parsing
+/// any accepted spelling and re-formatting is the identity (`#Ff00Ff`
+/// parses to what `#ff00ff` parses to, and spells the same). The refusal
+/// voices, exact and positioned (character indexes, `#` at 0):
+///   - "missing '#'"        at 0 — empty input, or the first character
+///                          is not `#`;
+///   - "bad hex length"     at `charsCount(s)` — the length after the
+///                          `#` is none of 3, 6, 8 (the index where the
+///                          missing or extra digits would sit, std/hex's
+///                          odd-length placement);
+///   - "invalid hex digit"  at the offending character's index — the
+///                          std/hex voice, reached through std/hex's
+///                          `digitVal` (one hex-digit law in this repo).
+/// Hostile bytes never trap: any non-hex character (controls, spaces,
+/// non-ASCII) is refused at its own index, and the parser reads code
+/// points, so nothing below U+10FFFF can segfault it.
+///
+/// THE HSL. `Hsl { h, s, l }` carries the hue in whole degrees 0..359
+/// and the saturation and lightness on the same 0..255 scale as every
+/// byte in this unit (128 is the nearest 8-bit lightness to 50%). Both
+/// directions are INTEGER laws, deterministic, no float anywhere:
+///   - `toHsl` computes `l` as the round-half-up of (max+min)/2; the
+///     saturation as the round-half-up of `d * 255 / (255 - |sum -
+///     255|)` (d = max - min, sum = max + min — the chroma over the
+///     lightness headroom, exact 1..255 whenever d > 0); the hue from the
+///     max channel's sextant (r first, then g, then b — the documented
+///     tie order), the fraction's round-half-up into 0..359, a rounding
+///     that lands on 360 wrapping to 0 (the hue is circular). A gray
+///     (d = 0) answers h 0, s 0 — the achromatic convention.
+///   - `fromHsl` is TOTAL: `h` wraps modulo 360 (negatives included),
+///     `s` and `l` clamp into 0..255 (generators stay honest). The
+///     sextant walk uses
+///     the classic c/x/m decomposition with every step round-half-up:
+///     `c = (255 - |2l - 255|) * s / 255`, `x` the sextant's fraction of
+///     `c`, `m = l - c/2`.
+///   - The pair is rounding-closed, not an involution: `fromHsl(toHsl(c))`
+///     lands within a few bytes of `c` (the suite's seeded corpus pins the
+///     measured bounds), and exact hex round trips through `toHex` stay
+///     exact because hex never meets HSL.
+///
+/// THE MIX AND THE CONTRAST. `mix(a, b, t)` is the fixed-point lerp the
+/// compositing laws run: `t` on 0..255 (clamped, never wrapped — 0 is
+/// `a` bit for bit, 255 is `b` bit for bit, exact), each channel
+/// `(a * (255 - t) + b * t + 127) / 255` — the +127 round-half-up of
+/// graphics/image's blend family. `contrast(a, b)` is the WCAG 2.x ratio,
+/// scaled by 100, integer-only end to end: the sRGB linearization is the
+/// 256-entry table below (each entry the round-half-up of the
+/// specification's curve — the threshold branch below 0.04045, the
+/// 2.4-power gamma above — precomputed once, the same way std/case ships
+/// UnicodeData's tables), the luminance the specification's weights over
+/// it (0.2126/0.7152/0.0722 as 2126/7152/722 on the ×10000 scale), the
+/// 5% reflection offset 127500 on that scale, the ratio the round-half-up
+/// of the exact rational. Symmetric by law (`contrast(a, b)` is
+/// `contrast(b, a)` — the lighter over the darker, always ≥ 100), a color
+/// against itself exactly 100, black against white exactly 2100, and the
+/// suite pins agreement with the floating-point specification to within
+/// half a point on the ×100 scale.
+///
+/// THE TERMINAL PALETTES. `ansi256(c)` and `ansi16(c)` are the nearest
+/// match, by squared RGB distance, into the canonical xterm palettes:
+/// 0..15 the base colors (the CSS base 16 named set below, in the xterm
+/// index order — one source of truth: the palette reads the constants),
+/// 16..231 the 6x6x6 cube on levels 0/95/135/175/215/255, 232..255 the
+/// gray ramp 8 + 10*i. Ties go to the LOWER index (the scan keeps the
+/// first best), so the answer is a pure function of the bytes.
+///
+/// THE ALPHA PAIR. `Rgba { r, g, b, a }` is the single-pixel twin of
+/// graphics/image's `Rgba` surface — the same r, g, b, a channel order, the
+/// 4-byte stride a pixel occupies there. `withAlpha` clamps the byte on,
+/// `toColor` drops it (the flatten's honest loss), `fromHexRgba` builds
+/// one from the `#RRGGBBAA` spelling, and `overPx` composes source-over
+/// per pixel through graphics/image's alpha laws — the quantize (`alphaOf`),
+/// the compose (`combineAlpha`) and the one channel step (`blendChannel`)
+/// live THERE, one home per law in this repo; this unit re-exports
+/// nothing, so a caller naming the arithmetic writes `image.`. The
+/// price of the reuse is graphics/image's presence in the importing module —
+/// imports join per unit (the trade the one-source-of-truth law buys
+/// with it).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/color";
+///
+/// fn main() -> i32 {
+///   // The named constants are total; the parser is the Result side.
+///   println(color.toHex(color.red()));
+///   // Any accepted spelling parses to the same color; toHex spells
+///   // the canonical lower-case form back.
+///   match color.fromHex("#Ff00Ff") {
+///     Result.Err(_) => {
+///       return 1;
+///     },
+///     Result.Ok(f) => {
+///       println(color.toHex(f));
+///     },
+///   }
+///   // mix blends at t 0..255 fixed point: red halfway onto navy.
+///   let navy = color.fromHsl(240, 255, 64);
+///   println(color.toHex(color.mix(color.red(), navy, 128)));
+///   // The WCAG contrast ratio scaled by 100: black against white is 21.0.
+///   println("${color.contrast(color.black(), color.white())}");
+///   // Terminal colors: pure red answers the base palette's bright red.
+///   println("${color.ansi256(color.red())}");
+///   0
+/// }
+/// ```
+///
+/// Prints `#ff0000`, `#ff00ff`, `#7f0040`, `2100` (the WCAG contrast of black against white, scaled by 100), then `9`.
+///
+/// THE ERROR LAW. Every failure is `Result[_, ColorErr]`, the struct
+/// std/parse and std/hex carry: `msg` the exact voice (the three parse
+/// voices above, the three channel voices of `rgb`), `pos` where it sits
+/// (a channel index for `rgb`, a character index for the parser). No
+/// function traps: hostile bytes, huge channels, out-of-scale `t` and
+/// every malformed spelling come back as positioned refusals. The
+/// struct's fields are transparent (graphics/image's pixels are too): values
+/// enter through `rgb`, the parsers or `withAlpha`, and a caller that
+/// writes a `Color` directly with out-of-range channels is outside the
+/// range law — the functions still answer deterministic bytes (wasm
+/// arithmetic cannot trap), and the one place out-of-range bytes could
+/// trap a lookup (contrast's table index) clamps them in.
+///
+/// Deterministic behavior: every function is a pure function of its
+/// input; the same bytes always yield the same color, string, index or
+/// error; no input traps, and every run is leak-free (the test drivers
+/// end at zero live objects).
+
+import "std/hex";
+import "image";
+import "std/math";
+
+// ------------------------------------------------------------- errors --
+
+/// One failure, the std/parse and std/hex shape: `msg` is the exact
+/// voice (module header's THE ERROR LAW) and `pos` where it sits — a
+/// channel index (0 red, 1 green, 2 blue) for `rgb`'s range refusals, a
+/// character index into the input for the hex parse's refusals.
+pub struct ColorErr {
+  msg: string,
+  pos: i32,
+}
+
+// -------------------------------------------------------------- color --
+
+/// An RGB8 color: three 0..255 byte-valued channels, the triple
+/// graphics/image's pixels carry. Construct through `rgb` (the strict face)
+/// or the named constants; every other constructor in this unit is
+/// total and clamps or wraps, its own law on the fn.
+pub struct Color {
+  r: i32,
+  g: i32,
+  b: i32,
+}
+
+/// The named constructor: `r`, `g`, `b` must each sit in 0..255, or the
+/// refusal names the channel and indexes it (0 red, 1 green, 2 blue) —
+/// the unit's one range refusal, never a silent clamp.
+pub fn rgb(r: i32, g: i32, b: i32) -> Result[Color, ColorErr] {
+  if r < 0 || r > 255 {
+    return Result.Err(ColorErr { msg: "red outside 0..255", pos: 0 });
+  }
+  if g < 0 || g > 255 {
+    return Result.Err(ColorErr { msg: "green outside 0..255", pos: 1 });
+  }
+  if b < 0 || b > 255 {
+    return Result.Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
+  }
+  Result.Ok(Color { r, g, b })
+}
+
+/// CSS base 16: aqua, #00ffff.
+pub fn aqua() -> Color {
+  Color { r: 0, g: 255, b: 255 }
+}
+
+/// CSS base 16: black, #000000.
+pub fn black() -> Color {
+  Color { r: 0, g: 0, b: 0 }
+}
+
+/// CSS base 16: blue, #0000ff.
+pub fn blue() -> Color {
+  Color { r: 0, g: 0, b: 255 }
+}
+
+/// CSS base 16: fuchsia, #ff00ff.
+pub fn fuchsia() -> Color {
+  Color { r: 255, g: 0, b: 255 }
+}
+
+/// CSS base 16: gray, #808080.
+pub fn gray() -> Color {
+  Color { r: 128, g: 128, b: 128 }
+}
+
+/// CSS base 16: green, #008000.
+pub fn green() -> Color {
+  Color { r: 0, g: 128, b: 0 }
+}
+
+/// CSS base 16: lime, #00ff00.
+pub fn lime() -> Color {
+  Color { r: 0, g: 255, b: 0 }
+}
+
+/// CSS base 16: maroon, #800000.
+pub fn maroon() -> Color {
+  Color { r: 128, g: 0, b: 0 }
+}
+
+/// CSS base 16: navy, #000080.
+pub fn navy() -> Color {
+  Color { r: 0, g: 0, b: 128 }
+}
+
+/// CSS base 16: olive, #808000.
+pub fn olive() -> Color {
+  Color { r: 128, g: 128, b: 0 }
+}
+
+/// CSS base 16: purple, #800080.
+pub fn purple() -> Color {
+  Color { r: 128, g: 0, b: 128 }
+}
+
+/// CSS base 16: red, #ff0000.
+pub fn red() -> Color {
+  Color { r: 255, g: 0, b: 0 }
+}
+
+/// CSS base 16: silver, #c0c0c0.
+pub fn silver() -> Color {
+  Color { r: 192, g: 192, b: 192 }
+}
+
+/// CSS base 16: teal, #008080.
+pub fn teal() -> Color {
+  Color { r: 0, g: 128, b: 128 }
+}
+
+/// CSS base 16: white, #ffffff.
+pub fn white() -> Color {
+  Color { r: 255, g: 255, b: 255 }
+}
+
+/// CSS base 16: yellow, #ffff00.
+pub fn yellow() -> Color {
+  Color { r: 255, g: 255, b: 0 }
+}
+
+/// The compact named set: orange, #ffa500.
+pub fn orange() -> Color {
+  Color { r: 255, g: 165, b: 0 }
+}
+
+/// The compact named set: pink, #ffc0cb.
+pub fn pink() -> Color {
+  Color { r: 255, g: 192, b: 203 }
+}
+
+/// The compact named set: brown, #a52a2a.
+pub fn brown() -> Color {
+  Color { r: 165, g: 42, b: 42 }
+}
+
+/// The compact named set: gold, #ffd700.
+pub fn gold() -> Color {
+  Color { r: 255, g: 215, b: 0 }
+}
+
+/// The compact named set: indigo, #4b0082.
+pub fn indigo() -> Color {
+  Color { r: 75, g: 0, b: 130 }
+}
+
+/// The compact named set: violet, #ee82ee.
+pub fn violet() -> Color {
+  Color { r: 238, g: 130, b: 238 }
+}
+
+/// The compact named set: salmon, #fa8072.
+pub fn salmon() -> Color {
+  Color { r: 250, g: 128, b: 114 }
+}
+
+/// The compact named set: sky, #87ceeb.
+pub fn sky() -> Color {
+  Color { r: 135, g: 206, b: 235 }
+}
+
+// ---------------------------------------------------------------- hex --
+
+// One 0..255 channel as its two lower-case hex digits, through
+// std/hex's digitChar (one hex-digit law in this repo).
+fn byteHex(v: i32) -> string {
+  let hi = hex.digitChar(v >> 4 & 0xF) as byte as char;
+  let lo = hex.digitChar(v & 0xF) as byte as char;
+  "${hi}${lo}"
+}
+
+/// The canonical spelling: `#RRGGBB`, lower case, six digits — the form
+/// `fromHex` parses back to the same color.
+pub fn toHex(c: Color) -> string {
+  "#" + byteHex(c.r) + byteHex(c.g) + byteHex(c.b)
+}
+
+/// The alpha-preserving twin: `#RRGGBBAA`, lower case — the form
+/// `fromHexRgba` parses back to the same pixel.
+pub fn toHexRgba(p: Rgba) -> string {
+  "#" + byteHex(p.r) + byteHex(p.g) + byteHex(p.b) + byteHex(p.a)
+}
+
+// The one parse law under both faces: `#` + 3, 6 or 8 hex digits (either
+// case, mixed freely), `#RGB` doubling each digit. The 3 and 6 digit
+// forms answer alpha 255; the 8 digit form carries the byte. Every
+// refusal is positioned (module header's THE HEX), reached through
+// std/hex's digitVal.
+fn parseHex(s: string) -> Result[Rgba, ColorErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n < 1 || cs[0] != '#' {
+    return Result.Err(ColorErr { msg: "missing '#'", pos: 0 });
+  }
+  if n != 4 && n != 7 && n != 9 {
+    return Result.Err(ColorErr { msg: "bad hex length", pos: n });
+  }
+  let digits = n - 1;
+  let mut vals: Array[i32] = Array.new(4);
+  if digits == 3 {
+    // #RGB: one digit per channel, doubled (the CSS shorthand law).
+    let mut i = 0;
+    while i < 3 {
+      let d = hex.digitVal(cs[i + 1] as i32);
+      if d < 0 {
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+      }
+      vals.push(d << 4 | d);
+      i += 1;
+    }
+  } else {
+    // #RRGGBB / #RRGGBBAA: two digits per channel, high nibble first.
+    let mut i = 0;
+    while i < digits {
+      let hi = hex.digitVal(cs[i + 1] as i32);
+      if hi < 0 {
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+      }
+      let lo = hex.digitVal(cs[i + 2] as i32);
+      if lo < 0 {
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
+      }
+      vals.push(hi << 4 | lo);
+      i += 2;
+    }
+  }
+  let a = if digits == 8 {
+    vals[3]
+  } else {
+    255
+  };
+  Result.Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
+}
+
+/// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` into the color. The alpha
+/// byte of the 9-digit form is DROPPED — the documented law
+/// (graphics/image.decodePng's own); the alpha-preserving face is
+/// `fromHexRgba`. The refusal voices are the module header's THE HEX,
+/// each with its exact position.
+pub fn fromHex(s: string) -> Result[Color, ColorErr] {
+  let p = parseHex(s)?;
+  Result.Ok(Color { r: p.r, g: p.g, b: p.b })
+}
+
+/// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` with the alpha KEPT: the 3
+/// and 6 digit forms answer 255, the 9 digit form carries its byte. The
+/// same parse law and the same refusals as `fromHex`.
+pub fn fromHexRgba(s: string) -> Result[Rgba, ColorErr] {
+  parseHex(s)
+}
+
+// ---------------------------------------------------------------- hsl --
+
+/// A color's hue/saturation/lightness reading: `h` in whole degrees
+/// 0..359, `s` and `l` on the unit's 0..255 byte scale (module header's
+/// THE HSL has both directions' integer laws).
+pub struct Hsl {
+  h: i32,
+  s: i32,
+  l: i32,
+}
+
+/// The color's HSL reading, integer laws only (module header's THE
+/// HSL): `l` the round-half-up of (max+min)/2, `s` the round-half-up of
+/// the chroma over the lightness headroom, `h` the max channel's
+/// sextant fraction (ties r, then g, then b), 360 wrapping to 0; a gray
+/// answers h 0, s 0.
+pub fn toHsl(c: Color) -> Hsl {
+  let max = if c.r >= c.g && c.r >= c.b {
+    c.r
+  } else {
+    if c.g >= c.b {
+      c.g
+    } else {
+      c.b
+    }
+  };
+  let min = if c.r <= c.g && c.r <= c.b {
+    c.r
+  } else {
+    if c.g <= c.b {
+      c.g
+    } else {
+      c.b
+    }
+  };
+  let d = max - min;
+  let sum = max + min;
+  let l = (sum + 1) / 2;
+  if d == 0 {
+    return Hsl { h: 0, s: 0, l: l };
+  }
+  // The saturation: chroma over the headroom the lightness leaves,
+  // round-half-up — the denominator is 1..255 exactly when d > 0.
+  let denom = 255 - math.abs(sum - 255);
+  let s = (d * 255 * 2 + denom) / (2 * denom);
+  // The hue: the max channel's sextant, the fraction round-half-up.
+  // Ties read r, then g, then b (the documented order).
+  let mut hn = 0;
+  if max == c.r {
+    hn = (c.g - c.b) * 60;
+    if hn < 0 {
+      hn += 360 * d;
+    }
+  } else {
+    if max == c.g {
+      hn = (c.b - c.r) * 60 + 120 * d;
+    } else {
+      hn = (c.r - c.g) * 60 + 240 * d;
+    }
+  }
+  let mut h = (hn * 2 + d) / (2 * d);
+  if h == 360 {
+    h = 0;
+  }
+  Hsl { h, s, l }
+}
+
+/// The color an HSL reading spells, TOTAL: `h` wraps modulo 360
+/// (negatives included), `s` and `l` clamp into 0..255 — the unit's one
+/// clamp law. The sextant walk runs the c/x/m decomposition with every
+/// step round-half-up (module header's THE HSL); the pair is
+/// rounding-closed, not an involution, and the suite pins the drift.
+pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
+  let hh = (h % 360 + 360) % 360;
+  let ss = math.clamp(s, 0, 255);
+  let ll = math.clamp(l, 0, 255);
+  let c = ((255 - math.abs(2 * ll - 255)) * ss + 127) / 255;
+  let sector = hh / 60;
+  let rem = hh - sector * 60;
+  let x = if sector % 2 == 0 {
+    (c * rem + 30) / 60
+  } else {
+    (c * (60 - rem) + 30) / 60
+  };
+  let m = (2 * ll - c + 1) / 2;
+  if sector == 0 {
+    Color { r: c + m, g: x + m, b: 0 + m }
+  } else {
+    if sector == 1 {
+      Color { r: x + m, g: c + m, b: 0 + m }
+    } else {
+      if sector == 2 {
+        Color { r: 0 + m, g: c + m, b: x + m }
+      } else {
+        if sector == 3 {
+          Color { r: 0 + m, g: x + m, b: c + m }
+        } else {
+          if sector == 4 {
+            Color { r: x + m, g: 0 + m, b: c + m }
+          } else {
+            Color { r: c + m, g: 0 + m, b: x + m }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ------------------------------------------------- mix and contrast --
+
+/// The fixed-point lerp, the compositing laws' own: `t` on 0..255
+/// (clamped, never wrapped), each channel
+/// `(a * (255 - t) + b * t + 127) / 255` — the +127 round-half-up of
+/// graphics/image's blend family. `t` 0 answers `a` bit for bit and `t` 255
+/// answers `b` bit for bit, exactly.
+pub fn mix(a: Color, b: Color, t: i32) -> Color {
+  let tt = math.clamp(t, 0, 255);
+  Color {
+    r: (a.r * (255 - tt) + b.r * tt + 127) / 255,
+    g: (a.g * (255 - tt) + b.g * tt + 127) / 255,
+    b: (a.b * (255 - tt) + b.b * tt + 127) / 255,
+  }
+}
+
+// The WCAG 2.x sRGB linearization as a 256-entry table: entry `c` is
+// the round-half-up of the specification's curve at c8 = c/255 — the
+// threshold branch c8/12.92 below 0.04045, the ((c8+0.055)/1.055)^2.4
+// gamma above — times 255. Precomputed once (the std/case precedent:
+// UnicodeData's tables ride the source the same way); the suite pins
+// the table through contrast — the JS twin recomputes the whole table
+// from the specification's curve, so a diverging entry moves the pinned
+// vectors and corpus checksums.
+fn linTable() -> Array[i32] {
+  let lin: Array[i32] = [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    4,
+    4,
+    4,
+    4,
+    4,
+    5,
+    5,
+    5,
+    5,
+    6,
+    6,
+    6,
+    6,
+    7,
+    7,
+    7,
+    8,
+    8,
+    8,
+    8,
+    9,
+    9,
+    9,
+    10,
+    10,
+    10,
+    11,
+    11,
+    12,
+    12,
+    12,
+    13,
+    13,
+    13,
+    14,
+    14,
+    15,
+    15,
+    16,
+    16,
+    17,
+    17,
+    17,
+    18,
+    18,
+    19,
+    19,
+    20,
+    20,
+    21,
+    22,
+    22,
+    23,
+    23,
+    24,
+    24,
+    25,
+    25,
+    26,
+    27,
+    27,
+    28,
+    29,
+    29,
+    30,
+    30,
+    31,
+    32,
+    32,
+    33,
+    34,
+    35,
+    35,
+    36,
+    37,
+    37,
+    38,
+    39,
+    40,
+    41,
+    41,
+    42,
+    43,
+    44,
+    45,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    84,
+    85,
+    86,
+    87,
+    88,
+    90,
+    91,
+    92,
+    93,
+    95,
+    96,
+    97,
+    99,
+    100,
+    101,
+    103,
+    104,
+    105,
+    107,
+    108,
+    109,
+    111,
+    112,
+    114,
+    115,
+    116,
+    118,
+    119,
+    121,
+    122,
+    124,
+    125,
+    127,
+    128,
+    130,
+    131,
+    133,
+    134,
+    136,
+    138,
+    139,
+    141,
+    142,
+    144,
+    146,
+    147,
+    149,
+    151,
+    152,
+    154,
+    156,
+    157,
+    159,
+    161,
+    163,
+    164,
+    166,
+    168,
+    170,
+    171,
+    173,
+    175,
+    177,
+    179,
+    181,
+    183,
+    184,
+    186,
+    188,
+    190,
+    192,
+    194,
+    196,
+    198,
+    200,
+    202,
+    204,
+    206,
+    208,
+    210,
+    212,
+    214,
+    216,
+    218,
+    220,
+    222,
+    224,
+    226,
+    229,
+    231,
+    233,
+    235,
+    237,
+    239,
+    242,
+    244,
+    246,
+    248,
+    250,
+    253,
+    255,
+  ];
+  lin
+}
+
+// The WCAG luminance accumulator on the specification's x10000 weights:
+// (2126*r8 + 7152*g8 + 722*b8), 0..2550000.
+fn lumOf(lin: Array[i32], r: i32, g: i32, b: i32) -> i32 {
+  2126 * lin[r] + 7152 * lin[g] + 722 * lin[b]
+}
+
+/// The WCAG 2.x contrast ratio of the two colors, scaled by 100,
+/// integer-only end to end (module header's THE MIX AND THE CONTRAST):
+/// symmetric, at least 100, exactly 100 against itself and exactly 2100
+/// black against white; the suite pins agreement with the
+/// floating-point specification to within half a point. The channels
+/// clamp into the table's 0..255 domain first — the one place a struct
+/// written outside the constructor's range law could trap the lookup.
+pub fn contrast(a: Color, b: Color) -> i32 {
+  let lin = linTable();
+  let la = lumOf(lin, math.clamp(a.r, 0, 255), math.clamp(a.g, 0, 255), math.clamp(a.b, 0, 255));
+  let lb = lumOf(lin, math.clamp(b.r, 0, 255), math.clamp(b.g, 0, 255), math.clamp(b.b, 0, 255));
+  // The lighter numerator, the darker denominator; the 5% reflection
+  // offset is 127500 on the accumulator's scale. The round-half-up of
+  // (hi + 127500) * 100 / (lo + 127500) is one integer divide.
+  let num = if la >= lb {
+    la
+  } else {
+    lb
+  } + 127500;
+  let den = if la >= lb {
+    lb
+  } else {
+    la
+  } + 127500;
+  (num * 200 + den) / (2 * den)
+}
+
+// --------------------------------------------------------- terminal --
+
+// The base 16 of the xterm palettes, in index order — THE CSS BASE 16
+// NAMED SET ITSELF (one source of truth: the palette reads the
+// constants; the suite pins the order). 0..7 the dark colors, 8..15
+// their bright twins.
+fn ansiBaseRgb(i: i32) -> (i32, i32, i32) {
+  match i {
+    0 => (black().r, black().g, black().b),
+    1 => (maroon().r, maroon().g, maroon().b),
+    2 => (green().r, green().g, green().b),
+    3 => (olive().r, olive().g, olive().b),
+    4 => (navy().r, navy().g, navy().b),
+    5 => (purple().r, purple().g, purple().b),
+    6 => (teal().r, teal().g, teal().b),
+    7 => (silver().r, silver().g, silver().b),
+    8 => (gray().r, gray().g, gray().b),
+    9 => (red().r, red().g, red().b),
+    10 => (lime().r, lime().g, lime().b),
+    11 => (yellow().r, yellow().g, yellow().b),
+    12 => (blue().r, blue().g, blue().b),
+    13 => (fuchsia().r, fuchsia().g, fuchsia().b),
+    14 => (aqua().r, aqua().g, aqua().b),
+    _ => (white().r, white().g, white().b),
+  }
+}
+
+// The 6x6x6 cube's channel levels: 0, 95, 135, 175, 215, 255.
+fn cubeLevel(q: i32) -> i32 {
+  if q == 0 {
+    0
+  } else {
+    55 + 40 * q
+  }
+}
+
+// The canonical xterm palette's entry `i` as its RGB triple: 0..15 the
+// base colors, 16..231 the cube (16 + 36r + 6g + b), 232..255 the gray
+// ramp 8 + 10*i.
+fn ansiRgb(i: i32) -> (i32, i32, i32) {
+  if i < 16 {
+    return ansiBaseRgb(i);
+  }
+  if i < 232 {
+    let k = i - 16;
+    let col = k % 36;
+    return (cubeLevel(k / 36), cubeLevel(col / 6), cubeLevel(k % 6));
+  }
+  let g = 8 + 10 * (i - 232);
+  (g, g, g)
+}
+
+// The nearest entry of the first `n` palette entries by squared RGB
+// distance, ties to the lower index (the scan keeps the first best) —
+// the one nearest-match law both terminal mappings run.
+fn nearestPalette(r: i32, g: i32, b: i32, n: i32) -> i32 {
+  let mut best = -1;
+  let mut bestD = 0;
+  let mut i = 0;
+  while i < n {
+    let p = ansiRgb(i);
+    let dr = p.0 - r;
+    let dg = p.1 - g;
+    let db = p.2 - b;
+    let d = dr * dr + dg * dg + db * db;
+    if best == -1 || d < bestD {
+      best = i;
+      bestD = d;
+    }
+    i += 1;
+  }
+  best
+}
+
+/// The color's nearest entry of the canonical xterm 256-color palette
+/// (squared RGB distance, ties to the lower index — module header's THE
+/// TERMINAL PALETTES), 0..255.
+pub fn ansi256(c: Color) -> i32 {
+  nearestPalette(c.r, c.g, c.b, 256)
+}
+
+/// The color's nearest entry of the base 16 (the same distance law over
+/// the palette's first 16 entries), 0..15.
+pub fn ansi16(c: Color) -> i32 {
+  nearestPalette(c.r, c.g, c.b, 16)
+}
+
+// --------------------------------------------------------- the pair --
+
+/// One RGB8 color with its 0..255 alpha byte — the single-pixel twin of
+/// graphics/image's `Rgba` surface: the same r, g, b, a channel order, the
+/// 4-byte stride a pixel occupies there. Built by `withAlpha` or
+/// `fromHexRgba`; `toColor` drops the byte, `overPx` composes.
+pub struct Rgba {
+  r: i32,
+  g: i32,
+  b: i32,
+  a: i32,
+}
+
+/// The color with `a` as its alpha byte, clamped into 0..255 — the
+/// alpha-preserving face of a color (0 transparent, 255 opaque).
+pub fn withAlpha(c: Color, a: i32) -> Rgba {
+  Rgba { r: c.r, g: c.g, b: c.b, a: math.clamp(a, 0, 255) }
+}
+
+/// The color the pixel carries, its alpha byte DROPPED — the flatten's
+/// honest loss (graphics/image.imageFromRgba's law at pixel scale); the
+/// alpha-preserving path keeps the `Rgba` whole.
+pub fn toColor(p: Rgba) -> Color {
+  Color { r: p.r, g: p.g, b: p.b }
+}
+
+/// THE ALPHA LAWS live in graphics/image (the quantize `alphaOf`, the compose
+/// `combineAlpha`, the one source-over channel step `blendChannel` —
+/// module header's THE ALPHA PAIR); this unit re-exports none of them,
+/// so overPx composes through the `image.` spellings directly.
+///
+/// Source-over at pixel scale: `src` blends onto `dst` through
+/// `image.blendChannel` — the channels at `src`'s own alpha, the coverage
+/// through `image.blendChannel(255, dst.a, ea)`. An opaque `src` replaces
+/// `dst` bit for bit; a fully transparent one leaves it untouched.
+pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
+  let sa = math.clamp(src.a, 0, 255);
+  Rgba {
+    r: image.blendChannel(src.r, dst.r, sa),
+    g: image.blendChannel(src.g, dst.g, sa),
+    b: image.blendChannel(src.b, dst.b, sa),
+    a: image.blendChannel(255, dst.a, sa),
+  }
+}

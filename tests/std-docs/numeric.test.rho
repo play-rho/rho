@@ -10,11 +10,11 @@
 import "std/bigint";
 import "std/bits";
 import "std/checked";
-import "std/decimal";
+import "decimal/decimal";
 import "std/fmt";
-import "std/linalg";
+import "graphics/linalg";
 import "std/math";
-import "std/nn";
+import "nn/nn";
 import "std/random";
 import "std/simd";
 import "std/test";

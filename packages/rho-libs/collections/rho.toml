@@ -1,0 +1,11 @@
+# The @rho-libs/collections package: rho sources shipped at the package
+# root, so an import whose first path segment names the dependency key
+# ("collections/<module>") resolves under this directory - the npm law,
+# node_modules/<package>/<module>.rho. The version is the toolchain's:
+# every package of this repo releases at one version (spec/versions.md).
+[package]
+name = "collections"
+version = "0.1.0"
+
+[dependencies]
+std = { npm = "@play-rho/std" }

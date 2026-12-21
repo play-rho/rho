@@ -17,7 +17,7 @@
 // (the Option the JSON reader spells with an absent member). An empty
 // `msg` is a legal message: empty text, not a missing column.
 //
-// THE POSITIONS. std/csv's own refusals carry the 1-based line and byte
+// THE POSITIONS. csv/csv's own refusals carry the 1-based line and byte
 // column of the offending byte, and a record deviating from the header's
 // field count is one of them. The cell-level refusals carry the row's
 // START line instead: a quoted field may span lines, so the line the
@@ -33,21 +33,21 @@
 
 import "model";
 import "readin";
-import "std/csv";
+import "csv/csv";
 import "std/parse";
 import "std/sort";
 import "std/text";
 
-// One CSV-log refusal: either std/csv's own shape error (msg, 1-based
+// One CSV-log refusal: either csv/csv's own shape error (msg, 1-based
 // line, byte column) or a cell error (the row's 1-based start line, the
-// 1-based row number the way std/csv numbers them — header included —
+// 1-based row number the way csv/csv numbers them — header included —
 // the column name, and the reason).
 pub enum CsvLogErr {
   Shape(string, i32, i32),
   Cell(i32, i32, string, string),
 }
 
-// The refusal as the entry prints it. Rows number the way std/csv
+// The refusal as the entry prints it. Rows number the way csv/csv
 // numbers them: 1-based over every record, the header included, so a
 // row number here and a `row N` from csv.parse are the same row.
 pub fn errText(e: CsvLogErr) -> string {

@@ -2,7 +2,7 @@
  * The @play-rho/std package's own proofs, run by `pnpm --filter @play-rho/std
  * test` (and by the workspace's `pnpm test` after a build, through `test:fast`):
  *
- * 1. The copy is fresh: `std/` inside the package is exactly the repo's
+ * 1. The copy is fresh: the package root carries exactly the repo's
  *    `std/*.rho` set — same names, byte-identical contents. The repo's std/
  *    directory is the source of truth; the package is what npm ships, and a
  *    stale copy would publish yesterday's library under a new version.
@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
 const REPO_STD = fileURLToPath(new URL("../../../std/", import.meta.url));
-const PKG_STD = join(PKG, "std");
+const PKG_STD = PKG; // the units ship at the package root (the npm layout law)
 
 const repoUnits = readdirSync(REPO_STD).filter((n) => n.endsWith(".rho")).sort();
 
@@ -32,7 +32,7 @@ describe("the std package copy", () => {
       packaged = readdirSync(PKG_STD).filter((n) => n.endsWith(".rho")).sort();
     } catch {
       throw new Error(
-        `packages/std/std is missing — run \`pnpm build\` first (scripts/copy-std.mjs copies the units)`,
+        `packages/std carries no unit files — run \`pnpm build\` first (scripts/copy-std.mjs copies the units)`,
       );
     }
     assert.deepEqual(packaged, repoUnits, "the packaged unit set must equal the repo's");
@@ -65,7 +65,7 @@ describe("npm pack --dry-run", () => {
         "package.json",
         "README.md",
         "LICENSE",
-        ...repoUnits.map((u) => `std/${u}`),
+        ...repoUnits,
       ].sort();
       assert.deepEqual(paths, expected);
       assert.equal(tarball.name, "@play-rho/std");

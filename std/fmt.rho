@@ -1,4 +1,3 @@
-// version: 1.5.0
 /// fmt — the formatting facility: width, precision, alignment, sign
 /// control, radix and zero padding, written in rho.
 ///
@@ -771,7 +770,7 @@ pub fn roundHalfAway(v: f64, digits: i32) -> f64 {
 /// sign. The answer is the f64 NEAREST to `dec * 10^e10` — correctly
 /// rounded at every magnitude (Clinger's bound on the fast path, the
 /// 53-bit-grid rounding over std/bigint on the slow one), `-0.0` when a
-/// signed zero lands, never a trap. std/decimal's toF64 delegates here.
+/// signed zero lands, never a trap. decimal/decimal's toF64 delegates here.
 ///
 /// # Example
 ///

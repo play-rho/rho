@@ -1,0 +1,17 @@
+# @rho-libs/nn
+
+The neural-network kit: dense layers with the ReLU/softmax activations, the training half (gradients, backward passes, optimizers) and the SIMD-accelerated matmul.
+
+The package ships rho sources at its root: a project depending on it
+with
+
+```toml
+[dependencies]
+nn = { npm = "@rho-libs/nn" }
+```
+
+resolves import "nn/<module>"; under node_modules/@rho-libs/nn/
+(npm installs; the compiler never fetches). Every module imports the
+toolchain std through the builtin std dependency (import "std/text";),
+and the package's version is the toolchain's one version
+(spec/versions.md).

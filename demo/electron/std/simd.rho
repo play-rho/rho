@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// simd — explicit 128-bit SIMD over the wasm vector instructions, written as
 /// the language's total std surface.
 ///
@@ -43,7 +42,7 @@
 /// one of its names is the ordinary undefined-name error naming the
 /// `#[cfg(simd)]` variant (never a wall of E0213s inside the unit). Code
 /// offering both shapes marks the accelerated arm `#[cfg(simd)]` and the
-/// baseline arm `#[cfg(not(simd))]` — std/image's row copy is the worked
+/// baseline arm `#[cfg(not(simd))]` — graphics/image's row copy is the worked
 /// example.
 ///
 /// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar

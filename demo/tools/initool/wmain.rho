@@ -16,7 +16,7 @@
 // (`rho run` echoes the quiet main's status in that case).
 
 import "../shared/srcin";
-import "std/ini";
+import "ini/ini";
 
 fn main() -> i32 {
   let lines = srcin.readAllLines();

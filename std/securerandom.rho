@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// securerandom — the host's secure byte source, read through one extern,
 /// written in rho as the thin wrapper the boundary needs.
 ///

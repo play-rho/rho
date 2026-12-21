@@ -1,4 +1,4 @@
-// std/inflate test driver 4: the LZ77/Huffman compressor. Every size class
+// binary/inflate test driver 4: the LZ77/Huffman compressor. Every size class
 // round-trips through all three encodings and both wrappers (fixed,
 // dynamic, stored best-of, zlib, gzip), the best-of law is checked against
 // sizes the JS side predicts from the format, and the cross-check streams
@@ -9,7 +9,7 @@
 // One line per size: "n=<n> c=<kind> z=<len> f=<len> d=<len> b=<len>
 // rt=true", then the named cross-check lines.
 import "../base64";
-import "../inflate";
+import "binary/inflate";
 
 // -- small helpers --------------------------------------------------------
 

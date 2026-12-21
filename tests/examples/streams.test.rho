@@ -5,7 +5,7 @@
 // it to the exact value it answers (and, where it prints, the exact lines).
 
 import "std/bytesio";
-import "std/inflate";
+import "binary/inflate";
 import "std/test";
 
 // --- 48-compress.rho: one corpus through DEFLATE, both ways ---

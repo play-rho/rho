@@ -7,13 +7,13 @@
 
 import "std/base64";
 import "std/bytesio";
-import "std/codec";
-import "std/csv";
+import "binary/codec";
+import "csv/csv";
 import "std/hash";
 import "std/hex";
-import "std/inflate";
-import "std/ini";
-import "std/io";
+import "binary/inflate";
+import "ini/ini";
+import "binary/io";
 import "std/json";
 import "std/test";
 

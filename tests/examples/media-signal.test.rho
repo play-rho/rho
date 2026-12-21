@@ -5,13 +5,13 @@
 // (and, where it prints, the exact lines it writes — the f64 renderings are
 // rho's deterministic shortest forms).
 
-import "std/audio";
+import "audio/audio";
 import "std/bytesio";
-import "std/dsp";
+import "audio/dsp";
 import "std/fmt";
 import "std/math";
 import "std/test";
-import "std/wav";
+import "audio/wav";
 
 // --- 34-pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt.Spec per column ---
 

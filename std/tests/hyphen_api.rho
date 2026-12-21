@@ -1,4 +1,4 @@
-// std/hyphen edge driver: the word-shape laws the pattern battery in
+// graphics/hyphen edge driver: the word-shape laws the pattern battery in
 // tex_api's `hyph` line cannot pin. Empty, too-short and letter-less
 // words answer no breaks; uppercase matches its lowercase spelling (the
 // runs are lowercased first, so the exception list still fires); a
@@ -6,7 +6,7 @@
 // letter run hyphenates on its own and its positions ride the run's
 // offset into the word. tools/std-tests-tex.test.mjs recomputes every line through
 // the generator's own oracle (tools/tex-patterns.mjs).
-import "../hyphen";
+import "graphics/hyphen";
 
 fn hshow(a: Array[i32]) -> string {
   let mut out = "[";

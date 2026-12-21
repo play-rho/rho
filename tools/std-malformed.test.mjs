@@ -396,7 +396,7 @@ function tableOff(bytes, tag) {
 // 'C' (the last glyph), each line spelling its own refusal.
 function fontHostileDriver(b64) {
   return (
-    'import "../font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
+    'import "graphics/font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
     "    Result.Err(_) => {\n      return 1;\n    },\n" +
     "    Result.Ok(data) => {\n" +
@@ -611,7 +611,7 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     }
   }
   let src =
-    'import "../font";\nimport "../base64";\nimport "../geom";\nimport "../image";\n\nfn main() -> i32 {\n';
+    'import "graphics/font";\nimport "../base64";\nimport "graphics/geom";\nimport "graphics/image";\n\nfn main() -> i32 {\n';
   variants.forEach((v, i) => {
     src += `  sweep(base64.decode("${toBase64(v)}"), ${i});\n`;
   });

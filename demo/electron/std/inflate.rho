@@ -1,4 +1,3 @@
-// version: 1.1.0
 /// inflate — the complete DEFLATE codec, written in rho.
 ///
 /// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
@@ -80,7 +79,7 @@
 /// # Example
 ///
 /// ```rho
-/// import "std/inflate";
+/// import "binary/inflate";
 ///
 /// fn bytesEq(a: Bytes, b: Bytes) -> bool {
 ///   if a.len() != b.len() {

@@ -9,9 +9,9 @@
 // behavior or in its documented output fails the run by exit status.
 
 import "std/log";
-import "std/lru";
+import "collections/lru";
 import "std/test";
-import "std/xml";
+import "xml/xml";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

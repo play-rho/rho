@@ -5,16 +5,16 @@
 // it with eqStr, and the line prints after the check — the expectation lives
 // in code, never in a comment header.
 
-import "std/audio";
-import "std/color";
-import "std/design";
-import "std/dsp";
-import "std/geom";
-import "std/image";
-import "std/svg";
+import "audio/audio";
+import "graphics/color";
+import "graphics/design";
+import "audio/dsp";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "std/test";
-import "std/video";
-import "std/wav";
+import "audio/video";
+import "audio/wav";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

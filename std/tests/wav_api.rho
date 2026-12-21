@@ -1,10 +1,10 @@
-// std/wav test driver: a real canonical fixture (stereo, 16-bit, 8000 Hz,
+// audio/wav test driver: a real canonical fixture (stereo, 16-bit, 8000 Hz,
 // 150 frames, generated once by a scratch script), the format facts and
 // sample values it must decode to, write->read->write bit-exactness at
 // every width, the odd-size pad, and the strict malformed-header errors.
 // One line per case.
 import "../base64";
-import "../wav";
+import "audio/wav";
 
 fn showW(r: Result[wav.WavData, wav.WavErr]) -> string {
   match r {

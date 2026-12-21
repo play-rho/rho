@@ -1,0 +1,84 @@
+/// securerandom — the host's secure byte source, read through one extern,
+/// written in rho as the thin wrapper the boundary needs.
+///
+/// THE EXTERN SURFACE. One function, supplied by the host — `secureBytes(n)`
+/// answers `n` cryptographically secure bytes from the host's CSPRNG, the
+/// bytes std/random's header explicitly refuses to promise:
+/// - the browser supplies Web Cryptography's `getRandomValues` (a
+///   cryptographically strong random source the page cannot seed or
+///   replay);
+/// - Node supplies `randomBytes` (the process CSPRNG, same
+///   guarantees);
+/// and any other host binds its own group under the `rho_securerandom`
+/// namespace — `rho run --extern rho_securerandom=<shim.mjs>`, or an
+/// import object carrying `{ rho_securerandom: ... }` (the raw form binds
+/// the wasm field, which for this unit is the extern's own name under the
+/// unit's file:: qualification; every host loader — the CLI's
+/// `--extern`, `typedImports` — strips that qualification when the
+/// plain name is absent).
+///
+/// THE REFUSAL LAW. `rho run` binds no securerandom group by default: a
+/// program that calls `secureBytes` under a host that supplies nothing
+/// FAILS AT INSTANTIATION with the missing-import error naming
+/// `rho_securerandom.securerandom.secureBytesHost` — never a silently
+/// weak stream, never zeros, never a pseudo-random fallback. A module that
+/// imports this unit but never calls the function carries no such import
+/// at all (dead externs are eliminated like dead code), so importing
+/// without drawing stays free on every host.
+///
+/// THE CALL LAW. `n <= 0` answers the empty Bytes without calling the
+/// host — the clamp law `arrays.repeat` states, so a degenerate request
+/// is deterministic on every host instead of a host-specific refusal.
+/// `n >= 1` reaches the host exactly once and answers exactly `n` bytes;
+/// the bytes are whatever the host's CSPRNG drew (the suite pins the
+/// length, the range-free byte shape and the draws-are-uncorrelated
+/// sanity, never the values — the values are the point).
+///
+/// THE HONEST LAW. The security lives in the host's CSPRNG, not here:
+/// this wrapper adds the clamp and the import-section hygiene, nothing
+/// else. Deterministic behavior: the two rho-side laws (the clamp, the
+/// length pass-through) are pure; everything else is the host's entropy
+/// and deliberately NOT reproducible.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/securerandom";
+///
+/// // The token a session hands out: 32 host-drawn bytes. Referencing the
+/// // draw is enough to name the import — a host that supplies no
+/// // rho_securerandom group refuses THIS module at instantiation (the
+/// // missing-import error names rho_securerandom); one that does (a
+/// // browser page, `rho run --extern rho_securerandom=<shim>`) runs it.
+/// // This doc driver never calls newToken, so its own build carries no
+/// // import at all — the dead-extern law every host applies.
+/// fn newToken() -> Bytes {
+///   securerandom.secureBytes(32)
+/// }
+///
+/// fn main() -> i32 {
+///   0
+/// }
+/// ```
+
+// The host's CSPRNG draw: `n` cryptographically secure bytes. Declared by
+// this unit, bound by the host — never implemented in rho.
+extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
+
+/// `n` cryptographically secure bytes from the host's CSPRNG — the browser
+/// path is the Web Cryptography `getRandomValues`, the Node path `randomBytes`,
+/// and any other host binds its own `rho_securerandom` group (the module
+/// header spells the law). `n <= 0` answers the empty Bytes without a host
+/// call (the clamp law); `n >= 1` reaches the host once and answers
+/// exactly `n` bytes. A host without the group refuses the whole module at
+/// instantiation, naming the import.
+///
+/// # Example
+///
+/// Runs clean on any host — a build that never draws names no import, and a build that draws refuses loudly on a host without the group.
+pub fn secureBytes(n: i32) -> Bytes {
+  if n <= 0 {
+    return Bytes.new();
+  }
+  secureBytesHost(n)
+}

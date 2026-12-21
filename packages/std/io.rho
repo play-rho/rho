@@ -1,0 +1,101 @@
+/// io — the host-facing system service: the `rho_stream` adapter. Every
+/// supported host supplies a `rho_stream` group (Node, the browser, the
+/// playground; `rho run` binds none by default — `--extern
+/// rho_stream=<module>` does). The byte-cursor objects the adapter feeds
+/// live in the `binary` package's `io` module (`import "binary/io";`) —
+/// the pure `Reader`/`Writer` whose pulled source reads through any pull
+/// function — because the cursor must stay host-free for the wire-format
+/// decoders; this unit stays the one place `rho_stream` is named, so a
+/// program whose readers are all buffered drags no host group in.
+///
+/// THE ADAPTER. `hostFill(id)` answers the pull function of the HOST
+/// STREAM named by the opaque handle `id`: the host answers
+/// `streamRead(id, max)` with the next chunk (`Bytes`, possibly short) or
+/// the empty buffer at end-of-stream. Compose it with binary's cursor:
+///
+///   import "std/io" as hostIo;
+///   import "binary/io";
+///
+///   let mut r = io.overFill(hostIo.hostFill(1));
+///
+/// (the two modules share the name `io` — one import alias distinguishes
+/// them, exactly the clash the module law settles). A reader built over
+/// `hostFill` pulls lazily — only when a read would otherwise fail — and
+/// keeps what it pulled, so a short chunk is never lost; the end-of-stream
+/// laws (the clean end as `Ok(None)`, a mid-chunk shortfall as a
+/// positioned `Truncated`) are the cursor's own, stated on the binary
+/// module.
+///
+/// THE EXTERN'S REACH: `streamRead` is named only inside `hostFill`'s
+/// returned closure, so dead-code elimination drops the `rho_stream` import
+/// entirely from a program that never calls `hostFill` — the same
+/// reachability law every host-facing std unit rides.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/io" as hostIo;
+/// import "binary/io";
+///
+/// fn main() -> i32 {
+///   // The pull function of host stream 1, composed into a cursor. On a
+///   // host that binds no rho_stream group this module refuses at
+///   // instantiate naming the import — the system-service contract.
+///   let pull = hostIo.hostFill(1);
+///   let _ = pull;
+///   0
+/// }
+/// ```
+///
+/// Compiles everywhere; the closure runs only where a stream 1 exists.
+///
+/// Deterministic behavior: the adapter is as deterministic as the host's
+/// stream; no input traps.
+///
+// The host stream's next chunk: up to `max` bytes of the stream named by
+// the opaque handle `id`, the empty buffer at end-of-stream. Supplied by
+// the host (`rho run` binds no `rho_stream` group by default —
+// `--extern rho_stream=<module>` does). Named ONLY inside hostFill's
+// returned closure, so dead-code elimination drops the import entirely
+// from programs that never call hostFill.
+extern "rho_stream" fn streamRead(id: i32, max: i32) -> Bytes;
+
+/// The pull function of the host stream named by the opaque handle `id`:
+/// each call asks the host for the next chunk of the stream (`streamRead`,
+/// the empty `Bytes` at end-of-stream). Feed it to binary's cursor —
+/// `binary/io`'s `overFill(hostIo.hostFill(id))` — and read it with the
+/// positioned-error laws the cursor states.
+///
+/// # Params
+///
+/// - id: the host's stream handle, opaque to this unit
+///
+/// # Returns
+///
+/// - the stream's pull: asked with how many bytes the caller still needs,
+///   answering the next chunk (possibly short) or the empty buffer
+///
+/// # Example
+///
+/// ```rho
+/// import "std/io" as hostIo;
+/// import "binary/io";
+///
+/// fn main() -> i32 {
+///   let mut r = io.overFill(hostIo.hostFill(1));
+///   match r.read(4) {
+///     Result.Ok(Option.Some(bytes)) => println("got ${bytes.len()}"),
+///     Result.Ok(Option.None) => println("end"),
+///     Result.Err(e) => println("err ${io.errMsg(e)}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Reads the stream through the cursor — the pull is the adapter's whole
+/// answer, the reads are the cursor's laws.
+pub fn hostFill(id: i32) -> (i32) -> Bytes {
+  fn(m: i32) -> Bytes {
+    streamRead(id, m)
+  }
+}

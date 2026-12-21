@@ -1,0 +1,400 @@
+/// checked — Option-returning and wrapping integer arithmetic for i32 and
+/// i64, the "explicit overflow forms" of the language plan. In a release
+/// build the language's raw `+`/`-`/`*` wrap silently; in a debug build
+/// (`debug = true` in rho.toml) they trap with a located record. Every
+/// function here is exact in BOTH modes: none of its arithmetic can itself
+/// overflow, so a checked None stays a None and a wrapping form wraps
+/// silently no matter which build ran it.
+///
+/// The i64 forms are NAMES, not overloads: rho's overload resolution would
+/// make every literal call site ambiguous (an unsuffixed literal fits both
+/// widths), so a checked-arithmetic module wants the width spelled at the
+/// call site.
+///
+/// THE METHOD SEAM (deliberate, two homes): the language's own surface
+/// carries the i64 RECEIVER spellings — `a.checked_add(b)` and friends
+/// are builtin methods, the receiver's vocabulary wins the dot-call. This
+/// unit is the home for the WIDTHS the builtin vocabulary does not cover —
+/// every i32 form lives only here — and for the free spellings an
+/// operator-shaped call site wants (`checked.add64(a, b)` beside
+/// `checked.add(a, b)` reads as one family). The i64 checked forms
+/// delegate to the builtin methods (one tail call, the Option is the
+/// result); neither spelling re-exports the other.
+///
+/// HOW THE FORMS STAY TRAP-FREE under the debug overflow checks:
+/// - every i32 sum, difference and product is computed WIDENED: `a as i64
+///   + b as i64` cannot leave the i64 range, so the widened value tests
+///   the range and the answer casts back (`as i32` truncates — the wrap,
+///   where a wrapping form wants it);
+/// - every i64 checked form is the builtin method's own branchless test,
+///   whose internal arithmetic the lowering emits without source sites —
+///   unchecked in every build by construction;
+/// - the i64 wrapping forms reassemble the wrapped result from 32-bit
+///   lanes (see wrapAdd64/wrapMul64 below): every addition there is
+///   provably inside the i64 range, so the wrap comes out exact without
+///   ever performing a wrapping add or multiply.
+///
+/// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
+/// compiles this module through the real pipeline and leak-checks every run;
+/// the laws match Rust's checked_* family and the wasm instruction set):
+/// - add / add64: None when the sum leaves the width's range; Some of the
+///   mathematical result otherwise.
+/// - sub / sub64: the same for the difference.
+/// - mul / mul64: None unless the product fits. The i32 form widens both
+///   operands to i64 and compares the exact product against the i32 range
+///   (no division, no traps); the i64 form is the builtin checked_mul.
+/// - div / div64: None for a zero divisor AND for MIN / -1 (that corner is
+///   the one division the raw `/` traps on — the check exists in release
+///   builds too, which is why the corner is excluded before dividing);
+///   every other pair answers Some of the quotient.
+/// - rem / rem64: None ONLY for a zero divisor — MIN % -1 is defined here
+///   as 0, exactly what the wasm rem_s instruction computes and Rust's
+///   checked_rem answers.
+/// - wrappingAdd..wrappingMul64: the mathematical result reduced into the
+///   width (two's complement), never an Option, never a trap.
+/// - saturatingAdd..saturatingMul64: the mathematical result clamped to the
+///   nearest edge of the width's range, never an Option, never a trap.
+///
+/// Byte arithmetic stays as-is (silent wrap modulo 256): these are the
+/// demanding-code forms for the wide integers.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // Some of the mathematical result when it fits the width, None when
+///   // it does not — these forms make the overflow an explicit value.
+///   if let Option.Some(sum) = checked.add(2147483646, 1) {
+///     println(sum);
+///   }
+///   match checked.add(2147483647, 1) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
+///   }
+///   0
+/// }
+/// ```
+
+/// a + b as Option[i32]: None when the sum leaves the i32 range.
+///
+/// # Example
+///
+/// Prints `2147483647`, then `none` — the overflow is an explicit None.
+pub fn add(a: i32, b: i32) -> Option[i32] {
+  let p = a as i64 + b as i64;
+  if p < -2147483648i64 || p > 2147483647i64 {
+    Option.None
+  } else {
+    Option.Some(p as i32)
+  }
+}
+
+/// a - b as Option[i32]: None when the difference leaves the i32 range.
+pub fn sub(a: i32, b: i32) -> Option[i32] {
+  let p = a as i64 - b as i64;
+  if p < -2147483648i64 || p > 2147483647i64 {
+    Option.None
+  } else {
+    Option.Some(p as i32)
+  }
+}
+
+/// a * b as Option[i32]: None when the exact product leaves the i32 range.
+pub fn mul(a: i32, b: i32) -> Option[i32] {
+  let p = a as i64 * b as i64;
+  if p < -2147483648i64 || p > 2147483647i64 {
+    Option.None
+  } else {
+    Option.Some(p as i32)
+  }
+}
+
+/// The quotient as Option[i32]: None for a zero divisor AND for
+/// `MIN / -1` — the one division the raw `/` traps on.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // The zero divisor and the MIN / -1 corner are explicit Nones;
+///   // every other pair answers the quotient.
+///   if let Option.Some(q) = checked.div(-21, -3) {
+///     println(q);
+///   }
+///   match checked.div(1, 0) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
+///   }
+///   let min = -2147483647 - 1;
+///   match checked.div(min, -1) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `7`, then `none` twice — the zero divisor, and the MIN / -1 corner.
+pub fn div(a: i32, b: i32) -> Option[i32] {
+  if b == 0 || a == -2147483647 - 1 && b == -1 {
+    Option.None
+  } else {
+    Option.Some(a / b)
+  }
+}
+
+/// The remainder as Option[i32]: None ONLY for a zero divisor —
+/// `MIN % -1` is 0 here, the wasm rem_s answer.
+pub fn rem(a: i32, b: i32) -> Option[i32] {
+  if b == 0 {
+    Option.None
+  } else {
+    Option.Some(a % b)
+  }
+}
+
+/// a + b as Option[i64]: None when the sum leaves the i64 range.
+pub fn add64(a: i64, b: i64) -> Option[i64] {
+  a.checked_add(b)
+}
+
+/// a - b as Option[i64]: None when the difference leaves the i64 range.
+pub fn sub64(a: i64, b: i64) -> Option[i64] {
+  a.checked_sub(b)
+}
+
+/// a * b as Option[i64]: None when the product leaves the i64 range,
+/// `MIN / -1` included.
+pub fn mul64(a: i64, b: i64) -> Option[i64] {
+  a.checked_mul(b)
+}
+
+/// The quotient as Option[i64]: None for a zero divisor AND for
+/// `MIN / -1` — the one division the raw `/` traps on.
+pub fn div64(a: i64, b: i64) -> Option[i64] {
+  if b == 0i64 || a == -9223372036854775807i64 - 1 && b == -1i64 {
+    Option.None
+  } else {
+    Option.Some(a / b)
+  }
+}
+
+/// The remainder as Option[i64]: None ONLY for a zero divisor —
+/// `MIN % -1` is 0 here, the wasm rem_s answer.
+pub fn rem64(a: i64, b: i64) -> Option[i64] {
+  if b == 0i64 {
+    Option.None
+  } else {
+    Option.Some(a % b)
+  }
+}
+
+// ---- wrapping forms -------------------------------------------------------
+//
+// The wrapped result of the width: the mathematical result reduced into the
+// range by two's complement, never an Option and never a trap. The i32
+// forms compute widened (an i64 sum, difference or product of i32 operands
+// cannot overflow) and let the `as i32` cast truncate — the cast's
+// documented wrap is the wrap. The i64 forms have no wider type to widen
+// into, so they reassemble the wrapped value from lanes whose additions are
+// provably in range (the helpers below); the shifts, masks and ors that do
+// the assembly wrap by their own documented contract, silently.
+
+/// The low 32 bits of `x` as an unsigned value (0..2^32-1).
+fn low32(x: i64) -> i64 {
+  x & 4294967295
+}
+
+/// The two's-complement wrap of `a + b` over i64, assembled from 32-bit
+/// lanes. `lo` sums two 32-bit lanes (< 2^33), `hi` sums two 33-bit halves
+/// plus a carry (< 2^62): no addition here can overflow, so the exact wrap
+/// comes out under the debug overflow checks as under release.
+fn wrapAdd64(a: i64, b: i64) -> i64 {
+  let lo = low32(a) + low32(b);
+  let hi = (a >> 32) + (b >> 32) + (lo >> 32);
+  hi << 32 | low32(lo)
+}
+
+/// The two's-complement wrap of `a * b` over i64, assembled from 16-bit
+/// lanes. Splitting `a = a1*2^32 + a0` and `b = b1*2^32 + b0`, the mod-2^64
+/// product is `cross*2^32 + a0*b0` (the `a1*b1` term vanishes); `cross` sums
+/// two masked 32-bit lane products (< 2^33), and `a0*b0` reassembles from
+/// 16-bit lanes whose every product stays under 2^32 and every addition
+/// under 2^33. The final assembly shifts and masks (their wrap is silent by
+/// contract), so no step can trap in a debug build.
+fn wrapMul64(a: i64, b: i64) -> i64 {
+  let a1 = a >> 32;
+  let a0 = low32(a);
+  let b1 = b >> 32;
+  let b0 = low32(b);
+  let cross = (a1 * b0 & 4294967295) + (a0 * b1 & 4294967295) & 4294967295;
+  // a0*b0 from 16-bit lanes: a0 = a0h*2^16 + a0l, b0 = b0h*2^16 + b0l.
+  let a0h = a0 >> 16;
+  let a0l = a0 & 65535;
+  let b0h = b0 >> 16;
+  let b0l = b0 & 65535;
+  let l0 = a0l * b0l;
+  let l1 = a0h * b0l + a0l * b0h + (l0 >> 16);
+  let l2 = a0h * b0h + (l1 >> 16);
+  let low = (l1 & 65535) << 16 | l0 & 65535;
+  // The bit-32 lane: cross's low 16 bits plus l2's low 16 bits. The bit-48
+  // lane sums three 16-bit pieces — cross's high bits, l2's high bits, and
+  // the lane-2 carry (all under 2^17 together); the `<< 48` assembly may
+  // itself wrap, which is the point: the shift's silent wrap is the
+  // mod-2^64 the wrap form means.
+  let lane2 = (cross & 65535) + (l2 & 65535);
+  let lane3 = (cross >> 16) + (l2 >> 16) + (lane2 >> 16);
+  lane3 << 48 | (lane2 & 65535) << 32 | low
+}
+
+/// a + b wrapped into i32 (two's complement); never an Option.
+pub fn wrappingAdd(a: i32, b: i32) -> i32 {
+  (a as i64 + b as i64) as i32
+}
+
+/// a - b wrapped into i32 (two's complement); never an Option.
+pub fn wrappingSub(a: i32, b: i32) -> i32 {
+  (a as i64 - b as i64) as i32
+}
+
+/// a * b wrapped into i32 (two's complement); never an Option.
+pub fn wrappingMul(a: i32, b: i32) -> i32 {
+  (a as i64 * b as i64) as i32
+}
+
+/// a + b wrapped into i64 (two's complement); never an Option.
+pub fn wrappingAdd64(a: i64, b: i64) -> i64 {
+  wrapAdd64(a, b)
+}
+
+/// a - b wrapped into i64 (two's complement); never an Option. The unary
+/// negation wraps silently (`-MIN` reads MIN, its two's-complement
+/// partner), and `a + (-b)` is `a - b` in the two's-complement ring — so
+/// the wrap is exact without a wrapping subtraction ever running.
+pub fn wrappingSub64(a: i64, b: i64) -> i64 {
+  wrapAdd64(a, -b)
+}
+
+/// a * b wrapped into i64 (two's complement); never an Option.
+pub fn wrappingMul64(a: i64, b: i64) -> i64 {
+  wrapMul64(a, b)
+}
+
+// ---- saturating forms -----------------------------------------------------
+//
+// Overflow clamps to the nearest edge of the width's range instead of
+// wrapping. Only same-sign operands can overflow an add (the shared sign
+// picks the edge), only opposite-sign operands a sub, and a product's edge
+// follows the sign of the product itself. In-range operands answer the
+// mathematical result, exactly like the checked forms.
+
+/// a + b clamped to the i32 range: on overflow the edge follows the
+/// operands' shared sign (MAX above, MIN below); in range, the sum itself.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // Overflow clamps to the nearest edge of the width instead of
+///   // wrapping: above to MAX, below to MIN. In range, the sum itself.
+///   println(checked.saturatingAdd(2147483647, 1));
+///   let min = -2147483647 - 1;
+///   println(checked.saturatingAdd(min, min));
+///   0
+/// }
+/// ```
+///
+/// Prints `2147483647` and `-2147483648` — clamped to the nearest edge, never wrapped.
+pub fn saturatingAdd(a: i32, b: i32) -> i32 {
+  match add(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+/// a - b clamped to the i32 range: overflow (opposite-sign operands)
+/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
+pub fn saturatingSub(a: i32, b: i32) -> i32 {
+  match sub(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+/// a * b clamped to the i32 range: on overflow the edge follows the
+/// product's sign (same-sign operands overflow to MAX, mixed to MIN).
+pub fn saturatingMul(a: i32, b: i32) -> i32 {
+  match mul(a, b) {
+    Some(v) => v,
+    None => {
+      if a < 0 == b < 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+/// a + b clamped to the i64 range: on overflow the edge follows the
+/// operands' shared sign (MAX above, MIN below); in range, the sum itself.
+pub fn saturatingAdd64(a: i64, b: i64) -> i64 {
+  match add64(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
+  }
+}
+
+/// a - b clamped to the i64 range: overflow (opposite-sign operands)
+/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
+pub fn saturatingSub64(a: i64, b: i64) -> i64 {
+  match sub64(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
+  }
+}
+
+/// a * b clamped to the i64 range: on overflow the edge follows the
+/// product's sign (same-sign operands overflow to MAX, mixed to MIN).
+pub fn saturatingMul64(a: i64, b: i64) -> i64 {
+  match mul64(a, b) {
+    Some(v) => v,
+    None => {
+      if a < 0i64 == b < 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
+  }
+}

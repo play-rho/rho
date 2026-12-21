@@ -21,7 +21,9 @@
  * in the TS/MJS/CJS/HTML of the repo's own trees (demo, tests, showcase,
  * lab, packages, tools, std, examples, spec, docs, README). Generated or
  * copied trees are skipped (dist, build, coverage, node_modules, the
- * gitignored std copies under packages/cli/std and packages/std/std).
+ * gitignored std copies under packages/cli/std; the @play-rho/std package
+ * ships its units at the package root, so the root's own files need the
+ * skip too).
  *
  * Run from the repo root: `node tools/codemod-import-ext.mjs [--dry]`.
  * Kept as a tool: item 55's package-layout migration reuses the same
@@ -74,7 +76,7 @@ const SKIP_DIRS = new Set([
  */
 const SKIP_PATHS = [
   join("packages", "cli", "std"),
-  join("packages", "std", "std"),
+  join("packages", "std"),
   "CHANGELOG.md",
   "CHANGELOG.zh.md",
   "todo.md",

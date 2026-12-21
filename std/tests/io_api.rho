@@ -1,4 +1,4 @@
-// std/io test driver: the Reader and Writer law table — every width's
+// binary/io test driver: the Reader and Writer law table — every width's
 // endian round trip through the objects, the end-is-an-Option law, the
 // positioned truncations at every asking position, readUntil's delimiter
 // law, readAll's drain, skip and seek bounds, the overArray copy law,
@@ -7,7 +7,7 @@
 // its own DataView encodings.
 import "../bytesio";
 import "../hex";
-import "../io";
+import "binary/io";
 
 // A read's text for the law table: the value, or ERR(reason) — the
 // failure never hides.

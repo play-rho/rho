@@ -182,7 +182,7 @@ fn csvRefusals() -> string {
   out += csvVerdict(noMsg);
   out += "; ";
 
-  // A ragged record: std/csv's own positioned law.
+  // A ragged record: csv/csv's own positioned law.
   let ragged: Array[string] = [
     "ts,level,msg",
     "2026-12-19T09:00:04Z,info,one",

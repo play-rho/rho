@@ -1,0 +1,40 @@
+{
+  "name": "@rho-libs/collections",
+  "version": "0.1.0",
+  "description": "The ordered containers: the ordered map (persistent insert), the ring deque, the binary pqueue, the bitset and the LRU/LFU caches.",
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/collections"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./*"
+  },
+  "files": [
+    "omap.rho",
+    "deque.rho",
+    "pqueue.rho",
+    "bitset.rho",
+    "lru.rho",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

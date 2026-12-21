@@ -1,4 +1,4 @@
-// std/crypto test driver: the canonical specification vectors, bit-exact.
+// crypto/crypto test driver: the canonical specification vectors, bit-exact.
 // The FIPS 180-4 sets for both hashes (the empty message, "abc", the
 // 448-bit "abcdbcdecdef..." message, the two-block "abcdefghbcdefghi..."
 // chain, and the one-million-'a' long input) and RFC 4231's published HMAC
@@ -9,7 +9,7 @@
 // against the host's own crypto module), and ctEqual's laws ride fixed
 // digests: equal contents true, a differing byte anywhere false, a length
 // mismatch false, and the empty pair true.
-import "../crypto";
+import "crypto/crypto";
 import "../hex";
 
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the

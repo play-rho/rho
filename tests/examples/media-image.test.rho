@@ -6,13 +6,13 @@
 // masks included, character for character).
 
 import "std/bytesio";
-import "std/geom";
+import "graphics/geom";
 import "std/hash";
-import "std/image";
+import "graphics/image";
 import "std/math";
-import "std/svg";
+import "graphics/svg";
 import "std/test";
-import "std/video";
+import "audio/video";
 
 // --- 40-image-pipeline.rho: encode, decode, downscale, gray, checksum ---
 

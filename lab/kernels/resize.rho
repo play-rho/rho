@@ -4,7 +4,7 @@
 // The pipeline is the classic two-stage image downscale: a separable box
 // pass (factor 2, (a + b + 1) >> 1 per byte pair, horizontal then vertical)
 // halves the buffer to 512x512, then a bilinear pass takes it to 256x256.
-// The bilinear stage is std/image's `resizeBilinear` shape spelled in plain
+// The bilinear stage is graphics/image's `resizeBilinear` shape spelled in plain
 // loops over RGBA (four channels instead of three, std is not imported):
 // the sample mapping src = (dst + 0.5) * srcSize / dstSize - 0.5, clamped at
 // the edges, per-destination-column tables precomputed once, the four
@@ -82,7 +82,7 @@ fn boxDown2(mut src: Array[byte], sw: i32, sh: i32) -> Array[byte] {
 }
 
 // Bilinear resize of an RGBA buffer to w2 x h2 (both at least 1), the
-// sample mapping and the byte rounding std/image's resizeBilinear uses.
+// sample mapping and the byte rounding graphics/image's resizeBilinear uses.
 // Column coordinates are precomputed once; nothing is allocated per pixel.
 fn bilinearResize(mut src: Array[byte], sw: i32, sh: i32, w2: i32, h2: i32) -> Array[byte] {
   let mut out: Array[byte] = Array.new();

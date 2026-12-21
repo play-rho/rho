@@ -6,7 +6,7 @@
 // ties stay in roster order, which the sort's left-half-first merge
 // guarantees and the printed tie line shows.
 import "std/fmt";
-import "std/omap";
+import "collections/omap";
 import "std/sort";
 import "std/text";
 

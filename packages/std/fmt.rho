@@ -1,0 +1,1268 @@
+/// fmt — the formatting facility: width, precision, alignment, sign
+/// control, radix and zero padding, written in rho.
+///
+/// THE SPEC. Formatting is driven by a plain struct — no parsed
+/// mini-language — so the API stays explicit and every field is checkable:
+///
+///   let s = fmt.Spec { prec: 3, ..fmt.spec() };  // defaults, overridden
+///   println(fmt.f64(x, s));        // usable directly from println
+///
+///   Spec {
+///     width: i32,  // minimum WIDTH of the whole result, in characters;
+///                  // 0 (the default) means no padding
+///     prec: i32,   // f64: digits after the decimal point (the default is
+///                  // 6; values are clamped into 0..=27, negatives are 0);
+///                  // str: maximum characters (no truncation when 0 —
+///                  // note the divergence from the default-6 of f64);
+///                  // integers: ignored
+///     left: bool,  // pad on the RIGHT (default pads left; `zero` is
+///                  // ignored when `left` is set)
+///     zero: bool,  // pad numbers with '0' instead of ' ' — zeros go AFTER
+///                  // the sign, so -7 with width 6 zero-padded is -00007
+///     plus: bool,  // prefix '+' on FINITE numbers that carry no '-'
+///                  // (including +0.00; a value that prints '-' never gets
+///                  // '+'); nan/inf print bare, never signed
+///     radix: i32,  // integers only: 2, 8, 10 or 16 (the default); any
+///                  // other value behaves as 10
+///     upper: bool, // hex digits A-F (lower case is the default)
+///   }
+///
+/// SIGNEDNESS LAW (integers). Values print SIGNED in every radix: -255 in
+/// radix 16 is "-ff", never "ffffff01" — the same law as JavaScript's
+/// Number.prototype.toString(radix), which is exactly what the test suite
+/// checks against (through BigInt for i64, whose magnitude exceeds the
+/// Number mantissa). Zero-padding and width apply to the signed string as
+/// a whole.
+///
+/// THE F64 FIXED LAW. fmt.f64 prints the fixed-point form with exactly
+/// `prec` digits after the point, and the digits are defined to agree with
+/// JavaScript's Number.prototype.toFixed BIT FOR BIT, including rounding:
+///   - The exact binary value is rounded ONCE, at the final decimal digit,
+///     computed over the true m * 2^e expansion of the double with exact
+///     big-integer arithmetic (30-bit limbs, in std/bigint). No scaling by
+///     floating 10^prec — there is no double rounding anywhere.
+///   - TIES (an exact half at the cut, which only dyadic values produce,
+///     e.g. 0.125 at 2 digits) round AWAY FROM ZERO, both signs: Node
+///     spells (0.125).toFixed(2) as "0.13" and (-0.125).toFixed(2) as
+///     "-0.13", and this module reproduces that on the seeded grid, whose
+///     cases include those exact dyadic ties.
+///   - The sign law follows toFixed as well: a NEGATIVE input keeps its
+///     "-" even when the rounded magnitude is zero ((-1e-7).toFixed(2) is
+///     "-0.00"), while -0.0 is not negative (IEEE -0.0 < 0.0 is false) and
+///     prints "0.00"; `plus` adds "+" exactly when no "-" was added.
+///   - NaN prints "nan", infinities "inf" / "-inf" (toFixed throws on all
+///     three — this module never traps; the grid excludes them and pins
+///     these spellings separately). Padding applies; `zero` padding is
+///     ignored for them (spaces only), like the NaN/inf rows of printf.
+///   - toFixed switches to exponential spelling at |x| >= 1e21; THIS module
+///     does not: it prints every digit of the fixed form ("1000...000.00"
+///     for 1e21), which is the honest fixed-point reading of the spec. The
+///     grid therefore compares against toFixed only below 1e21. (Programs
+///     that want the exponential spelling call f64Exp below.)
+/// The validated precision domain is 0..=27 digits (5^27 still fits the
+/// exact multiply chain comfortably); larger `prec` is clamped to 27.
+/// THE FIXED-DECIMAL LAW (fixed). `fixed(v, decimals)` is the emitter's
+/// entry point: exactly `decimals` digits after the point, the same exact
+/// one-rounding digits as the fixed path above, with one deliberate
+/// divergence — THE SNAP. The fixed path keeps toFixed's sign law (a
+/// negative input stays "-" even over a rounded zero, "-0.00"), because
+/// the law is bit-for-bit compatibility; an EMITTER cannot use that
+/// spelling — a byte-stable coordinate at -0.001 prints "-0.00" and the
+/// eye reads a different number than "0.00". So fixed's sign law is: a
+/// value whose ROUNDED magnitude is zero loses the minus (-0.001 at 2 is
+/// "0.00"; -1.5 at 2 is "-1.50"), while a tie at the cut still rounds
+/// away from zero first (-0.5 at 0 is "-1", not "0" — the snap applies to
+/// the rounded result, never to the rounding itself). IEEE -0.0 is not
+/// negative (v < 0.0 is false) and prints unsigned, the same as the fixed
+/// path. No Spec rides along — an emitter's bytes want no width, no plus
+/// sign, no padding — so the surface is the two arguments and the plain
+/// body. nan prints "nan", the infinities "inf"/"-inf" (f64's spellings,
+/// unpadded). The precision domain is the same 0..=27, clamped.
+///
+/// THE F64 EXPONENT LAW (f64Exp). The exponential form `d.ddde±X` with
+/// exactly `prec` digits after the point — p+1 significant digits —
+/// bit-for-bit JavaScript's Number.prototype.toExponential(p), measured and
+/// pinned on the whole double range:
+///   - The digits are round(|x| / 10^g * 10^p), where g is the decimal
+///     exponent 10^g <= |x| < 10^(g+1) (g in -324..308 for a finite
+///     nonzero double). The rounding runs over the exact m * 2^e
+///     decomposition through the same 30-bit-limb bignum as the fixed form
+///     — one rounding, at the final digit, no double rounding anywhere;
+///     ties round AWAY FROM ZERO, both signs (1.0625 at prec 3 is
+///     "1.063e+0", -1.0625 is "-1.063e+0" — Node's measured law).
+///   - A carry at the top moves the exponent up and drops the last digit:
+///     9.95 at prec 0 is "1e+1", 9.99 at prec 1 is "1.0e+1".
+///   - The exponent spelling is Node's: `e` (or `E` when `upper` — JS has
+///     no upper form; the flag follows fmt's radix-16 convention), ALWAYS a
+///     sign, no zero padding of the exponent digits: "1e+5", "1.00e+21",
+///     "5e-324".
+///   - Signs follow the fixed form's law: a negative input keeps "-",
+///     -0.0 is not negative and prints unsigned ("0e+0" — Node prints
+///     (-0).toExponential(0) the same way), `plus` adds "+" exactly when no
+///     "-" was added.
+///   - Zero (either sign) prints digit 0, the point, prec zeros, exponent
+///     +0: "0.00e+0". NaN and the infinities print "nan"/"inf"/"-inf" bare
+///     (Node's toExponential throws on all three; this module never traps).
+///   - Width, alignment, `plus` and `zero` apply through the same padding
+///     law as the fixed form (zeros after the sign).
+///   - The validated precision domain is the same 0..=27, clamped.
+///
+/// THE DECIMAL ROUNDING LAW (roundHalfAway). The SHORTEST decimal that
+/// reads back as the value (the same digits the interpolation spells) is
+/// rounded at the digit, ties away from zero, and the result is the f64
+/// nearest to that decimal — the decimal calculator's answer where the
+/// template shows the binary one: roundHalfAway(2.675, 2) is 2.68 while
+/// `${2.675:.2}` is "2.67", because the binary 2.675 is really
+/// 2.674999... Negative zero passes through as negative zero; nan and
+/// the infinities return unchanged; `digits` clamps into 0..=27 like
+/// the fixed path's precision.
+///
+/// STRINGS. fmt.str applies width and alignment; a positive `prec`
+/// TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
+/// a truncated string never splits a code point). `zero` and the number
+/// signs do not apply. The shared default spec carries prec 6, so
+/// `str(s, spec())` is a six-character cut — since 1.3 `fmt.text` is
+/// the no-truncation twin (width and alignment, prec ignored) for
+/// whole-string padding.
+///
+/// Deterministic behavior: every function is a pure function of (value,
+/// spec); no function traps; the same input always yields the same string.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // Zero padding applies to the SIGNED string as a whole: the zeros
+///   // go after the sign. Radix 16 spells lower case by default; `upper`
+///   // spells the A-F.
+///   println(fmt.i32(-7, fmt.Spec { width: 6, zero: true, ..fmt.spec() }));
+///   println(fmt.i32(255, fmt.Spec { radix: 16, upper: true, ..fmt.spec() }));
+///   println(fmt.i32(-255, fmt.Spec { radix: 16, ..fmt.spec() }));
+///   0
+/// }
+/// ```
+
+// The exact 30-bit-limb bignum engine lives in std/bigint (a general
+// unit: other callers can use it without paying for the formatter).
+// Only the fixed-point float path below reaches it, so an integer-only
+// formatting program pulls none of it in. The string forms cut and pad
+// through std/text's substring, the one substring law the tree carries.
+import "bigint";
+import "text";
+
+// ------------------------------------------------------------- spec --
+
+/// All the knobs of the module (see the module header for each field's law).
+pub struct Spec {
+  width: i32,
+  prec: i32,
+  left: bool,
+  zero: bool,
+  plus: bool,
+  radix: i32,
+  upper: bool,
+}
+
+/// The default spec: width 0 (no padding), precision 6, right alignment,
+/// space padding, no '+', radix 10, lower-case hex. Callers override knobs
+/// through a struct update over it — `Spec { prec: 3, ..fmt.spec() }` —
+/// so a column is one immutable binding, never a mutated one.
+pub fn spec() -> Spec {
+  Spec { width: 0, prec: 6, left: false, zero: false, plus: false, radix: 10, upper: false }
+}
+
+// -------------------------------------------------------- integers --
+
+/// `v` as a signed radix-2/8/10/16 string honoring every Spec field (see
+/// the signedness law in the module header). A radix outside {2, 8, 10,
+/// 16} behaves as 10.
+///
+/// # Example
+///
+/// Prints `-00007`, `FF`, then `-ff`.
+pub fn i32(v: i32, s: Spec) -> string {
+  i64(v, s)
+}
+
+/// The i64 twin of i32; the workhorse the other integer form delegates to.
+pub fn i64(v: i64, s: Spec) -> string {
+  let radix = if s.radix == 2 || s.radix == 8 || s.radix == 16 {
+    s.radix
+  } else {
+    10
+  };
+  let neg = v < 0;
+  let body = digitsRadix(v, radix, s.upper);
+  let mut out = "";
+  if neg {
+    out += "-";
+  } else {
+    if s.plus {
+      out += "+";
+    }
+  }
+  out += body;
+  pad(out, s, true)
+}
+
+// The digits of `v` (which may be negative, i64.MIN included) in `radix`,
+// most significant first, no sign. The accumulator works on `v` itself —
+// division truncates toward zero and the digit is `-(v % radix)` — so the
+// most negative i64 never needs negating.
+fn digitsRadix(v: i64, radix: i32, upper: bool) -> string {
+  let r = radix as i64;
+  let mut parts: Array[string] = Array.new();
+  let mut x = v;
+  if x == 0 {
+    return "0";
+  }
+  while x != 0 {
+    let d = x % r;
+    if d < 0 {
+      let dpos = -d;
+      parts.push(digitStr(dpos as i32, upper));
+    } else {
+      parts.push(digitStr(d as i32, upper));
+    }
+    x = x / r;
+  }
+  let mut out = "";
+  let mut i = parts.len();
+  while i > 0 {
+    i -= 1;
+    out += parts[i];
+  }
+  out
+}
+
+// One digit 0..15 as its 1-char string, lower or upper case.
+fn digitStr(d: i32, upper: bool) -> string {
+  let c = if d < 10 {
+    (d + 0x30) as byte as char
+  } else {
+    if upper {
+      (d + 0x37) as byte as char
+    } else {
+      (d + 0x57) as byte as char
+    }
+  };
+  "${c}"
+}
+
+// ----------------------------------------------------------- floats --
+
+/// The fixed-point form of `v` with `s.prec` digits after the point,
+/// bit-for-bit Node's toFixed inside the validated domain (the module
+/// header has the complete law: rounding, ties, signs, nan/inf spellings,
+/// the 1e21 divergence).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // prec 2 rounds the exact binary value ONCE, at the final digit,
+///   // ties away from zero (0.125 is a dyadic tie); a negative input
+///   // keeps its "-" even when the magnitude rounds to zero.
+///   println(fmt.f64(0.125, fmt.Spec { prec: 2, ..fmt.spec() }));
+///   println(fmt.f64(-1e-7, fmt.Spec { prec: 2, ..fmt.spec() }));
+///   0
+/// }
+/// ```
+///
+/// Prints `0.13`, then `-0.00` — the negative keeps its sign even at zero magnitude.
+pub fn f64(v: f64, s: Spec) -> string {
+  let p = clampPrec(s.prec);
+  if v != v {
+    return pad("nan", s, false);
+  }
+  if v == 1.0 / 0.0 {
+    return pad("inf", s, false);
+  }
+  if v == -1.0 / 0.0 {
+    return pad("-inf", s, false);
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  let dec = fixedDigits(ax, p);
+  let mut out = "";
+  if neg {
+    out += "-";
+  } else {
+    if s.plus {
+      out += "+";
+    }
+  }
+  out += placePoint(dec, p);
+  pad(out, s, true)
+}
+
+// The emitter's fixed-decimal form (see THE FIXED-DECIMAL LAW in the
+// module header): exactly `decimals` digits after the point, the fixed
+// path's exact digits, and the -0 snap — a rounded-zero magnitude loses
+// its minus.
+/// The fixed-point form of `v` with exactly `decimals` digits after the
+/// point: the same exact one-rounding digits as f64's fixed path (ties
+/// away from zero, bit-for-bit toFixed), with the emitter's snap law —
+/// a value whose rounded magnitude is zero loses the minus, so -0.001
+/// at 2 is "0.00" and -1.5 is "-1.50", while a tie at the cut still
+/// rounds away first (-0.5 at 0 decimals is "-1"). No width, no plus,
+/// no padding; nan/inf/-inf print bare; `decimals` clamps into 0..=27.
+pub fn fixed(v: f64, decimals: i32) -> string {
+  let p = clampPrec(decimals);
+  if v != v {
+    return "nan";
+  }
+  if v == 1.0 / 0.0 {
+    return "inf";
+  }
+  if v == -1.0 / 0.0 {
+    return "-inf";
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  let dec = fixedDigits(ax, p);
+  let mut out = if neg && dec != "0" {
+    "-"
+  } else {
+    ""
+  };
+  out += placePoint(dec, p);
+  out
+}
+
+// Place the fixed-path digit string: an integer part, the point, then
+// exactly `p` fraction digits (leading zeros when the value under one).
+// Shared by f64 and fixed — one placement law, two sign laws.
+fn placePoint(dec: string, p: i32) -> string {
+  if p == 0 {
+    return dec;
+  }
+  let n = dec.len();
+  if n > p {
+    let intLen = n - p;
+    return dec.substring(0, intLen) + "." + dec.substring(intLen, n);
+  }
+  let mut out = "0.";
+  let mut zeros = p - n;
+  while zeros > 0 {
+    out += "0";
+    zeros -= 1;
+  }
+  out += dec;
+  out
+}
+
+// The exponential form of `v` with `s.prec` digits after the point,
+// bit-for-bit Node's Number.prototype.toExponential across the whole
+// double range (the module header has the complete law: the exactly
+// computed decimal exponent g, the away-from-zero ties, the carry at the
+// top, the exponent spelling, the sign rules).
+/// The exponential form of `v` with `s.prec` digits after the point,
+/// bit-for-bit Node's Number.prototype.toExponential across the whole
+/// double range (see the module header for the complete law).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // The exponential form carries prec digits after the point; a
+///   // carry at the top moves the exponent up and drops the last digit.
+///   println(fmt.f64Exp(10625.0, fmt.Spec { prec: 3, ..fmt.spec() }));
+///   println(fmt.f64Exp(9.95, fmt.Spec { prec: 0, ..fmt.spec() }));
+///   0
+/// }
+/// ```
+///
+/// Prints `1.063e+4`, then `1e+1` — the carry moved the exponent up and dropped the last digit.
+pub fn f64Exp(v: f64, s: Spec) -> string {
+  let p = clampPrec(s.prec);
+  if v != v {
+    return pad("nan", s, false);
+  }
+  if v == 1.0 / 0.0 {
+    return pad("inf", s, false);
+  }
+  if v == -1.0 / 0.0 {
+    return pad("-inf", s, false);
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  let mut g = 0;
+  let mut digits = "0";
+  if ax > 0.0 {
+    let de = decompose(ax);
+    g = decimalExp(de.0, de.1);
+    digits = roundScaledDigits(de.0, de.1, p - g);
+    if digits.len() == p + 2 {
+      // The rounding carried into a new top digit: the exponent moves up
+      // one and the extra last digit falls off (9.95 at prec 0 -> "1e+1").
+      g += 1;
+      digits = digits.substring(0, p + 1);
+    }
+  }
+  let mut out = "";
+  if neg {
+    out += "-";
+  } else {
+    if s.plus {
+      out += "+";
+    }
+  }
+  out += digits.substring(0, 1);
+  if p > 0 {
+    out += ".";
+    // Every nonzero value carries exactly p+1 digits; zero ("0") pads the
+    // fraction with zeros into the same shape.
+    let have = digits.len();
+    let mut i = 1;
+    while i < p + 1 {
+      if i < have {
+        out += digits.substring(i, i + 1);
+      } else {
+        out += "0";
+      }
+      i += 1;
+    }
+  }
+  if s.upper {
+    out += "E";
+  } else {
+    out += "e";
+  }
+  if g < 0 {
+    out += "-";
+    g = 0 - g;
+  } else {
+    out += "+";
+  }
+  out += digitsRadix(g, 10, false);
+  pad(out, s, true)
+}
+
+// Clamp the spec precision into the validated 0..=27 domain.
+fn clampPrec(prec: i32) -> i32 {
+  if prec < 0 {
+    return 0;
+  }
+  if prec > 27 {
+    return 27;
+  }
+  prec
+}
+
+// The exact decimal digits of round(|x| * 10^p) (ties away from zero), as
+// a plain digit string with no sign, no point and no leading zeros ("0"
+// for zero). This is where the toFixed law lives; see the module header.
+fn fixedDigits(ax: f64, p: i32) -> string {
+  if ax == 0.0 {
+    return "0";
+  }
+  let de = decompose(ax);
+  roundScaledDigits(de.0, de.1, p)
+}
+
+// The exact decomposition |x| = m * 2^e2 of a POSITIVE finite nonzero
+// double: m an exact i64 (0 < m < 2^53), e2 the power-of-two exponent. The
+// binary exponent comes from a binary search against exactly constructed
+// powers of two (rho has no f64 bit access), then the mantissa falls out
+// as one exact power-of-two division; subnormals (e < -1022) decompose
+// against 2^-1074 directly.
+fn decompose(ax: f64) -> (i64, i32) {
+  let e = ilogbAbs(ax);
+  let m: i64;
+  let e2: i32;
+  if e >= -1022 {
+    let scaled = ax / pow2(e - 52);
+    m = scaled as i64;
+    e2 = e - 52;
+  } else {
+    let scaled = ax / pow2(-1074);
+    m = scaled as i64;
+    e2 = -1074;
+  }
+  let de = (m, e2);
+  de
+}
+
+// The exact decimal digits of round(m * 5^q * 2^(e2 + q)) — one rounding,
+// at the final digit, ties away from zero — as a plain digit string with
+// no sign and no leading zeros. With q = p this is the fixed form's N =
+// round(|x| * 10^p); with q = p - g it is the exponent form's N =
+// round(|x| / 10^g * 10^p). Both spellings are the same construction, so
+// both forms share this one exactness core.
+//
+// q >= 0 multiplies out (m * 5^q is exact), then shifts: left when
+// e2 + q >= 0, and when e2 + q < 0 a right shift whose remainder is
+// compared against 2^(k-1) for the half decision. q < 0 needs a division
+// by 5^-q, which bigint does not carry as one primitive — d successive
+// exact divisions by 5 build the quotient, and the round-up decision is
+// the single comparison 2M >= (2*Q + 1) * 5^d, algebraically the same as
+// 2 * remainder >= 5^d. For e2 + q < 0 the whole rounding fits i64: N >= 1
+// (the caller only reaches q < 0 when the scaled value is at least 10^p)
+// bounds the denominator at 2m < 2^54, so no bignum is needed there.
+fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
+  let t = e2 + q;
+  if q >= 0 {
+    let n = bigint.fromI64(m);
+    bigint.mulPow5(n, q);
+    if t >= 0 {
+      let shifted = bigint.shl(n, t);
+      return bigint.toDecimalString(shifted);
+    }
+    let k = 0 - t;
+    let qr = bigint.shrRem(n, k);
+    let quo = qr.0;
+    let r = qr.1;
+    let half = bigint.pow2(k - 1);
+    if bigint.compare(r, half) >= 0 {
+      bigint.addOne(quo);
+    }
+    return bigint.toDecimalString(quo);
+  }
+  let d = 0 - q;
+  if t >= 0 {
+    let big = bigint.shl(bigint.fromI64(m), t);
+    // Snapshot 2*M before dividing: divmodSmall overwrites its argument in
+    // place, and the round-up decision below needs the pre-division value.
+    let twice = bigint.shl(big, 1);
+    let mut quo = big;
+    let mut left = d;
+    while left > 0 {
+      let qr = bigint.divmodSmall(quo, 5);
+      quo = qr.0;
+      left -= 1;
+    }
+    // Round up iff 2*M >= (2*Q + 1) * 5^d, i.e. the discarded remainder is
+    // at least half the divisor (ties go up: away from zero, all positive).
+    let rhs = bigint.shl(quo, 1);
+    bigint.addOne(rhs);
+    bigint.mulPow5(rhs, d);
+    if bigint.compare(twice, rhs) >= 0 {
+      bigint.addOne(quo);
+    }
+    return bigint.toDecimalString(quo);
+  }
+  // t < 0: denominator 5^d * 2^-t fits i64 (bounded by 2m, since the value
+  // rounds to at least 1), so this branch is plain i64 arithmetic.
+  let s = 0 - t;
+  let mut den: i64 = 1;
+  let mut left = d;
+  while left > 0 {
+    den = den * 5;
+    left -= 1;
+  }
+  den = den << s;
+  let quo = m / den;
+  let r = m - quo * den;
+  let mut n = quo;
+  if r * 2 >= den {
+    n += 1;
+  }
+  bigint.toDecimalString(bigint.fromI64(n))
+}
+
+// The decimal exponent g of a positive finite nonzero ax — the unique g
+// with 10^g <= ax < 10^(g+1) — computed EXACTLY: the estimate from the
+// binary exponent is only a starting guess, and each correction step is an
+// exact bignum comparison against a power of ten (gePow10), so the answer
+// is defined by the comparisons, never by the float estimate.
+fn decimalExp(m: i64, e2: i32) -> i32 {
+  // floor(log10(ax)) >= floor(e * log10(2)) - 1 with e = e2 + 52; the
+  // 30103/100000 spelling of log10(2) errs by under 6e-12 per unit of e
+  // (|e| <= 1074), far inside the correction loop's reach. Integer
+  // division truncates toward zero, which for negative e OVERestimates —
+  // the -1 biases the start down so the up-loop does the work.
+  let e = e2 + 52;
+  let mut g = e * 30103 / 100000 - 1;
+  while gePow10(m, e2, g + 1) {
+    g += 1;
+  }
+  while !gePow10(m, e2, g) {
+    g -= 1;
+  }
+  g
+}
+
+// Is m * 2^e2 >= 10^g? Exact in every branch: multiply both sides by the
+// powers that make each comparison whole-integer, then compare bignums.
+// g >= 0 folds 10^g = 5^g * 2^g into m * 5^g * 2^(e2 - g) >= 5^(2g);
+// g < 0 multiplies through by 5^-g * 2^-g, leaving m * 5^-g * 2^(e2-g) >= 1
+// (trivially true when e2 - g >= 0, a comparison against an exact power of
+// two otherwise).
+fn gePow10(m: i64, e2: i32, g: i32) -> bool {
+  if g >= 0 {
+    let lhs = bigint.fromI64(m);
+    bigint.mulPow5(lhs, g);
+    let rhs = bigint.fromI64(1);
+    bigint.mulPow5(rhs, 2 * g);
+    if e2 >= g {
+      return bigint.compare(bigint.shl(lhs, e2 - g), rhs) >= 0;
+    }
+    return bigint.compare(lhs, bigint.shl(rhs, g - e2)) >= 0;
+  }
+  let h = 0 - g;
+  let lhs = bigint.fromI64(m);
+  bigint.mulPow5(lhs, h);
+  let s = e2 + h;
+  if s >= 0 {
+    return true;
+  }
+  let rhs = bigint.shl(bigint.fromI64(1), 0 - s);
+  bigint.compare(lhs, rhs) >= 0
+}
+
+// An exact power of two, -1074 <= k <= 1024: every factor below is a
+// representable power of two, so every step is exact.
+fn pow2(k: i32) -> f64 {
+  let mut out = 1.0;
+  let mut left = k;
+  while left > 0 {
+    out = out * 2.0;
+    left -= 1;
+  }
+  while left < 0 {
+    out = out / 2.0;
+    left += 1;
+  }
+  out
+}
+
+// The binary exponent e of a POSITIVE finite ax with 2^e <= ax < 2^(e+1),
+// by binary search over [-1074, 1024] against exact powers of two.
+fn ilogbAbs(ax: f64) -> i32 {
+  let mut lo = 0 - 1074;
+  let mut hi = 1024;
+  while hi - lo > 1 {
+    let mid = lo + (hi - lo) / 2;
+    if pow2(mid) <= ax {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
+}
+
+// ------------------------------------------------- decimal rounding --
+
+/// The DECIMAL READING of `v` rounded to `digits` places: the SHORTEST
+/// decimal that reads back as `v` (the same digits `"${v}"` spells) is
+/// rounded at the `digits`-th decimal digit, ties AWAY FROM ZERO, and the
+/// result is the f64 nearest to that decimal, sign restored. The why:
+/// `"${2.675:.2}"` is "2.67" — the template rounds the BINARY value, and
+/// the binary 2.675 is really 2.674999... — while this function answers
+/// the decimal question the eye asks: roundHalfAway(2.675, 2) is 2.68,
+/// the same answer a decimal calculator gives. A tie at the cut rounds
+/// away from zero (-0.5 at 0 is -1); negative zero passes through as
+/// negative zero; nan and the infinities return unchanged; `digits`
+/// clamps into 0..=27 like the fixed path's precision.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // The binary 2.675 is 2.67499..., so the template's one rounding at
+///   // the final digit shows 2.67; the decimal reading is 2.68.
+///   println(fmt.fixed(2.675, 2));
+///   println(fmt.roundHalfAway(2.675, 2));
+///   println(fmt.roundHalfAway(-0.5, 0));
+///   println(fmt.roundHalfAway(1.005, 2) * 100.0);
+///   0
+/// }
+/// ```
+///
+/// Prints `2.67`, then `2.68`, then `-1.0` (the tie rounds away from
+/// zero; the integral f64 carries its `.0`), then `101.0` (the decimal
+/// reading of 1.005 at two places is 1.01).
+pub fn roundHalfAway(v: f64, digits: i32) -> f64 {
+  if v != v {
+    return v;
+  }
+  if v == 1.0 / 0.0 {
+    return v;
+  }
+  if v == -1.0 / 0.0 {
+    return v;
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  if ax == 0.0 {
+    return v;
+  }
+  let n = clampPrec(digits);
+  // The shortest decimal that reads back as |v|: the smallest digit count
+  // whose rounding round-trips, searched through the exact scaling core
+  // the fixed and exponent forms share.
+  let de = decompose(ax);
+  let g = decimalExp(de.0, de.1);
+  let mut digs = "";
+  let mut scale = 0;
+  let mut p = 1;
+  while p <= 17 {
+    let d = roundScaledDigits(de.0, de.1, p - 1 - g);
+    if exactDecimalToDouble(d, g - p + 1, false) == ax {
+      digs = d;
+      scale = g - p + 1;
+      break;
+    }
+    p += 1;
+  }
+  if p > 17 {
+    digs = roundScaledDigits(de.0, de.1, 16 - g);
+    scale = g - 16;
+  }
+  // Round that decimal at the n-th decimal digit, half away, on the digit
+  // string: cut the last `c` digits when the decimal carries more than n
+  // fraction digits, up when the cut starts at '5' or beyond.
+  let c = 0 - scale - n;
+  if c <= 0 {
+    return exactDecimalToDouble(digs, scale, neg);
+  }
+  if c >= digs.len() {
+    // The whole number sits behind the cut: it rounds to 0 or 1.
+    let all = digs.chars();
+    let one = if all[0] >= '5' {
+      "1"
+    } else {
+      "0"
+    };
+    return exactDecimalToDouble(one, scale + c, neg);
+  }
+  let cs = digs.chars();
+  let head = digs.substring(0, digs.len() - c);
+  let cut = cs[cs.len() - c];
+  let mut m = head;
+  if cut >= '5' {
+    m = bumpDecimal(head);
+  }
+  exactDecimalToDouble(m, scale + c, neg)
+}
+
+/// The exact decimal → double conversion the fixed and exponent forms run
+/// on, published under a name (the machinery's home stays here — this is
+/// the same `exactDecimalToDouble` the two paths above call). `dec` is the
+/// unscaled magnitude as bare ASCII digits (no sign, no point — the caller
+/// carries both), `e10` the power of ten the digits sit at, `neg` the
+/// sign. The answer is the f64 NEAREST to `dec * 10^e10` — correctly
+/// rounded at every magnitude (Clinger's bound on the fast path, the
+/// 53-bit-grid rounding over std/bigint on the slow one), `-0.0` when a
+/// signed zero lands, never a trap. decimal/decimal's toF64 delegates here.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // 1.1 as digits 11 at the -1 power reads back the binary double
+///   // nearest the decimal — the exact conversion, not a multiply chain.
+///   println(fmt.decimalToF64("11", -1, false) == 1.1);
+///   println(fmt.decimalToF64("1", -30, true));
+///   0
+/// }
+/// ```
+///
+/// Prints `true`, then `-1e-30` (the nearest double to -10^-30, spelled by
+/// the module's shortest-form layout).
+pub fn decimalToF64(dec: string, e10: i32, neg: bool) -> f64 {
+  exactDecimalToDouble(dec, e10, neg)
+}
+
+// head + 1 on a digit string ("" reads as 0): '9's carry, a full carry
+// grows the string one digit.
+fn bumpDecimal(head: string) -> string {
+  if head.len() == 0 {
+    return "1";
+  }
+  let cs = head.chars();
+  let mut out: Array[char] = Array.new();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs[i]);
+    i += 1;
+  }
+  let mut j = out.len();
+  let mut carry = true;
+  while j > 0 && carry {
+    j -= 1;
+    if out[j] == '9' {
+      out[j] = '0';
+    } else {
+      out[j] = (out[j] as i32 + 1) as byte as char;
+      carry = false;
+    }
+  }
+  let mut r = "";
+  if carry {
+    r += "1";
+  }
+  i = 0;
+  while i < out.len() {
+    r += out[i] as string;
+    i += 1;
+  }
+  r
+}
+
+// Convert N * 10^e10 (N an exact decimal digit string, sign `neg`) to the
+// nearest f64 — the same two-path law std/json's parser runs. The fast
+// path is Clinger's bound: a mantissa under 2^53 against an exact power
+// of ten is one correctly rounded multiply or divide. The slow path
+// rounds the exact bignum quotient onto the 53-bit grid (round even at
+// the exact halves), through std/bigint.
+fn exactDecimalToDouble(dec: string, e10: i32, neg: bool) -> f64 {
+  let cs = dec.chars();
+  // Strip leading zeros (an all-zero digit string is the signed zero).
+  let mut s = 0;
+  while s < cs.len() && cs[s] == '0' {
+    s += 1;
+  }
+  if s == cs.len() {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  // Strip trailing zeros, folding each into the exponent.
+  let mut e = cs.len();
+  let mut exp = e10;
+  while e > s && cs[e - 1] == '0' {
+    e -= 1;
+    exp += 1;
+  }
+  // Cap at 800 significant digits: more than doubles can distinguish.
+  if e - s > 800 {
+    e = s + 800;
+  }
+  // The digit VALUES 0..9 for the fast path.
+  let mut dd: Array[byte] = Array.new();
+  let mut i = s;
+  while i < e {
+    dd.push((cs[i] as i32 - 48) as byte);
+    i += 1;
+  }
+  // Fast path.
+  if exp >= -22 && exp <= 22 {
+    let m = digitsToI64(dd);
+    if m > 0 {
+      let mf = m as f64;
+      let x = if exp >= 0 {
+        mf * pow10f(exp)
+      } else {
+        mf / pow10f(0 - exp)
+      };
+      return if neg {
+        -x
+      } else {
+        x
+      };
+    }
+  }
+  exactSlow(dec.substring(s, e), exp, neg)
+}
+
+// The digit values as an i64; 0 when it would overflow, so the caller
+// falls back to the exact path. 18 digits never wrap i64, and the 2^53
+// bound keeps the f64 cast exact (no double rounding in the fast path).
+fn digitsToI64(dd: Array[byte]) -> i64 {
+  if dd.len() > 18 {
+    return 0;
+  }
+  let mut n: i64 = 0;
+  for i in 0..dd.len() {
+    n = n * 10 + dd[i];
+  }
+  if n >= 9007199254740992i64 {
+    return 0;
+  }
+  n
+}
+
+// Exact power of ten for 0 <= k <= 22 (all exactly representable).
+fn pow10f(k: i32) -> f64 {
+  let mut x = 1.0;
+  let mut i = 0;
+  while i < k {
+    x = x * 10.0;
+    i += 1;
+  }
+  x
+}
+
+fn makeInf(neg: bool) -> f64 {
+  let x = 1e308 * 10.0;
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// Build the f64 for m * 2^e2 with m in [2^52, 2^53]: the mantissa and the
+// power of two are exactly representable, so every step is exact.
+fn assemble(m: i64, e2: i32, neg: bool) -> f64 {
+  let mut x = m as f64;
+  let mut n = e2;
+  while n > 0 {
+    x = x * 2.0;
+    n -= 1;
+  }
+  while n < 0 {
+    x = x / 2.0;
+    n += 1;
+  }
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// ------------------------------------------------- exact slow path --
+// Value = N * 10^exp with |exp| in (22, ~360]: the bignum road. The exact
+// binary exponent comes from a bit length and one comparison against an
+// exact power of two, and the mantissa is the round-even 53-bit (or
+// subnormal-grid) quotient of the exact division. The shape mirrors the
+// exact decimal parser; std/bigint carries the arithmetic.
+
+fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
+  let none = bigint.fromI64(0);
+  let num = bigint.fromDecimalString(dec).unwrapOr(none);
+  if exp >= 0 {
+    if exp >= 310 {
+      return makeInf(neg); // N >= 1, so the value passes 2^1024
+    }
+    let prod = bigint.mul(num, bigPow5(exp));
+    let bl = bigBitLen(prod);
+    let exp2 = bl + exp - 1;
+    if exp2 >= 1024 {
+      return makeInf(neg);
+    }
+    // M = round_even(prod / 2^(bl - 53)); the 10^exp factor cancels.
+    let m = roundRatio(prod, bigPow5(0), bl - 53);
+    let mut mm = bigToI64(m);
+    let mut expF = exp2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    return assemble(mm, expF - 52, neg);
+  }
+  let k = 0 - exp;
+  if k > 1200 {
+    let zero = 0.0; // below 10^800 / 10^1200 < 2^-1075: rounds to zero
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  let bl5 = k * 23219 / 10000 + 1; // an upper bound on bitlen(5^k)
+  let guess = bigBitLen(num) - bl5 - k - 1;
+  if guess + 1 <= -1076 {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  if guess >= 1024 {
+    return makeInf(neg);
+  }
+  let den = bigPow5(k);
+  // The exact binary exponent: the value lies in [2^e2, 2^(e2+1)), and
+  // the guess settles one way or the other by an exact comparison.
+  let mut e2 = guess;
+  let shift = k + guess + 1;
+  if shift >= 0 {
+    if bigint.compare(num, bigint.shl(den, shift)) >= 0 {
+      e2 = guess + 1;
+    }
+  } else {
+    if bigint.compare(bigint.shl(num, 0 - shift), den) >= 0 {
+      e2 = guess + 1;
+    }
+  }
+  let mut prec = 53;
+  if e2 < -1022 {
+    prec = e2 + 1075; // subnormal target precision
+  }
+  if prec <= 0 {
+    // Below the smallest subnormal: zero or exactly the min subnormal,
+    // decided on the 2^-1074 grid.
+    let m = roundRatio(num, den, k - 1074);
+    let q = bigToI64(m);
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    return if neg {
+      -x
+    } else {
+      x
+    };
+  }
+  // M = round_even(N / (5^k * 2^(k + e2 + 1 - prec))).
+  let t = k + e2 + 1 - prec;
+  let m = roundRatio(num, den, t);
+  if prec == 53 {
+    let mut mm = bigToI64(m);
+    let mut expF = e2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    assemble(mm, expF - 52, neg)
+  } else {
+    // Subnormal: the mantissa sits on the 2^-1074 grid; scaling by two is
+    // exact because every intermediate is a grid multiple.
+    let q = bigToI64(m);
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    if neg {
+      -x
+    } else {
+      x
+    }
+  }
+}
+
+// 5^k as a fresh bignum (k >= 0).
+fn bigPow5(k: i32) -> Array[i64] {
+  let a = bigint.fromI64(1);
+  bigint.mulPow5(a, k);
+  a
+}
+
+// A fresh copy of a bignum (add with zero shares no limbs).
+fn bigCopy(a: Array[i64]) -> Array[i64] {
+  bigint.add(a, bigint.fromI64(0))
+}
+
+// The bit length of a positive bignum (0 for zero), on a copy: the
+// in-place halving must not touch the caller's number.
+fn bigBitLen(a: Array[i64]) -> i32 {
+  let mut x = bigCopy(a);
+  let zero = bigint.fromI64(0);
+  let mut bits = 0;
+  while bigint.compare(x, zero) > 0 {
+    bigint.divmodSmall(x, 2);
+    bits += 1;
+  }
+  bits
+}
+
+// The number as an i64 (the callers only ask when it fits); a miss is 0.
+fn bigToI64(a: Array[i64]) -> i64 {
+  bigint.toI64(a).unwrapOr(0)
+}
+
+// Whether the bignum's lowest bit is set: the trimmed limbs make limb
+// zero's low bit the whole answer, no arithmetic needed.
+fn bigIsOdd(a: Array[i64]) -> bool {
+  a.len() > 0 && a[0] % 2 == 1
+}
+
+// a / b with the remainder, round EVEN at the exact half: one more on the
+// quotient when the remainder passes the half, or sits exactly on it and
+// the quotient is odd. t shifts the fraction whole first (t > 0 moves the
+// divisor up, t < 0 the number up).
+fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
+  let mut num = a;
+  let mut den = b;
+  if t < 0 {
+    num = bigint.shl(a, 0 - t);
+  } else {
+    if t > 0 {
+      den = bigint.shl(b, t);
+    }
+  }
+  let dm = bigDivmod(num, den);
+  let twice = bigint.add(dm.1, dm.1);
+  let c = bigint.compare(twice, den);
+  if c > 0 {
+    bigint.addOne(dm.0);
+    return dm.0;
+  }
+  if c == 0 && bigIsOdd(dm.0) {
+    bigint.addOne(dm.0);
+    return dm.0;
+  }
+  dm.0
+}
+
+// Long division of bignums (b > 0): peel the number's bits from the top,
+// growing the remainder, taking a quotient bit whenever the remainder
+// passes the divisor. The remainder stays below the divisor, so every
+// step is a shift, a compare and maybe a subtract.
+fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
+  let mut bits: Array[i32] = Array.new();
+  let mut cur = a;
+  let zero = bigint.fromI64(0);
+  while bigint.compare(cur, zero) > 0 {
+    let qr = bigint.divmodSmall(cur, 2);
+    bits.push(qr.1 as i32);
+  }
+  let mut n = bits.len();
+  let mut quo: Array[i64] = Array.new();
+  let mut rem = bigint.fromI64(0);
+  while n > 0 {
+    n -= 1;
+    // quo *= 2 in place (the long division's quotient shift), 30-bit limbs.
+    let mut carry = 0i64;
+    for i in 0..quo.len() {
+      let v = quo[i] * 2 + carry;
+      quo[i] = v & 0x3FFFFFFF;
+      carry = v >> 30;
+    }
+    if carry > 0 {
+      quo.push(carry & 0x3FFFFFFF);
+    }
+    rem = bigint.shl(rem, 1);
+    if bits[n] == 1 {
+      bigint.addOne(rem);
+    }
+    if bigint.compare(rem, b) >= 0 {
+      rem = bigint.sub(rem, b);
+      bigint.addOne(quo);
+    }
+  }
+  let outPair = (quo, rem);
+  outPair
+}
+
+// ----------------------------------------------------------- strings --
+
+/// `v` honoring width, alignment, and truncation to `prec` characters
+/// (positive `prec` only; see the module header). THE DEFAULT SPEC IS A
+/// TRUNCATION for strings: `spec()` carries prec 6 (the f64 default), so
+/// `str(s, fmt.spec())` keeps the FIRST SIX characters — the law the
+/// interpolation specs share. A caller padding or aligning whole text
+/// wants `text` below, whose law ignores prec.
+pub fn str(v: string, s: Spec) -> string {
+  let mut body = v;
+  if s.prec > 0 {
+    body = body.substring(0, s.prec);
+  }
+  pad(body, s, false)
+}
+
+/// `v` with width and alignment and NO truncation: `prec` is ignored
+/// outright, so the whole string always comes through, padded to `width`
+/// by the same law `str` pads by (left/right, spaces only — the string
+/// family never zero-pads). THE WHY: the shared default spec carries
+/// prec 6 for the float family, and `str`'s positive-prec law turns
+/// that into a six-character cut — the trap every whole-string padding
+/// site hit; `text` is the spelling that cannot cut, so a column of
+/// names pads without anyone re-deriving `Spec { prec: 0, ..fmt.spec()
+/// }` per site. A caller who WANTS the cut spells `str` (positive prec
+/// truncates from the left edge, multibyte safe).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // Same default spec, two laws: str keeps the first six characters
+///   // (prec 6 is the shared default), text cannot cut — seven
+///   // characters ride whole, left-aligned and padded to the width.
+///   println("[${fmt.str("glyphs!", fmt.spec())}]");
+///   println("[${fmt.text("glyphs!", fmt.Spec { width: 9, left: true, ..fmt.spec() })}]");
+///   0
+/// }
+/// ```
+///
+/// Prints `[glyphs]`, then `[glyphs!  ]` — the default-spec cut, then the
+/// no-truncation spelling.
+pub fn text(v: string, s: Spec) -> string {
+  pad(v, s, false)
+}
+
+// ----------------------------------------------------------- padding --
+
+// Honor Spec.width on an assembled `body`. `allowZero` is false for
+// strings and nan/inf (they never zero-pad) and for the left-aligned
+// form; the zero form is only reachable for right-aligned numbers.
+fn pad(body: string, s: Spec, allowZero: bool) -> string {
+  let n = body.charsCount();
+  let need = s.width - n;
+  if need <= 0 {
+    return body;
+  }
+  if s.left {
+    let mut out = body;
+    let mut left = need;
+    while left > 0 {
+      out += " ";
+      left -= 1;
+    }
+    return out;
+  }
+  if s.zero && allowZero {
+    // Zeros go after the sign, so find where the sign ends.
+    let cs = body.chars();
+    let mut signEnd = 0;
+    if cs.len() > 0 {
+      let c = cs[0];
+      if c == '-' || c == '+' {
+        signEnd = 1;
+      }
+    }
+    let mut out = body.substring(0, signEnd);
+    let mut zeros = need;
+    while zeros > 0 {
+      out += "0";
+      zeros -= 1;
+    }
+    out += body.substring(signEnd, n);
+    return out;
+  }
+  let mut out = "";
+  let mut left = need;
+  while left > 0 {
+    out += " ";
+    left -= 1;
+  }
+  out += body;
+  out
+}

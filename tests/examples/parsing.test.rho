@@ -6,7 +6,7 @@
 
 import "std/base64";
 import "std/hash";
-import "std/ini";
+import "ini/ini";
 import "std/iter";
 import "std/parse";
 import "std/regex";

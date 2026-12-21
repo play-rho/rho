@@ -3,15 +3,15 @@
 // The audio twin of the picture example: your file reaches this program
 // as base64 text on stdin (76 columns per line — readLine() is a text
 // law, so the bytes ride the ASCII transport), std/base64 joins them
-// back, std/wav parses the PCM WAVE file, and std/audio applies a half
+// back, audio/wav parses the PCM WAVE file, and audio/audio applies a half
 // gain and re-encodes a canonical 16-bit WAV onto stdout — where the
 // page hands it to a real audio player. Any bit width the reader takes
 // comes back 16-bit; the channel count and the sample rate ride along.
 // Without a loaded file the run reads end of input at once.
-import "std/audio";
+import "audio/audio";
 import "std/base64";
 import "std/bytesio";
-import "std/wav";
+import "audio/wav";
 
 // One byte per print, cast through `byte` so each lands in the Latin-1
 // range a char may hold — the same wire the media view decodes on the page.

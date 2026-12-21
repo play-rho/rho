@@ -1,9 +1,9 @@
-// The poster driver: a composed design built on the std/design toolkit
+// The poster driver: a composed design built on the graphics/design toolkit
 // the way a real poster composes — a vertical gradient background, a
 // Screen-blended radial glow, a gradient tile drawn through a ROTATED
 // affine transform (drawImage's bilinear inverse map), a masked cutout
 // (the annulus the EvenOdd coverage mask cuts through), a stroked wave
-// (round caps and joins through std/geom's stroke outline), and text
+// (round caps and joins through graphics/geom's stroke outline), and text
 // set from the fixture face at real outlines. Six layers composite
 // bottom-first into one RGBA surface and encode through
 // image.encodePngRgba; the artifact pins as a golden (png bytes +
@@ -14,16 +14,16 @@
 // answering through the rotation, the cutout's hole showing the stack
 // below it, and the painted counts. main() is 0 when every line holds.
 import "std/base64";
-import "std/color";
-import "std/design";
-import "std/font";
-import "std/geom";
+import "graphics/color";
+import "graphics/design";
+import "graphics/font";
+import "graphics/geom";
 import "std/hash";
-import "std/image";
+import "graphics/image";
 import "std/math";
 
 // The suite's built fixture font (tools/mkfont.mjs's exact output, the
-// same bytes the std/font driver embeds): unitsPerEm 1000, glyphs A
+// same bytes the graphics/font driver embeds): unitsPerEm 1000, glyphs A
 // (the triangle), B (the composite), C (the two-contour hole).
 fn fontB64() -> string {
   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"

@@ -1,6 +1,6 @@
-// title: Compression — one corpus through std/inflate's DEFLATE, both ways
+// title: Compression — one corpus through binary/inflate's DEFLATE, both ways
 
-// The compressor half of std/inflate, end to end: a synthetic log corpus
+// The compressor half of binary/inflate, end to end: a synthetic log corpus
 // (eight worker lines cycling with their batch numbers — repetitive
 // enough that LZ77 matches dominate), compressed three ways (stored,
 // fixed-Huffman, dynamic-Huffman), the best-of pick wrapped in zlib and
@@ -8,7 +8,7 @@
 // decoder. main() returns the best body's byte size — the number the
 // dynamic block turns 12000 bytes of log into.
 import "std/bytesio";
-import "std/inflate";
+import "binary/inflate";
 
 fn main() -> i32 {
   // 120 log lines, ~42 bytes each: 5050 bytes with heavy repetition.

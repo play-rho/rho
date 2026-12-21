@@ -9,7 +9,7 @@ import "../scene";
 import "../scenes";
 import "../svgout";
 import "std/hash";
-import "std/image";
+import "graphics/image";
 
 fn main() -> i32 {
   let names = scenes.galleryNames();

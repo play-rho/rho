@@ -1,4 +1,3 @@
-// version: 1.2.0
 /// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
 ///
 /// Every digest is the canonical specification, implemented to the bit: the

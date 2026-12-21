@@ -5,8 +5,8 @@
 // drain runs them highest priority first. The heap does not promise
 // anything about ties, so the ordering closure encodes the tie-breaker
 // itself: equal priorities come out in arrival order.
-import "std/deque";
-import "std/pqueue";
+import "collections/deque";
+import "collections/pqueue";
 import "std/text";
 
 struct Job {

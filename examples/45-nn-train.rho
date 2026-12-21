@@ -1,6 +1,6 @@
 // title: Training XOR — Adam drives a seeded MLP to convergence
 
-// The training half of std/nn, end to end: heInit draws both layers from
+// The training half of nn/nn, end to end: heInit draws both layers from
 // one seeded stream, the backward primitives walk the gradient to every
 // parameter, and Adam takes 800 full-batch steps through trainLoop — the
 // whole run is a pure function of the seed, so it replays identically on
@@ -14,7 +14,7 @@
 // unwrapOr: a shape that ever drifted would surface as `bad()`, the 1 x 1
 // of zeros — the wrong answer no printed line shows.
 import "std/fmt";
-import "std/nn";
+import "nn/nn";
 import "std/random";
 
 // The documented-success fallback: positive dimensions cannot fail here,

@@ -74,7 +74,7 @@ function realFontDriver(b64, cps, withKern) {
     : "";
   const kernCall = withKern ? '\n  println(kernLine(face));' : "";
   return (
-    'import "../font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
+    'import "graphics/font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
     "    Result.Err(e) => {\n" +
     '      println("b64 err ${e.msg}");\n      return 1;\n    },\n' +

@@ -1,4 +1,4 @@
-// std/inflate test driver 1: small real-tool fixtures (compressed by Node's
+// binary/inflate test driver 1: small real-tool fixtures (compressed by Node's
 // zlib, embedded as base64), the wrapper errors on empty input, every
 // hand-crafted error path (each verified against Node's zlib first), and
 // the stored-compressor round-trips on small payloads.
@@ -6,7 +6,7 @@
 import "../base64";
 import "../hash";
 import "../hex";
-import "../inflate";
+import "binary/inflate";
 
 fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
   match r {

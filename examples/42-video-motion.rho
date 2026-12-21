@@ -3,7 +3,7 @@
 // A bright 3x4 bar walks across a 12x8 luma plane, three frames of it, and
 // the whole y4m stream is built twice: once by hand in a byte buffer — the
 // container anatomy on display (one header line, a bare FRAME marker, then
-// the planar bytes per frame) — and once with std/video's writer over the
+// the planar bytes per frame) — and once with audio/video's writer over the
 // same frames. The two must agree byte for byte: the layout above IS the
 // format, not an approximation of it. The reader then takes the stream
 // apart: the header facts, each frame's mean luma (the bar is the same
@@ -11,7 +11,7 @@
 // frame-difference motion score — 24 pixels change by 219 on every pair,
 // two pairs, hence 54.75.
 import "std/bytesio";
-import "std/video";
+import "audio/video";
 
 fn main() -> i32 {
   let w = 12;

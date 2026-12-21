@@ -5,12 +5,12 @@
 //
 // THE CHANNELS. A color is three 0..255 i32 channels. The DSL spells them
 // `#rgb` and `#rrggbb`; the SVG emitter prints `#rrggbb` back (lower case,
-// zero padded). Nothing here invents a fourth channel: std/image stores
+// zero padded). Nothing here invents a fourth channel: graphics/image stores
 // opaque RGB8 (its own header's law), so alpha lives OUTSIDE the pixel —
 // the compositor carries it per layer/shape and blends through THE ALPHA
 // law below.
 //
-// THE ALPHA. std/image has no alpha surface to lean on, so imgkit's
+// THE ALPHA. graphics/image has no alpha surface to lean on, so imgkit's
 // source-over blending is its own exact integer model, in three steps:
 //   1. `alphaOf(op)` — a decimal opacity 0.0..1.0 quantizes to 0..255 by
 //      round-half-up (`(op * 255 + 0.5)` truncated; the value is never
@@ -23,7 +23,7 @@
 //      composition is EXACT whenever either side is 255 (opaque shape or
 //      opaque layer pass through untouched: 255*a + 127 floors back to a),
 //      which is what lets the golden designs pin opaque layers byte for
-//      byte against std/geom's own painting.
+//      byte against graphics/geom's own painting.
 //   3. `blendChannel(src, dst, ea)` — one source-over step:
 //      `(src * ea + dst * (255 - ea) + 127) / 255`, integer floor. The +127
 //      before the divide is round-half-up on the exact rational; ea = 0 is

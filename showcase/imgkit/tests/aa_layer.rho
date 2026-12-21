@@ -2,19 +2,19 @@
 // parser, rendered twice — once through imgkit's own hard-edge compositor
 // (its byte-exactness is the golden laws' business) and once through the
 // std coverage surface this showcase adopted: the SAME device paths fill
-// std/image Masks through geom.fillRingsCov, the shapes composite over
+// graphics/image Masks through geom.fillRingsCov, the shapes composite over
 // each other through image.maskOnto on an RGBA canvas, the union rides
 // image.maskOver, and the artifact round-trips through the RGBA PNG
 // codec with its alpha intact. The blend laws moved from color.rho into
 // std verbatim, so the first pin is the two spellings agreeing; the rest
 // are the exact quarter-grid coverage bytes and the exact blends recomputed
 // by hand. main() is 0 when every line prints ok.
-import "../color";
+import "graphics/color";
 import "../paint";
 import "../scene";
 import "../shapes";
-import "std/geom";
-import "std/image";
+import "graphics/geom";
+import "graphics/image";
 
 fn check(label: string, ok: bool) {
   if ok {
@@ -40,8 +40,8 @@ fn main() -> i32 {
   0
 }
 
-// The moved laws: the alpha arithmetic names std/image, byte for byte
-// (std/color re-exports none of it — one home per law).
+// The moved laws: the alpha arithmetic names graphics/image, byte for byte
+// (graphics/color re-exports none of it — one home per law).
 fn lawLines() -> Result[i32, string] {
   let mut ok = image.alphaOf(0.5) == 128 && image.alphaOf(0.1) == 26 &&
     image.combineAlpha(128, 128) == 64 &&

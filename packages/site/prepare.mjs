@@ -57,6 +57,7 @@ import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { BOUND_HOST_GROUPS } from "@play-rho/playground/core";
 import { listExamples } from "../../tools/examples.mjs";
+import { repoDependencyTable } from "../../tools/package-catalog.mjs";
 import { ENGINE_GRID, playgroundMarking, unitCapabilities } from "../../tools/capabilities-page.mjs";
 import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
 import {
@@ -93,10 +94,37 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "codec", "case", "color", "csv", "crypto",
-  "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
+  "arrays", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
+  "io", "iter", "json", "log", "math", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
+  "test", "text", "time", "unicode",
 ];
+
+/**
+ * The packages beyond std, by the dependency key their imports spell: the
+ * @rho-libs cut of item 55. A page's `data-needs` and every example source
+ * spell `import "<key>/<module>";` for these — the closure walk and the
+ * card check resolve the spelling under packages/rho-libs/<key>/<module>.rho,
+ * the same route an npm install lays down. The playground serves std only;
+ * a page showing a @rho-libs unit marks it not-in-playground (the
+ * capability page carries the per-unit answer).
+ */
+const LIB_PKG = new Map([
+  ["collections", ["omap", "deque", "pqueue", "bitset", "lru"]],
+  ["binary", ["io", "codec", "inflate"]],
+  ["crypto", ["crypto"]],
+  ["decimal", ["decimal"]],
+  ["csv", ["csv"]],
+  ["ini", ["ini"]],
+  ["xml", ["xml"]],
+  ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"]],
+  ["audio", ["audio", "dsp", "wav", "video"]],
+  ["web", ["canvas", "webaudio"]],
+  ["nn", ["nn"]],
+]);
+const LIB_UNITS = new Map();
+for (const [pkg, mods] of LIB_PKG) {
+  for (const mod of mods) LIB_UNITS.set(mod, pkg);
+}
 
 /**
  * The std unit an import path names, under any spelling the pages or the
@@ -115,6 +143,21 @@ function stdUnitName(imported) {
   if (std !== null) return std[1];
   const bare = /^([\w-]+?)(?:\.rho)?$/.exec(imported);
   return bare === null ? undefined : bare[1];
+}
+
+/**
+ * The library module a dependency-prefixed import names, as the
+ * `[package, module]` pair the @rho-libs tree holds, or undefined when the
+ * path names no library unit: `graphics/image` resolves under
+ * packages/rho-libs/graphics/image.rho — the npm layout law, the same
+ * route an install lays down.
+ */
+function libUnitPath(imported) {
+  const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(imported);
+  if (pair === null) return undefined;
+  const [pkg, mod] = [pair[1], pair[2]];
+  if (LIB_PKG.get(pkg)?.includes(mod) !== true) return undefined;
+  return [pkg, mod];
 }
 
 /** The import paths a rho source declares, in order. */
@@ -230,7 +273,7 @@ async function renderImgkitCards() {
     scopes: [
       {
         dir: dirname(driver),
-        dependencies: [{ name: "std", root: STD }],
+        dependencies: repoDependencyTable(),
       },
     ],
     resolve: (p, importingFile) => {
@@ -449,11 +492,12 @@ function decorate(html, inlineSources, base) {
 }
 
 /**
- * Hold every `data-example` card honest about its std needs. The card's
- * `data-needs` lists the units — authored in the first-class `std/<name>`
- * spelling — and must cover the whole import closure: what the example
+ * Hold every `data-example` card honest about its import needs. The card's
+ * `data-needs` lists the units — authored in the spellings the example
+ * writes (`std/<name>` for the builtin std, `<key>/<name>` for a @rho-libs
+ * package) — and must cover the whole import closure: what the example
  * imports (under any spelling the repo carries), plus what each named unit
- * imports of its own siblings. A card that shows a std-importing example
+ * imports of its own siblings. A card that shows an importing example
  * without the units would ship a Run button that cannot compile; a stale
  * unit would ride the pages' payload for nothing.
  */
@@ -465,22 +509,35 @@ function checkStdCards(html, pageLabel) {
     const needs = (attrs.match(/data-needs="([^"]+)"/)?.[1] ?? "")
       .split(/\s+/)
       .filter((unit) => unit !== "");
-    // The import closure, as unit names for std units (any spelling) and
-    // as-written paths for anything else.
+    // The import closure, resolved by the importing file's own tier: a
+    // @rho-libs unit's bare imports are its package's siblings (the
+    // package-root tier), everything else spells `std/<name>` for the
+    // builtin std or `<key>/<name>` for a library package. The required
+    // set keys std units as `std:<unit>` and library units by the
+    // as-written `<key>/<module>` spelling the card's `data-needs` uses.
     const required = new Set();
     const queue = [{ path: file, dir: "examples" }];
     while (queue.length > 0) {
       const { path, dir } = queue.shift();
       const source = readFileSync(join(REPO, dir, path), "utf8");
       const nextDir = dirname(join(dir, path));
+      const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(dir.split(sep).join("/"))?.[1];
       for (const imported of importsOf(source)) {
         const unit = stdUnitName(imported);
         const isStd = unit !== undefined && existsSync(join(STD, `${unit}.rho`));
-        const key = isStd ? `std:${unit}` : imported;
+        const lib = libUnitPath(imported);
+        // A bare import inside a library package names that package's own
+        // sibling — `io` in binary is the cursor module, not std's adapter.
+        const ownSibling = ownLib !== undefined && !imported.includes("/") &&
+          LIB_PKG.get(ownLib)?.includes(imported) === true;
+        const key = ownSibling ? `${ownLib}/${imported}` : isStd ? `std:${unit}` : imported;
         if (required.has(key)) continue;
         required.add(key);
-        if (isStd) queue.push({ path: `${unit}.rho`, dir: "std" });
-        else queue.push({ path: imported, dir: nextDir });
+        if (isStd && !ownSibling) queue.push({ path: `${unit}.rho`, dir: "std" });
+        else if (ownSibling) queue.push({ path: `${imported}.rho`, dir });
+        else if (lib !== undefined) {
+          queue.push({ path: `${lib[1]}.rho`, dir: join("packages", "rho-libs", lib[0]) });
+        } else queue.push({ path: imported, dir: nextDir });
       }
     }
     const missing = [...required].filter((key) => {
@@ -839,12 +896,11 @@ function unitTaglineOf(unit, text) {
  * version audit (tools/versions.test.mjs against spec/versions.md) pins to
  * the unit's history, so the pages can surface it as written in the source.
  */
-function versionOf(unit, text) {
-  const line = text.split("\n").find((row) => /^\/\/ version: \d+\.\d+\.\d+$/.test(row));
-  if (line === undefined) {
-    throw new Error(`std/${unit}.rho carries no '// version: X.Y.Z' line for the pages to show`);
-  }
-  return line.slice("// version: ".length);
+function versionOf() {
+  // A module's version is its package's version (spec/versions.md): the
+  // sources carry no version lines, so every std unit's card shows the
+  // @play-rho/std package version — the one version the toolchain releases.
+  return JSON.parse(readFileSync(join(REPO, "packages", "std", "package.json"), "utf8")).version;
 }
 
 /**
@@ -871,7 +927,7 @@ function stdUnitDocs() {
       source,
       doc,
       tagline,
-      version: versionOf(unit, source),
+      version: versionOf(),
       fnCount: doc.functions.length,
       typeCount: doc.structs.length + doc.enums.length + doc.traits.length,
       implCount: doc.impls.length,
@@ -892,12 +948,11 @@ function stdUnitDocs() {
  * a version and a full reference page — before anyone touches this table.
  */
 const STD_UNIT_GROUPS = [
-  ["std.group.numbers", ["bigint", "checked", "decimal", "math", "nn", "parse", "random", "simd"]],
-  ["std.group.text", ["case", "csv", "fmt", "ini", "json", "text"]],
-  ["std.group.codecs", ["base64", "crypto", "hash", "hex", "inflate"]],
-  ["std.group.data", ["bits", "bitset", "bytesio", "deque", "omap", "pqueue", "sort"]],
-  ["std.group.media", ["audio", "color", "dsp", "font", "geom", "image", "linalg", "svg", "video", "wav"]],
-  ["std.group.host", ["clock", "securerandom"]],
+  ["std.group.numbers", ["bigint", "checked", "math", "parse", "random", "simd"]],
+  ["std.group.text", ["case", "fmt", "json", "text"]],
+  ["std.group.codecs", ["base64", "hash", "hex"]],
+  ["std.group.data", ["arrays", "bits", "bytesio", "iter", "sort"]],
+  ["std.group.host", ["clock", "log", "securerandom"]],
   ["std.group.time", ["time"]],
   ["std.group.tools", ["bench", "props", "test"]],
 ];

@@ -1,4 +1,3 @@
-// version: 1.0.0
 /// clock — the host clock, read through externs: monotonic instants for
 /// measuring spans, the wall epoch for stamping moments, and the RFC 3339
 /// stamp of now, plugged in above std/time exactly as its header promised.
