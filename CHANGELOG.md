@@ -124,17 +124,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   - **`std/wasm`** — what a rho program itself needs about the wasm world:
     the `rho_abi` section grammar as a reader (`readAbi`, `abiVersion`,
-    `abiSection`, `sectionNames`), the flat VALUE pool answering the
+    `abiSection`, `sectionNames`; the reader follows the section the
+    compiler emits — v8, the core version pair included — and a v7
+    artifact reads as no section), the flat VALUE pool answering the
     recursive grammar a rho type cannot mirror, strict UTF-8 names, and
     the reading law whole (malformed, truncated, unknown kind, trailing
     bytes, foreign versions all read as no section; the version-only fast
     path reports what it finds). The suite
     `std/tests/wasm_api.rho` builds the section's bytes by hand in rho and
-    holds 74 checks in-code (std/test Suite, exit status); the replay leg
+    holds its checks in-code (std/test Suite, exit status); the replay leg
     (`tools/std-tests-wasm.test.mjs`) compiles a real `#[export]`
     fixture, feeds the artifact to std/wasm inside rho, and holds every
-    field — exports, imports, the type table, the pool — to what the
-    compiler's own reader answers for the same bytes.
+    field — exports, imports, the type table, the core pair, the pool —
+    to what the compiler's own reader answers for the same bytes.
 
   The spec retires what this landing proves (spec/abi.md's conformance
   chapter names what stands; spec/internals/core-builtins.md records the
