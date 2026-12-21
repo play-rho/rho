@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the real WebGPU embedder completes the real-hardware halves** —
+  `RealGpuSession` implements the recorded replay engine's device interface
+  over the platform adapter: the creation laws answer by name before any
+  platform call (an illegal map combination refuses instead of poisoning
+  the device), the stream counter performs the replay's positions, dispatch
+  binds the stream's frame through the pipeline's auto layout, and the
+  settle pump makes every read byte's provenance a real queue write, copy,
+  or dispatch; the write-mapped half commits through the real `mapAsync`
+  range, and the two-worker sync bridge runs the module in a worker over
+  `Atomics.wait`. The driver runs twice — the Node replay oracle over the
+  fixtures and the real adapter in headless Chrome (Dawn's software
+  fallback) — with the legs skipping by name where the platform answers
+  no adapter.
+- **std/wasm reads the section grammar the compiler emits today** — the
+  reader follows version 8 (the trailing core-version pair after the type
+  table, the Global export kind), and the foreign-version law keeps its
+  teeth: a v7-shaped payload and a v9 future one both read as no section,
+  with only the version-only fast path naming what it found.
 - **dynamic libraries** — `rho build --lib` emits the dynamic artifact set:
   `<name>.wasm` importing `rho.core` (and the modules it uses), a
   one-function `<name>.js` loader, a `<name>.d.ts` with no `rho_*` wire
