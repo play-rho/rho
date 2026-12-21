@@ -34,6 +34,7 @@ import { isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
 import { recordedCapabilities } from "../../capabilities.js";
 import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
+import { planConstPoolSegments } from "./constpool.js";
 
 const FuncEmitterFull = WithAccess(WithInstr(FuncEmitter));
 
@@ -511,6 +512,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // still loads with an empty import object.
   const keptExterns = module.funcs.filter((fn) => fn.extern !== undefined && reachable.has(fn.name));
   const keptFuncs = module.funcs.filter((fn) => fn.extern === undefined && reachable.has(fn.name));
+
+  // The aggregate-constant pool prunes with the tree shaking (the walk lives
+  // in constpool.ts, kept out of this file by the split-layout ceiling); its
+  // segments push into the data section at assembly.
+  const constPoolPlan = planConstPoolSegments(module, keptFuncs);
 
   // Per-function emission plans: which element-access call sites expand in
   // place (the rest keep the runtime call, included by name below), and which
@@ -1743,6 +1749,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     gcShapesBase,
     ...(closurePoolBytes !== undefined ? { closurePoolBytes } : {}),
     closurePoolBase,
+    constPoolSegments: constPoolPlan.segments,
   });
   const dataPayloadBytes = serializeDataSection(dataSegments);
   let dataSectionBytes = 0;
@@ -1924,6 +1931,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       moduleBytes,
       stringPoolEntries: module.stringPool.entries.size,
       stringPoolBytes: module.stringPool.bytes.length,
+      ...(constPoolPlan.bytesTotal > 0 ? { constPoolBytes: constPoolPlan.bytesTotal } : {}),
       imports: imports.map((imp) => `${imp.module}.${imp.name}`),
       externsKept: keptExterns.map((fn) => fn.name),
       externsDropped: module.funcs

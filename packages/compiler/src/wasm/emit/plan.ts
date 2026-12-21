@@ -603,6 +603,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteWrite(instr.dst, instr.wasm === "i32" && fn.locals[instr.dst]?.isTemp ? Number(instr.value) : undefined);
         break;
       case "loadStaticString":
+      case "constAddr":
       case "allocStruct":
       case "allocEnum":
       case "allocClosure":

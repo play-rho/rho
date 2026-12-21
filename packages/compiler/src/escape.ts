@@ -277,6 +277,7 @@ function mentionedLocals(instr: IrInstr): number[] {
   switch (instr.k) {
     case "const":
     case "loadStaticString":
+    case "constAddr":
       return [instr.dst];
     case "convertInt":
     case "convert":

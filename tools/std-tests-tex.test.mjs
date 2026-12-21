@@ -1153,8 +1153,10 @@ const texPatLiteral = (fnName) => {
 const texBlob = texPatLiteral("blob");
 const texExcTokens = texPatLiteral("exceptions").split(" ");
 const texEnds = (() => {
-  const at = texPatSrc.indexOf("pub fn bucketEnds()");
-  const a = texPatSrc.indexOf("[", texPatSrc.indexOf("{", at));
+  // The bucket table is an aggregate constant (the per-call rebuild is
+  // gone); the wrapper fn reads it.
+  const at = texPatSrc.indexOf("const BUCKET_ENDS:");
+  const a = texPatSrc.indexOf("[", texPatSrc.indexOf("=", at));
   const b = texPatSrc.indexOf("]", a);
   return texPatSrc
     .slice(a + 1, b)

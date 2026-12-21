@@ -586,6 +586,40 @@ describe("the $rho problem matcher against real CLI output", () => {
     assert.equal(problem.column, "3");
   });
 
+  it("maps a leaking test's exit report to a problem at the allocation site", () => {
+    // A reference cycle leaves its objects alive at exit — the leak exit
+    // check fails the test, the verdict naming the report's first
+    // allocation site as `at file:line:col`, the same shape the runtime
+    // failure verdicts carry, so the editor's problem list shows the
+    // diagnostic right on the allocating line.
+    writeFileSync(
+      join(workspace, "cycle.test.rho"),
+      [
+        "// title: cycle — two nodes linked through an Option payload",
+        "struct Node { peer: Option[Node] }",
+        "fn main() -> i32 {",
+        "  let mut a = Node { peer: None };",
+        "  let mut b = Node { peer: None };",
+        "  a.peer = Some(b);",
+        "  b.peer = Some(a);",
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const { status, stdout } = runCli(["test", "cycle.test.rho"], workspace);
+    assert.equal(status, 1, "the leaking test must actually fail for this test to mean anything");
+    assert.match(stdout, /4 live objects at exit at cycle\.test\.rho:4:15/);
+
+    const line = stdout.split("\n").find((entry) => matchLine(entry) !== null);
+    assert.ok(line !== undefined, `no stdout line matched: ${JSON.stringify(stdout)}`);
+    const problem = matchLine(line);
+    assert.equal(problem.message, "4 live objects at exit");
+    assert.equal(problem.file, "cycle.test.rho");
+    assert.equal(problem.line, "4");
+    assert.equal(problem.column, "15");
+  });
+
   it("maps a test file that fails to compile through the compiler pattern", () => {
     writeFileSync(join(workspace, "compile.test.rho"), 'fn main() -> i32 {\n  assert(1 == "", "x");\n  0\n}\n');
     const { status, stdout, stderr } = runCli(["test", "compile.test.rho"], workspace);

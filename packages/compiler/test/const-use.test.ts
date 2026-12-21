@@ -195,8 +195,11 @@ describe("const-at-use: the measured size pin", () => {
     // call-depth check: every prologue charges its frame's bytes against
     // the global, and every return path discharges them. 4032 since the
     // rho_abi section records the module's wasm feature set (ABI v5): an
-    // empty set is one count byte.
-    //
+    // empty set is one count byte. 4642 on the aggregate-constants
+    // landing (4444 + 198, measured on the ABI v8 composite): the
+    // allocator's static-immortal guard — a pointer below the heap base
+    // never enters the free lists — is one compare per push body, and
+    // this module's sixteen pushes carry it.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -223,7 +226,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4444);
+    assert.equal(wasm.length, 4642);
   });
 });
 
@@ -472,6 +475,11 @@ describe("set-value reposition: the measured size pin", () => {
     // since the ABI v5 feature-set byte joined the rho_abi section (an
     // empty set is one count byte), +1 over the 3713 the fusion measured;
     // +1 again for ABI v6's empty capability list (this program is pure).
+    // +187 of allocator-guard bytes on the aggregate-constants landing,
+    // measured on the ABI v8 composite (4126 → 4313): the static-immortal
+    // guard (a pointer below the heap base never enters the free lists —
+    // one compare per push) rides the push and drop bodies this module
+    // pulls.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -494,7 +502,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4126);
+    assert.equal(wasm.length, 4313);
   });
 });
 
@@ -518,6 +526,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
     const battery: Record<IrInstr["k"], { instr: IrInstr; reads: number[] }> = {
       const: { instr: { k: "const", dst: 9, wasm: "i32", value: 1 }, reads: [] },
       loadStaticString: { instr: { k: "loadStaticString", dst: 9, dataOffset: 0, len: 3 }, reads: [] },
+      constAddr: { instr: { k: "constAddr", dst: 9, name: "T" }, reads: [] },
       concatN: { instr: { k: "concatN", dst: 9, pieces: [1, 2] }, reads: [1, 2] },
       allocStruct: { instr: { k: "allocStruct", dst: 9, typeId: 1, size: 16, fields: [{ offset: 8, src: 2, wasm: "i32" }] }, reads: [2] },
       allocEnum: { instr: { k: "allocEnum", dst: 9, typeId: 1, size: 16, variantTag: 0, payloads: [{ slot: 0, offset: 8, src: 3, wasm: "i32" }] }, reads: [3] },
