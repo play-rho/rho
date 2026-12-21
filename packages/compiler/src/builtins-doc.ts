@@ -437,11 +437,6 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   },
 ];
 
-/** The primitive entry called `name`, from the std-only runtime registry. */
-export function primitiveFunctionNamed(name: string): BuiltinFunctionInfo | undefined {
-  return RHO_PRIMITIVE_FUNCTIONS.find((fn) => fn.name === name);
-}
-
 /**
  * One builtin method of a builtin type's surface: `x.push(v)` on an
  * `Array[T]` receiver, `x.sqrt()` on an f64 receiver.
