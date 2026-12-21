@@ -1300,7 +1300,13 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (wantRet.length !== undefined && length !== wantRet.length) why.push("length " + length + ", want " + wantRet.length);
       if (wantRet.lengthAtMost !== undefined && length > wantRet.lengthAtMost) why.push("length " + length + ", want at most " + wantRet.lengthAtMost);
       if (wantRet.lengthAtMost !== undefined && length <= 0) why.push("length " + length + ", want a positive charged-bytes count");
-      if (wantRet.kind !== 0 && offset === 0) why.push("no site offset");
+      // Every checked trap names its site; `offsetZero: true` opts out for
+      // the trap kinds that legitimately read 0 — an out-of-memory whose
+      // allocation rode a shared runtime helper (raw buffer growth, string
+      // building) carries no source site (the same 0-law the alloc-log's
+      // site column keeps).
+      if (wantRet.kind !== 0 && offset === 0 && wantRet.offsetZero !== true) why.push("no site offset");
+      if (wantRet.offsetZero === true && offset !== 0) why.push("offset " + offset + ", want 0 (a helper allocation names no site)");
       if (wantRet.msg !== undefined) {
         const bytes = new Uint8Array(record.exports.memory.buffer, msgPtr, msgLen);
         const text = new TextDecoder().decode(bytes);

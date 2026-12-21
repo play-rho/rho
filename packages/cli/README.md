@@ -142,11 +142,15 @@ linear memory and how out of memory is reported:
 [build]
 # How a failed memory grow reports: "trap" (the default) fills the trap
 # record in the module's memory and traps; "hook" imports rho.oom and
-# throws a catchable error instead.
+# throws a catchable error instead. Either way the report names the
+# refused size, the allocating site where one exists, and the pages the
+# run reached against the maximum.
 oom = "trap"
 # Linear memory in 64 KiB pages: the initial size (1..65536, default 1),
 # an optional maximum, or fixed-memory = true to pin the maximum at the
-# initial size (memory never grows).
+# initial size (memory never grows). Set max-pages deliberately: an unset
+# maximum pins nothing, and a program that allocates in a loop runs until
+# it exhausts wasm32's whole 4 GiB (65,536-page) space.
 initial-pages = 1
 # max-pages = 16
 # fixed-memory = false

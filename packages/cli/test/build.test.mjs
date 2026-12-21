@@ -54,6 +54,34 @@ const SMALL = "fn main() -> i32 {\n  0\n}\n";
 const OOM_PROGRAM =
   "fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
 
+/**
+ * A program whose every allocation comes from ONE source site: `make` builds
+ * its value only at the recursion's base (line 4's construction) and moves it
+ * up unchanged, so the wall always lands at `4:12` — and every element goes
+ * through the same `make(2)` → `make(1)` → `make(0)` recursion, so a debug
+ * run always has the same frames in flight when it dies. The builder-form
+ * `Array.new` preallocates its buffer once at the start (far from the cap),
+ * so no growth allocation can take the wall instead. Line math: the
+ * construction is at 4:12, the recursive call at 6:15, the closure's call at
+ * 10:41. The objects stay alive in `keep`, or the free list would absorb the
+ * blocks and the program would run forever. Never run it without a maximum.
+ */
+const BIG_OOM_PROGRAM = [
+  "struct Big { f0: i64, f1: i64, f2: i64, f3: i64, f4: i64, f5: i64, f6: i64, f7: i64, f8: i64, f9: i64, f10: i64, f11: i64 }",
+  "fn make(n: i32) -> Big {",
+  "  if n <= 0 {",
+  "    return Big { f0: 0, f1: 0, f2: 0, f3: 0, f4: 0, f5: 0, f6: 0, f7: 0, f8: 0, f9: 0, f10: 0, f11: 0 };",
+  "  }",
+  "  let inner = make(n - 1);",
+  "  return inner;",
+  "}",
+  "fn main() -> i32 {",
+  "  let keep = Array.new(300000, fn(i) => make(2));",
+  "  return keep.len();",
+  "}",
+  "",
+].join("\n");
+
 /** A project scaffolded by hand: `[package]` with `name`, plus `extra` appended. */
 function makeProject(dir, name, extra = "") {
   const project = join(dir, name);
@@ -460,16 +488,19 @@ describe("rho build options", () => {
     inScratch((dir) => {
       // Every rho_alloc call carries the allocating expression's source
       // offset, and the grow refusal files it into the record, so the run
-      // names the line like every other checked failure. Big keeps the
-      // allocations large enough that the wall lands on a construction
-      // (not the array's helper-side buffer growth), and `make` recurses so
-      // a debug run has frames in flight to name.
+      // names the line like every other checked failure. BIG_OOM_PROGRAM
+      // allocates only at one construction (the recursion's base) and always
+      // at the same depth, so both the site and the frames in flight are
+      // deterministic — the wall cannot land on a helper-side buffer growth
+      // or a different frame without the program itself changing.
       writeFileSync(join(dir, "big.rho"), BIG_OOM_PROGRAM);
       const release = rho("run", join(dir, "big.rho"), "--max-pages", "64");
       assert.equal(release.status, 1, release.stderr);
       assert.match(
         release.stderr,
-        /^error: out of memory \(\d+ bytes\) at big\.rho:7:10 \(pages \d+\/64\)\n$/,
+        // A single-file run's label is the path given, a project run's the
+        // module path — either way it ends in big.rho.
+        /^error: out of memory \(\d+ bytes\) at .*big\.rho:4:12 \(pages \d+\/64\)\n$/,
         `release stderr: ${JSON.stringify(release.stderr)}`,
       );
       // A release build pushes no shadow entries: no trace line.
@@ -477,18 +508,21 @@ describe("rho build options", () => {
 
       // The debug build's shadow call stack under the same line: the frames
       // in flight when the allocation refused, innermost first — make's
-      // recursion (two callers in flight at this program's wall) under main.
+      // recursion (two callers in flight at this program's wall) under the
+      // builder closure, under main. The debug run's mode line rides first
+      // (the --debug selection logs itself), so the error line is found, not
+      // split off positionally.
       const debug = rho("run", join(dir, "big.rho"), "--max-pages", "64", "--debug");
       assert.equal(debug.status, 1, debug.stderr);
-      const lines = debug.stderr.split("\n");
+      const errorLine = debug.stderr.split("\n").find((line) => line.startsWith("error: ")) ?? "";
       assert.match(
-        lines[0] ?? "",
-        /^error: out of memory \(\d+ bytes\) at big\.rho:7:10 \(pages \d+\/64\)$/,
+        errorLine,
+        /^error: out of memory \(\d+ bytes\) at .*big\.rho:4:12 \(pages \d+\/64\)$/,
         `debug stderr: ${JSON.stringify(debug.stderr)}`,
       );
       assert.match(
         debug.stderr,
-        /\nat make \(big\.rho:6:15\) ← make \(big\.rho:6:15\) ← main \(big\.rho:13:15\)$/,
+        /\nat make \(.*big\.rho:6:15\) ← make \(.*big\.rho:6:15\) ← closure\$0 \(.*big\.rho:10:41\) ← main\n$/,
         `debug frames: ${JSON.stringify(debug.stderr)}`,
       );
     }));

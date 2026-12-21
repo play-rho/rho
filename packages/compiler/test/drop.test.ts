@@ -493,7 +493,16 @@ describe("drop hooks: the byte-identity law", () => {
   // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
   // more push sites) — each pin's code delta is the guard's own bytes, the
   // hashes recomputed over the same sources. trivial stays byte-exact (no
-  // helper, no push).
+  // helper, no push). The OOM-site landing moved every pin whose module
+  // allocates: rho_alloc's site argument becomes universal (an i32.const
+  // at every call site where the alloc-log build used to be the only
+  // emitter of one, and the two-argument type leaves the type table where
+  // nothing else holds it), so the deltas are that signature's own
+  // arithmetic — structs +1 (5346 → 5347), weak −2 (3935 → 3933, the
+  // dropped two-argument type outweighs its one call's constant), strings
+  // +8 (7515 → 7523) — the hashes recomputed over the same sources.
+  // trivial stays byte-exact: the module allocates nothing, so no alloc
+  // call or signature ever reaches it.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
@@ -515,8 +524,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5346,
-      sha256: "4985d2d009069e122b7d2a48f808ad1861f6a55bde679bce5b46607a1ff92c85",
+      bytes: 5347,
+      sha256: "2091ba3d68e3b2b1cdff580b27185ad95308e65e6ef3540788fb961cccdbb821",
     },
     {
       name: "weak",
@@ -530,8 +539,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3935,
-      sha256: "4ff5f7f9a9bf4929fb23d338a8717f88934f668b07a796ad0853be865497711d",
+      bytes: 3933,
+      sha256: "6c4532ad9f4fc913cd6520b782645828f82bc072f176ef8acd7e8c1e78fa7849",
     },
     {
       name: "strings",
@@ -560,8 +569,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7515,
-      sha256: "acfa1be67e786a2238608eec6f1c277fd40b10345df2d5ce3c170b11fca4435b",
+      bytes: 7523,
+      sha256: "822157f59d31fdf5ab98719eedb1e48231e21b3eb18b9bdf7fe8ff8840265a53",
     },
   ];
 

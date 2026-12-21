@@ -129,9 +129,11 @@ describe("rho run on a compiled module", () => {
       const out = build(dir, "oom", OOM_PROGRAM, "--oom-hook", "--max-pages", "1");
       const fromWasm = rho("run", out);
       assert.equal(fromWasm.status, 1);
-      // The hook path: the module's allocator called rho.oom and the shim
-      // threw RhoOOM — the same clean line a flag-run source prints.
-      assert.equal(fromWasm.stderr, "error: out of memory\n");
+      // The hook path: the module's allocator called rho.oom(bytes, site)
+      // and the shim threw RhoOOM — the same line a flag-run source prints,
+      // the refused size and the pages against the maximum (this program's
+      // wall is a helper-side buffer growth, so no site names).
+      assert.match(fromWasm.stderr, /^error: out of memory \(\d+ bytes\) \(pages 1\/1\)\n$/);
     });
   });
 

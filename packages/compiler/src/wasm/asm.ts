@@ -12,7 +12,6 @@
  */
 
 import { ByteWriter, ValType } from "./encoder.js";
-import { allocLogEmit } from "./emit/state.js";
 
 export type WasmType = "i32" | "i64" | "f32" | "f64";
 

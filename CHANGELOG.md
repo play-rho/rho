@@ -122,6 +122,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   language server's write-site lint keep their shapes — the type graph
   itself is not linted (linked lists, trees and parent links are
   legitimate type cycles, and a graph lint over them would be noise).
+- **out of memory carries its source** — the OOM trap record's offset word
+  now holds the allocating expression's site: `rho_alloc` takes the site
+  as its third argument in every build (it was an alloc-log-only
+  argument), the failed-grow path files it into the kind-2 record in trap
+  mode and passes it to `rho.oom(bytes, site)` in hook mode, and the
+  generated glue's `RhoOOM` carries `bytes` and `site` — a debug glue also
+  renders the located message. `rho run` prints the report the record
+  deserves: the refused size, ` at file:line:col` where the allocation
+  rode a sited call (a heap struct, enum, closure or trait-object
+  construction), and ` (pages X/Y)` — the pages the run reached against
+  the module's declared maximum, wasm32's 65,536-page ceiling when it
+  declared none, which is the law the manifest docs and the site's guide
+  now state: set `max-pages` deliberately. A debug build adds the shadow
+  call stack under the same line, the frames the other trap kinds ride.
+  Allocations inside shared runtime helpers (raw buffer growth, string
+  building) still name no site — the same 0-law the leak report's site
+  column keeps — so a report with no position points at the collection
+  operation, not at nothing. The trap suite's OOM pins carry the site
+  (playground panel, CLI's sited and helper-shaped runs, and two
+  claimcheck probes that drive real programs past a 64-page maximum).
 - **the indexed-element read's RC elision** — the borrow sandwich's shape
   now reaches the element slot: a read `a[i]` of a heap element through an
   indexed path, whose window holds no call of any kind and whose array
