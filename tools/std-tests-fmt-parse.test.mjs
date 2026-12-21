@@ -835,6 +835,17 @@ describe("std/math", () => {
       "0", "3000000000", // clampI64: under, wide inside
       "-0.5", "1.0", "-1.0", "nan", "-0.0", "-1.0", "1.0", // clampF64: NaN passes, -0 passes, ±inf clamp
       "12", "-5", "2", "-5", // the sugar seam: x.abs(), x.clamp, i32 max/min
+      // round (since 1.3): exact halves AWAY from zero, the sub-half
+      // 0.49999999999999994 corner toward zero, the builtin nearest()'s
+      // OTHER tie law for contrast (ties-to-even lands 2.5 on 2), the
+      // specials passing through, the 2^52 / 1e300 passthroughs, and the
+      // zero-sign law (a rounded-to-zero answer is the positive zero).
+      "3.0", "-3.0", "1.0", "-1.0", // ±2.5, ±0.5: halves away from zero
+      "2.0", "0.0", // 2.4, the 0.49999999999999994 corner
+      "2.0", // nearest(2.5): ties-to-even, not round's law
+      "nan", "inf", "-inf",
+      "true", "true", // 2^52 and 1e300 pass through bit for bit
+      "0.0", "0.0", // round(±0.3): the zero sign is not observed
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);

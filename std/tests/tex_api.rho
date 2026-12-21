@@ -350,6 +350,15 @@ fn main() -> i32 {
     Result.Ok(tf) => tf,
   };
   println("font upem=${f.upem} asc=${f.asc} desc=${f.desc} space=${f.spaceW} stretch=${f.spaceStretch} shrink=${f.spaceShrink} extra=${f.extraSpace} hyphen=${f.hyphenW}");
+  // THE MEASURE: the engine's quantum and its round-half-up — the two
+  // half-way points are exact dyadic doubles (0.5/65536, 1.5/65536), so
+  // the half decision itself is what these two answers pin.
+  println("measure quantum=${tex.spPerPt()} em=${tex.spOf(1.0)} half=${tex.spOf(0.5)} up=${tex.spOf(0.5 / 65536.0)} up2=${tex.spOf(1.5 / 65536.0)}");
+  // The codepoint box: 'A' from the face's scaled caches, an unmapped
+  // codepoint's zero box.
+  let boxA = tex.charBox(f, 65);
+  let boxU = tex.charBox(f, 0);
+  println("box A=${boxA.0} ${boxA.1} ${boxA.2} zero=${boxU.0} ${boxU.1} ${boxU.2}");
 
   let t = match tex.typesetNew(f, 300.0, 120.0) {
     Result.Err(e) => {
@@ -497,6 +506,15 @@ fn main() -> i32 {
   let svgText2 = tex.svgOf(t, doc, 0, 24.0);
   let paths = countPaths(svgText, 0);
   println("svg len=${svgText.len()} stable=${svgText == svgText2} paths=${paths}");
+  // The per-glyph ink, the path builder the page emitter runs: the
+  // unmapped codepoint answers the empty path (a document law — no
+  // Result, no bytes), the mapped one is a byte-stable run whose first
+  // command is the contour's M.
+  let dA = tex.glyphD(t, 65, 10.0, 10.0).unwrapOr("?");
+  let dA2 = tex.glyphD(t, 65, 10.0, 10.0).unwrapOr("?");
+  let dU = tex.glyphD(t, 0, 10.0, 10.0).unwrapOr("?");
+  let dcs = dA.chars();
+  println("ink head=${dcs[0] == 'M'} stable=${dA == dA2} unmapped=${dU.len() == 0}");
   0
 }
 

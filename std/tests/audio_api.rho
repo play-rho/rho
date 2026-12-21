@@ -866,6 +866,35 @@ fn errorsLine() -> string {
   line
 }
 
+// The i32 lane twin, driven directly (toWav rides it internally): the
+// scale rides the f32 grid (2147483647 rounds to 2^31 in f32) and the
+// truncation saturates at the i32 bounds, so +1.0 lands on i32 MAX and
+// -1.0 on i32 MIN — the lane's asymmetric PCM convention; 0.5 answers
+// the f32-grid midpoint, the clamps past ±1 land on the same bounds,
+// and the empty clip is an EmptyBuffer.
+fn laneLine() -> string {
+  let lane = audio.toWavSamples(clipOf([1.0, 0.5, 0.0 - 1.0, 2.0, 0.0 - 2.0], 8000));
+  let mut laneTxt = "err";
+  match lane {
+    Result.Err(e) => {
+      laneTxt = showErr(e);
+    },
+    Result.Ok(xs) => {
+      let a = "lane=${xs[0]},${xs[1]},${xs[2]},${xs[3]},${xs[4]}";
+      laneTxt = a;
+    },
+  }
+  let emptyLane = audio.toWavSamples(clipOf([], 8000));
+  let mut emptyTxt = "ok";
+  match emptyLane {
+    Result.Err(e) => {
+      emptyTxt = showErr(e);
+    },
+    Result.Ok(_) => {},
+  }
+  "lane-run ${laneTxt} empty=${emptyTxt}"
+}
+
 fn main() -> i32 {
   println(mixLine());
   println(stereoLine());
@@ -879,6 +908,7 @@ fn main() -> i32 {
   println(adsrRelLine());
   println(effectsLine());
   println(bridgeLine());
+  println(laneLine());
   println(errorsLine());
   0
 }

@@ -273,6 +273,9 @@ const AUDIO_OUT = [
   "adsrrel head=0.0 pre=0.5 tail=0.0",
   "effects sc=0.24491866 -0.7615942 len=9 taps=1.0 0.5 0.25 0.125 0.0625 rest=true zero=params",
   "bridge wav rate=8000 ch=1 worst=3.0517578125e-5 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
+  // The i32 lane twin, direct: the f32-grid scale saturating at the i32
+  // bounds (the PCM asymmetry), the empty clip's EmptyBuffer.
+  "lane-run lane=2147483647,1073741824,-2147483648,2147483647,-2147483648 empty=empty",
   "errors empty rates params params params params params params empty params params params",
 ].join("\n") + "\n";
 

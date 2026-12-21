@@ -63,5 +63,38 @@ fn main() -> i32 {
   // The offset law spelled out: "pre-hyphenation" is "hyphenation"'s
   // break set shifted by the 4-character prefix.
   println("offset=${offsetEq("pre-hyphenation", "hyphenation", 4)}");
+  // The pattern bank's own surface: the documented counts, the bucket
+  // table's shape (28 entries, the first at 0, the last exactly the
+  // blob's length), and DEK's pinned exception word riding the list.
+  let ends = hyphen.bucketEnds();
+  println("bank count=${hyphen.patternCount()} exc=${hyphen.exceptionCount()} buckets=${ends.len()} first0=${ends[0] == 0} lastLen=${ends[ends.len() - 1] == hyphen.blob().len()} excTable=${containsWord(hyphen.exceptions(), "ta-ble")}");
   0
+}
+
+// The exception list's membership: the token appears between token
+// boundaries (a space or the list's leading `%` prologue), so a word
+// that merely contains the letters cannot match.
+fn containsWord(list: string, word: string) -> bool {
+  let cs = list.chars();
+  let wc = word.chars();
+  let n = cs.len();
+  let m = wc.len();
+  let mut i = 0;
+  while i + m <= n {
+    if i == 0 || cs[i - 1] == ' ' {
+      let mut k = 0;
+      let mut ok = true;
+      while k < m {
+        if cs[i + k] != wc[k] {
+          ok = false;
+        }
+        k += 1;
+      }
+      if ok && (i + m == n || cs[i + m] == ' ') {
+        return true;
+      }
+    }
+    i += 1;
+  }
+  false
 }

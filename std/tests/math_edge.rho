@@ -164,5 +164,29 @@ fn main() -> i32 {
   println(x.clamp(0 - 5, 5));
   println((0 - 3).max(2));
   println((0 - 3).min(0 - 5));
+  // round: exact halves go AWAY from zero (the tie law std/fmt's fixed
+  // form states); below one half rounds toward zero even at the
+  // 0.49999999999999994 corner the floor(x + 0.5) reflex gets wrong.
+  println(math.round(2.5));
+  println(math.round(-2.5));
+  println(math.round(0.5));
+  println(math.round(0 - 0.5));
+  println(math.round(2.4));
+  println(math.round(0.49999999999999994));
+  // The builtin's OTHER tie law, for contrast: nearest() is ties-to-even,
+  // so 2.5 lands on 2 where round lands on 3.
+  println(2.5.nearest());
+  // The specials: NaN passes through, the infinities are already whole.
+  println(math.round(0.0 / 0.0));
+  println(math.round(1.0 / 0.0));
+  println(math.round(0.0 - 1.0 / 0.0));
+  // At or beyond 2^52 every double is a whole number and passes through
+  // bit for bit.
+  println("${math.round(4503599627370496.0) == 4503599627370496.0}");
+  println("${math.round(1.0e300) == 1.0e300}");
+  // The zero sign is not observed: a rounded-to-zero answer is the
+  // positive zero on both signs.
+  println(math.round(0.3));
+  println(math.round(0 - 0.3));
   0
 }

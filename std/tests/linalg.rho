@@ -397,5 +397,10 @@ fn main() -> i32 {
   let sum = transformFrame(pts, frameM32, n);
   println("loop100k=${sum} first=${pts[0]} ${pts[1]} ${pts[2]} last=${pts[n * 3 - 3]} ${pts[n * 3 - 2]} ${pts[n * 3 - 1]}");
 
+  // The scaling constructor (the doc's own example): the unit
+  // neighborhood scaled exactly, no divide, no trig.
+  let sc4 = linalg.mat4Scaling(2.0, 3.0, 4.0);
+  println("m4scale=${s3(sc4.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 }))}");
+
   0
 }

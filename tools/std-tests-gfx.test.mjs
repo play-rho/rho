@@ -643,6 +643,7 @@ describe("std/geom", () => {
       "q 0.0,0.0 2.0,2.0 4.0,0.0",
       "c 0.0,0.0 5.0,7.5 10.0,0.0",
       "qbox 0.0,0.0,4.0,4.0",
+      "cbox 0.0,0.0,10.0,10.0",
       "pbox 0.0,0.0,4.0,5.0",
       "u box=0.0,0.0,4.0,9.0 in=true out=false",
       "empty isEmpty=true contains=false",
@@ -898,6 +899,12 @@ describe("std/svg", () => {
       "triImp 6 sum=1680",
       "squareHV 9 sum=2520",
       "grammar rings=1 first=1.0,-2.0 last=4.0,4.0 pts=3",
+      // pathStrokes: the open-ring twin — the same walk answers the same
+      // three points, with the subpath's Z recorded in closed; the
+      // argument-level tol refusal rides at pos 0.
+      "strokeZ rings=1 pts=3 last=4.0,4.0 closed=true",
+      "strokeOpen rings=1 pts=3 last=4.0,4.0 closed=false",
+      "strokeTol err tolerance must be positive and finite@0",
       "grammarFill 3 sum=840",
       "sWalk rings=1 first=0.0,5.0 last=20.0,5.0 pts=17",
       "sFill 102 sum=28560",
@@ -1613,6 +1620,24 @@ describe("std/design", () => {
       "F.clip 4 0",
       "F.alpha0 0",
       "F.mask true",
+      // fillPolyShader: the triangle's quarter-row coverage (the
+      // geometry unit's own integral, mirrored through jsCoverageFill)
+      // composites through THE PAINT LAW at the shader's opaque alpha;
+      // the count is the written pixels.
+      (() => {
+        const cov = jsCoverageFill(2, 1, [[0.0, 0.0, 2.0, 0.0, 0.0, 1.0]], "nz").cov;
+        const px = (i) => {
+          const ea = jsCombineAlpha(cov[i], 255);
+          return [
+            jsBlendChannel(255, 0, ea),
+            jsBlendChannel(0, 0, ea),
+            jsBlendChannel(0, 0, ea),
+            jsBlendChannel(255, 0, ea),
+          ].join(",");
+        };
+        const written = [0, 1].filter((i) => jsCombineAlpha(cov[i], 255) > 0).length;
+        return `F.poly ${written} ${px(0)} ${px(1)}`;
+      })(),
       "E.err a b c",
       "E.err composite needs a non-empty canvas size",
       "",

@@ -645,6 +645,20 @@ fn shaderLines() -> Result[i32, string] {
     surf2.pixels[10] == 5 &&
     surf2.pixels[11] == 128;
   println("F.mask ${ok}");
+  // fillPolyShader: the anti-aliased polygon under a shader — the
+  // triangle's quarter-row coverage composites through THE PAINT LAW at
+  // the shader's opaque alpha (the hypotenuse cuts both pixels off
+  // whole), and the answer counts the pixels written.
+  let psurf = image.rgbaNew(2, 1);
+  let tri = geom.Poly { xy: [0.0, 0.0, 2.0, 0.0, 0.0, 1.0], ringEnds: [3] };
+  match design.fillPolyShader(psurf, tri, geom.FillRule.Nonzero, design.solidShader(col(255, 0, 0, 255))) {
+    Result.Err(e) => {
+      println("F.poly err ${design.errMsg(e)}");
+    },
+    Result.Ok(n) => {
+      println("F.poly ${n} ${psurf.pixels[0]},${psurf.pixels[1]},${psurf.pixels[2]},${psurf.pixels[3]} ${psurf.pixels[4]},${psurf.pixels[5]},${psurf.pixels[6]},${psurf.pixels[7]}");
+    },
+  }
   // The error voices, one per variant.
   println(
     "E.err ${design.errMsg(design.DesignErr.BadArgs("a"))} ${design.errMsg(design.DesignErr.GeomErr("b"))} ${design.errMsg(design.DesignErr.FontErr("c"))}",

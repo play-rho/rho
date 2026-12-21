@@ -1183,6 +1183,10 @@ describe("std/hyphen edges", () => {
       `input-hyphens=${fmtArr(hyph("co-op"))}`,
       `mixed=${fmtArr(hyph("Web2Assembly"))}`,
       "offset=true",
+      // The pattern bank's own surface: the counts, the bucket table's
+      // shape, and DEK's exception word — mirrored through the same
+      // generator data the matcher oracle reads.
+      `bank count=${texBlob.split(" ").length} exc=${texExcTokens.length} buckets=${texEnds.length} first0=${texEnds[0] === 0} lastLen=${texEnds[texEnds.length - 1] === texBlob.length} excTable=${texExcTokens.includes("ta-ble")}`,
       "",
     ]);
     // The offset law the driver checks in rho: "pre-hyphenation" is the
@@ -1266,6 +1270,15 @@ describe("std/tex", () => {
     expected.push(
       `font upem=${F.font.upem} asc=${F.font.asc} desc=${F.font.desc} space=${F.font.spaceW} stretch=${F.font.spaceStretch} shrink=${F.font.spaceShrink} extra=${F.font.extraSpace} hyphen=${F.font.hyphenW}`,
     );
+    // THE MEASURE's quantum and its round-half-up; the two half-way
+    // inputs are exact dyadic doubles, so the half decision itself is
+    // what up/up2 pin. The codepoint box reads the same scaled caches
+    // the JS mirror keeps in F.box; the unmapped cp answers the zero box.
+    expected.push(
+      `measure quantum=${TEX_SP} em=${jsSpOf(1.0)} half=${jsSpOf(0.5)} up=${jsSpOf(0.5 / 65536.0)} up2=${jsSpOf(1.5 / 65536.0)}`,
+    );
+    const boxA = F.box.get(65);
+    expected.push(`box A=${boxA[0]} ${boxA[1]} ${boxA[2]} zero=0 0 0`);
     // The assembly's kind counts and the space-factor glue tuples.
     const snodes = jsParaOf(t, "Hi ho. Well?", hyph);
     const counts = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -1330,6 +1343,10 @@ describe("std/tex", () => {
     // (every drawn glyph here has an outline; the driver re-parses all
     // of them through std/svg), stable pins the determinism.
     expected.push("svg len=355428 stable=true paths=" + doc.out.cp.length);
+    // The per-glyph ink law: the unmapped cp answers the empty path, the
+    // mapped one a byte-stable M-prefixed run (the exact bytes already
+    // ride the svg length pin above).
+    expected.push("ink head=true stable=true unmapped=true");
     assert.equal(out, expected.join("\n") + "\n");
     // The quality goldens, as claims:
     //   (c) the DP's total is strictly under the foil's on the same
