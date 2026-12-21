@@ -71,6 +71,7 @@ import {
   type WebglTranscript,
   type WebgpuTranscript,
   readRhoAbiVersion,
+  readMemoryLimits,
   readSharedMemoryImport,
   rhoTsNames,
   TRAP_KIND_ASSERT,
@@ -1817,7 +1818,16 @@ function stdinSource(): () => Uint8Array | null {
  * `imports` failure never instantiated, so it carries none). */
 type MainRun =
   | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
-  | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
+  | { ok: false; kind: "no-main"; reason: string; instance: WebAssembly.Instance }
+  | {
+      ok: false;
+      kind: "oom";
+      reason: string;
+      /** The refused byte count and the allocation site the rho.oom hook passed (a pre-hook module's throw carries neither). */
+      bytes?: number;
+      site?: number;
+      instance: WebAssembly.Instance;
+    }
   | { ok: false; kind: "imports"; reason: string }
   | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
   | {
@@ -1961,6 +1971,24 @@ function trapMessage(
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
+
+/**
+ * The ` (pages X/Y)` suffix an out-of-memory report carries: X, the pages the
+ * run's memory reached when the failure surfaced; Y, the module's declared
+ * maximum — or wasm32's 65,536-page ceiling when the build declared none,
+ * which is the law the manifest docs state: an unset `max-pages` runs until
+ * the program exhausts the whole 4 GiB wasm32 space.
+ */
+function oomPagesSuffix(
+  instance: WebAssembly.Instance | undefined,
+  limits: { initial: number; maximum?: number } | undefined,
+): string {
+  const memory = instance?.exports["memory"];
+  const current =
+    memory instanceof WebAssembly.Memory ? memory.buffer.byteLength / 65536 : (limits?.initial ?? 1);
+  const max = limits?.maximum ?? 65536;
+  return ` (pages ${current}/${max})`;
 }
 
 /** The runtime type tags the host names without the compile result's tables. */
@@ -2161,8 +2189,18 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
   } catch (err) {
     if (err instanceof RhoOOM) {
       // The program allocated beyond the memory limit; a clean runtime
-      // error instead of a bare trap.
-      return { ok: false, kind: "oom", reason: "out of memory", instance };
+      // error instead of a bare trap. The module's hook call passed the
+      // refused byte count and the allocation site — the same two facts the
+      // trap-mode record carries — and the reason names the size so every
+      // reporter reads one shape.
+      return {
+        ok: false,
+        kind: "oom",
+        reason: err.bytes !== undefined ? `out of memory (${err.bytes} bytes)` : "out of memory",
+        ...(err.bytes !== undefined ? { bytes: err.bytes } : {}),
+        ...(err.site !== undefined ? { site: err.site } : {}),
+        instance,
+      };
     }
     if (err instanceof WebAssembly.RuntimeError) {
       // The record is write-on-trap and main's entry cleared it, so a
@@ -4773,6 +4811,10 @@ async function runCommand(): Promise<void> {
             runReportText = renderRunReport(label, liveObjects, { funcs, counts });
           }
         : undefined;
+    // The module's declared memory ceiling, read once: an out-of-memory
+    // report prints the pages the run reached against it (an uncapped
+    // module's ceiling is wasm32's own).
+    const memLimits = readMemoryLimits(wasm);
     const run = await runMainBytes(
       wasm.slice(),
       writeRaw,
@@ -4797,8 +4839,13 @@ async function runCommand(): Promise<void> {
       } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
         // memory the trap record reports (hook-less trap mode) — names its
-        // kind and, when the record carries an offset, the source position.
-        console.error(`error: ${trapMessage(run.trap, project, label)}`);
+        // kind and, when the record carries an offset, the source position;
+        // an out-of-memory report adds the pages the run reached against the
+        // maximum, the two numbers a sized `max-pages` asks about.
+        const line = trapMessage(run.trap, project, label);
+        console.error(
+          `error: ${run.trap.kind === TRAP_KIND_OOM ? `${line}${oomPagesSuffix(run.instance, memLimits)}` : line}`,
+        );
         // Under it, the debug build's shadow call stack: the frames that were
         // in flight when the trap fired, innermost first. A release module
         // pushes no entries, so ordinary runs print nothing here.
@@ -4808,9 +4855,18 @@ async function runCommand(): Promise<void> {
         }
         if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else if (run.kind === "oom") {
-        // The hook path: the module's allocator called rho.oom and the shim
-        // threw RhoOOM — no record, no size, just the failure.
-        console.error(`error: ${run.reason}`);
+        // The hook path: the module's allocator called rho.oom(bytes, site)
+        // and the shim threw RhoOOM. The error carries what the trap-mode
+        // record carries, so the report reads the same shape — the size, the
+        // allocating site when the allocation rode a sited call, and the
+        // pages the run reached — under the shadow call stack a debug build
+        // kept.
+        const oomTrap: TrapRecord = { kind: TRAP_KIND_OOM, index: run.bytes ?? 0, length: 0, offset: run.site ?? 0 };
+        console.error(`error: ${trapMessage(oomTrap, project, label, run.reason)}${oomPagesSuffix(run.instance, memLimits)}`);
+        const trace = traceLine(run.instance, project, label);
+        if (trace !== undefined) {
+          console.error(trace);
+        }
         if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the

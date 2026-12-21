@@ -1030,9 +1030,13 @@ export const STRING_POOL_BASE = 4096;
  *               frame that would have passed it is never charged)
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
- *               programs); 0 = the compiler did not know the site's span
- *               (kind 2 always reads that way — allocation sites live in
- *               shared runtime helpers)
+ *               programs); 0 = the compiler did not know the site's span.
+ *               Kind 2 reads 0 exactly where the allocation rode a shared
+ *               runtime helper with no source site of its own (the raw
+ *               buffer growth behind a push, the string builders) — an
+ *               allocation whose call site stamps one (a heap struct, enum,
+ *               closure or trait-object construction) carries its site, the
+ *               same 0-law the alloc-log's site column keeps
  *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
  *               failed assertion's message bytes (inside the static string
  *               pool, so they stay valid after the trap); 0 for every other
@@ -1055,8 +1059,12 @@ export const TRAP_KIND_INDEX_OOB = 1;
 /**
  * Out of memory: the allocator's grow path filled the record just before
  * trapping. The record's `index` field carries the allocation size that did
- * not fit, in bytes; `length` and `offset` stay 0 (an allocation has no
- * source position today — the trap sites live in shared runtime helpers).
+ * not fit, in bytes; `length` stays 0; `offset` carries the allocation
+ * site's source offset when the allocation rode a sited call (a heap
+ * struct/enum/closure construction — every `rho_alloc` call carries the site
+ * as its third argument) and 0 where a shared runtime helper allocated (raw
+ * buffer growth, string building) — the same 0-law the alloc-log's site
+ * column keeps.
  */
 export const TRAP_KIND_OOM = 2;
 /**

@@ -145,6 +145,7 @@ export function emitRhoAbiAllocObjBody(indexOf: (name: string) => number): Uint8
   w.raw(encodeLocals([]));
   get(w, 0);
   get(w, 1);
+  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   w.byte(OP_END);
   return w.bytes;
@@ -197,6 +198,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   get(w, 0);
   w.byte(OP_I32_ADD);
   cst(w, STRING_TYPE_TAG);
+  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   set(w, 2);
   // *(obj + LEN) = len; *(obj + CAP) = len.
@@ -224,6 +226,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   cst(w, KIND_BYTES);
   w.byte(OP_I32_EQ);
   w.byte(OP_SELECT);
+  cst(w, 0); // the allocation-site argument: the boundary has no source site of its own
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   set(w, 2);
   // stride = (kind == ARRAY_I64 || kind == ARRAY_F64) ? 8

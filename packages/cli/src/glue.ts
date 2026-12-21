@@ -1974,10 +1974,29 @@ export function generateGlue(
     emit("      };");
   }
   emit("    } else if (module === \"rho\" && field === \"oom\") {");
-  emit("      class RhoOOM extends Error {");
-  emit("        constructor() { super(\"out of memory\"); this.name = \"RhoOOM\"; }");
-  emit("      }");
-  emit("      imports.rho = { oom: () => { throw new RhoOOM(); } };");
+  // The hook receives the refused byte count and the allocation site — the
+  // same two facts the trap-mode record carries — and the error carries both,
+  // so a host that compiled the source can resolve `site` to file:line:col.
+  // A debug carry also renders the located message here, the way __TRAP
+  // renders a record's; a release glue carries the raw offset alone. The
+  // __LOC reference sits inside a closure the module only runs after load()
+  // finished, so its later const declaration is live by then.
+  if (opts?.debug !== undefined) {
+    emit("      class RhoOOM extends Error {");
+    emit("        constructor(bytes, site) {");
+    emit("          const at = site > 0 ? __LOC(site) : undefined;");
+    emit(`          super(at === undefined ? "out of memory (" + bytes + " bytes)" : "out of memory (" + bytes + " bytes) at " + at);`);
+    emit("          this.name = \"RhoOOM\";");
+    emit("          this.bytes = bytes;");
+    emit("          this.site = site;");
+    emit("        }");
+    emit("      }");
+  } else {
+    emit("      class RhoOOM extends Error {");
+    emit("        constructor(bytes, site) { super(\"out of memory (\" + bytes + \" bytes)\"); this.name = \"RhoOOM\"; this.bytes = bytes; this.site = site; }");
+    emit("      }");
+  }
+  emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
   emit("    } else {");
   emit("      const provided = external?.[module]?.[field];");
   emit("      if (typeof provided !== \"function\") {");
