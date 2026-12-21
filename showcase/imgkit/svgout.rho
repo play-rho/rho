@@ -35,9 +35,9 @@
 // version: 1.0.0
 
 import "color";
-import "shapes";
 import "graphics/geom";
 import "graphics/svg";
+import "shapes";
 
 /// One shape's emitted path with the paint facts a re-renderer needs
 /// (the cross-render surface: `fillPath`/`strokePath` recipes build

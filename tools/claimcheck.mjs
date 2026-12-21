@@ -1,7 +1,9 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, readRhoAbi, readTraceStack, replayDeviceMaker, rhoClockGroupFor, rhoSerialGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { repoDependencyTable } from "./package-catalog.mjs";
+import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolverTarget } from "./import-resolver.mjs";
@@ -354,7 +356,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
-      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
       resolve: (p, importingFile) => {
         try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
       },
@@ -413,7 +415,7 @@ for (const [name, src, wantOut, wantRet] of P) {
       scopes: [{
         dir: dirname(driver),
         dependencies: [
-          { name: "std", root: join(claimDir, "..", "std") },
+          ...repoDependencyTable(),
           { name: depName, root: join(claimDir, "..", "showcase", module) },
         ],
       }],
@@ -468,14 +470,13 @@ for (const [name, src, wantOut, wantRet] of P) {
   // import and gets no group — the same dead-extern tree-shaking law every
   // host applies.
   if (src === "STDDEP" || src.startsWith("STDDEP ")) {
-    const stdRoot = join(claimDir, "..", "std");
     const pc = compileProject(src === "STDDEP" ? stdImportSrc : src.slice("STDDEP ".length), {
       path: join(claimDir, "std-import.rho"),
       resolve: (p, importingFile) => {
         const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
         try { return readFileSync(target, "utf8"); } catch { return null; }
       },
-      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: stdRoot }] }],
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
     });
     // "STDDEP <source>" with "COMPILE-REJECT <needle>": the probe must fail
     // to compile and the failure must name the needle — the refusal voices
@@ -563,13 +564,34 @@ for (const [name, src, wantOut, wantRet] of P) {
           };
         }
       }
+      // A module whose externs name the rho_serial namespace (only
+      // web/serial's) gets the probe host's replay ports over the claims
+      // file's recorded transcript — the same device farm std/tests'
+      // fixtures carry, parsed through the compiler's transcript parser.
+      // A module that never opens a port declares no such import and gets
+      // no group — the same dead-extern law every host applies.
+      const probeDevices = serialProbeTranscripts
+        .map((text) => parseSerialTranscript(text))
+        .map((parsed) => {
+          if (!parsed.ok) throw new Error("the serial probe transcript is broken: " + parsed.error);
+          return parsed.transcript;
+        });
+      const serialGroup = rhoSerialGroupFor(pc.result.wasm.slice(), replayDeviceMaker(probeDevices));
+      const builtinImports = {
+        ...(clockGroup ?? {}),
+        ...(serialGroup === undefined ? {} : serialGroup.imports),
+      };
       const opts = {
-        ...(clockGroup === undefined ? {} : { imports: clockGroup }),
+        ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
         ...(secureImports === undefined ? {} : secureImports),
         ...(logImports === undefined ? {} : logImports),
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);
+      // The serial group's functions read and write module memory during
+      // each exchange call — handed the instance here, after instantiate
+      // succeeded and before main runs (the clock needs no attach).
+      serialGroup?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
@@ -3321,8 +3343,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // MUTSELF x STD: the stateful std wrappers run their whole push/pop pipeline
 // through the mut-self methods — the survey W-9 shape (`h.push(v)`, the
-// while-let drain over `h.pop()`) against the REAL std/pqueue.rho and
-// std/deque.rho units via a multi-file project compile, mirrored on the JS
+// while-let drain over `h.pop()`) against the REAL collections/pqueue.rho and
+// collections/deque.rho units via a multi-file project compile, mirrored on the JS
 // side (pqueue pops ascending under `less`; the deque drain pairs shift/pop
 // exactly as rho's popFront/popBack do). The claim is the borrowed-receiver
 // pipeline at scale: growth, wraparound and 400 method calls end leak-free
@@ -3330,8 +3352,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "mutself/std-wrapper-push-pop";
   const src = [
-    'import "std/pqueue";',
-    'import "std/deque";',
+    'import "collections/pqueue";',
+    'import "collections/deque";',
     "",
     "fn lessInt(a: i32, b: i32) -> bool {",
     "  a < b",
@@ -3378,7 +3400,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   ];
   const pc = compileProject(src.join("\n"), {
     path: join(claimDir, "stdmut-probe.rho"),
-    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
         return readFileSync(resolverTarget(p, importingFile), "utf8");

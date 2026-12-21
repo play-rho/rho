@@ -20,7 +20,7 @@ export const stdUnits = [
   // ---- gap for csv, ini, hex, bigint, bits, bitset, deque, omap,     ----
   // ---- pqueue, props, sort, test, time, wav, clock, bench and simd.  ----
 
-  // std/csv's RFC 4180 grammar law: a quoted field holds commas, newlines
+  // csv/csv's RFC 4180 grammar law: a quoted field holds commas, newlines
   // and "" escapes; a blank line is a record with one empty field; a
   // trailing comma promises an empty final field; the BOM is skipped with
   // byte offsets still counting from the document start; and the strict
@@ -29,7 +29,7 @@ export const stdUnits = [
   // field count — come back positioned (line/col, the row named), never as
   // a trap. The writer re-emits the canonical form; the whole plan walk is
   // leak-free at 200 rounds.
-  ["std-law/csv-quoted-grammar", "STDDEP " + `import "std/csv";
+  ["std-law/csv-quoted-grammar", "STDDEP " + `import "csv/csv";
 
 fn doc(s: string) -> Bytes {
   let mut b = Bytes.new();
@@ -154,14 +154,14 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/ini's plan law: keys before any section land under "" (first);
+  // ini/ini's plan law: keys before any section land under "" (first);
   // a duplicate key keeps its FIRST position and takes the LAST value;
   // a reopened section merges into its first position; a double-quoted
   // value unescapes \\n while a single-quoted one keeps the backslash as
   // literal data; and writeIni re-quotes what would not survive (a value
   // starting with ';'), so the document round-trips. Malformed lines
   // answer positioned IniErrs.
-  ["std-law/ini-dup-key-quoting", "STDDEP " + `import "std/ini";
+  ["std-law/ini-dup-key-quoting", "STDDEP " + `import "ini/ini";
 
 fn cat(mut b: Bytes, s: string) {
   for c in s {
@@ -540,7 +540,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/bitset's layout law: words grow by whole zero words and stay
+  // collections/bitset's layout law: words grow by whole zero words and stay
   // TRIMMED (never ending in an all-zero word), so equality is the
   // structural one the impl Eq spells; complement flips only the
   // ALLOCATED span (complement of empty is empty; complement of
@@ -548,7 +548,7 @@ fn main() -> i32 {
   // indices never trap; ranges clamp and grow to hi - 1; the set
   // operations return NEW bitsets with the inputs unchanged; and bits()
   // answers the indices ascending.
-  ["std-law/bitset-trim-universe", "STDDEP " + `import "std/bitset";
+  ["std-law/bitset-trim-universe", "STDDEP " + `import "collections/bitset";
 
 fn main() -> i32 {
   let s0 = bitset.new();
@@ -603,7 +603,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/deque's ring law: from lays out front-to-back with the first
+  // collections/deque's ring law: from lays out front-to-back with the first
   // power-of-two capacity; the ring wraps at the power-of-two
   // boundaries (pop two off the front, push two onto the back — the
   // back walks off the end and lands at index 0); growth doubles and
@@ -612,7 +612,7 @@ fn main() -> i32 {
   // a copied value is another view of the SAME deque (one storage, one
   // cursor — the stdalias law); and the snapshot toFrontArray is the
   // iteration story, front to back.
-  ["std-law/deque-ring-wraparound", "STDDEP " + `import "std/deque";
+  ["std-law/deque-ring-wraparound", "STDDEP " + `import "collections/deque";
 
 fn eqArr(a: Array[i32], b: Array[i32]) -> bool {
   if a.len() != b.len() {
@@ -698,7 +698,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/omap's storage law: keys iterate in KEY order (the closure
+  // collections/omap's storage law: keys iterate in KEY order (the closure
   // ordering, not insertion order); an insert of a key ALREADY present
   // replaces its value IN PLACE in the shared array — the old map value
   // sees the replacement; an insert of a NEW key and a remove COPY the
@@ -706,7 +706,7 @@ fn main() -> i32 {
   // snapshot cost); removing an ABSENT key returns the map unchanged;
   // a duplicate insert replaces the value and keeps the position; and
   // the min/max and lower/upper bounds land on the sorted slots.
-  ["std-law/omap-replace-snapshot", "STDDEP " + `import "std/omap";
+  ["std-law/omap-replace-snapshot", "STDDEP " + `import "collections/omap";
 
 fn lessInt(a: i32, b: i32) -> bool {
   a < b
@@ -793,13 +793,13 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/pqueue's heap law: the minimum is always peekable at slot 0;
+  // collections/pqueue's heap law: the minimum is always peekable at slot 0;
   // the drain pops in ascending order (distinct keys — ties carry no
   // documented order); the empty pop answers None and leaves the heap
   // unchanged; a value copied before a push is another view of the SAME
   // heap (one storage — the stdalias law); and 500 seeded pushes with
   // duplicate keys drain non-decreasing, leak-free.
-  ["std-law/pqueue-drain-order", "STDDEP " + `import "std/pqueue";
+  ["std-law/pqueue-drain-order", "STDDEP " + `import "collections/pqueue";
 
 fn lessInt(a: i32, b: i32) -> bool {
   a < b
@@ -1309,14 +1309,14 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/wav's normalization law: samples surface LEFT-ALIGNED into 32
+  // audio/wav's normalization law: samples surface LEFT-ALIGNED into 32
   // bits — every width's full scale spans the full i32 range (8-bit
   // byte b becomes (b - 128) << 24, 16-bit v << 16, 24-bit v << 8,
   // 32-bit stays) — and write takes each sample's top bits back with an
   // arithmetic shift, so a left-aligned sample round-trips bit-exactly
   // at every width. The writer emits exactly the canonical RIFF file,
   // and malformed input answers a positioned WavErr, never a trap.
-  ["std-law/wav-normalization-roundtrip", "STDDEP " + `import "std/wav";
+  ["std-law/wav-normalization-roundtrip", "STDDEP " + `import "audio/wav";
 
 fn main() -> i32 {
   // 16-bit stereo: full-scale negative, full-scale positive, a value

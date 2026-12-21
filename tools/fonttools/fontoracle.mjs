@@ -1,6 +1,6 @@
-// fontoracle — the std/font tests' JS twin: an independent mini sfnt
+// fontoracle — the graphics/font tests' JS twin: an independent mini sfnt
 // parser written straight from the OpenType spec, deliberately separate
-// code from std/font.rho, so agreement between the two is real evidence.
+// code from graphics/font.rho, so agreement between the two is real evidence.
 // The real-font leg of tools/std-tests-tex.test.mjs recomputes every pinned line
 // through this oracle (parseFace, glyphIndex, advance, the outline walk,
 // kern) and compares against the rho driver's stdout bit-exactly, using
@@ -8,7 +8,7 @@
 // exponent — the compiler's fmt_float law; the expansion below only
 // fires far outside font-unit ranges).
 //
-// The outline walk follows the same laws std/font.rho states: rotate to
+// The outline walk follows the same laws graphics/font.rho states: rotate to
 // the first on-curve point (or the seam midpoint when a contour has
 // none), implied on-curve midpoints between adjacent off-curve points,
 // lines spelled as the chord-midpoint quad, rings closed through the
@@ -17,8 +17,8 @@
 // p' = M*p + offset with F2Dot14 scales.
 
 // fontoracle.mjs — an independent mini sfnt parser (the JS oracle the
-// std/font tests recompute their expectations with). It mirrors the same
-// OpenType laws as std/font.rho but is deliberately separate code, so
+// graphics/font tests recompute their expectations with). It mirrors the same
+// OpenType laws as graphics/font.rho but is deliberately separate code, so
 // agreement between the two is real evidence. The segment walk follows
 // the same rotation law (start at the first on-curve point), the same
 // line spelling (the chord-midpoint quad), and the same composite
@@ -179,7 +179,7 @@ function span(face, gid) {
   return [a, nx - a];
 }
 
-// The outline of one glyph id: the same segment spelling std/font.rho
+// The outline of one glyph id: the same segment spelling graphics/font.rho
 // answers (6 f64s per quad, lines as chord-midpoint quads, rings closed
 // through the anchor, composites transformed p' = M*p + offset).
 export function glyphPathById(face, gid, depth = 1) {

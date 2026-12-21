@@ -31,7 +31,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { resolvedStdDependency, withBuiltinStd } from "@play-rho/cli/std";
+import { resolvedStdDependency, withBuiltinStd, withBuiltinPackages } from "@play-rho/cli/std";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 
@@ -324,7 +324,7 @@ export function projectScopesFor(filePath: string): ProjectScope[] {
   if (walked === null) {
     const dir = dirname(filePath).split("\\").join("/");
     const dep = resolvedStdDependency(dir);
-    return [{ dir, dependencies: dep === null ? [] : [dep] }];
+    return withBuiltinPackages([{ dir, dependencies: dep === null ? [] : [dep] }]);
   }
-  return withBuiltinStd(walked, resolvedStdDependency(walked[0]!.dir)?.root ?? null);
+  return withBuiltinPackages(withBuiltinStd(walked, resolvedStdDependency(walked[0]!.dir)?.root ?? null));
 }

@@ -18,7 +18,7 @@ const PKG = {
   image: "graphics", geom: "graphics", linalg: "graphics", color: "graphics", font: "graphics",
   svg: "graphics", design: "graphics", hyphen: "graphics", tex: "graphics", pdf: "graphics",
   audio: "audio", dsp: "audio", wav: "audio", video: "audio",
-  canvas: "web", webaudio: "web",
+  canvas: "web", webaudio: "web", serial: "web",
   nn: "nn",
 };
 const STD_UNITS = new Set([
@@ -91,7 +91,7 @@ for (const file of files) {
   // import (`/// import "std/<moved>";`) rides the same rule; so does a
   // driver importing a staying std unit by its climb — std stays put, so
   // `../<std unit>` keeps resolving beside the importing driver.
-  src = src.replace(/(\/\/\/ ?)?import "(?:std\/|\.\.\/)(omap|deque|pqueue|bitset|lru|io|codec|inflate|crypto|decimal|csv|ini|xml|image|geom|linalg|color|font|svg|design|hyphen|tex|pdf|audio|dsp|wav|video|canvas|webaudio|nn)";/g,
+  src = src.replace(/(\/\/\/ ?)?import "(?:std\/|\.\.\/)(omap|deque|pqueue|bitset|lru|io|codec|inflate|crypto|decimal|csv|ini|xml|image|geom|linalg|color|font|svg|design|hyphen|tex|pdf|audio|dsp|wav|video|canvas|webaudio|serial|nn)";/g,
     (m, doc, unit) => {
       const pkg = PKG[unit];
       // binary/io's deliberate pointers to the std adapter stay; every
@@ -104,7 +104,7 @@ for (const file of files) {
   // 2c. Mentions in prose and doc prose: `std/<moved>` names the unit's new
   // home. Guarded the same way for binary/io.rho's adapter pointers.
   if (!IO_ADAPTER_POINTERS.has(norm)) {
-    src = src.replace(/std\/(omap|deque|pqueue|bitset|lru|io|codec|inflate|crypto|decimal|csv|ini|xml|image|geom|linalg|color|font|svg|design|hyphen|tex|pdf|audio|dsp|wav|video|canvas|webaudio|nn)\b/g,
+    src = src.replace(/std\/(omap|deque|pqueue|bitset|lru|io|codec|inflate|crypto|decimal|csv|ini|xml|image|geom|linalg|color|font|svg|design|hyphen|tex|pdf|audio|dsp|wav|video|canvas|webaudio|serial|nn)\b/g,
       (m, unit) => {
         mentionSites++;
         return `${PKG[unit]}/${unit}`;

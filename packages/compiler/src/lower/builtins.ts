@@ -281,6 +281,29 @@ return class extends Base {
         emitCall("rho_weak_new", args.map((a) => a.index));
         return;
       }
+      // The threads tier's atomic primitives: each lowers to the plain call
+      // the emit plan expands into its ONE wasm atomic instruction
+      // (plan.ts's atomic shapes, fe-access.ts's emitAtomicInline). The
+      // operand order is the primitives': address first, then the value /
+      // expected / swap words; the i64 twins pass their wide value as a
+      // plain i64 argument. The calls carry no conversions in either
+      // direction — the site's wasm signature is exactly (i32[, i32|i64])
+      // -> i32|i64, which is what the expansion's stack discipline assumes.
+      case "atomic_region_base":
+      case "atomic_load_i32":
+      case "atomic_load_i64":
+      case "atomic_store_i32":
+      case "atomic_store_i64":
+      case "atomic_add_i32":
+      case "atomic_add_i64":
+      case "atomic_cas_i32":
+      case "atomic_cas_i64":
+      case "atomic_poll_i32":
+      case "atomic_notify_i32": {
+        const args = evalArgs();
+        emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
       case "weak_upgrade": {
         const args = evalArgs();
         const opt = info.optionType!;

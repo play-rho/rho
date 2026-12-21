@@ -9,9 +9,9 @@
 import "../paint";
 import "../scene";
 import "../scenes";
-import "std/base64";
 import "graphics/geom";
 import "graphics/image";
+import "std/base64";
 
 fn main() -> i32 {
   let names = scenes.galleryNames();

@@ -192,9 +192,9 @@
 // append lever: neither adds the widening, shuffle or gather ops
 // the interleaved forms need — the verdicts stand.)
 
+import "binary/inflate";
 import "std/bytesio";
 import "std/hash";
-import "binary/inflate";
 import "std/math";
 
 // The unit's one capability, selected: under a build whose features list

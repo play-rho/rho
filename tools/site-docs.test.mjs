@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { LIBRARIES } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -85,27 +86,54 @@ function stdUnitName(imported) {
   return bare === null ? undefined : bare[1];
 }
 
+/** The [package, module] pair a `<pkg>/<module>` need names, per the catalog. */
+function libUnitOf(imported) {
+  const pair = /^([\w-]+)\/([\w-]+?)(?:\.rho)?$/.exec(imported);
+  if (pair === null) return undefined;
+  const [pkg, mod] = [pair[1], pair[2]];
+  const lib = LIBRARIES.find((entry) => entry.pkg === pkg);
+  return lib !== undefined && lib.modules.includes(mod) ? [pkg, mod] : undefined;
+}
+
 async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
     const files = new Map([["main.rho", source]]);
     for (const unit of needs) {
-      const name = stdUnitName(unit);
-      const sourceText = readFileSync(join(STD, `${name}.rho`), "utf8");
+      const lib = libUnitOf(unit);
+      const name = lib !== undefined ? lib[1] : stdUnitName(unit);
+      const dir = lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
+      const sourceText = readFileSync(join(dir, `${name}.rho`), "utf8");
       // Every key is .rho-formed — the same law the site's runtime fetcher
       // implements (std-units.ts registerUnit): a bare `std/<name>` key
       // would answer an import's `std/<name>` probe AND its `std/<name>.rho`
       // probe, and the candidate law refuses an import with two answers.
-      for (const key of [`std/${name}.rho`, `../std/${name}.rho`, `${name}.rho`]) {
+      const keys =
+        lib !== undefined
+          ? [`${lib[0]}/${name}.rho`]
+          : [`std/${name}.rho`, `../std/${name}.rho`, `${name}.rho`];
+      for (const key of keys) {
         if (!files.has(key)) files.set(key, sourceText);
       }
     }
-    const main = source;
-    const checked = compile(main, {
+    // The PROJECT compile, exactly the runtime's shape: the file map holds
+    // the `.rho`-formed keys, and a bare sibling inside a fetched module
+    // joins against that module's display path's directory.
+    const checked = compileProject(source, {
       path: "main.rho",
-      resolve: (path) => files.get(path) ?? null,
+      resolve: (path, importingFile) => {
+        // The law the browser resolver (project.ts projectResolver) runs:
+        // a candidate carrying a directory reads as written (the
+        // dependency-routed spellings the map keys hold), a bare sibling
+        // joins against the importing file's directory.
+        const cut = importingFile.lastIndexOf("/");
+        const target = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
+        const text = files.get(target);
+        if (text === undefined) return null;
+        return { source: text, display: target };
+      },
     });
-    compiled = checked;
+    compiled = checked.result;
   } else {
     compiled = compile(source);
   }

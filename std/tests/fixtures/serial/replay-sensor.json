@@ -1,0 +1,19 @@
+{
+  "path": "/dev/tty.replay-sensor",
+  "baud": 9600,
+  "dataBits": 8,
+  "stopBits": 1,
+  "parity": "none",
+  "flowControl": "none",
+  "exchanges": [
+    {
+      "request": "070804ee5c6d8e00",
+      "response": "02080415e40c010c1a0532352e3443c7f4d21200"
+    },
+    {
+      "request": "070807540d641700",
+      "response": "020803f798028900",
+      "dtr": true
+    }
+  ]
+}

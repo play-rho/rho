@@ -1,0 +1,454 @@
+/// deque — double-ended queue as a ring buffer over an Array, written in rho.
+///
+/// LAYOUT. One backing array `buf` of `Slot[T]` cells; `head` is the index
+/// of the front element and `len` the element count. The back lives at
+/// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array
+/// circularly, so pushing and popping at either end is O(1) whenever no
+/// growth happens. A slot is a one-field heap cell holding an `Option[T]`,
+/// because a ring keeps unused holes — rho arrays start empty and generic
+/// `T` has no default value to pre-fill with, so `None` marks an unused
+/// slot — and arrays refuse bare enum elements outright: an enum value
+/// lives in a variable or behind a cell, never directly in an element
+/// slot. A popped slot is reset to `None`, which releases the element's
+/// slot reference.
+///
+/// GROWTH. When the last free slot fills, capacity doubles (the first
+/// allocation is 4 slots) and the elements are re-laid-out with the front at
+/// index 0 — pushing is therefore AMORTIZED O(1): n pushes from an empty
+/// deque copy elements O(n) times in total across all doublings. Capacity
+/// never shrinks; pops just free slots.
+///
+/// WRAPAROUND. The interesting behavior is at the power-of-two boundaries:
+/// pushBack past the end of `buf` wraps to index 0 when `len < cap`, and
+/// every crossing of `cap` (4, 8, 16, ...) re-lays-out. The test suite runs
+/// a seeded operation grid across those crossings against a JS reference.
+///
+/// STATE. A deque is a stateful object and the `impl Deque` methods are its
+/// surface: `pushFront`/`pushBack`/`popFront`/`popBack` take `mut self` and
+/// advance the deque in place (the receiver must root in a `let mut`
+/// binding), the readers take the plain `self` and only read. A pop answers
+/// the element as `Option[T]` — `None` at the empty ends, the deque left
+/// unchanged — so a drain spells `while let Option.Some(v) = d.popFront()`.
+/// A mutation lands in the one object every alias already sees: a value
+/// copied before a push (`let e = d;`) is another view of the SAME deque —
+/// one storage, one cursor — not a snapshot.
+///
+/// HOME. One home per operation (the stdalias law): the stateful surface
+/// lives on the struct. The former free spellings (`deque.pushBack(d, v)`
+/// and friends, with the `Pop` carrier that packed each pop's two results)
+/// retired in the same minor that added the methods — break rides the minor
+/// pre-publication. `new` and `from` stay free functions: constructors have
+/// no receiver to take.
+///
+/// Deterministic behavior: every operation is exact and deterministic;
+/// iteration order is defined by `toFrontArray` below (front to back).
+///
+/// # Example
+///
+/// ```rho
+/// import "collections/deque";
+///
+/// fn main() -> i32 {
+///   // The sample value only names the element type; the deque starts
+///   // empty with room for four pushes before the first doubling.
+///   let d = deque.new(0);
+///   println("${d.len()} ${d.capacity()}");
+///   0
+/// }
+/// ```
+
+/// The deque value: see the module header for the layout laws. Build one
+/// with `new` or `from`; the `impl Deque` methods are the whole stateful
+/// surface — treat the fields as private otherwise.
+pub struct Deque[T] {
+  buf: Array[Slot[T]],
+  head: i32,
+  len: i32,
+}
+
+// One ring slot: a heap cell whose `v` field holds the element as an
+// `Option[T]`. The wrapper exists because arrays refuse bare enum
+// elements; the deque treats the cell as private plumbing and every
+// update replaces the whole cell, so the shared hole below stays safe.
+struct Slot[T] {
+  v: Option[T],
+}
+
+// An empty deque with room for four elements before the first doubling.
+// `sample` is the element-type witness and is never stored: the element
+// type rides in on a value — `deque.new(0)` is a `Deque[i32]`,
+// `deque.new("")` a `Deque[string]` — or the call site pins it with an
+// explicit type-argument list: `deque.new[i32](0)`.
+
+/// An empty deque with room for four elements before the first doubling.
+/// `sample` is only the element-type witness and is never stored: the type
+/// parameter rides in on a value (`deque.new(0)` is a `Deque[i32]`).
+///
+/// # Params
+///
+/// - sample: the element-type witness; never stored, only read for `T`
+///
+/// # Returns
+///
+/// - an empty `Deque[T]` with capacity 4 and no elements
+///
+/// # Panics
+///
+/// - never
+///
+/// # Example
+///
+/// Prints `0 4` — empty, with room for four pushes before the first doubling.
+pub fn new[T](sample: T) -> Deque[T] {
+  let mut buf: Array[Slot[T]] = Array.new();
+  let hole: Slot[T] = Slot { v: Option.None };
+  let mut i = 0;
+  while i < 4 {
+    buf.push(hole);
+    i += 1;
+  }
+  Deque { buf, head: 0, len: 0 }
+}
+
+/// A deque holding the elements of `items`, front to back (items[0] ends up
+/// at the front). The input array is copied, never aliased.
+///
+/// # Params
+///
+/// - items: the elements, front to back; copied, never aliased
+///
+/// # Returns
+///
+/// - a `Deque[T]` holding exactly `items` in order, with capacity at least
+///   their count
+///
+/// # Panics
+///
+/// - never
+pub fn from[T](items: Array[T]) -> Deque[T] {
+  let n = items.len();
+  let cap = if n > 4 {
+    n
+  } else {
+    4
+  };
+  let mut buf: Array[Slot[T]] = Array.new();
+  let hole: Slot[T] = Slot { v: Option.None };
+  let mut i = 0;
+  while i < cap {
+    buf.push(hole);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < n {
+    let sv: Option[T] = Option.Some(items[j]);
+    buf[j] = Slot { v: sv };
+    j += 1;
+  }
+  Deque { buf, head: 0, len: n }
+}
+
+/// The deque's stateful surface, one home per operation: the four
+/// push/pop methods take `mut self` and advance the deque in place (a
+/// `let mut` root required), the readers take the plain `self` and only
+/// read. See the module header's STATE section for the aliasing law.
+impl Deque[T] {
+  /// Number of elements.
+  ///
+  /// # Returns
+  ///
+  /// - the element count, 0 for an empty deque
+  pub fn len(self) -> i32 {
+    self.len
+  }
+
+  /// True when there are no elements (front/back/pop would yield None).
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when the deque holds no elements
+  pub fn isEmpty(self) -> bool {
+    self.len == 0
+  }
+
+  /// Current slot capacity (powers of two from 4). Exposed for tests and for
+  /// callers measuring amortization; not part of the abstract value.
+  ///
+  /// # Returns
+  ///
+  /// - the slot count of the backing array
+  pub fn capacity(self) -> i32 {
+    self.buf.len()
+  }
+
+  /// The elements, front to back, as a NEW array — the snapshot is the
+  /// iteration story of this module.
+  ///
+  /// # Returns
+  ///
+  /// - the elements in front-to-back order, in a fresh array
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/deque";
+  ///
+  /// fn main() -> i32 {
+  ///   // from lays the array in front-to-back order; the snapshot array is
+  ///   // the iteration story of this module.
+  ///   let mut d = deque.from([1, 2, 3]);
+  ///   if let Option.Some(v) = d.popBack() {
+  ///     println(v);
+  ///   }
+  ///   let rest = d.toFrontArray();
+  ///   let mut line = "";
+  ///   let mut i = 0;
+  ///   while i < rest.len() {
+  ///     if i > 0 {
+  ///       line += " ";
+  ///     }
+  ///     line += "${rest[i]}";
+  ///     i += 1;
+  ///   }
+  ///   println(line);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3`, then `1 2`.
+  pub fn toFrontArray(self) -> Array[T] {
+    let mut out: Array[T] = Array.new();
+    let mut i = 0;
+    while i < self.len {
+      let cell = self.buf[(self.head + i) % self.buf.len()];
+      match cell.v {
+        Option.Some(v) => {
+          out.push(v);
+        },
+        Option.None => {},
+      }
+      i += 1;
+    }
+    out
+  }
+
+  /// The front element without popping; None when empty.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(front)` when the deque holds elements, `None` when empty
+  pub fn front(self) -> Option[T] {
+    if self.len == 0 {
+      return Option.None;
+    }
+    let slot = self.head % self.buf.len();
+    // The cell's Option is the answer: a fresh owning read through the cell.
+    let cell = self.buf[slot];
+    cell.v
+  }
+
+  /// The back element without popping; None when empty.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(back)` when the deque holds elements, `None` when empty
+  pub fn back(self) -> Option[T] {
+    if self.len == 0 {
+      return Option.None;
+    }
+    let slot = (self.head + self.len - 1) % self.buf.len();
+    let cell = self.buf[slot];
+    cell.v
+  }
+
+  /// Push `v` on the FRONT in place (the front walks backwards through the
+  /// ring; crossing below index 0 wraps to the top slot). Amortized O(1).
+  /// The receiver must root in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - v: the element to add at the front
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn pushFront(mut self, v: T) {
+    self.growIfFull();
+    let cap = self.buf.len();
+    let head = (self.head + cap - 1) % cap;
+    self.buf[head] = Slot { v: Option.Some(v) };
+    self.head = head;
+    self.len = self.len + 1;
+  }
+
+  /// Push `v` on the BACK in place. Amortized O(1). The receiver must root
+  /// in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - v: the element to add at the back
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/deque";
+  ///
+  /// fn show(a: Array[i32]) -> string {
+  ///   let mut out = "[";
+  ///   let mut i = 0;
+  ///   while i < a.len() {
+  ///     if i > 0 {
+  ///       out += ", ";
+  ///     }
+  ///     out += "${a[i]}";
+  ///     i += 1;
+  ///   }
+  ///   out + "]"
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // Both ends push and pop in O(1) over the ring; a pop advances the
+  ///   // deque in place and answers the element, so no reassignment
+  ///   // travels with the state.
+  ///   let mut d = deque.new(0);
+  ///   d.pushBack(1);
+  ///   d.pushFront(2);
+  ///   d.pushBack(3);
+  ///   println(show(d.toFrontArray()));
+  ///   if let Option.Some(v) = d.popFront() {
+  ///     println("popped ${v}, now ${d.len()} long");
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `[2, 1, 3]`, then `popped 2, now 2 long`.
+  pub fn pushBack(mut self, v: T) {
+    self.growIfFull();
+    let cap = self.buf.len();
+    let slot = (self.head + self.len) % cap;
+    self.buf[slot] = Slot { v: Option.Some(v) };
+    self.len = self.len + 1;
+  }
+
+  /// Remove and return the front element in place: `Some(element)` with the
+  /// deque advanced past it, or `None` when the deque was empty (the
+  /// documented no-op — the deque comes back unchanged). The drain loop
+  /// spells `while let Option.Some(v) = d.popFront()`.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(front)` — the element and the deque advanced past it — or
+  ///   `None` when empty
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "collections/deque";
+  ///
+  /// fn main() -> i32 {
+  ///   // The FIFO drain: pops advance the deque in place, the while-let
+  ///   // ends by itself, and popping an empty deque answers None.
+  ///   let mut d = deque.from([1, 2, 3]);
+  ///   while let Option.Some(v) = d.popFront() {
+  ///     println(v);
+  ///   }
+  ///   println("empty=${d.isEmpty()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1`, `2`, `3`, then `empty=true` — the drain ends by itself.
+  pub fn popFront(mut self) -> Option[T] {
+    if self.len == 0 {
+      return Option.None;
+    }
+    let cap = self.buf.len();
+    let slot = self.head % cap;
+    let cell = self.buf[slot];
+    match cell.v {
+      Option.Some(v) => {
+        self.buf[slot] = Slot { v: Option.None };
+        self.head = (slot + 1) % cap;
+        self.len = self.len - 1;
+        Option.Some(v)
+      },
+      Option.None => {
+        // Unreachable for a deque whose `len` is truthful; kept so the match
+        // is total and the law "no input traps" holds unconditionally.
+        Option.None
+      },
+    }
+  }
+
+  /// Remove and return the back element in place, same shape as popFront.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(back)` — the element and the deque advanced past it — or
+  ///   `None` when empty
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn popBack(mut self) -> Option[T] {
+    if self.len == 0 {
+      return Option.None;
+    }
+    let cap = self.buf.len();
+    let slot = (self.head + self.len - 1) % cap;
+    let cell = self.buf[slot];
+    match cell.v {
+      Option.Some(v) => {
+        self.buf[slot] = Slot { v: Option.None };
+        self.len = self.len - 1;
+        Option.Some(v)
+      },
+      Option.None => {
+        Option.None
+      },
+    }
+  }
+
+  // Double the slot array and re-lay-out with the front at index 0, when
+  // `len` has filled `cap`. Leaves the deque unchanged when there is room.
+  fn growIfFull(mut self) {
+    let cap = self.buf.len();
+    if self.len < cap {
+      return;
+    }
+    let mut buf: Array[Slot[T]] = Array.new();
+    let hole: Slot[T] = Slot { v: Option.None };
+    let mut i = 0;
+    while i < 2 * cap {
+      buf.push(hole);
+      i += 1;
+    }
+    let mut i2 = 0;
+    while i2 < self.len {
+      let cell = self.buf[(self.head + i2) % cap];
+      match cell.v {
+        Option.Some(v) => {
+          let sv: Option[T] = Option.Some(v);
+          buf[i2] = Slot { v: sv };
+        },
+        Option.None => {},
+      }
+      i2 += 1;
+    }
+    self.buf = buf;
+    self.head = 0;
+  }
+}

@@ -8,8 +8,8 @@
 // reconstructs one doc example's stdout byte for byte; a drift in any unit's
 // behavior or in its documented output fails the run by exit status.
 
-import "std/log";
 import "collections/lru";
+import "std/log";
 import "std/test";
 import "xml/xml";
 

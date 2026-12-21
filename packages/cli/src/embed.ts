@@ -72,7 +72,7 @@ import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from ".
 import { findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
 import type { HostLogLine, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
-import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd } from "./std.js";
+import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
 
 /**
  * A refusal from the embedding pipeline itself — a module without a
@@ -241,7 +241,7 @@ export function rhoHostContextForFile(
     // resolver the caller wraps (`refusingStdResolver`), so the error names
     // the setting instead of a bare unresolved import.
     const stdRoot = opts.std === false ? null : installedStdRoot(dir) ?? bundled;
-    const scopes = withBuiltinStd([{ dir, dependencies: [] }], stdRoot);
+    const scopes = withBuiltinPackages(withBuiltinStd([{ dir, dependencies: [] }], stdRoot));
     const decision = resolveHostBuild({
       host: opts.host,
       manifest: undefined,
@@ -277,9 +277,11 @@ export function rhoHostContextForFile(
     ...(opts.strict === true ? { strict: true } : {}),
   });
   const stdRoot = opts.std === false ? null : installedStdRoot(manifest.dir) ?? bundled;
-  const scopes = withBuiltinStd(
-    loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({ dir, dependencies })),
-    stdRoot,
+  const scopes = withBuiltinPackages(
+    withBuiltinStd(
+      loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({ dir, dependencies })),
+      stdRoot,
+    ),
   );
   return {
     projectOptions: {

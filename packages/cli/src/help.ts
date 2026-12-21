@@ -154,11 +154,19 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--leak-report",
         text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
       },
+      {
+        flag: "--serial-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
+      {
+        flag: "--workers <N>",
+        text: "spawn N worker threads (1..64) on the threads tier: each instantiates the same module against the same shared memory and runs the program's exported workerMain(workerId: i32) while main() coordinates — needs a module built with [build].features = [\"threads\"], refuses --wasmtime",
+      },
       ...BUILD_OVERRIDES,
     ],
     notes: [
       "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
-      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap — an --extern of the same name replaces one wholesale.",
+      "Built in: rho_clock, rho_canvas, rho_webaudio and rho_serial carry exactly the host groups std/clock, std/canvas, std/webaudio and std/serial wrap — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports std/serial's group replays.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
       "run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
@@ -168,6 +176,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run examples/app", comment: "run a project from anywhere" },
       { line: "rho run app.wasm", comment: "run a prebuilt module" },
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
+      { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
     exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal; --wasmtime hands wasmtime's status through.",
   },
@@ -194,7 +203,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -210,7 +219,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--coverage", text: "per-statement counters; each file's covered ranges print after its result" },
       { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout)" },
       { flag: "-q, --quiet", text: "drop the passing lines; failures and the summary always print" },
-      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage and --lcov)" },
+      {
+        flag: "--serial-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_serial group replays in every file's run; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov and --serial-transcripts)" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       ...BUILD_OVERRIDES,
     ],
@@ -227,6 +240,46 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho test --coverage --lcov lcov.info", comment: "coverage on the console and as LCOV" },
     ],
     exit: "Exit status: 0 every file passed; 1 a file failed or timed out, or a refusal (a filter matching nothing, an unknown flag).",
+  },
+  {
+    name: "bench",
+    usage:
+      "bench [paths...] [--list] [--baseline <record>] [--json <file>] [--force] [--allow-loaded] [--debug]",
+    summary: "Measure *.bench.rho files — std/bench speaks, the runner guards, aggregates and reports",
+    options: [
+      {
+        flag: "[paths...]",
+        text: "default: every *.bench.rho under the working directory (the enclosing project when inside one); --list only names them",
+      },
+      { flag: "--list", text: "name the bench files and exit" },
+      {
+        flag: "--baseline <record>",
+        text: "compare today's best readings against a results record — rho bench's own --json shape, or a lab record's kernels.<name>.rho_ms — and exit 1 when a kernel regresses beyond the noise bar (the record's noise_bar, else the recipe's 1.50x)",
+      },
+      { flag: "--json <file>", text: "write the run's record ('-' means stdout) — the shape --baseline reads back" },
+      {
+        flag: "--force",
+        text: "measure past the quiet gate with a loud warning — numbers from a loaded machine are not a baseline",
+      },
+      { flag: "--allow-loaded", text: "compare against a baseline that carries no .quiet.json provenance, with a warning" },
+      { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
+      ...BUILD_OVERRIDES,
+    ],
+    notes: [
+      "A bench file is a rho program: its main runs std/bench's bench() per kernel and prints one summarize line per kernel — 'name: batches=N iters=M min=Xms median=Yms' — the protocol the runner parses; the timing is std/bench's, over the host clock, one pair per batch.",
+      "The runner compiles each file once, runs one untimed warm-up (the heap must come back clean, and every timed round must repeat the warm-up's protocol), then five timed rounds, and reports per kernel the best, the median and the round spread; every number's line names the calibration and the load it rode.",
+      "The quiet gate refuses to report numbers on a loaded or slowed machine — the compiler's calibration kernel inside its band and load < 1.5 (notes/wall-measurement-recipe.md); --force overrides, loudly.",
+      "A baseline's kernels must match today's bench set by name, and a record without its .quiet.json sidecar is refused without --allow-loaded; the numbers are comparable only when the bench file measures the record's timed unit.",
+      "bench defaults to the release profile when the manifest defines [profiles.release] (the mode and the selection log one INFO line); files run one at a time, in discovery order — a bench file's main must terminate.",
+      "'rho help build' owns the [build] keys the override flags spell.",
+    ],
+    examples: [
+      { line: "rho bench", comment: "measure every bench file under the working directory" },
+      { line: "rho bench --json lab/results/my.json", comment: "write today's record" },
+      { line: "rho bench --baseline lab/results/my.json", comment: "the per-commit regression gate" },
+    ],
+    exit:
+      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 any refusal, a protocol failure, or a regression beyond the noise bar; 2 the quiet gate refused.",
   },
   {
     name: "fmt",

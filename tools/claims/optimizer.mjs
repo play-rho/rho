@@ -703,7 +703,7 @@ export const optimizer = [
           expect(dangling, [], `${fn.name}: no read of a never-written local`);
         }
       } }],
-  // The bulk copy rewrite (perf9 lane): the std/image row-copy idiom
+  // The bulk copy rewrite (perf9 lane): the graphics/image row-copy idiom
   // `cur[x] = inflated[rowStart + 1 + x]` in a bounds-proven loop becomes one
   // `__rho_bytes_copy` call (memory.copy, with the helper keeping the scalar's
   // own order for the one overlap direction memmove would get wrong). This

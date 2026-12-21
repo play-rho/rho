@@ -9,8 +9,8 @@
 import "../base64";
 import "../bytesio";
 import "../hash";
-import "graphics/image";
 import "binary/inflate";
+import "graphics/image";
 
 // -- small helpers --------------------------------------------------------
 

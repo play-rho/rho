@@ -13,8 +13,8 @@
 // closure, so each call names its documented-success fallback with
 // unwrapOr: a shape that ever drifted would surface as `bad()`, the 1 x 1
 // of zeros — the wrong answer no printed line shows.
-import "std/fmt";
 import "nn/nn";
+import "std/fmt";
 import "std/random";
 
 // The documented-success fallback: positive dimensions cannot fail here,

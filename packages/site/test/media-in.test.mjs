@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "../../../tools/package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -38,7 +39,12 @@ function compileSource(text, label = join(EXAMPLES, "stdin-source.rho")) {
   const compiled = compile(text, {
     path: label,
     resolve: resolveImport,
-    scopes: [{ dir: EXAMPLES, dependencies: [{ name: "std", root: STD }] }],
+    scopes: [
+      {
+        dir: EXAMPLES,
+        dependencies: repoDependencyTable(),
+      },
+    ],
   });
   assert.equal(
     compiled.ok,

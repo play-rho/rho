@@ -6,12 +6,12 @@
 // rho's deterministic shortest forms).
 
 import "audio/audio";
-import "std/bytesio";
 import "audio/dsp";
+import "audio/wav";
+import "std/bytesio";
 import "std/fmt";
 import "std/math";
 import "std/test";
-import "audio/wav";
 
 // --- 34-pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt.Spec per column ---
 

@@ -27,6 +27,7 @@
  */
 
 import { tokenize } from "../packages/compiler/dist/src/index.js";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { docExampleBlocks, isRhoDocBlock } from "../packages/compiler/dist/src/doc-text.js";
 
 /** True for a doc-comment comment token: exactly `///`, not a `////` rule. */
@@ -145,13 +146,13 @@ export function docCompilePlan(block, file) {
       kind: "std",
       source: docDriverOf(block, `std/${file.unit}.rho`),
       path: `${driverDir}/${file.unit}.driver.rho`,
-      scopes: [{ dir: driverDir, dependencies: [{ name: "std", root: file.stdDir }] }],
+      scopes: [{ dir: driverDir, dependencies: repoDependencyTable() }],
     };
   }
   return {
     kind: "example",
     source: docDriverOf(block, undefined),
     path: file.path,
-    scopes: [{ dir: file.dir, dependencies: [{ name: "std", root: file.stdDir }] }],
+    scopes: [{ dir: file.dir, dependencies: repoDependencyTable() }],
   };
 }

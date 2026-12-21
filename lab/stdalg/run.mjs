@@ -18,7 +18,7 @@
  *             site: the per-call wide-table rebuild is language-bound
  *             (no aggregate consts or module state), and the numbers
  *             document the constant the compiler lever would delete.
- *  - inisec — std/ini parse of S sections at S in 100..1600 (findSection's
+ *  - inisec — ini/ini parse of S sections at S in 100..1600 (findSection's
  *             per-header linear scan is O(S^2) per file). Examined and
  *             kept: realistic configs sit far below the knee, and the
  *             index fix needs a plan field the lane's function-bodies-only
@@ -191,12 +191,12 @@ fn main() -> i32 {
 }
 `;
 
-const INISEC = `// stdalg inisec kernel: std/ini parse of {{S}} sections (two keys each) —
+const INISEC = `// stdalg inisec kernel: ini/ini parse of {{S}} sections (two keys each) —
 // every section header runs findSection's linear scan over the sections
 // collected so far, the O(S^2) per-file shape the census examined and
 // kept. The answer is the parsed section count; any other answer fails
 // the run.
-import "std/ini";
+import "ini/ini";
 
 fn buildDoc(sections: i32) -> string {
   let mut doc = "";
@@ -459,7 +459,7 @@ const payload = {
     verdict: "examined and kept — the per-call table rebuild is language-bound (scalar-literal-only consts, no module state); the compiler lever (aggregate consts/static tables) owns the fix",
   },
   inisec: {
-    kernel: "std/ini parse of S sections, two keys each (findSection's per-header linear scan)",
+    kernel: "ini/ini parse of S sections, two keys each (findSection's per-header linear scan)",
     sizes: iniRows,
     programs: kernel("inisec"),
     verdict:

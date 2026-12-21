@@ -5,10 +5,10 @@
 // (and, where it prints, the exact lines it writes).
 
 import "collections/deque";
-import "std/fmt";
-import "std/iter";
 import "collections/omap";
 import "collections/pqueue";
+import "std/fmt";
+import "std/iter";
 import "std/sort";
 import "std/test";
 import "std/text";

@@ -106,8 +106,8 @@
 /// }
 /// ```
 
-import "std/bytesio";
 import "geom";
+import "std/bytesio";
 
 // ------------------------------------------------------------- errors --
 

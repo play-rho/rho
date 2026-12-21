@@ -5,11 +5,11 @@
 // pins it with eqStr, and the line prints after the check — the expectation
 // lives in code, never in a comment header.
 
+import "graphics/hyphen";
 import "std/arrays";
 import "std/case";
 import "std/fmt";
 import "std/hex";
-import "graphics/hyphen";
 import "std/parse";
 import "std/regex";
 import "std/test";

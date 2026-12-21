@@ -7,21 +7,25 @@
  * answers nothing is a null, never an error: the candidate law probes both
  * module shapes and expects the misses.
  *
- * `stdScopes()` registers the toolchain's std exactly the way the CLI's
- * `singleFileScopes` does, so a test compiling `demo/tools/x/main.rho`
- * resolves `import "std/csv";` from the repo's std/ tree without spelling
- * the relative climb the tree retired.
+ * `stdScopes()` registers the repo's whole dependency table exactly the way
+ * the CLI's `singleFileScopes` does — the builtin std over the repo's std/
+ * tree plus every @rho-libs package over its own root — so a test compiling
+ * `demo/tools/x/main.rho` resolves `import "std/csv";` and
+ * `import "csv/csv";` alike without spelling the relative climb the tree
+ * retired. The resolver pulls only the modules the program actually
+ * imports, so the wide table is the honest spelling of "the repo's packages".
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repoDependencyTable, STD_ROOT as stdDir } from "./package-catalog.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
-export const stdDir = join(root, "std");
+export { stdDir };
 
-/** The builtin `std` dependency over the repo's std tree, root scope first. */
+/** The repo's dependency table, root scope first. */
 export function stdScopes(dir = root) {
-  return [{ dir, dependencies: [{ name: "std", root: stdDir, builtin: true }] }];
+  return [{ dir, dependencies: repoDependencyTable() }];
 }
 
 /**

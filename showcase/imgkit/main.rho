@@ -14,14 +14,14 @@
 // encode twice, and both replays must be byte-identical — the whole
 // pipeline reads no clocks and walks no maps.
 import "color";
+import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 import "paint";
 import "scene";
 import "scenes";
 import "shapes";
-import "graphics/geom";
 import "std/hash";
-import "graphics/image";
-import "graphics/svg";
 import "svgout";
 
 fn main() -> i32 {

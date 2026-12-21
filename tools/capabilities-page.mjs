@@ -216,6 +216,65 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     lines.push("");
   }
   lines.push("## The columns");
+  lines.push("");
+  lines.push(
+    "- **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.",
+  );
+  lines.push(
+    "- The wasm tiers (`simd`, the opt-in `threads` tier, and the reserved `relaxed-simd`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes. A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
+  );
+  lines.push(
+    "- The host groups (`clock`, `canvas`, `audio`, `serial`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
+  );
+  lines.push(
+    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
+  );
+  lines.push("");
+  lines.push("## The engines");
+  lines.push("");
+  lines.push("The matrix above is crossed with [the engine matrix](engine-matrix.md)");
+  lines.push("(which owns the tier grid and its probe law): an engine runs a unit");
+  lines.push("when its probe row answers yes to every tier the unit's maximal set");
+  lines.push("names — a tier it refuses is a named refusal at validate or");
+  lines.push("instantiate, never a bare compile error. The host groups are not the");
+  lines.push("engine's half of the answer: an engine never binds a group, the host");
+  lines.push("around it does (`rho run` and the site's run paths bind the built-in");
+  lines.push("groups, crypto where the platform carries it; `instantiateRho` binds");
+  lines.push("what the caller passes). The grid below is the probes' own answers");
+  lines.push("for the engines this repo tests — `tools/capabilities.test.mjs` holds");
+  lines.push("these cells to the live Node probes (and the wasmtime row when one is");
+  lines.push("on PATH), and `node tools/enginematrix.mjs` re-answers the grid on any");
+  lines.push("machine.");
+  lines.push("");
+  lines.push(
+    `| Engine | ${PROBEABLE.join(" | ")} |`,
+  );
+  lines.push(
+    `| --- | ${PROBEABLE.map(() => ":---:").join(" | ")} |`,
+  );
+  for (const row of cross) {
+    const cells = PROBEABLE.map((tier) =>
+      row.probes[tier] === true ? "yes" : row.probes[tier] === false ? "NO" : "n/a — no probe",
+    );
+    lines.push(`| ${row.engine} | ${cells.join(" | ")} |`);
+  }
+  lines.push("");
+  for (const row of cross) {
+    if (row.refused.length === 0) {
+      lines.push(
+        `- **${row.engine}** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).`,
+      );
+    } else {
+      lines.push(
+        `- **${row.engine}** — refuses by tier: ${row.refused.map((r) => `\`${r.unit}\` (needs ${r.missing.join(", ")})`).join(", ")}; every other unit in the matrix runs.`,
+      );
+    }
+  }
+  lines.push("");
+  lines.push("The playground page reads the same rows: its build step renders this");
+  lines.push("inference over the tree into a per-unit index (the browser row above");
+  lines.push("crossed with the playground's own host-group binding set), and the std");
+  lines.push("picker badges every unit the browser playground cannot run with the");
   lines.push("capability it names here.");
   lines.push("");
   return lines.join("\n");

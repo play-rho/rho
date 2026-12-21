@@ -11,6 +11,7 @@
 //   - ini duplicate keys keep the last value, json's keep the first
 //     position with the last value.
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { resolverTarget, diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,13 +21,14 @@ import {
   compileProject,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { buildFont, toBase64 } from "../std/font/tools/mkfont.mjs";
+import { buildFont, toBase64 } from "../tools/fonttools/mkfont.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 async function runDriver(source, entryPath) {
   const project = compileProject(source, {
     path: entryPath,
+    scopes: [{ dir: root, dependencies: repoDependencyTable() }],
     resolve: (p, importingFile) => {
       try {
         return readFileSync(resolverTarget(p, importingFile), "utf8");
@@ -343,7 +345,7 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
 });
 
 // --- font: the sfnt parser's hostile-input law --------------------------
-// Every corruption is byte surgery on std/font/tools/mkfont.mjs's valid fixture
+// Every corruption is byte surgery on tools/fonttools/mkfont.mjs's valid fixture
 // (the builder is ground truth, the surgery is the hostile input), each
 // refused with its pointed FontErr through the REAL compiler and wasm,
 // leaks zero. The driver prints "face=<...>" then "glyph=<...>" so a

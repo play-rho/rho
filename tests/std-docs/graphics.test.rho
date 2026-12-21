@@ -8,13 +8,13 @@
 // output, carried inline so the examples run): unitsPerEm 1000, ascender
 // 800, descender -200, lineGap 100.
 
-import "std/base64";
 import "graphics/color";
 import "graphics/font";
 import "graphics/geom";
 import "graphics/pdf";
-import "std/test";
 import "graphics/tex";
+import "std/base64";
+import "std/test";
 import "std/text";
 
 // Run one doc example: check the exact output it must print, then print it.

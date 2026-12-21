@@ -5,10 +5,10 @@
 // example answers. Every stream below is seeded, so every pinned line is a
 // pure function of its seed — the same on any host.
 
+import "nn/nn";
 import "std/checked";
 import "std/fmt";
 import "std/iter";
-import "nn/nn";
 import "std/props";
 import "std/random";
 import "std/test";

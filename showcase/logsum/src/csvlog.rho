@@ -31,9 +31,9 @@
 // Deterministic behavior: a pure function of the line array; no input
 // traps; the same input always yields the same Result.
 
+import "csv/csv";
 import "model";
 import "readin";
-import "csv/csv";
 import "std/parse";
 import "std/sort";
 import "std/text";

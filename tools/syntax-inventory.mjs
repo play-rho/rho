@@ -558,7 +558,7 @@ export const SYNTAX_INVENTORY = [
   {
     file: "imports.rho",
     group: "modules",
-    spellings: ["import \"vector.rho\";", "import \"x\" as y;"],
+    spellings: ["import \"vector\";", "import \"x\" as y;"],
     spec: ["imports", "method-call sugar", "circular import"],
     readme: [],
     sections: ["Imports and multi-file programs"],

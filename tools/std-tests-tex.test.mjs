@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
+import { buildFont, fontSpec, toBase64 } from "../tools/fonttools/mkfont.mjs";
 import { texFontB64, fontSpec as texSpec, corpus as texCorpus } from "./texfixture.mjs";
 import { jsHyphenate } from "./tex-patterns.mjs";
 import {
@@ -19,7 +19,7 @@ import {
   glyphPathById as oraclePath,
   kernValue,
   parseFace,
-} from "../std/font/tools/fontoracle.mjs";
+} from "../tools/fonttools/fontoracle.mjs";
 import {
   bytesText,
   crc32 as oracleCrc32,
@@ -34,7 +34,7 @@ import {
 } from "./pdf-oracle.mjs";
 import { root, testsDir, runDriver, driverLines, rhoFloat } from "./std-test-shared.mjs";
 
-// ------------------------------------------------------------ std/font --
+// ------------------------------------------------------------ graphics/font --
 
 
 // The font fixture's segment records as one text run (the driver's
@@ -43,7 +43,7 @@ function segsText(segs) {
   return segs.map((q) => q.map((c) => rhoFloat(c)).join(",")).join(" ");
 }
 
-// The real fonts the local machine pins std/font against. The files are
+// The real fonts the local machine pins graphics/font against. The files are
 // Apple system fonts and are NOT committed; a machine without one skips
 // its leg and CI stays green — on a stock macOS host every leg runs and
 // pins against the independent oracle below.
@@ -141,7 +141,7 @@ function realFontExpected(face, cps, withKern) {
   return lines;
 }
 
-describe("std/font", () => {
+describe("graphics/font", () => {
   it("pins the fixture's faces, metrics, advances, kern, outlines, the fill chain and the pointed errors", async () => {
     const out = await driverLines("font_api.rho");
     const spec = fontSpec();
@@ -209,12 +209,12 @@ describe("std/font", () => {
   }
 });
 
-// ---------------------------------------------------------- std/pdf --
+// ---------------------------------------------------------- graphics/pdf --
 
 // The pdf fixture glyphs, as the pdf-oracle's glyphOps twin takes them:
 // codepoint -> { segments (six numbers per quad), rings (each contour's
 // cumulative END segment index), advance, kern } — the fontSpec's own
-// numbers (std/font/tools/mkfont.mjs, the ground truth std/font pins), so the
+// numbers (tools/fonttools/mkfont.mjs, the ground truth graphics/font pins), so the
 // glyph walks below are recomputed, never hand-copied.
 function pdfFixtureGlyphs() {
   const spec = fontSpec();
@@ -238,7 +238,7 @@ function pdfFixtureGlyphs() {
   };
 }
 
-describe("std/pdf", () => {
+describe("graphics/pdf", () => {
   // The builder doc's page 0 vector walk, in emission order (the full
   // operator set: w, RG, m, l, c, h, rg, re with the -0 snap and the
   // rounding edges, f, S).
@@ -439,7 +439,7 @@ describe("std/pdf", () => {
     }
   });
 });
-// The std/design pin: the unit's whole law driver pinned line for line
+// The graphics/design pin: the unit's whole law driver pinned line for line
 // (the same stdout the claimcheck design probes pin), with the blend
 // triple recomputed on the JS side — the same integer model the image
 // pin's twins run. THE PAINT LAW: color = blendChannel(B(dst, src),
@@ -447,14 +447,14 @@ describe("std/pdf", () => {
 // the unit's THE BLENDS table (multiply floors the byte product,
 // screen runs 255's complement, overlay pegs on the backdrop with the
 // midpoint clamp, difference the absolute distance).
-// ------------------------------------------------------------ std/tex --
+// ------------------------------------------------------------ graphics/tex --
 
 // The typesetting kernel's JS twins. The font facts come from the
 // committed fixture (tools/texfixture.mjs: the subset's advances, hull
 // boxes and kern pairs), the patterns from the committed rho unit (the
 // blob, bucket ends and exception tokens read back from
-// std/hyphen.rho), and every law below is the same integer
-// arithmetic std/tex runs:
+// graphics/hyphen.rho), and every law below is the same integer
+// arithmetic graphics/tex runs:
 //   - badness (tex.web's integer-exact walk, the abs law included),
 //   - the assembly (space factor, pair kerns, discs at the pattern
 //     points, the tail's parfill glue and eject),
@@ -1139,7 +1139,7 @@ function jsLayoutDoc(t, text, hyphenate, box) {
 
 // The committed pattern unit's literals, read back: the blob, the
 // bucket ends and DEK's exception tokens.
-const texPatSrc = readFileSync(join(root, "std", "hyphen.rho"), "utf8");
+const texPatSrc = readFileSync(join(root, "packages", "rho-libs", "graphics", "hyphen.rho"), "utf8");
 const texPatLiteral = (fnName) => {
   const at = texPatSrc.indexOf(`pub fn ${fnName}()`);
   const start = texPatSrc.indexOf('"', at) + 1;
@@ -1163,7 +1163,7 @@ const texEnds = (() => {
 const jsFixed2 = (v) => v.toFixed(2);
 const fmtArr = (a) => "[" + a.join(", ") + "]";
 
-// ------------------------------------------------------ std/hyphen edges --
+// ------------------------------------------------------ graphics/hyphen edges --
 //
 // The word-shape laws: what the matcher answers for inputs the pattern
 // battery (tex_api's hyph line) never feeds it — the empty word, runs
@@ -1171,7 +1171,7 @@ const fmtArr = (a) => "[" + a.join(", ") + "]";
 // words a non-letter splits into per-run hyphenation. Every line is
 // recomputed through the generator's own JS oracle.
 
-describe("std/hyphen edges", () => {
+describe("graphics/hyphen edges", () => {
   const hyph = (w) => jsHyphenate(w, texBlob, texEnds, texExcTokens);
   it("answers the word-shape laws: nothing below the mins, uppercase folds, non-letters split", async () => {
     const out = await driverLines("hyphen_api.rho");
@@ -1191,7 +1191,7 @@ describe("std/hyphen edges", () => {
   });
 });
 
-describe("std/tex", () => {
+describe("graphics/tex", () => {
   // The battery, the driver's own word list: TeX's \\showhyphens
   // answers, the punctuated word included.
   const BATTERY = [
@@ -1328,7 +1328,7 @@ describe("std/tex", () => {
     // layout, so its length is a golden — a changed outline, ratio or
     // emitter breaks this loudly. paths recomputes as the glyph count
     // (every drawn glyph here has an outline; the driver re-parses all
-    // of them through std/svg), stable pins the determinism.
+    // of them through graphics/svg), stable pins the determinism.
     expected.push("svg len=355428 stable=true paths=" + doc.out.cp.length);
     assert.equal(out, expected.join("\n") + "\n");
     // The quality goldens, as claims:

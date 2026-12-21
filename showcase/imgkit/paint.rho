@@ -49,10 +49,10 @@
 // version: 1.0.0
 
 import "color";
-import "scene";
-import "shapes";
 import "graphics/geom";
 import "graphics/image";
+import "scene";
+import "shapes";
 import "std/math";
 
 // ------------------------------------------------------------- errors --

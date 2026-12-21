@@ -10,8 +10,8 @@
 // size every frame, so the means agree exactly), and the global
 // frame-difference motion score — 24 pixels change by 219 on every pair,
 // two pairs, hence 54.75.
-import "std/bytesio";
 import "audio/video";
+import "std/bytesio";
 
 fn main() -> i32 {
   let w = 12;

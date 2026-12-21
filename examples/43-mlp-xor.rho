@@ -10,8 +10,8 @@
 // straight to the failed run: the runtime prints one pointed line on
 // stderr and exits nonzero. These shapes are built to agree, so the Ok
 // path is the only one the pinned inputs ever take.
-import "std/fmt";
 import "nn/nn";
+import "std/fmt";
 
 fn main() -> Result[i32, nn.NnErr] {
   // The forward pass: dense -> sigmoid -> dense -> sigmoid, one row per

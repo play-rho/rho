@@ -6,8 +6,8 @@
 // lands on bin 32 — frequency bin * rate / n names the 500 Hz again —
 // with its mirror bin carrying the conjugate twin.
 import "audio/dsp";
-import "std/math";
 import "audio/wav";
+import "std/math";
 
 fn main() -> i32 {
   let rate = 8000;

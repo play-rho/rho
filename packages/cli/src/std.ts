@@ -16,16 +16,25 @@
  * The bundled directory is the DEFAULT leg, not the only one: a project
  * that npm-installed `@play-rho/std` (a pinned older version, say) gets
  * that copy — `resolvedStdDependency` prefers the nearest
- * `node_modules/@play-rho/std/std` walking up from the project (see
+ * `node_modules/@play-rho/std` walking up from the project (see
  * `@play-rho/compiler/node`) and falls back to what this package ships.
  * The full order, top to bottom: an explicit `[dependencies] std = …`
  * entry, the npm-installed package, the bundled std.
+ *
+ * The same law covers the @rho-libs packages: the build copies every
+ * package's modules beside dist (`rho-libs/<pkg>/`), a host registers each
+ * as a dependency keyed by the name its imports spell
+ * (`@rho-libs/graphics` imports spell `graphics/image`), an npm-installed
+ * `@rho-libs/<pkg>` above the project outranks the bundled copy, and an
+ * explicit `[dependencies] <pkg> = …` manifest entry outranks both. The
+ * resolver pulls only the modules a program actually imports, so carrying
+ * every package's table costs nothing for a program that names none.
  */
 
 import { readdirSync, statSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
-import { installedStdRoot } from "@play-rho/compiler/node";
+import { installedStdRoot, nodeModulesPackageRoot } from "@play-rho/compiler/node";
 
 /** The dependency name std imports route through. */
 export const BUILTIN_STD_NAME = "std";
@@ -63,6 +72,59 @@ export function builtinStdRoot(real = false): string | null {
 }
 
 /**
+ * The @rho-libs package directories that ship with this package: the build
+ * copies each package's modules beside dist, so the directory sits one level
+ * above this module's own dist output (`dist/std.js` -> `../rho-libs/<pkg>/`).
+ * Only directories holding at least one `.rho` unit answer — an empty or
+ * half-built tree contributes nothing.
+ */
+export function builtinLibRoots(): Array<{ name: string; root: string }> {
+  const libsDir = fileURLToPath(new URL("../rho-libs/", import.meta.url));
+  let entries: string[];
+  try {
+    entries = readdirSync(libsDir);
+  } catch {
+    return [];
+  }
+  const base = libsDir.split("\\").join("/").replace(/\/$/, "");
+  const roots: Array<{ name: string; root: string }> = [];
+  for (const name of entries.sort()) {
+    const root = `${base}/${name}`;
+    if (!hasRhoUnit(root)) continue;
+    roots.push({ name, root });
+  }
+  return roots;
+}
+
+/**
+ * The @rho-libs dependencies a host registers for a project at `fromDir`,
+ * by the same resolution order std follows: an npm-installed
+ * `@rho-libs/<pkg>` above the project (the version the project pinned)
+ * when one exists, else the copy this package bundles. An explicit
+ * `[dependencies] <pkg> = …` manifest entry outranks both — the scope
+ * builders step aside for declared names (see `withBuiltinPackages`).
+ */
+export function resolvedPackageDependencies(fromDir: string): ProjectDependency[] {
+  const bundled = new Map(builtinLibRoots().map((lib) => [lib.name, lib.root]));
+  const deps: ProjectDependency[] = [];
+  for (const [name, bundledRoot] of bundled) {
+    const installed = nodeModulesPackageRoot(fromDir, `@rho-libs/${name}`);
+    const root = installed !== null && hasRhoUnit(installed) ? installed : bundledRoot;
+    deps.push({ name, root, builtin: true });
+  }
+  return deps;
+}
+
+/** True when `dir` directly holds at least one `.rho` unit. */
+function hasRhoUnit(dir: string): boolean {
+  try {
+    return readdirSync(dir).some((entry) => entry.endsWith(".rho"));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The std dependency a host registers for a project at `fromDir`, by the
  * full resolution order: the npm-installed `@play-rho/std` when one sits in
  * a node_modules above the project (the version the project pinned), else
@@ -94,6 +156,29 @@ export function withBuiltinStd(
     {
       ...project!,
       dependencies: [...project!.dependencies, { name: BUILTIN_STD_NAME, root, builtin: true }],
+    },
+    ...dependencies,
+  ];
+}
+
+/**
+ * Append the builtin @rho-libs dependencies to a project's scope table — to
+ * the ROOT scope (index 0), beside the builtin `std` — unless the table
+ * already declares that name (the manifest's explicit choice wins) or this
+ * package bundles no libraries. Call after `withBuiltinStd`, which owns the
+ * same stepping-aside law for `std` itself.
+ */
+export function withBuiltinPackages(scopes: ProjectScope[]): ProjectScope[] {
+  if (scopes.length === 0) return scopes;
+  const [project, ...dependencies] = scopes;
+  const resolved = resolvedPackageDependencies(project!.dir);
+  const declared = new Set(project!.dependencies.map((dep) => dep.name));
+  const additions = resolved.filter((dep) => !declared.has(dep.name));
+  if (additions.length === 0) return scopes;
+  return [
+    {
+      ...project!,
+      dependencies: [...project!.dependencies, ...additions],
     },
     ...dependencies,
   ];

@@ -212,6 +212,27 @@ export let globalGcWorkBase = -1;
 export let globalGcWorkTop = -1;
 export let globalGcWorkCap = -1;
 
+/**
+ * Whether the module currently being emitted is a threads build
+ * (`[build].features` includes `"threads"`): the memory is an IMPORTED
+ * shared memory (module `rho`, field `memory` — the host creates one
+ * `WebAssembly.Memory({ initial, maximum, shared: true })` and hands the
+ * same object to every instance, which is the only way two instances see
+ * one buffer), the shared region is reserved below the heap, and the
+ * atomic inlines (`rho_atomic_*`, see plan.ts) may expand. Every other
+ * build keeps the defined memory and the plain sections — byte-identical
+ * to the pre-threads shapes. `emitWasm` sets it (with `sharedRegionEmit`)
+ * before emitting anything; it runs to completion before another emit
+ * starts.
+ */
+export let threadsEmit = false;
+/**
+ * The threads build's shared-region base address (see SHARED_REGION_BYTES):
+ * the `i32.const` the `rho_atomic_region_base` inline expands to. Negative
+ * on every non-threads build, which never meets the inline.
+ */
+export let sharedRegionEmit = -1;
+
 // The state writers. Only emitWasm reassigns these variables (the state
 // cells, import indices and build flags above); ESM imports are read-only,
 // so each reassignment goes through one setter in the variable's own module.
@@ -239,3 +260,5 @@ export function setGlobalGcHead(v: number): void { globalGcHead = v; }
 export function setGlobalGcWorkBase(v: number): void { globalGcWorkBase = v; }
 export function setGlobalGcWorkTop(v: number): void { globalGcWorkTop = v; }
 export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
+export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
+export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }

@@ -9,6 +9,7 @@
 // (the engine cross included: the committed engine grid is the probes' own
 // answers).
 import { resolverTarget } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -51,7 +52,10 @@ const resolveStd = (path, importingFile) => {
     return null;
   }
 };
-const STD_SCOPES = [{ dir: root, dependencies: [{ name: "std", root: stdDir, builtin: true }] }];
+// The whole repo table: the capability drivers compile against the real
+// units — image and nn live in their packages now, and the resolver pulls
+// only the modules a driver actually imports.
+const STD_SCOPES = [{ dir: root, dependencies: repoDependencyTable() }];
 
 function stdProject(source, build) {
   return compileProject(source, {
@@ -131,7 +135,7 @@ const PNG = grayPng(WIDTH, HEIGHT, pixelOf);
 
 // The decode driver: one hex literal in, one checksum line out, the image
 // dropped before exit (the leak check rides run()).
-const DRIVER = `import "std/image";
+const DRIVER = `import "graphics/image";
 import "std/hex";
 
 fn main() -> i32 {
@@ -163,7 +167,7 @@ fn main() -> i32 {
 }
 `;
 
-describe("capabilities: the pilot's identical-results law (std/image copyRow16)", () => {
+describe("capabilities: the pilot's identical-results law (graphics/image copyRow16)", () => {
   it("the accelerated arm (default build) and the baseline arm (features: []) decode identically", async () => {
     const accelerated = await run(DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
     assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
@@ -225,7 +229,7 @@ function upPixel(x, y) {
   return y === 0 ? x % 256 : Math.floor(x / 256) % 256;
 }
 const UP_PNG = grayPng(UP_WIDTH, UP_HEIGHT, upPixel, 2);
-const UP_DRIVER = `import "std/image";
+const UP_DRIVER = `import "graphics/image";
 import "std/hex";
 
 fn main() -> i32 {
@@ -257,7 +261,7 @@ fn main() -> i32 {
 }
 `;
 
-describe("capabilities: the pairs' identical-results law (std/image addPrevRow16)", () => {
+describe("capabilities: the pairs' identical-results law (graphics/image addPrevRow16)", () => {
   it("the Up-filter walk over all 65536 byte pairs decodes identically under both builds, against the oracle", async () => {
     const accelerated = await run(UP_DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
     assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
@@ -297,7 +301,7 @@ describe("capabilities: the pairs' identical-results law (std/image addPrevRow16
 });
 
 // ---------------------------------------------------------------------------
-// The std/nn pair: every accelerated kernel carries its baseline arm, so the
+// The nn/nn pair: every accelerated kernel carries its baseline arm, so the
 // unit's own api drivers (the same sources tools/std-tests-nn.test.mjs pins
 // against Math.fround oracles on the default side) run under both builds and
 // must print byte-for-byte identical lines. The default build carries simd in
@@ -307,7 +311,7 @@ describe("capabilities: the pairs' identical-results law (std/image addPrevRow16
 
 const NN_DRIVERS = ["nn_api.rho", "nn_scale_api.rho", "nn_train.rho"];
 
-describe("capabilities: the pairs' identical-results law (std/nn)", () => {
+describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
   for (const name of NN_DRIVERS) {
     it(`${name} runs identically under the default build and features: []`, async () => {
       const source = readFileSync(join(stdDir, "tests", name), "utf8");
@@ -364,7 +368,7 @@ describe("capabilities: the empty-import-object instantiation law", () => {
     ["hex", `import "std/hex";\nfn main() -> i32 {\n  println("\${hex.encodeStr("rust", true)}");\n  0\n}`],
     ["json", `import "std/json";\nfn main() -> i32 {\n  match json.parse("[1, 2, 3]".intoBytes()) {\n    Result.Ok(v) => println("ok \${json.arrLen(v)}"),\n    Result.Err(e) => println("err \${json.errMsg(e)}"),\n  }\n  0\n}`],
     ["math", `import "std/math";\nfn main() -> i32 {\n  println("\${math.abs(-4)} \${math.sqrt(4.0)}");\n  0\n}`],
-    ["geom", `import "std/geom";\nfn main() -> i32 {\n  let m = geom.matTranslate(3.0, 4.0);\n  println("\${m.e} \${m.f}");\n  0\n}`],
+    ["geom", `import "graphics/geom";\nfn main() -> i32 {\n  let m = geom.matTranslate(3.0, 4.0);\n  println("\${m.e} \${m.f}");\n  0\n}`],
     ["simd", `import "std/simd";\nfn main() -> i32 { 0 }`],
   ];
 
@@ -433,7 +437,7 @@ describe("capabilities: the page's engine cross is the probes' own answers", () 
   // wasmtime is on PATH (the engine legs' skip law), and the cross's
   // per-engine verdicts are recomputed from the unit rows.
   const page = renderCapabilitiesPage();
-  const rows = stdUnits().map(unitCapabilities);
+  const rows = stdUnits().map((unit) => unitCapabilities(unit));
   const cross = engineCross(rows);
 
   it("the committed Node row answers exactly what the in-process probes answer", () => {
@@ -508,7 +512,7 @@ describe("capabilities: the page's engine cross is the probes' own answers", () 
 
 const BROWSER_ROW = ENGINE_GRID.find((engine) => engine.name.startsWith("Chrome"));
 if (BROWSER_ROW === undefined) throw new Error("the engine grid carries no Chrome row");
-const MARKING_ROWS = stdUnits().map(unitCapabilities);
+const MARKING_ROWS = stdUnits().map((unit) => unitCapabilities(unit));
 const MARKING = playgroundMarking(MARKING_ROWS, BROWSER_ROW.probes, BOUND_HOST_GROUPS);
 
 /** The page's label vocabulary: the tier names plus the groups' short names. */
@@ -530,16 +534,19 @@ describe("capabilities: the playground marking's content law", () => {
     }
   });
 
-  it("the three units the playground cannot bind name their host group; the simd units run", () => {
+  it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
     // stream, console and crypto units are exactly the ones the browser
-    // playground refuses at instantiate — and the badge names the group the
-    // refusal names. The simd rows run: the committed browser row answers
-    // yes to the tier, so no unit is refused by tier today.
+    // playground refuses at instantiate — and the badge names the group
+    // the refusal names. The serial unit moved to @rho-libs/web (item 55's
+    // catalog), whose modules the playground serves none of — the
+    // cannot-resolve diagnostic names the package instead. The simd rows
+    // run: the committed browser row answers yes to the tier, so no unit
+    // is refused by tier today.
     assert.deepEqual(MARKING.io, ["stream"]);
     assert.deepEqual(MARKING.log, ["console"]);
     assert.deepEqual(MARKING.securerandom, ["crypto"]);
-    for (const unit of ["image", "nn", "simd", "canvas", "clock", "webaudio", "arrays", "json"]) {
+    for (const unit of ["simd", "clock", "arrays", "json"]) {
       assert.deepEqual(MARKING[unit], [], `${unit} must read runnable-here`);
     }
   });

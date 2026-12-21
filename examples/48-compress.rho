@@ -7,8 +7,8 @@
 // gzip, and the whole thing verified byte for byte through the unit's own
 // decoder. main() returns the best body's byte size — the number the
 // dynamic block turns 12000 bytes of log into.
-import "std/bytesio";
 import "binary/inflate";
+import "std/bytesio";
 
 fn main() -> i32 {
   // 120 log lines, ~42 bytes each: 5050 bytes with heavy repetition.

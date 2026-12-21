@@ -5,19 +5,21 @@
  *
  * Three word-groups, one flat name space:
  *
- * - *The wasm feature tiers* (`features.ts`'s `WASM_FEATURES`): `simd` and
- *   the reserved tiers (`relaxed-simd`, `threads`, `tail-call`, `memory64`,
- *   `js-promise-integration`). These are the names the manifest's
- *   `[build].features` list spells, the names `#[cfg(...)]` and
- *   `#[requires(...)]` carry, and the names the `rho_abi` section records.
- *   The body-inferred member today is `simd` (the emitted v128 bytes say
- *   so); `threads` and `memory64` are inferred only when their codegen lands
- *   (atomics and 64-bit memories) or when a `requires` contract states them —
- *   the reserved-tier declare+probe law.
+ * - *The wasm feature tiers* (`features.ts`'s `WASM_FEATURES`): `simd`, the
+ *   opt-in `threads` tier, and the reserved tiers (`relaxed-simd`,
+ *   `tail-call`, `memory64`, `js-promise-integration`). These are the names
+ *   the manifest's `[build].features` list spells, the names `#[cfg(...)]`
+ *   and `#[requires(...)]` carry, and the names the `rho_abi` section
+ *   records. The body-inferred member today is `simd` (the emitted v128
+ *   bytes say so); `threads` records when the build declares it (the shared
+ *   memory is module-wide) or a `requires` contract states it; `memory64`
+ *   is inferred only when its codegen lands or a contract states it — the
+ *   reserved-tier declare+probe law.
  * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_securerandom` (crypto), `rho_log` (console), `rho_stream` (stream
- *   input) and `rho_debug` (the instrumented build's step hook). A module
+ *   input), `rho_serial` (serial ports) and `rho_debug` (the instrumented
+ *   build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
  *   declarations — a module whose kept externs name `rho_clock` needs the
@@ -50,6 +52,7 @@ export const HOST_GROUP_NAMES = [
   "rho_clock",
   "rho_canvas",
   "rho_webaudio",
+  "rho_serial",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -78,6 +81,8 @@ export function hostGroupLabel(name: string): string {
       return "canvas";
     case "rho_webaudio":
       return "audio";
+    case "rho_serial":
+      return "serial";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":

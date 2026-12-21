@@ -269,7 +269,9 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
       );
     }
     assert.ok(
-      existsSync(join(consumer, "node_modules/@play-rho/std/std/hex.rho")),
+      // The npm layout law: the units ship at the package root, where the
+      // `std/<unit>` imports resolve.
+      existsSync(join(consumer, "node_modules/@play-rho/std/hex.rho")),
       "the std tarball's units are where imports resolve",
     );
     // pnpm pack rewrote the workspace:^ ranges: the installed cli's
@@ -628,7 +630,7 @@ describe("@play-rho/std README", () => {
       assert.equal(run.status, 0, `the documented recipe failed:\n${run.stderr || run.stdout}`);
       assert.match(run.stdout, /4e6f/, "the run must print the documented hex");
       assert.ok(
-        existsSync(join(consumer, "node_modules/@play-rho/std/std/hex.rho")),
+        existsSync(join(consumer, "node_modules/@play-rho/std/hex.rho")),
         "the tarball install landed in the consumer's node_modules",
       );
       // The tarball name the README's comment promises.
@@ -638,24 +640,30 @@ describe("@play-rho/std README", () => {
       );
     });
 
-    it("the tarball's payload is std/*.rho — as many units as the README states", () => {
-      const stated = Number(/\((\d+) units\)/.exec(markdown)[1]);
+    it("the tarball's payload is the units at the package root — as many as the README states", () => {
+      const stated = Number(/(\d+) units/.exec(markdown)[1]);
       const packDir = join(s.dir, "std-pack");
       const tarball = join(packDir, `play-rho-std-${sourceVersion()}.tgz`);
       const list = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
       assert.equal(list.status, 0);
       const entries = list.stdout.trim().split("\n");
-      const units = entries.filter((f) => /^package\/std\/[a-z0-9]+\.rho$/.test(f));
+      // The npm layout law: the units sit at the package root, beside the
+      // manifest, README and license — nothing else ships.
+      const units = entries.filter((f) => /^package\/[a-z0-9]+\.rho$/.test(f));
       assert.equal(units.length, stated, "the README's stated unit count drifted");
       assert.equal(
         entries.filter((f) => !units.includes(f)).sort().join(","),
         "package/LICENSE,package/README.md,package/package.json",
         "the tarball's only other payload is the manifest, README and license",
       );
-      // The packaged units are the repo's units, all of them.
-      for (const dir of [STD_DIR, join(ROOT, "packages/std/std")]) {
-        assert.equal(readdirSync(dir).filter((f) => f.endsWith(".rho")).length, stated, `${dir}`);
-      }
+      // The packaged units are the repo's units, all of them — one set, one
+      // count (packages/std carries the copies the build laid down).
+      assert.equal(readdirSync(STD_DIR).filter((f) => f.endsWith(".rho")).length, stated, STD_DIR);
+      assert.equal(
+        readdirSync(join(ROOT, "packages/std")).filter((f) => f.endsWith(".rho")).length,
+        stated,
+        "packages/std",
+      );
     });
   });
 

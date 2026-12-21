@@ -25,7 +25,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "Try them",
     "std.try.title": "Four units, running here",
     "std.try.lede":
-      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json.rho\";</code> on disk.",
+      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json\";</code> on disk.",
     "std.try.json":
       "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
@@ -70,6 +70,8 @@ export const STD_COPY: Copy = {
     "std.unit.codec":
       "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through std/io's `Reader`.",
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
+    "std.unit.atomic":
+      "the threads tier's coordination surface: typed operations over raw words in the shared memory region, one wasm atomic instruction each.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
@@ -99,7 +101,7 @@ export const STD_COPY: Copy = {
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
     "std.unit.io":
-      "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or a host stream, and a `Writer` over a growable `Bytes`.",
+      "the host-facing system service: the `rho_stream` adapter every supported host supplies, written in rho.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -117,6 +119,7 @@ export const STD_COPY: Copy = {
     "std.unit.pqueue": "a binary min-heap priority queue over an Array, written in rho.",
     "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
     "std.unit.random": "seeded pseudo-random number generators, written in rho.",
+    "std.unit.serial": "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "std.unit.securerandom": "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
     "std.unit.regex":
       "a regular-expression engine in pure rho: Thompson NFA construction plus simulation, the honest engineering answer for a wasm language whose whole program is one linear-memory module.",
@@ -145,7 +148,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "试一试",
     "std.try.title": "四个单元，就在这里运行",
     "std.try.lede":
-      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
+      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
     "std.try.json":
       "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
@@ -187,6 +190,8 @@ export const STD_COPY: Copy = {
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
+    "std.unit.atomic":
+      "threads 层的协调面：共享内存区中原始字的类型化操作，每个操作就是一条 wasm 原子指令。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
@@ -214,7 +219,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "字节游标对象：读取目标是 `Bytes`、`Array[byte]` 或宿主流的 `Reader`，以及骑在可增长 `Bytes` 上的 `Writer`。",
+    "std.unit.io": "面向宿主的系统服务：每个受支持宿主都提供的 `rho_stream` 适配器，以 rho 编写。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":
@@ -232,6 +237,7 @@ export const STD_COPY: Copy = {
     "std.unit.pqueue": "以 Array 实现的二叉最小堆优先队列，用 rho 写成。",
     "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
+    "std.unit.serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
     "std.unit.securerandom": "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",
     "std.unit.regex":
       "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟——对一个整个程序就是单个线性内存模块的 wasm 语言来说，这是诚实的工程答案。",

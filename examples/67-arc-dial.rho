@@ -11,8 +11,8 @@
 // trip proves the bytes decode back, and the mask prints itself as ASCII.
 import "graphics/geom";
 import "graphics/image";
-import "std/math";
 import "graphics/svg";
+import "std/math";
 
 fn main() -> i32 {
   let w = 64;

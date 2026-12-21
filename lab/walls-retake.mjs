@@ -19,8 +19,9 @@
  *
  * THE QUIET GATE. Before any measurement, the same fixed-kernel calibration
  * the wall-pins guard uses (imported from
- * packages/compiler/test/wall-pins.ts — one source of truth for the kernel,
- * the anchor and the factor) must answer healthy, AND the 1-minute load
+ * packages/compiler/dist/src/calibration.js — the calibration core the
+ * wall-pins re-export, one source of truth for the kernel, the anchor and
+ * the factor) must answer healthy, AND the 1-minute load
  * average must sit under the recipe's bar (lab/notes/wall-measurement-recipe.md:
  * load < 1.5). The calibration gate alone is not enough on desktop OSes that
  * privilege a foreground process: under same-priority burners the kernel can
@@ -76,7 +77,7 @@ import os from "node:os";
 import {
   CALIBRATION_LOAD_FACTOR,
   calibrationReading,
-} from "../packages/compiler/test/wall-pins.ts";
+} from "../packages/compiler/dist/src/calibration.js";
 
 const LAB_DIR = fileURLToPath(new URL("./", import.meta.url));
 const REPO = resolve(LAB_DIR, "..");

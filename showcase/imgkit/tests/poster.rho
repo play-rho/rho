@@ -13,13 +13,13 @@
 // identity and quarter-turn draw laws, the tile's own center texel
 // answering through the rotation, the cutout's hole showing the stack
 // below it, and the painted counts. main() is 0 when every line holds.
-import "std/base64";
 import "graphics/color";
 import "graphics/design";
 import "graphics/font";
 import "graphics/geom";
-import "std/hash";
 import "graphics/image";
+import "std/base64";
+import "std/hash";
 import "std/math";
 
 // The suite's built fixture font (tools/mkfont.mjs's exact output, the

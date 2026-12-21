@@ -9,7 +9,7 @@
 // std verbatim, so the first pin is the two spellings agreeing; the rest
 // are the exact quarter-grid coverage bytes and the exact blends recomputed
 // by hand. main() is 0 when every line prints ok.
-import "graphics/color";
+import "../color";
 import "../paint";
 import "../scene";
 import "../shapes";

@@ -16,13 +16,13 @@ import {
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
-import { repoDependencyTable } from "./package-catalog.mjs";
+import { LIBRARIES, libRoot, repoDependencyTable } from "./package-catalog.mjs";
 import { root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------- std sources --
 
-describe("std sources are formatter-clean", () => {
-  it("every .rho file under std/ (drivers included) is in canonical format", () => {
+describe("the library sources are formatter-clean", () => {
+  it("every .rho file under std/ and every @rho-libs package (drivers included) is in canonical format", () => {
     const files = [];
     for (const f of readdirSync(stdDir)) {
       if (f.endsWith(".rho")) files.push(join(stdDir, f));
@@ -30,7 +30,13 @@ describe("std sources are formatter-clean", () => {
     for (const f of readdirSync(testsDir)) {
       if (f.endsWith(".rho")) files.push(join(testsDir, f));
     }
-    assert.ok(files.length >= 5, "expected the five std modules plus drivers");
+    for (const lib of LIBRARIES) {
+      const dir = libRoot(lib.pkg);
+      for (const f of readdirSync(dir)) {
+        if (f.endsWith(".rho")) files.push(join(dir, f));
+      }
+    }
+    assert.ok(files.length >= 5, "expected the library sources plus drivers");
     for (const f of files) {
       const src = readFileSync(f, "utf8");
       assert.equal(format(src), src, `${f} is not formatter-clean`);
@@ -38,30 +44,7 @@ describe("std sources are formatter-clean", () => {
   });
 });
 
-describe("std unit version headers", () => {
-  it("every std unit carries its version line inside the leading comment block", () => {
-    const files = [];
-    for (const f of readdirSync(stdDir)) {
-      if (f.endsWith(".rho")) files.push(join(stdDir, f));
-    }
-    assert.ok(files.length >= 18, "expected the full std unit set");
-    const versionLine = /^\/\/ version: \d+\.\d+\.\d+$/;
-    for (const f of files) {
-      const lines = readFileSync(f, "utf8").split("\n");
-      const at = lines.findIndex((l) => versionLine.test(l));
-      assert.ok(at >= 0, `${f} carries no version line`);
-      // The version line sits inside the LEADING comment block (nothing
-      // but comments before it). Two shapes are current: the classic
-      // header prose ending with the version line, and the docverb shape —
-      // the version line FIRST, stamping the file, with the module's `///`
-      // doc run below it (the run is the module description the reference
-      // pages render; the version is file chrome, not description).
-      for (let i = 0; i < at; i++) {
-        assert.ok(lines[i].startsWith("//"), `${f} has code before the version line`);
-      }
-    }
-  });
-});
+
 
 // The style guide's Errors law (spec/style.md), pinned mechanically over
 // the std unit sources. Two facts of the law hold here: the string-error
@@ -72,18 +55,32 @@ describe("std unit version headers", () => {
 // `main` and the examples; a unit may still teach mains in its `///` doc
 // fences (those spell `Result[i32, string]` on purpose), so doc-comment
 // lines are excluded.
-describe("std error census (spec/style.md's Errors law)", () => {
-  const unitFiles = () => readdirSync(stdDir).filter((f) => f.endsWith(".rho"));
+describe("the error census (spec/style.md's Errors law)", () => {
+  // Every shipped unit, std's and the @rho-libs packages': one law over
+  // one library surface, wherever a unit lives.
+  const unitFiles = () => {
+    const files = [];
+    for (const f of readdirSync(stdDir)) {
+      if (f.endsWith(".rho")) files.push(join(stdDir, f));
+    }
+    for (const lib of LIBRARIES) {
+      const dir = libRoot(lib.pkg);
+      for (const f of readdirSync(dir)) {
+        if (f.endsWith(".rho")) files.push(join(dir, f));
+      }
+    }
+    return files;
+  };
 
-  it("no std unit returns a string-error Result outside a doc comment", () => {
+  it("no unit returns a string-error Result outside a doc comment", () => {
     const files = unitFiles();
-    assert.ok(files.length >= 45, "expected the full std unit set");
+    assert.ok(files.length >= 45, "expected the full unit set");
     // Doc-comment lines come out first (a fence's `main` may answer
     // Result[i32, string]); the scan then reads the joined remainder, so a
     // Result type wrapped across lines by the formatter cannot hide.
     const offenders = [];
     for (const f of files) {
-      const body = readFileSync(join(stdDir, f), "utf8")
+      const body = readFileSync(f, "utf8")
         .split("\n")
         .filter((l) => !l.trimStart().startsWith("///"))
         .join("\n");
@@ -97,11 +94,11 @@ describe("std error census (spec/style.md's Errors law)", () => {
     assert.deepEqual(offenders, []);
   });
 
-  it("every error type a std unit declares is pub", () => {
+  it("every error type a unit declares is pub", () => {
     const files = unitFiles();
     const offenders = [];
     for (const f of files) {
-      const lines = readFileSync(join(stdDir, f), "utf8").split("\n");
+      const lines = readFileSync(f, "utf8").split("\n");
       lines.forEach((l, i) => {
         if (l.trimStart().startsWith("///")) return;
         const m = /^(?:struct|enum)\s+\w*Err\b/.exec(l.trim());
@@ -964,9 +961,9 @@ describe("std second batch: unused imports stay out of the binary", () => {
   const CASES = [
     ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
     ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
-    ["deque", "deque.new(0).capacity()", 400, 1000],
-    ["pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
-    ["bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["collections/deque", "deque.new(0).capacity()", 400, 1000],
+    ["collections/pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["collections/bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
     // string spec cuts through text.substring now): an unused fmt import
     // drags text's retained message literals through the edge too
@@ -979,14 +976,14 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["hex", "hex.encodeStr(\"\", false).len()", 600, 1000],
     ["random", "let p = random.nextIntIn(random.xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
     ["bigint", "bigint.fromI64(5).len()", 400, 1000],
-    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["collections/omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
     ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's
     // retained BioErr message literals through the edge too (measured
     // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
     // in, and the unused bytesio row below stays at its own bound.
-    ["inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Result.Ok(b) => b.len(),\n    Result.Err(_) => 0,\n  }", 2400, 3000],
+    ["binary/inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Result.Ok(b) => b.len(),\n    Result.Err(_) => 0,\n  }", 2400, 3000],
     // The case unit is opt-in by design: its mapping targets ride in
     // string literals the emitter retains module-wide (measured 1988),
     // so an unused case import pays for the tables while text — which
@@ -996,7 +993,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // crypto's tables are all COMPUTED (the crc-table trade), so an
     // unused import pays only the import machinery (measured 344); the
     // K tables, both compressors and the UTF-8 encoder ride the call.
-    ["crypto", "if crypto.ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["crypto/crypto", "if crypto.ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
     // securerandom is the tree-shaking showcase: an unused import adds
     // literally nothing (measured 0 — the extern, its wrapper and the
     // clamp all drop), and even the calling row's draw is the clamp arm
@@ -1007,7 +1004,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // own parse-refusal messages — measured 924. A calling program pulls
     // the digit-array engine and the decimal spellings (measured 11939
     // for this row's one toDecimalString call).
-    ["decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
+    ["decimal/decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),
@@ -1029,8 +1026,10 @@ describe("std second batch: unused imports stay out of the binary", () => {
 
   for (const [name, call, maxUnused, minUsed] of CASES) {
     it(`${name}: import-without-call adds nothing, calling pulls it in`, () => {
-      const unused = compileProject(`import "std/${name}";\n\nfn main() -> i32 {\n  0\n}\n`, {
+      const imp = name.includes("/") ? name : `std/${name}`;
+      const unused = compileProject(`import "${imp}";\n\nfn main() -> i32 {\n  0\n}\n`, {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         resolve: readStd,
       });
       assert.equal(unused.result.ok, true, "unused-import program compiles");
@@ -1039,8 +1038,9 @@ describe("std second batch: unused imports stay out of the binary", () => {
         unusedDelta < maxUnused,
         `${name}: unused import grew wasm by ${unusedDelta} (documented bound ${maxUnused})`,
       );
-      const used = compileProject(`import "std/${name}";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
+      const used = compileProject(`import "${name.includes("/") ? name : `std/${name}`}";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
         path: join(root, "main.rho"),
+        scopes: [{ dir: root, dependencies: repoDependencyTable() }],
         resolve: readStd,
       });
       assert.equal(used.result.ok, true, "calling program compiles");

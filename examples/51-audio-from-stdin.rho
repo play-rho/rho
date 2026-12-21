@@ -9,9 +9,9 @@
 // comes back 16-bit; the channel count and the sample rate ride along.
 // Without a loaded file the run reads end of input at once.
 import "audio/audio";
+import "audio/wav";
 import "std/base64";
 import "std/bytesio";
-import "audio/wav";
 
 // One byte per print, cast through `byte` so each lands in the Latin-1
 // range a char may hold — the same wire the media view decodes on the page.

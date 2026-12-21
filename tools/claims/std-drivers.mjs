@@ -12,10 +12,10 @@
 // "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
-import { buildFont, toBase64 } from "../../std/font/tools/mkfont.mjs";
+import { buildFont, toBase64 } from "../../tools/fonttools/mkfont.mjs";
 import { texFontB64, corpus as texCorpus } from "../texfixture.mjs";
 
-// std/dsp's driver law table: the exact stdout the dsp probes pin (the
+// audio/dsp's driver law table: the exact stdout the dsp probes pin (the
 // size-4 DFT pairs, the bin-centered sine at bin 64 and its mirror, the
 // seeded Parseval and round-trip numbers, the convolution twin, the
 // pinned Hann values, the RBJ biquad sanity, and every positioned error).
@@ -31,7 +31,7 @@ const DSP_OUT = [
   "err: length must be a power of two err: re and im lengths differ err: re and im lengths differ untouched=true err: sample rate must be positive err: cutoff must be inside (0, sample rate / 2) err: cutoff must be inside (0, sample rate / 2) err: q must be positive",
 ].join("\n") + "\n";
 
-// std/video's driver law table: every y4m byte synthesized in the driver
+// audio/video's driver law table: every y4m byte synthesized in the driver
 // (no binary fixture), the accepted subset decoded field by field, the
 // plane copies and the moving-bar analysis numbers pinned exactly, the
 // positioned error of every malformed stream, and the writer's canonical
@@ -254,7 +254,7 @@ const REGEX_OUT = [
 // answering in the same linear pass (the no-backtracking law) — every
 // intermediate dropped, zero live objects at exit.
 
-// std/audio's driver law table: the mix clip law, the stereo round trip,
+// audio/audio's driver law table: the mix clip law, the stereo round trip,
 // the exact fade endpoints (linear factors and the 60 dB exponential
 // floor), the rms reference, the resample identity and hand-computed 2:1
 // case, the absolute-index phase law, the ADSR endpoints, the echo taps
@@ -276,7 +276,7 @@ const AUDIO_OUT = [
   "errors empty rates params params params params params params empty params params params",
 ].join("\n") + "\n";
 
-// std/image's scale-driver law table: the generated 512x512 LCG raster
+// graphics/image's scale-driver law table: the generated 512x512 LCG raster
 // through the real encode/decode pipeline — the largest allocation shape
 // any std driver exercises. tools/std-tests-image.test.mjs's JS twin recomputes every
 // number here independently (the raster from the recurrence, the encoded
@@ -299,7 +299,7 @@ const IMAGE_SCALE_OUT = [
   "conv sum=100235266 head=27,255,0,0,0,0,0,0,0,0,0,193",
 ].join("\n") + "\n";
 
-// std/nn's scale-driver law table: the blocked matmul's second tile
+// nn/nn's scale-driver law table: the blocked matmul's second tile
 // (gridM(40,33) x gridM(33,37), remainders 8 x 1 x 5 over the 32-wide
 // grid so every clamp edge fires), bit-equal to the naive twin and
 // pinned cell for cell from the JS side, plus the ofShape alias law,
@@ -311,7 +311,7 @@ const NN_SCALE_OUT = [
   "laws alias=true sig=1.0,0.0 shape=40x33",
 ].join("\n") + "\n";
 
-// std/audio's scale-driver law table: the 8000 -> 44100 resample over one
+// audio/audio's scale-driver law table: the 8000 -> 44100 resample over one
 // second of seeded signal (the JS twin recomputes every f32 blend), the
 // echo taps across the 2^20 frame boundary, the 100k-frame ADSR seams,
 // and the 2^16 spectrum through audio's f32 lane.
@@ -325,9 +325,9 @@ const AUDIO_SCALE_OUT = [
 ].join("\n") + "\n";
 
 export const stdDrivers = [
-  ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "std/geom";
-import "std/image";
-import "std/svg";
+  ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 
 fn main() -> i32 {
   let w = 64;
@@ -423,18 +423,18 @@ fn main() -> i32 {
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
   // documented pass-throughs, and the leak law over a mapped string.
-  // std/font — the showcase chain the capability survey asked for: the
-  // builder-built fixture (std/font/tools/mkfont.mjs, ground truth) parses, the
+  // graphics/font — the showcase chain the capability survey asked for: the
+  // builder-built fixture (tools/fonttools/mkfont.mjs, ground truth) parses, the
   // 'C' glyph's outline (two rings, the hole) walks through
   // pathPolyT's flatten-under-transform, fillRings paints it onto a
-  // std/image canvas (the nonzero rule cuts the counter), every painted
+  // graphics/image canvas (the nonzero rule cuts the counter), every painted
   // pixel recounts, the probes pin the hole and the body, and the
   // metrics/advance/kern surface answers its pinned numbers — every
   // allocation through the whole parse -> flatten -> fill churn
   // released by main's end (the zero-live-objects law below).
-  ["font/parse-flatten-fill-leakfree", "STDDEP " + `import "std/font";
-import "std/geom";
-import "std/image";
+  ["font/parse-flatten-fill-leakfree", "STDDEP " + `import "graphics/font";
+import "graphics/geom";
+import "graphics/image";
 import "std/base64";
 
 fn main() -> i32 {
@@ -517,15 +517,15 @@ fn probe(img: image.Image, x: i32, y: i32) -> i32 {
   0
 }
 `, "", 0],
-  // std/pdf — the writer chain end to end: the builder
+  // graphics/pdf — the writer chain end to end: the builder
   // appends a page, the fill color state paints a rect, the base-14
   // quick text writes its BT block, writePdf spells the fixed layout
   // (catalog, page tree, font resource, page pair, xref, trailer), a
   // second write is bit-identical, and the whole build -> write churn
   // releases (the zero-live-objects law below). The pinned length and
   // checksum are the JS twin's (tools/pdf-oracle.mjs's writePdfTwin).
-  ["pdf/write-parse-leakfree", "STDDEP " + `import "std/pdf";
-import "std/color";
+  ["pdf/write-parse-leakfree", "STDDEP " + `import "graphics/pdf";
+import "graphics/color";
 import "std/hash";
 
 fn main() -> i32 {
@@ -574,12 +574,12 @@ fn main() -> i32 {
   0
 }
 `, "pdf len=683 crc=-283127310 det=true\n", 0],
-  ["tex/paragraph-typeset-svg-leakfree", "STDDEP " + `import "std/tex";
-import "std/hyphen";
-import "std/font";
+  ["tex/paragraph-typeset-svg-leakfree", "STDDEP " + `import "graphics/tex";
+import "graphics/hyphen";
+import "graphics/font";
 import "std/base64";
-import "std/svg";
-import "std/geom";
+import "graphics/svg";
+import "graphics/geom";
 
 // The whole kernel on the committed fixture: assemble, break (the DP),
 // place, render, re-parse every path — leak-free.
@@ -631,7 +631,7 @@ fn main() -> i32 {
                           if page.len() < 1000 {
                             return 11;
                           }
-                          // Every emitted path re-parses through std/svg.
+                          // Every emitted path re-parses through graphics/svg.
                           let paths = countPaths(page, 0);
                           if paths != laid.cp.len() {
                             return 12;
@@ -897,7 +897,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/crypto: the canonical specification vectors held IN CODE — the
+  // crypto/crypto: the canonical specification vectors held IN CODE — the
   // FIPS 180-4 published digests for both hashes (the std suite pins the
   // same values against node:crypto; these probes re-check the unit's
   // surface through the pipeline on its own), RFC 4231's published HMAC
@@ -906,7 +906,7 @@ fn main() -> i32 {
   // ctEqual's laws over fixed digests — equal contents true, a first-byte
   // and a last-byte mismatch false (the fold never short-circuits), a
   // length mismatch false up front, the empty pair true.
-  ["crypto/sha2-fips-vectors", "STDDEP " + `import "std/crypto";
+  ["crypto/sha2-fips-vectors", "STDDEP " + `import "crypto/crypto";
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
@@ -943,7 +943,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["crypto/hmac-rfc4231", "STDDEP " + `import "std/crypto";
+  ["crypto/hmac-rfc4231", "STDDEP " + `import "crypto/crypto";
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
@@ -1032,7 +1032,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["crypto/ct-compare-laws", "STDDEP " + `import "std/crypto";
+  ["crypto/ct-compare-laws", "STDDEP " + `import "crypto/crypto";
 
 fn twisted(seed: Bytes, flipAt: i32) -> Bytes {
   let mut b: Bytes = Bytes.new(seed.len());
@@ -1090,7 +1090,7 @@ fn main() -> i32 {
   ["dsp/parseval-roundtrip", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/errors-no-leak", "PROJECT dsp", DSP_OUT, 0],
 
-  // std/video (the unit compiled as a real multi-file project): every
+  // audio/video (the unit compiled as a real multi-file project): every
   // probe drives std/tests/video_api.rho — the y4m frame-count claim and
   // the rest of the accepted-subset header law, the per-plane copies, the
   // mean-luma and motion-score analysis numbers (43.375 per frame, 54.75
@@ -1168,7 +1168,7 @@ fn main() -> i32 {
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
   ["video/writer-roundtrip-no-leak", "PROJECT video", VIDEO_OUT, 0],
 
-  // The bare-variant resolution law across units, raw: std/video (bare
+  // The bare-variant resolution law across units, raw: audio/video (bare
   // Some/None over Option[Array[byte]]) compiles next to std/text
   // (Option[i32] here, Option[Utf8Err] in its feed section) and std/hash
   // (pulling text transitively) in one project. Every bare constructor —
@@ -1176,7 +1176,7 @@ fn main() -> i32 {
   // type its site carries; no unit's monomorphized Option may answer
   // another unit's bare name. Historically this triple failed to compile.
   // Leak-checked at zero live objects.
-  ["std/bare-variant-payload-law-leakfree", "STDDEP " + `import "std/video";
+  ["std/bare-variant-payload-law-leakfree", "STDDEP " + `import "audio/video";
 import "std/text";
 import "std/hash";
 
@@ -1233,7 +1233,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/audio (the unit compiled as a real multi-file project): every
+  // audio/audio (the unit compiled as a real multi-file project): every
   // probe drives std/tests/audio_api.rho — the mix clip law, the stereo
   // round trip, the exact fade endpoints, the rms reference, the
   // resample identity and its hand-computed 2:1 case, the absolute-index
@@ -1244,20 +1244,20 @@ fn main() -> i32 {
   // output through the f64 blend), both ending at zero live objects.
   ["audio/echo-buffer-churn", "PROJECT audio", AUDIO_OUT, 0],
   ["audio/resample-temp", "PROJECT audio", AUDIO_OUT, 0],
-  // std/image at scale: the largest driver (std/tests/image_scale_api.rho,
+  // graphics/image at scale: the largest driver (std/tests/image_scale_api.rho,
   // a generated 512x512 raster, 787 KB encoded) compiled and run
   // leak-free through the real pipeline — the allocation shape where
   // per-row copying or chunk churn would show.
   ["image/scale-512-leakfree", "PROJECT image_scale", IMAGE_SCALE_OUT, 0],
 
-  // std/audio at scale: the largest audio driver (std/tests/
+  // audio/audio at scale: the largest audio driver (std/tests/
   // audio_scale_api.rho — a 2^21-frame echo output over a 2^20-frame
   // clip, a 44100-frame resample, a 100k-frame ADSR and a 2^16 spectrum)
   // compiled and run leak-free through the real pipeline — the
   // allocation shape where per-sample temp churn would show.
   ["audio/scale-leakfree", "PROJECT audio_scale", AUDIO_SCALE_OUT, 0],
 
-  // std/nn at scale: the blocked matmul's second tile (a 40x33 by 33x37
+  // nn/nn at scale: the blocked matmul's second tile (a 40x33 by 33x37
   // product, two tiles in every dimension with 8 x 1 x 5 remainders)
   // run leak-free and bit-equal to the naive twin, with the ofShape
   // alias, sigmoid infinity and shape laws pinned alongside.

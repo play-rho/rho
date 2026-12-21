@@ -10,7 +10,7 @@
 // "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
-// std/image's driver law table: the exact stdout the image probes pin
+// graphics/image's driver law table: the exact stdout the image probes pin
 // (the JS oracle recomputing every fixture lives in tools/std-tests-image.test.mjs).
 
 const IMAGE_OUT = [
@@ -132,7 +132,7 @@ const IMAGE_OUT = [
   "biczero args resize needs a positive size@0",
 ].join("\n") + "\n";
 
-// std/design's driver law table: the exact stdout the design probes pin
+// graphics/design's driver law table: the exact stdout the design probes pin
 // (the JS oracle lives in tools/std-tests-gfx.test.mjs — the same 43 lines, one
 // per case).
 
@@ -194,7 +194,7 @@ export const stdMedia = [
   // opaque white surface (the exact composite bytes), the flatten
   // resolving onto black, and the RGBA PNG round trip through
   // encodePngRgba/decodeRgba byte for byte.
-  ["image/rgba-over-law", "STDDEP " + `import "std/image";
+  ["image/rgba-over-law", "STDDEP " + `import "graphics/image";
 
 fn main() -> i32 {
   // The quantize: round-half-up, the boundaries exact.
@@ -261,7 +261,7 @@ fn main() -> i32 {
   // probe's own naive direct 2D box walk (the whole clamped window per
   // pixel, one round-half-up division at the end) — the separability law
   // two implementations agree on — plus the radius refusals.
-  ["image/blur-separable-law", "STDDEP " + `import "std/image";
+  ["image/blur-separable-law", "STDDEP " + `import "graphics/image";
 
 fn fillSeed(mut img: image.Image, seed0: i32, gm: i32, bm: i32) -> image.Image {
   let mut seed = seed0;
@@ -363,7 +363,7 @@ fn main() -> i32 {
   // closing keeps the flood), a constant image rides all four unchanged,
   // and the speck laws hold (opening kills an isolated bright speck,
   // closing fills an isolated dark hole).
-  ["image/morphology-boundary-law", "STDDEP " + `import "std/image";
+  ["image/morphology-boundary-law", "STDDEP " + `import "graphics/image";
 
 fn sumOf(img: image.Image) -> i64 {
   let mut sum: i64 = 0;
@@ -452,7 +452,7 @@ fn main() -> i32 {
   // pattern (four red, three green, three blue, two white) pins the luma
   // bins where toGray's weights put them (76/149/29/255) and the exact
   // channel counts.
-  ["image/histogram-total-law", "STDDEP " + `import "std/image";
+  ["image/histogram-total-law", "STDDEP " + `import "graphics/image";
 
 fn fillSeed(mut img: image.Image, seed0: i32, gm: i32, bm: i32) -> image.Image {
   let mut seed = seed0;
@@ -528,7 +528,7 @@ fn main() -> i32 {
   // cube sweep held to the stated +-1 round-trip law, and the gray
   // exactness at both ends (every (v, v, v) converts to (v, 128, 128)
   // and back exactly).
-  ["image/yuv-roundtrip-law", "STDDEP " + `import "std/image";
+  ["image/yuv-roundtrip-law", "STDDEP " + `import "graphics/image";
 
 fn main() -> i32 {
   // The pinned vectors.
@@ -584,7 +584,7 @@ fn main() -> i32 {
   // unchanged (the tone law), the 1x1 upscale keeps its pixel, the 2x2's
   // corners stay byte-exact, and a non-positive size is the BadArgs
   // refusal.
-  ["image/bicubic-grid-points-law", "STDDEP " + `import "std/image";
+  ["image/bicubic-grid-points-law", "STDDEP " + `import "graphics/image";
 
 fn fillSeed(mut img: image.Image, seed0: i32, gm: i32, bm: i32) -> image.Image {
   let mut seed = seed0;
@@ -699,7 +699,7 @@ fn main() -> i32 {
 }
 `, "", 0],
 
-  // std/design (the unit compiled as a real multi-file project): every
+  // graphics/design (the unit compiled as a real multi-file project): every
   // probe drives std/tests/design_api.rho — the blend modes on known
   // pixels through the whole paint law (blend-law), the transform's
   // identity bit-for-bit copy and the quarter-turn's exact texel
@@ -717,8 +717,8 @@ fn main() -> i32 {
   // inner ring cuts the center out exactly), the maskOver union, and the
   // whole anti-aliased paint chain — fillRingsCov -> maskOnto over an
   // opaque background — leak free.
-  ["geom/mask-coverage-exact", "STDDEP " + `import "std/geom";
-import "std/image";
+  ["geom/mask-coverage-exact", "STDDEP " + `import "graphics/geom";
+import "graphics/image";
 
 fn main() -> i32 {
   // The seam-law rectangle (0.5, 0.5)-(2.5, 2.5): the area square cuts
@@ -817,7 +817,7 @@ fn join(a: Array[f64], b: Array[f64]) -> Array[f64] {
 }
 `, "", 0],
 
-  // std/dsp (the unit compiled as a real multi-file project): every probe
+  // audio/dsp (the unit compiled as a real multi-file project): every probe
   // drives std/tests/dsp_api.rho — the pinned size-4 DFT, the delta's flat
   // spectrum, the FFT peak-bin claim (a bin-centered 1024-point sine
   // peaking at bin 64 and its mirror 960 with magnitude N/2, bare and
@@ -825,13 +825,13 @@ fn join(a: Array[f64], b: Array[f64]) -> Array[f64] {
   // convolution against a naive double loop, the biquads' impulse and
   // frequency-response sanity, and the positioned error of every rejected
   // input. Each pin also requires the driver to end at zero live objects.
-  // std/inflate's compressor (the DEFLATE encode half): the escape blocks
+  // binary/inflate's compressor (the DEFLATE encode half): the escape blocks
   // (empty, one byte, one literal code) round-trip through every encoding
   // and both wrappers, the 32 KiB window edge (matches at the maximum
   // distance) survives the best-of path, and a megabyte of LCG bytes goes
   // through compress -> decompress with zero live objects at the end —
   // the allocation-heavy churn the encoder adds to the unit, leak-checked.
-  ["deflate/escape-roundtrip", "STDDEP " + `import "std/inflate";
+  ["deflate/escape-roundtrip", "STDDEP " + `import "binary/inflate";
 
 fn eq(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() { return false; }
@@ -904,7 +904,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["deflate/window-edge", "STDDEP " + `import "std/inflate";
+  ["deflate/window-edge", "STDDEP " + `import "binary/inflate";
 
 fn eq(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() { return false; }
@@ -982,7 +982,7 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  ["deflate/megabyte-roundtrip-leakfree", "STDDEP " + `import "std/inflate";
+  ["deflate/megabyte-roundtrip-leakfree", "STDDEP " + `import "binary/inflate";
 
 fn eq(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() { return false; }
@@ -1041,7 +1041,7 @@ fn runsLike() -> Bytes {
   out
 }
 `, "", 0],
-  ["png/compressed-roundtrip-leakfree", "STDDEP " + `import "std/image";
+  ["png/compressed-roundtrip-leakfree", "STDDEP " + `import "graphics/image";
 
 fn main() -> i32 {
   // A 128x96 LCG gradient: encodePng now runs the real DEFLATE compressor,
@@ -1071,15 +1071,15 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
-  // std/svg's pipeline claim: a six-cubic heart path walked by the d
-  // parser through std/geom's flatteners and scanline fill onto a std/image
+  // graphics/svg's pipeline claim: a six-cubic heart path walked by the d
+  // parser through graphics/geom's flatteners and scanline fill onto a graphics/image
   // canvas, the PNG round trip bit-exact, and the painted count equal to
   // the red-pixel recount — every allocation through the whole
   // parser -> flatten -> fill -> encode -> decode churn released by main's
   // end (the zero-live-objects law below).
-  ["svg/heart-pipeline-leakfree", "STDDEP " + `import "std/geom";
-import "std/image";
-import "std/svg";
+  ["svg/heart-pipeline-leakfree", "STDDEP " + `import "graphics/geom";
+import "graphics/image";
+import "graphics/svg";
 
 fn main() -> i32 {
   let w = 56;
@@ -1138,7 +1138,7 @@ fn main() -> i32 {
   painted
 }
 `, "", 1360],
-  // std/svg round 2: the arc law and the stroke surface through one
+  // graphics/svg round 2: the arc law and the stroke surface through one
   // pipeline — a chord too wide for its radii (the W3C F.6.6 correction
   // makes the half disc), filled and then stroked with round caps and a
   // miter-joined corner, every painted pixel recounted from the canvas,

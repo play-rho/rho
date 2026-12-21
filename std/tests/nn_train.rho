@@ -9,8 +9,8 @@
 // predictions pinned exactly. One line per case.
 import "../fmt";
 import "../math";
-import "nn/nn";
 import "../random";
+import "nn/nn";
 
 // ---------------------------------------------- the shape/unwrap twins --
 

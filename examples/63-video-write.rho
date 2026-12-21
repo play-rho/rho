@@ -10,8 +10,8 @@
 // the motion score (24 border pixels move by 180 per pair over 432, so
 // exactly 10). The checksum pins the bytes themselves: std/hash's
 // FNV-1a-32 over the whole stream the writer produced.
-import "std/hash";
 import "audio/video";
+import "std/hash";
 
 fn main() -> i32 {
   let w = 24;

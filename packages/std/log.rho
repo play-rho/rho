@@ -75,7 +75,7 @@
 // answered. Supplied by the host (`rho run` binds no `rho_log` group by
 // default — `--extern rho_log=<module>` does). Named ONLY inside
 // newHostLogger's closure, so a program that never builds the host logger
-// carries no rho_log import at all (the dead-extern law std/io's hostFill
+// carries no rho_log import at all (the dead-extern law binary/io's hostFill
 // and std/securerandom's secureBytes state).
 extern "rho_log" fn logWriteHost(level: i32, msg: string);
 

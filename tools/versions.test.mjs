@@ -23,6 +23,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { LIBRARIES } from "./package-catalog.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -51,9 +53,10 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
+      assert.ok(manifest_.name === `@play-rho/${pkg}` || manifest_.name === `@rho-libs/${pkg.slice("rho-libs/".length)}`, `packages/${pkg}: scope name`);
       assert.equal(manifest_.license, "MIT", `packages/${pkg}: license`);
       assert.ok(manifest_.repository?.url?.includes("github.com/play-rho/rho"), `packages/${pkg}: repository`);
       assert.ok(manifest_.bugs, `packages/${pkg}: bugs`);
@@ -66,15 +69,21 @@ describe("release metadata", () => {
       // whole dist ships — and the CLI carries the std units its builtin
       // `std` dependency resolves to.
       const expectedDist =
-        pkg === "cli"
-          ? ["dist", "std", "README.md", "LICENSE"]
+        pkg.startsWith("rho-libs/")
+          ? // A library package ships its sources at the package root; the
+            // exact set is the catalog test's row above.
+            manifest_.files
+          : pkg === "cli"
+          ? // The CLI carries the std units and the @rho-libs packages its
+            // builtin dependencies resolve to, beside the compiled dist.
+            ["dist", "std", "rho-libs", "README.md", "LICENSE"]
           : // The bundler/loader integrations build src only, like the CLI.
             pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin"
             ? ["dist", "README.md", "LICENSE"]
             : pkg === "std"
-              ? // The std package ships sources, not a build: the units
-                // directory scripts/copy-std.mjs lays down.
-                ["std", "README.md", "LICENSE"]
+              ? // The std package ships sources at the package root (the npm
+                // layout law), not a build.
+                ["*.rho", "README.md", "LICENSE"]
               : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
       assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);
@@ -101,15 +110,18 @@ describe("release metadata", () => {
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
     // packages/site is private (built static files, never published) and carries no LICENSE copy.
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
 
   it("each publishable package has a README", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
-      assert.ok(readme.startsWith(`# @play-rho/${pkg === "cli" ? "cli" : pkg}`), `packages/${pkg}`);
+      const name = pkg.startsWith("rho-libs/")
+        ? `@rho-libs/${pkg.slice("rho-libs/".length)}`
+        : `@play-rho/${pkg}`;
+      assert.ok(readme.startsWith(`# ${name}`), `packages/${pkg}`);
     }
   });
 });
@@ -235,93 +247,43 @@ describe("release metadata", () => {
  * (snapshot semantics, no stateful surface to migrate); 1.1.0 added the
  * presence and slot readers (omapHas/omapAt), a plain minor.
  */
-const STD_UNIT_VERSIONS = {
-  crypto: ["1.0.0", "added today: SHA-256 and SHA-512 with their RFC 2104 HMACs and the constant-time ctEqual, pure rho — the FIPS 180-4 and RFC 4231 published vectors pinned bit-exactly against node:crypto in tools/std-tests-crypto.test.mjs, the claimcheck crypto/ probes holding the same values through the pipeline"],
-  canvas: ["1.0.0", "added today: the host's 2D drawing surface through eleven rho_canvas externs (create/close, the size reads, the paint state, fill/stroke rects, put/get ImageData as plain Bytes) — the Canvas value's drop hook closes the host surface, the pixel window is the call only, and refusals answer instead of trapping; the built-in software canvas rides rho run and rho test by default and --extern rho_canvas=<shim> replaces it, the std-tests-media.test.mjs canvas leg's pins"],
-  securerandom: ["1.0.0", "added today: secureBytes(n) through the rho_securerandom host extern (the browser's crypto.getRandomValues, Node's crypto.randomBytes, --extern rho_securerandom=<shim> elsewhere) — n <= 0 clamps to the empty Bytes without a host call, and a host without the group refuses the module at instantiate naming the import, the std-tests-crypto.test.mjs securerandom leg's pins"],
-  arrays: ["1.1.0", "minor: zip (position-wise pairs to the shorter side) and flatten (one level of nesting removed) added after 1.0.0; every existing pin unchanged"],
-  audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
-  base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
-  bench: ["1.0.0", "docs-only since 628eba0e"],
-  bigint: ["1.0.0", "behavior-identical cleanups + docs only"],
-  bits: ["1.2.0", "break->minor: the unsigned comparison emulation died — cmpU32/cmpU64 removed, the language builtins ult/ule/ugt/uge/ucmp are the ordering spelling now; the unsigned decimal spellings u32Decimal/u64Decimal and every reader/writer pin unchanged"],
-  bitset: ["1.1.0", "minor: has added after 1.0.0 — the builtin Map/Set membership spelling, one function under two names with the historical test (which keeps its name and every pin); SWAR->popcount at 1.0.0 was behavior-identical (953587ae)"],
-  bytesio: ["1.4.0", "1.3.0 was the break->minor BIOErr->BioErr rename; 1.4.0 added repeat (count bytes of one value, the plane-fill constructor the video showcase, the media examples and this unit's own driver kept spelling by hand) — additive, every existing pin unchanged"],
-  case: ["1.0.0", "set at introduction (bfb40969); nothing after"],
-  checked: ["1.3.0", "minor: the internals went trap-free under the debug builds' overflow checks — the i32 forms compute widened, the i64 checked forms delegate to the builtin methods, the i64 wrapping forms reassemble the wrapped value from 32-bit lanes; the surface is unchanged and the results stay bit-exact in every build"],
-  clock: ["1.0.0", "docs-only since 628eba0e"],
-  codec: ["1.0.0", "fresh unit: the wire-format kit — LEB128 varints (signed and unsigned), the tagged-field key shape, COBS byte stuffing and CRC-32 checksum framing over std/hash, decoding through std/io; nothing after"],
-  color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 — the alpha laws' one home is std/image, which overPx now calls directly"],
-  design: ["1.0.0", "added today: the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],
-  csv: ["1.0.0", "docs/layout/showcase only"],
-  decimal: ["1.0.0", "fresh unit: the money fixed-point — a value struct of sign, scale 0..=18 and five 30-bit limbs enforcing the i128 unscaled bound, the total saturating overflow law (fraction digits pay toward zero, then the sign's edge at scale 0, a/0 and 0/0 included), add/sub/mul over exact digit arrays, div and quantize in HalfAway and Banker modes, trunc/round/compare, the strict positioned parse answered as a (Dec, Option[DecErr]) pair, toDecimalString keeping the scale's trailing zeros, and toF64 delegating to fmt's published decimalToF64; the driver pins 539 lines against the JS BigInt twin in tools/std-tests-fmt-parse.test.mjs and the claimcheck decimal/ probes hold the laws leak-free; nothing after"],
-  deque: ["1.2.0", "minor: 1.1.0 moved the stateful surface onto the impl methods (the free spellings and the Pop carrier deleted after 1.0.0, one home per operation, break rides the minor pre-publication); 1.2.0 re-laid the ring slots as Slot[T] wrapper cells — arrays refuse bare enum elements, so each slot is a one-field heap cell holding the Option, every update replaces the cell — the pub surface, answers and every existing pin unchanged (the inline-enums change)"],
-  dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
-  webaudio: ["1.0.0", "added today: the host's offline audio graph — open a context, wire oscillator/noise/gain sources through the thirteen rho_webaudio externs, and render the destination mix out as plain f32 samples in Bytes; sources carry the lifetime law (a source stops when its window ends or the engine closes, the Drops release their graph side), the built-in software engine rides rho run and rho test by default and --extern rho_webaudio=<shim> replaces it, --wasmtime refuses an audio-reading module by name; the std-tests-media.test.mjs webaudio leg's pins hold the sine vector bit-identically against math.sin and the shipped AudioWorklet processor against the offline engine; nothing after"],
-  fmt: ["1.5.0", "minor: fixed() added at 1.2.0, the emitter's fixed-decimal form with the -0 snap; 1.3.0 added text(), the no-truncation string twin (width and alignment, prec ignored — the shared default spec's prec 6 is a cut under str's positive-prec law); 1.4.0 added roundHalfAway(v, digits), the decimal reading of the interpolation's .N spec — the shortest round-trip decimal of the value rounds at its Nth digit, half away from zero, as a number (2.675 rounds to 2.68 where the binary-value spec prints 2.67); 1.5.0 published decimalToF64(dec, e10, neg), the exact decimal → double conversion the fixed and exponent paths share, under a name for std/decimal's toF64 (additive — one wrapper over the existing exactDecimalToDouble, every existing pin unchanged)"],
-  font: ["1.0.0", "fresh unit; nothing after"],
-  iter: ["1.5.0", "minor: 1.4.0 was the lazy view (iter.lazy + the Lazy[T, U] struct, filter/map/take composing by wrap, the fused-loop terminals, the free lazyMap cross-type projection); 1.5.0 added the lazy producers — the exit-shaped terminals enumerate (survivor-indexed pairs), chunks/windows (runs and sliding windows of n survivors), chain (the survivors then a second array, the tail riding whole past the take bound) and the free lazyZip/lazyFlatten cross-type projections (the lazyMap clause: a method cannot carry its own type parameter); every walk the same fused loop with the product's own arrays the only allocation, the eager combinators and every existing pin unchanged"],
-  geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, added after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the hard fill's bytes pinned unchanged)"],
-  hash: ["1.2.0", "minor: 1.1.0 added crc64/siphash24 (79daf8bf); 1.2.0 re-expressed u32Hex/u64Hex as one-line wrappers over hex.encodeI32(v, 8, false)/encodeI64(v, 16, false) — one home for the fixed-width nibble loop (the clause sort 1.4.0/iter 1.1.0/color 1.1.0 rode, pre-publication), output byte-identical with the hash driver pinning both spellings agreeing on the corners, the pub doc runs stating the wrapper shape"],
-  linalg: ["1.0.0", "fresh unit: the 3D math surface over one generic set of value structs — Vec2/Vec3/Vec4, column-major Mat3/Mat4, Quat, the affine constructors (translate, axis-angle and euler rotations, scale, lookAt, perspective, ortho), the exact adjugate inverses, bounding boxes and spheres with ray hits, and the f16<->f32 bit conversions; the generic instantiations materialize per call site, and the transform loop's zero-allocation law rides the IR scan in tools/std-tests-nn.test.mjs; nothing after"],
-  hex: ["1.2.0", "1.1.0 was docs + lint wiring only since bc6a6a14; 1.2.0 added encodeI32/encodeI64 (one integer's unsigned bit pattern as hexadecimal, zero-padded to a requested minimum width — the byte/unit/code-point spellings the encodings and bytesio examples, their pins and the digest pair kept spelling by hand) — additive, every existing pin unchanged"],
-  image: ["1.2.0", "minor: 1.1.0 added the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws (the RGB8 API and its pins untouched); 1.2.0 added the media fill-ins — blurBox (the separable two-pass box blur, the deferred-division law making it bit-exact against the direct 2D box sum, pinned in-driver and against the JS oracle), erode3x3/dilate3x3/open3x3/close3x3 (the clamped-window min/max and their composites, the boundary laws by hand), histogramGray/histogramRgb (the fixed 256-bin counts, each total the pixel count), yuvFromRgb/rgbFromYuv (BT.601 full-range 16-bit fixed point, gray exact, the round trip within one per channel over every 2^24 color) and resizeBicubic (the Catmull-Rom twin of resizeBilinear, the grid points exact) — all additive, every existing pin unchanged"],
-  inflate: ["1.1.0", "set by the DEFLATE work (bfb40969); docs/exact spelling after"],
-  ini: ["1.1.0", "break->minor: three pub functions removed (1201868f)"],
-  io: ["1.0.0", "fresh unit: the Reader (over Bytes, Array[byte] or a host stream, the end an Option, every failure a positioned IoErr that consumes nothing) and the Writer over a growable Bytes carrying bytesio's endian writes; nothing after"],
-  json: ["1.5.0", "minor: 1.1.0 added the string-key spellings get/member/asText — the .intoBytes() tax carried at the boundary, asStr + from_bytes folded into one Option; 1.2.0 added obj (the sorted-construction spelling: a copy sorted by key bytes, so a hand-built object holds the parsed tree's laws) and serializeText (the canonical bytes as a string); 1.3.0 added the fallback reads getOr/atOr (the builtin Map's getOr law over the tree, the Null-stand-in walk shape the doc walks and their pins carried by hand); 1.4.0 deprecated bytesEqual/bytesCompare (the Bytes == and ordering operators are the equality/ordering spelling — marked in a # Deprecated section per spec/versions.md, changelog states the replacement and the earliest removal, 1.5.0), the unit's own member walks reading the operators directly, both fns kept working; 1.5.0 added the tree ↔ types surface — the `ToJson`/`FromJson` traits declared beside the Json type, `parseAs[T]` (parse plus the synthesized decode in one call), and the synthesized impls' whole shape law (field names as key-ordered keys, Option nullable, payload-less variants as strings, payload variants as tag-plus-values objects, tuples/arrays as arrays, member-named JErr at pos -1); parser, serializer, equality and every existing pin unchanged"],
-  log: ["1.0.0", "added today: five levels (rank/name/parse) and the gate-plus-sink Logger — the default no-op sink gated at Info, any rho closure plugs in through setSink, atLevel guarding the caller's own formatting, calls/gated counting both sides of the gate; newHostLogger's sink calls rho_log.logWriteHost named only inside that closure (the dead-extern law pinned on the import sections both ways in tools/std-tests-core.test.mjs, whose host-sink leg runs against a real group); nothing after"],
-  lru: ["1.0.0", "added today: the LRU and LFU caches over the builtin Map — one Cache[V] behind two constructors (newLru/newLfu), the use law (get re-stamps and takes mut self, peek/has observe), the O(n) scan eviction (the cycle-free shape — the textbook linked-list LRU is a reference cycle rho's deterministic RC cannot free), pairs in eviction order victim first, the cap<=0 degenerate law holding nothing and never trapping; the driver pins the twelve-law table in tools/std-tests-core.test.mjs and the claimcheck lru/ probes hold the laws leak-free; nothing after"],
-  math: ["1.4.0", "minor: 1.3.0 added the scalar-integer family — abs/absI64, min/max/minI64/maxI64, clamp/clampI64/clampF64 (the integer shapes the tree kept re-spelling by hand: private copies in std/color, std/design, std/image, std/geom, std/audio); 1.4.0 added round, the ties-AWAY-FROM-ZERO integer rounding the builtin nearest (ties to even) does not carry; f64/f32 receivers keep the builtin abs/min/max methods, every float pin unchanged"],
-  nn: ["1.1.0", "minor: training half + NnErr.BadParams after 1.0.0 (2cd5f7b5)"],
-  omap: ["1.2.0", "minor: 1.1.0 added omapHas (the presence test, the builtin tables' has in the omap* voice) and omapAt (the entry at a slot, making the lowerBound/upperBound answers usable as range scans without a whole-map pairs copy) after 1.0.0's behavior-identical cleanups; 1.2.0 added omapGetOr (the builtin Map's getOr in the omap* voice — the counting read the showcases kept spelling omapGet(m, k).unwrapOr(fb) per line); the private slot test renamed slotHas, every existing pin unchanged"],
-  parse: ["1.0.0", "idiom rewrites, output-identical"],
-  pdf: ["1.0.0", "fresh unit; nothing after"],
-  pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
-  props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
-  random: ["1.2.0", "minor: 1.1.0 was set by the distributions work (bfb40969); 1.2.0 added the Rng object beside the pure functions — random.new(seed) and random.restore(snap), the impl Rng mut-self surface (nextInt/nextF64/nextGauss advancing the four words in place, save answering the Xo snapshot), the object's stream identical to the pure path's from the same seed; shuffle keeps its free-function spelling (a method cannot carry its own type parameter), the pure functions stay, every existing pin unchanged"],
-  regex: ["1.1.0", "minor: 1.0.0 was the fresh unit; 1.1.0 moved the compiled program from bare Inst elements to one-field Cell heap cells (arrays refuse bare enum elements; one allocation per emitted instruction as before) and the per-instruction emit spellings into small scalar-arg helpers so the 100-deep nesting compile keeps its stack budget — the pub surface, answers and every existing pin unchanged (the inline-enums change)"],
-  simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.5.0", "minor: byCmp added — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],
-  svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths added after 1.0.0"],
-  test: ["1.1.0", "minor: the mut self method form — suite() beside suiteNew, the checks and the verdicts as methods on the one suite object (every alias sees the count advance), and eq[T], the generic == check over the builtin structural equality plus a user Eq impl (no Show bound; records in place, so the receiver spelling rides it like a method call); the free functions stay as wrappers for one release, marked deprecated in their doc runs (each answers a fresh suite object over the caller's failures array, so the threaded spelling keeps its per-view counter law); 1.0.0 was docs + output-identical dogfood only"],
-  tex: ["1.0.0", "fresh unit: the typesetting kernel; nothing after"],
-  hyphen: ["1.0.0", "fresh unit: Liang's en-US patterns + matcher; nothing after"],
-  text: ["1.9.0", "minor: 1.8.0 was the predicate split (isAsciiUpper/isAsciiLower/isAsciiAlnum); 1.9.0 added the literal-seam fill-ins and one metric — replaceFirst (the one-splice twin of replaceAll), splitN (the at-most-n-pieces cut: the first n - 1 separators cut, the remainder riding whole), splitOnce (the first cut as an Option pair, the empty separator cutting at position 0 under indexOf's law) and editDistance (Levenshtein under the unit cost law — a two-row DP over the characters, the rows min(na, nb) + 1 wide after the shorter string rides the columns); the char-index law and every existing pin unchanged"],
-  time: ["1.2.1", "minor: 1.1.0 removed wholeSeconds (1201868f, break rides the minor pre-publication); 1.2.0 added the zero-padded civil spellings formatDate/formatTimeOfDay/formatCivil — the pieces stampBody already composed, now public with formatRfc3339 and parseRfc3339 unchanged; 1.2.1 patch: isNegative read every positive sub-second duration as negative (seconds == 0 && nanos > 0, the wrong sign against the canonical form — the loaded-machine clock-pin flake)"],
-  unicode: ["1.0.0", "fresh unit: the NFC/NFD canonical forms over the generated UCD-18 tables (tools/unicode-tables.mjs, self-checked against the host normalize), the UAX #29 extended grapheme clusters (pinned against Intl.Segmenter) and the East Asian width column; the CJK script predicate keeps its home in std/text (the module-weight law keeps this unit off text's import edge); nothing after"],
-  xml: ["1.0.0", "added today: the lenient XML/HTML tokenizer in rholex's recovery style — eight token kinds positioned by character index (the regex law), references riding raw, the eleven named recoveries pinned word-for-word by the hostile driver, the truncation and corruption sweeps at every position of a construct-complete document held to an independent JS oracle in tools/std-tests-core.test.mjs, the flat loop answering 10,000 nested tags and 10,000 stray '<' without a recursion or a trap; nothing after"],
-  video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
-  wav: ["1.0.0", "output-identical dogfood + docs only"],
-};
-
-function declaredUnitVersion(unit) {
-  const lines = readFileSync(`${ROOT}std/${unit}.rho`, "utf8").split("\n");
-  const line = lines.find((l) => /^\/\/ version: \d+\.\d+\.\d+$/.test(l));
-  assert.ok(line, `std/${unit}.rho carries no version line (shape law: tools/std-tests-core.test.mjs)`);
-  return line.slice("// version: ".length);
-}
-
-describe("std unit versions (the pinned table)", () => {
-  it("every std unit declares exactly its pinned version", () => {
-    for (const [unit, [expected, why]] of Object.entries(STD_UNIT_VERSIONS)) {
-      const got = declaredUnitVersion(unit);
-      assert.equal(
-        got,
-        expected,
-        `std/${unit} declares ${got}, the audit justifies ${expected} (${why}). ` +
-          `If a change altered the unit's surface or behavior, bump the header and this row together; ` +
-          `if not, the unit must not move (docs/layout/bit-identical changes never bump).`,
-      );
+/* The packages law (spec/versions.md): a module's version is its package's
+ * `[package]` version — every source of every library package releases at
+ * the toolchain's one version, and no source carries a `// version:` line
+ * (nothing reads one; the package manifest holds the only version). The
+ * former per-unit audit table rode the version lines the codemod deleted.
+ */
+describe("the package sources carry no version lines", () => {
+  it("no .rho source under any package spells a // version: line", () => {
+    const dirs = [join(ROOT, "std"), join(ROOT, "packages", "rho-libs")];
+    const sources = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.name === "tests" || entry.name === "node_modules") continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".rho")) sources.push(full);
+      }
+    };
+    for (const dir of dirs) walk(dir);
+    assert.ok(sources.length > 30, "the walk found the library sources");
+    for (const file of sources) {
+      const text = readFileSync(file, "utf8");
+      assert.ok(!/^\/\/ version: \d+\.\d+\.\d+$/m.test(text), `${file} carries a version line`);
     }
   });
 
-  it("the audit table covers exactly the units on disk", () => {
-    const onDisk = readdirSync(`${ROOT}std`, { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith(".rho"))
-      .map((e) => e.name.replace(/\.rho$/, ""))
-      .sort();
-    assert.deepEqual(Object.keys(STD_UNIT_VERSIONS).sort(), onDisk,
-      "a std unit was added or removed without an audit row (a new unit ships at its introduction version; add its row here)");
+  it("every library package's manifest files list matches its catalog modules", () => {
+    for (const lib of LIBRARIES) {
+      const manifest_ = JSON.parse(
+        readFileSync(join(ROOT, "packages", "rho-libs", lib.pkg, "package.json"), "utf8"),
+      );
+      const expected = [...lib.modules.map((m) => `${m}.rho`), "README.md", "LICENSE"].sort();
+      assert.deepEqual(
+        [...manifest_.files].sort(),
+        expected,
+        `@rho-libs/${lib.pkg}: the files list must be the catalog's module set`,
+      );
+    }
   });
 });

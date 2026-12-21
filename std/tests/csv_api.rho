@@ -4,9 +4,9 @@
 // commas, no trailing newline, BOM skip), the strict positioned errors,
 // recordCount/fieldCount/fieldBytes access, and both writers with
 // in-driver round trips. JS asserts the exact lines.
-import "csv/csv";
 import "../hex";
 import "../json";
+import "csv/csv";
 
 // Build document bytes from a source string (scalars pushed as values;
 // fixtures are ASCII except where a case needs UTF-8).

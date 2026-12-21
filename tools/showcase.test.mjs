@@ -17,6 +17,7 @@
 // compile is deterministic (two compiles, one wasm), and every run ends
 // with zero live heap objects.
 import { describe, it } from "node:test";
+import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,7 +46,7 @@ async function runDriver(source, entryPath) {
       {
         dir: dirname(entryPath),
         dependencies: [
-          { name: "std", root: stdDir },
+          ...repoDependencyTable(),
           { name: "mp", root: mpDir },
         ],
       },

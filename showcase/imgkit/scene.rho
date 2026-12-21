@@ -58,8 +58,8 @@
 // version: 1.0.0
 
 import "color";
-import "shapes";
 import "graphics/geom";
+import "shapes";
 import "std/parse";
 
 // ------------------------------------------------------------- errors --

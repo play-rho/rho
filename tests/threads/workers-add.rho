@@ -1,0 +1,35 @@
+// The threads tier's first proof: two workers, one counter, exactly 2N.
+//
+// The protocol lives here in the shared region's raw words: the fresh
+// shared memory starts zeroed, so the counter at +0 and the two done
+// flags at +8 and +12 need no initialization stores. Each worker adds 1
+// to the counter one thousand times through i32.atomic.rmw.add, then
+// publishes its done flag with a plain store; the main thread spins on
+// the two flags and then reads the total. The answer is 2000 no matter
+// how the scheduler interleaves the two workers — the atomic adds keep
+// every increment, and the flags only ever go 0 -> 1.
+import "std/atomic";
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut i = 0;
+  while i < 1000 {
+    atomic.addI32(base + 0, 1);
+    i += 1;
+  }
+  atomic.storeI32(base + 8 + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  while atomic.loadI32(base + 8) == 0 {}
+  while atomic.loadI32(base + 12) == 0 {}
+  let total = atomic.loadI32(base + 0);
+  print("counter=${total}");
+  if total != 2000 {
+    return 1;
+  }
+  0
+}

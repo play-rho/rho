@@ -11,7 +11,7 @@
 // determinism replay, and the positioned refusals the parser owes.
 // main() is 0 when every line prints ok; tools/imgkit.test.mjs pins the
 // whole stdout.
-import "graphics/color";
+import "../color";
 import "../paint";
 import "../scene";
 import "../shapes";

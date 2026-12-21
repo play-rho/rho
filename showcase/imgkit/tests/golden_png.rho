@@ -8,8 +8,8 @@ import "../paint";
 import "../scene";
 import "../scenes";
 import "../svgout";
-import "std/hash";
 import "graphics/image";
+import "std/hash";
 
 fn main() -> i32 {
   let names = scenes.galleryNames();
