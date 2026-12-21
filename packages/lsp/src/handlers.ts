@@ -1597,12 +1597,38 @@ export class LspServer {
       this.runInlineAnalysis(uri, version, text, generation);
       return;
     }
+    const scopes = projectScopesFor(filePath);
+    const scopesKey = scopes.length > 0 ? JSON.stringify(scopes) : "";
+    const overlayRead = this.overlayReader();
+
+    // The per-document memo rides the worker dispatch exactly as it rides
+    // the inline path: the same text over the same served state answers
+    // without a job — a same-text publish (didSave after didChange, a
+    // no-op resync) never re-checks anything.
+    const memo = this.analysisMemo.get(uri);
+    if (
+      memo !== undefined &&
+      memo.text === text &&
+      memo.scopesKey === scopesKey &&
+      snapshotMatches(memo.snapshot, overlayRead)
+    ) {
+      const previous = this.jobs.get(uri);
+      if (previous !== undefined) {
+        previous.dropReason = "superseded";
+        this.cancelJob(previous);
+      }
+      this.publishAnalyzed(uri, generation, text, memo.published, memo.importedPublished, {
+        ...memo.state,
+        version,
+      });
+      return;
+    }
+
     const previous = this.jobs.get(uri);
     if (previous !== undefined) {
       previous.dropReason = "superseded";
       this.cancelJob(previous);
     }
-    const scopes = projectScopesFor(filePath);
     let promiseResolve: () => void = () => {};
     const promise = new Promise<void>((resolve) => {
       promiseResolve = resolve;
@@ -1704,8 +1730,9 @@ export class LspServer {
     if (job === undefined) return;
     if (job.dropReason !== undefined || this.jobs.get(job.uri) !== job) {
       // Superseded or cancelled before it ever ran: resolve its waiters and
-      // move on — nothing it would compute may publish.
-      this.jobs.delete(job.uri);
+      // move on — nothing it would compute may publish. A newer dispatch
+      // owns the map entry; only the job's own entry may go.
+      if (this.jobs.get(job.uri) === job) this.jobs.delete(job.uri);
       job.resolve();
       this.pump();
       return;
@@ -1742,6 +1769,7 @@ export class LspServer {
           // dispatch owns the document now.
           this.workerJobs.delete(msg.seq);
           this.workerRunning = false;
+          if (this.jobs.get(needJob.uri) === needJob) this.jobs.delete(needJob.uri);
           needJob.resolve();
           this.pump();
           return;
@@ -1781,8 +1809,9 @@ export class LspServer {
         okJob.resolve();
         if (okJob.dropReason !== undefined || this.jobs.get(okJob.uri) !== okJob) {
           // A cancel that landed past the last checkpoint, or a supersede:
-          // nothing this run saw may publish or memoize.
-          this.jobs.delete(okJob.uri);
+          // nothing this run saw may publish or memoize. A newer dispatch
+          // owns the map entry; only the job's own may go.
+          if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
           this.pump();
           return;
         }
@@ -1810,7 +1839,7 @@ export class LspServer {
             if (!oldest.done) this.analysisMemo.delete(oldest.value);
           }
         }
-        this.jobs.delete(okJob.uri);
+        if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
         this.onFileRechecked?.(okJob.spec.rootPath);
         this.publishAnalyzed(okJob.uri, okJob.generation, okJob.text, msg.published as Diagnostic[], importedPublished, {
           uri: okJob.uri,
@@ -1826,7 +1855,7 @@ export class LspServer {
         this.workerRunning = false;
         if (cancelledJob !== undefined) {
           cancelledJob.resolve();
-          this.jobs.delete(cancelledJob.uri);
+          if (this.jobs.get(cancelledJob.uri) === cancelledJob) this.jobs.delete(cancelledJob.uri);
         }
         this.pump();
         return;
@@ -1837,7 +1866,7 @@ export class LspServer {
         this.workerRunning = false;
         if (failedJob !== undefined) {
           failedJob.resolve();
-          this.jobs.delete(failedJob.uri);
+          if (this.jobs.get(failedJob.uri) === failedJob) this.jobs.delete(failedJob.uri);
         }
         this.pump();
         return;
