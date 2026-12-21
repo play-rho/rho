@@ -375,14 +375,15 @@ fn main() -> i32 {
             <pre class="code"><code><!-- @rho
 fn main() -> i32 {
   // The one-argument form reserves CAPACITY: nothing in it yet, len 0 —
-  // push grows into the room it made.
-  let mut reserved = Array.new(4);
+  // push grows into the room it made. The annotation names the element
+  // type: a capacity argument carries none.
+  let mut reserved: Array[i32] = Array.new(4);
   reserved.push(7);
   reserved.push(8);
   println("reserved: len ${reserved.len()}, first ${reserved[0]}");
 
   // The two-argument form FILLS: len 4, every slot the fill value.
-  let mut filled = Array.new(4, 9);
+  let mut filled: Array[i32] = Array.new(4, 9);
   filled[1] = 5;
   println("filled  : len ${filled.len()}, [1] ${filled[1]}");
 

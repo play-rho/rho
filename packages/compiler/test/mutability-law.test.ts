@@ -29,6 +29,27 @@ function expectE0218(source: string, text: string): void {
   );
 }
 
+/**
+ * Assert the ONLY error carries `text` and its span covers exactly the `let`
+ * binding's name in its declaration. The immutable-`let` refusal's fix
+ * ("change its declaration to 'let mut x'") lives at the declaration, so the
+ * diagnostic points there, not at the write that tripped it.
+ */
+function expectRefusalAtDeclaration(source: string, code: string, text: string, name: string): void {
+  const diags = check(source).diagnostics.filter((d) => d.severity === "error");
+  const decl = source.indexOf(`let ${name}`);
+  assert.ok(decl >= 0, `the fixture must declare 'let ${name}'`);
+  const at = decl + "let ".length;
+  assert.ok(
+    diags.length === 1 &&
+      diags[0]!.code === code &&
+      diags[0]!.message === text &&
+      diags[0]!.start === at &&
+      diags[0]!.end === at + name.length,
+    `expected exactly one ${code} '${text}' spanning the declaration name '${name}' at ${at}, got: ${JSON.stringify(diags)}`,
+  );
+}
+
 /** Assert the ONLY error is one of `code` whose message is exactly `text`. */
 function expectSingleError(source: string, code: string, text: string): void {
   const errs = errorsOf(source);
@@ -64,7 +85,7 @@ async function run(source: string): Promise<{ ret: unknown; liveObjects: number 
 }
 
 describe("one mutability law: builtin mutators refuse a `let` root", () => {
-  const pushCase = "fn main() -> i32 { let xs = Array.new(); xs.push(1); 0 }";
+  const pushCase = "fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }";
   it("Array.push on a let binding is E0218 with the method named", () => {
     expectE0218(
       pushCase,
@@ -72,7 +93,7 @@ describe("one mutability law: builtin mutators refuse a `let` root", () => {
     );
   });
   it("the same call on a let mut binding compiles and runs", async () => {
-    const r = await run("fn main() -> i32 { let mut xs = Array.new(); xs.push(41); xs.push(1); xs.len() }");
+    const r = await run("fn main() -> i32 { let mut xs = Array.new[i32](); xs.push(41); xs.push(1); xs.len() }");
     assert.equal(r.ret, 2);
     assert.equal(r.liveObjects, 0);
   });
@@ -119,26 +140,26 @@ describe("one mutability law: builtin mutators refuse a `let` root", () => {
 
   it("Map mutators: set and remove refuse let; readers stay free", () => {
     expectE0218(
-      "fn main() -> i32 { let m = Map.new(); m.set(1, 2); 0 }",
+      "fn main() -> i32 { let m = Map.new[i32, i32](); m.set(1, 2); 0 }",
       "receiver of a mut call must be a mutable place: 'm' is immutable, and 'set' writes through the caller's object — change its declaration to 'let mut m'",
     );
     expectE0218(
-      "fn main() -> i32 { let m = Map.new(); m.remove(1); 0 }",
+      "fn main() -> i32 { let m = Map.new[i32, i32](); m.remove(1); 0 }",
       "receiver of a mut call must be a mutable place: 'm' is immutable, and 'remove' writes through the caller's object — change its declaration to 'let mut m'",
     );
-    expectCompiles("fn main() -> i32 { let mut m = Map.new(); m.set(1, 2); m.remove(1); 0 }");
+    expectCompiles("fn main() -> i32 { let mut m = Map.new[i32, i32](); m.set(1, 2); m.remove(1); 0 }");
   });
 
   it("Set mutators: add and remove refuse let; let mut compiles", () => {
     expectE0218(
-      "fn main() -> i32 { let s = Set.new(); s.add(1); 0 }",
+      "fn main() -> i32 { let s = Set.new[i32](); s.add(1); 0 }",
       "receiver of a mut call must be a mutable place: 's' is immutable, and 'add' writes through the caller's object — change its declaration to 'let mut s'",
     );
     expectE0218(
-      "fn main() -> i32 { let s = Set.new(); s.remove(1); 0 }",
+      "fn main() -> i32 { let s = Set.new[i32](); s.remove(1); 0 }",
       "receiver of a mut call must be a mutable place: 's' is immutable, and 'remove' writes through the caller's object — change its declaration to 'let mut s'",
     );
-    expectCompiles("fn main() -> i32 { let mut s = Set.new(); s.add(1); s.remove(1); 0 }");
+    expectCompiles("fn main() -> i32 { let mut s = Set.new[i32](); s.add(1); s.remove(1); 0 }");
   });
 
   it("Slice.setUnchecked refuses a let slice root; a mut root compiles", () => {
@@ -173,8 +194,69 @@ describe("one mutability law: builtin mutators refuse a `let` root", () => {
 
   it("a fresh temporary receiver refuses as the lost-write carrier", () => {
     expectE0218(
-      "fn main() -> i32 { Array.new().push(1); 0 }",
+      "fn main() -> i32 { Array.new[i32]().push(1); 0 }",
       "receiver of a mut call must be a mutable place: the receiver is a fresh value whose only reference dies at the end of the statement, so 'push' would write into a value nobody observes — bind it first: 'let mut c = <receiver>; c.push(...);'",
+    );
+  });
+});
+
+describe("one mutability law: the immutable-let refusal points at the declaration", () => {
+  it("a mutator call's E0218 spans the binding's declaration, not the call", () => {
+    expectRefusalAtDeclaration(
+      "fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }",
+      "E0218",
+      "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
+      "xs",
+    );
+  });
+
+  it("a mut-self call's E0218 spans the binding's declaration, not the call", () => {
+    expectRefusalAtDeclaration(
+      "struct C { n: i32 }\nimpl C { fn bump(mut self) { self.n = self.n + 1; } }\nfn main() -> i32 { let c = C { n: 0 }; c.bump(); 0 }",
+      "E0218",
+      "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
+      "c",
+    );
+  });
+
+  it("a whole-binding assignment's refusal spans the declaration, not the assignment", () => {
+    expectRefusalAtDeclaration(
+      "fn main() -> i32 { let n = 0; n = 1; 0 }",
+      "E0200",
+      "cannot assign to immutable variable 'n'; change its declaration to 'let mut n'",
+      "n",
+    );
+  });
+
+  it("an index write's E0218 spans the declaration, not the write", () => {
+    expectRefusalAtDeclaration(
+      "fn main() -> i32 { let xs = [0]; xs[0] = 5; 0 }",
+      "E0218",
+      "receiver of an index write must be a mutable place: 'xs' is immutable, and an index write ('xs[i] = v') writes through the caller's object — change its declaration to 'let mut xs'",
+      "xs",
+    );
+  });
+
+  it("a field write's refusal spans the declaration, not the write", () => {
+    expectRefusalAtDeclaration(
+      "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 0 }; p.x = 5; 0 }",
+      "E0200",
+      "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
+      "p",
+    );
+  });
+
+  it("the non-declaration carriers keep the call site: a temporary's refusal points at the mutator", () => {
+    const source = "fn main() -> i32 { Array.new[i32]().push(1); 0 }";
+    const res = check(source);
+    const diags = res.diagnostics.filter((d) => d.severity === "error");
+    const push = source.indexOf("push");
+    assert.ok(
+      diags.length === 1 &&
+        diags[0]!.code === "E0218" &&
+        diags[0]!.start === push &&
+        diags[0]!.end === push + "push".length,
+      `expected the temporary carrier's refusal at the mutator's own span, got: ${JSON.stringify(diags)}`,
     );
   });
 });

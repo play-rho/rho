@@ -117,7 +117,14 @@ function fixtureArg(spelled: string, subs: Record<string, string>): string {
         // The light closure form, its parameter types inferred from the
         // expected fn type; the body builds the return shape the signature
         // names. A string parameter passes through unchanged (mapErr's
-        // re-render on a string error).
+        // re-render on a string error). The zero-parameter form (getOrInit's
+        // build) takes no placeholder parameter.
+        if (/^fn\(\s*\)/.test(t)) {
+          if (t.includes("-> Option[")) return "fn() => Some(1)";
+          if (t.includes("-> Result[")) return "fn() => Ok(1)";
+          if (t.includes("-> string")) return 'fn() => "k"';
+          return "fn() => 1";
+        }
         if (t.includes("-> Option[")) return "fn(x) => Some(x + 1)";
         if (t.includes("-> Result[")) return "fn(x) => Ok(x + 1)";
         if (t.includes("-> bool")) return "fn(x) => true";

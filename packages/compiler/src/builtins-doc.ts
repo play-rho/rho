@@ -353,7 +353,13 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "map_get_or",
     detail: "fn map_get_or(m: Map[K, V], key: K, fallback: V) -> V",
     documentation:
-      "Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments). The map keeps its value — the lookup is get's own. User surface: `m.getOr(k, d)`.",
+      "Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments) — the lazy twin is `getOrInit(key, build)`, whose `fn() -> V` runs only on a miss and stores its result. The map keeps its value — the lookup is get's own. User surface: `m.getOr(k, d)`.",
+  },
+  {
+    name: "map_get_or_init",
+    detail: "fn map_get_or_init(m: Map[K, V], key: K, build: fn() -> V) -> V",
+    documentation:
+      "Return the value stored at `key`, and on a miss call the zero-parameter `build` once, STORE its result under `key`, and answer it. The lazy twin of `map_get_or`: on a hit `build` never runs (a print or a counter inside it stays invisible); on a miss its value becomes the entry, so every later read — and every later `getOrInit` — sees it without running `build` again. The insertion makes it a write: the receiver must be a mutable place. User surface: `m.getOrInit(k, fn() => v)`.",
   },
   {
     name: "map_has",
@@ -599,6 +605,7 @@ export const MAP_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "set", signature: "fn set(key: K, value: V) -> unit", builtin: "map_set" },
   { name: "get", signature: "fn get(key: K) -> Option[V]", builtin: "map_get" },
   { name: "getOr", signature: "fn getOr(key: K, fallback: V) -> V", builtin: "map_get_or" },
+  { name: "getOrInit", signature: "fn getOrInit(key: K, build: fn() -> V) -> V", builtin: "map_get_or_init" },
   { name: "has", signature: "fn has(key: K) -> bool", builtin: "map_has" },
   { name: "remove", signature: "fn remove(key: K) -> bool", builtin: "map_remove" },
   { name: "len", signature: "fn len() -> i32", builtin: "map_len" },

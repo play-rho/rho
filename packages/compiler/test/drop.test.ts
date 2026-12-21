@@ -506,7 +506,11 @@ describe("drop hooks: the byte-identity law", () => {
   // dropped two-argument type outweighs its one call's constant), strings
   // +8 (7515 → 7523) — the hashes recomputed over the same sources.
   // trivial stays byte-exact: the module allocates nothing, so no alloc
-  // call or signature ever reaches it.
+  // call or signature ever reaches it. The ergonomics batch's
+  // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
+  // module is the one that sets an existing key, so rho_map_set's
+  // modification-counter bump sequence leaves it; the other pins never
+  // overwrite and hold.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
@@ -551,10 +555,11 @@ fn main() -> i32 {
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes. All four
-      // re-pinned (+2) when ABI v8 appended the core version pair to the
-      // rho_abi section — two u32s, one LEB byte each — with the hashes
-      // recomputed over the same sources.
+      // compiler). The aggregate-constants landing moved it once more. The
+      // ergonomics batch's replace-in-place law moved it again: the
+      // found-key path of rho_map_set no longer bumps the modification
+      // counter and the counter's bump sequence leaves the module (−13,
+      // 7523 → 7510). Every other pin stays at its pre-hook bytes.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -573,8 +578,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7523,
-      sha256: "822157f59d31fdf5ab98719eedb1e48231e21b3eb18b9bdf7fe8ff8840265a53",
+      bytes: 7510,
+      sha256: "ade1099cf27fb0388697fe51b985c1271f4293422f9d56939cbba4a8ea520f67",
     },
   ];
 

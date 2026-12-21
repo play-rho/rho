@@ -38,6 +38,7 @@ import {
   typeName,
   typesEqual,
 } from "../types.js";
+import { Span } from "../span.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { firstUnsupportedEqElem } from "./int-literals.js";
@@ -179,7 +180,7 @@ return class extends Base {
     if (mutators !== undefined && mutators.has(methodName)) {
       const placeError = this.mutatorReceiverError(callee.object, methodName);
       if (placeError !== undefined) {
-        this.error(placeError, callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -215,7 +216,7 @@ return class extends Base {
     if (recvType.kind === "array") {
       if (methodName === "push" && expr.args.length === 1) {
         const vt = this.checkExpr(expr.args[0]!, recvType.elem);
-        this.unify(vt, recvType.elem, expr.args[0]!.span, "Array.push value");
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Array.push value", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "array_push", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -242,7 +243,7 @@ return class extends Base {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.set index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
-        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.set value");
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.set value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "array_set", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -250,7 +251,7 @@ return class extends Base {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.setUnchecked index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
-        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.setUnchecked value");
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.setUnchecked value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "array_set_unchecked", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -267,7 +268,7 @@ return class extends Base {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.insert index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
-        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.insert value");
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.insert value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "array_insert", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -509,9 +510,9 @@ return class extends Base {
     if (recvType.kind === "map") {
       if (methodName === "set" && expr.args.length === 2) {
         const kt = this.checkExpr(expr.args[0]!, recvType.key);
-        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.set key");
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.set key", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.val);
-        this.unify(vt, recvType.val, expr.args[1]!.span, "Map.set value");
+        this.unify(vt, recvType.val, expr.args[1]!.span, "Map.set value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "map_set", isMethod: true, typeArgs: [recvType.key, recvType.val] });
         return this.ctx.unit;
       }
@@ -538,13 +539,47 @@ return class extends Base {
         const kt = this.checkExpr(expr.args[0]!, recvType.key);
         this.unify(kt, recvType.key, expr.args[0]!.span, "Map.getOr key");
         const ft = this.checkExpr(expr.args[1]!, recvType.val);
-        this.unify(ft, recvType.val, expr.args[1]!.span, "getOr fallback");
+        this.unify(ft, recvType.val, expr.args[1]!.span, "getOr fallback", expr.args[1]!);
         const optType = this.ctx.getOrCreateOption(recvType.val);
         this.builtinCalls.set(expr, {
           kind: "map_get_or",
           isMethod: true,
           typeArgs: [recvType.key, recvType.val],
           optionType: optType,
+        });
+        return recvType.val;
+      }
+      // getOrInit is the LAZY twin: the second argument is a `fn() -> V`
+      // evaluated only on a miss. On a hit the stored value answers and the
+      // closure never runs (a print or a counter inside it stays invisible);
+      // on a miss its value is STORED under the key and answered, so the
+      // next read — and every later one — sees it. The eager spelling
+      // (`m.getOrInit(k, expensive())`) refuses at the argument: a value
+      // that already exists is not a build step. The insertion makes the
+      // call a mutator: the receiver must be a mutable place (E0218, the
+      // same law `set` carries — the mutator table answers before this
+      // dispatch).
+      if (methodName === "getOrInit" && expr.args.length === 2) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.getOrInit key");
+        const buildExpected: RhoType = { kind: "fn", params: [], ret: recvType.val };
+        const ft = this.checkExpr(expr.args[1]!, buildExpected);
+        if (ft.kind !== "error") {
+          if (ft.kind !== "fn" || ft.params.length !== 0) {
+            this.error(
+              `Map.getOrInit's second argument is a 'fn() -> ${typeName(recvType.val)}' evaluated only on a miss, found '${typeName(ft)}' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's`,
+              expr.args[1]!.span,
+              "E0205",
+            );
+          } else {
+            this.unify(ft.ret, recvType.val, expr.args[1]!.span, "getOrInit build", expr.args[1]!);
+          }
+        }
+        this.builtinCalls.set(expr, {
+          kind: "map_get_or_init",
+          isMethod: true,
+          typeArgs: [recvType.key, recvType.val],
+          optionType: this.ctx.getOrCreateOption(recvType.val),
         });
         return recvType.val;
       }
@@ -586,7 +621,7 @@ return class extends Base {
     if (recvType.kind === "set") {
       if (methodName === "add" && expr.args.length === 1) {
         const vt = this.checkExpr(expr.args[0]!, recvType.elem);
-        this.unify(vt, recvType.elem, expr.args[0]!.span, "Set.add value");
+        this.unify(vt, recvType.elem, expr.args[0]!.span, "Set.add value", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "set_add", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -1018,7 +1053,7 @@ return class extends Base {
         if (sig.mutSelf === true) {
           const placeError = this.mutReceiverPlaceError(callee.object, methodName);
           if (placeError !== undefined) {
-            this.error(placeError, callee.fieldSpan, "E0218");
+            this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
             return sig.returnType;
           }
         }
@@ -1088,7 +1123,7 @@ return class extends Base {
         ? this.mutValueReceiverPlaceError(callee.object, methodName)
         : this.mutReceiverPlaceError(callee.object, methodName);
       if (placeError !== undefined) {
-        this.error(placeError, callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
         return sig.returnType;
       }
       this.mutMethodCalls.add(expr);
@@ -1382,12 +1417,16 @@ return class extends Base {
    * the array's bounds-checked element read spelled as a method call
    * (`items.get(i)` — the same read `items[i]` is, admitted under the same
    * element law). Everything else classifies into one of the refusal
-   * carriers. Returns the diagnostic text, or undefined when the receiver
-   * is a legal mut place. Shapes whose own error already fired at the
-   * receiver read (`moved`, unassigned deferred bindings) return undefined
-   * so the site keeps its one diagnostic.
+   * carriers. Returns the diagnostic message with its span, or undefined
+   * when the receiver is a legal mut place. The span is the DECLARATION
+   * when the root is an immutable `let` binding — the message's fix
+   * ("change its declaration") lives there, so the diagnostic points where
+   * the edit goes; every other carrier keeps the call site. Shapes whose
+   * own error already fired at the receiver read (`moved`, unassigned
+   * deferred bindings) return undefined so the site keeps its one
+   * diagnostic.
    */
-  mutReceiverPlaceError(recv: Expr, methodName: string): string | undefined {
+  mutReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined {
     const tempMessage = (what: string): string =>
       `receiver of a mut call must be a mutable place: ${what} is a fresh value whose only reference dies at the end of the statement, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>; c.${methodName}();'`;
     const stepMessage = (what: string): string =>
@@ -1407,12 +1446,12 @@ return class extends Base {
           // A slice view's element read comes back by value (the view's
           // words are the region's coordinates, not a slot to route
           // through): the step has no place to borrow.
-          return stepMessage(`a slice view's element read ('s[i]')`);
+          return { message: stepMessage(`a slice view's element read ('s[i]')`) };
         }
         if (objType !== undefined && objType.kind === "array" && !isHeap(objType.elem)) {
           // A scalar or string element read is a fresh value: no heap slot
           // for the write to land in.
-          return stepMessage(`a scalar element read ('a[i]')`);
+          return { message: stepMessage(`a scalar element read ('a[i]')`) };
         }
         object = index.object;
         continue;
@@ -1432,14 +1471,19 @@ return class extends Base {
         // mut method would write through the shared object the constant
         // names — the const law refuses the write.
         if (this.consts.has(name)) {
-          return `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`;
+          return {
+            message: `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`,
+          };
         }
         return undefined; // a type sugar or an already-reported name
       }
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {
-        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
+        return {
+          message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
+          ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
+        };
       }
       return undefined;
     }
@@ -1450,14 +1494,14 @@ return class extends Base {
       // call result — is the temporary carrier. Both refuse; the wording
       // names each one.
       if (call.callee.kind === "FieldExpr") {
-        return stepMessage(`a receiver read through a method call`);
+        return { message: stepMessage(`a receiver read through a method call`) };
       }
-      return tempMessage("a call result");
+      return { message: tempMessage("a call result") };
     }
     // Every index step the walk met was already classified inside the loop
     // (slice and scalar-element carriers refuse there; the place-shaped ones
     // descended), so the remaining roots are literals and the like.
-    return tempMessage("the receiver expression");
+    return { message: tempMessage("the receiver expression") };
   }
 
   /**
@@ -1484,10 +1528,11 @@ return class extends Base {
    * fixed array of them), field steps over group bindings, literal-index
    * steps over fixed arrays, and — once the chain's head is a heap object —
    * any field path over that object's inline words. Everything else refuses
-   * with the same voices the pointer-ABI law uses (the root laws identical;
-   * a step whose carrier hands back a fresh value names the bind-first fix).
+   * with the same voices the pointer-ABI law uses (the root laws identical,
+   * the immutable-`let` declaration span with them; a step whose carrier
+   * hands back a fresh value names the bind-first fix).
    */
-  mutValueReceiverPlaceError(recv: Expr, methodName: string): string | undefined {
+  mutValueReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined {
     const tempMessage = (what: string): string =>
       `receiver of a mut call must be a mutable place: ${what} is a fresh value whose only reference dies at the end of the statement, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>; c.${methodName}();'`;
     const stepMessage = (what: string): string =>
@@ -1503,11 +1548,13 @@ return class extends Base {
         const index = object as IndexExpr;
         const objType = this.chainTypeOf(index.object);
         if (objType === undefined || !isFixArray(objType)) {
-          return stepMessage(
-            objType !== undefined && isSlice(objType)
-              ? `a slice view's element read ('s[i]')`
-              : `an element read ('a[i]')`,
-          );
+          return {
+            message: stepMessage(
+              objType !== undefined && isSlice(objType)
+                ? `a slice view's element read ('s[i]')`
+                : `an element read ('a[i]')`,
+            ),
+          };
         }
         object = index.object;
         continue;
@@ -1521,14 +1568,17 @@ return class extends Base {
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {
-        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
+        return {
+          message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
+          ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
+        };
       }
       return undefined;
     }
     if (object.kind === "CallExpr") {
-      return tempMessage("a call result");
+      return { message: tempMessage("a call result") };
     }
-    return tempMessage("the receiver expression");
+    return { message: tempMessage("the receiver expression") };
   }
 
   /**
@@ -1539,11 +1589,13 @@ return class extends Base {
    * index steps descend to the root (a builtin mutator takes the receiver
    * by value and writes through the shared object, so `grid[i].push(v)` is
    * a real write wherever the object lives — unlike the borrowed mut-self
-   * receiver, which cannot ride an index step at all); shapes whose own
-   * error already fired at the receiver read (`moved`, unassigned deferred
-   * bindings) return undefined so the site keeps its one diagnostic.
+   * receiver, which cannot ride an index step at all). The immutable-`let`
+   * refusal's span is the DECLARATION (the message's fix lives there); the
+   * lost-write temporary keeps the call site. Shapes whose own error already
+   * fired at the receiver read (`moved`, unassigned deferred bindings)
+   * return undefined so the site keeps its one diagnostic.
    */
-  mutatorReceiverError(recv: Expr, methodName: string): string | undefined {
+  mutatorReceiverError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined {
     let object: Expr = recv;
     while (object.kind === "FieldExpr" || object.kind === "IndexExpr") {
       object =
@@ -1552,7 +1604,9 @@ return class extends Base {
           : (object as IndexExpr).object;
     }
     if (object.kind !== "IdentExpr") {
-      return `receiver of a mut call must be a mutable place: the receiver is a fresh value whose only reference dies at the end of the statement, so '${methodName}' would write into a value nobody observes — bind it first: 'let mut c = <receiver>; c.${methodName}(...);'`;
+      return {
+        message: `receiver of a mut call must be a mutable place: the receiver is a fresh value whose only reference dies at the end of the statement, so '${methodName}' would write into a value nobody observes — bind it first: 'let mut c = <receiver>; c.${methodName}(...);'`,
+      };
     }
     const name = (object as IdentExpr).name;
     const local = this.lookupLocal(name);
@@ -1560,14 +1614,19 @@ return class extends Base {
       // A constant root: the mutator would write through the shared object
       // the constant names — the const law refuses the write.
       if (this.consts.has(name)) {
-        return `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and '${methodName}' writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`;
+        return {
+          message: `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and '${methodName}' writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`,
+        };
       }
       return undefined; // a type sugar or an already-reported name
     }
     if (local.moved) return undefined; // E0208 fired at the receiver read
     if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
     if (!local.mutable) {
-      return `receiver of a mut call must be a mutable place: '${name}' is immutable, and '${methodName}' writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
+      return {
+        message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and '${methodName}' writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
+        ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
+      };
     }
     return undefined;
   }
@@ -1646,7 +1705,7 @@ return class extends Base {
     if (req.params[0]?.mutSelf === true) {
       const placeError = this.mutReceiverPlaceError(callee.object, req.name);
       if (placeError !== undefined) {
-        this.error(placeError, callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
         return returnType;
       }
       mutDispatch = true;

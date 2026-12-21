@@ -42,6 +42,8 @@ export const JSON_RPC_ERROR_CODES = {
   INVALID_PARAMS: -32602,
   INTERNAL_ERROR: -32603,
   SERVER_NOT_INITIALIZED: -32002,
+  /** LSP `RequestCancelled`: a `$/cancelRequest` arrived for the request. */
+  REQUEST_CANCELLED: -32800,
 } as const;
 
 export type MessageParseEvent =

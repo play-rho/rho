@@ -382,7 +382,7 @@ describe("corpus: did-you-mean", () => {
 
   it("a typo'd method names the method the type carries", () => {
     expectExact(
-      "fn main() -> i32 {\n  let mut xs = Array.new();\n  xs.pushh(1);\n  0\n}",
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.pushh(1);\n  0\n}",
       "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?",
       "E0206",
     );

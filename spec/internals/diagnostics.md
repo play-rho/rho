@@ -52,7 +52,9 @@ The allocation policy:
   generic impl's method declaring its own type parameters, runaway
   instantiation), E0230 the closure-inference family (the light `=>`
   closure's honest wall), E0231 the Map/Set key-type law family (a key the
-  synthesized hash walk cannot prove deterministic)), and the next
+  synthesized hash walk cannot prove deterministic), E0232 the
+  type-less collection family (a collection built where nothing names its
+  element type — nothing defaults silently to i32)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -114,6 +116,7 @@ The allocation policy:
 | `E0229` | type checker | generic declarations & methods | the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit) |
 | `E0230` | type checker | closure inference | a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form `fn(x: T) -> R { ... }` is the fix |
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
+| `E0232` | type checker | collection construction without type information | a collection is built with no type information anywhere at the site — `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new()` / `Set.new()`, an empty array literal `[]`, or an empty map literal `{}`: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

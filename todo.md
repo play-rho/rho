@@ -65,7 +65,7 @@ column is the memory of the alternative, for the implementer only.
 | Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
-| Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently (item 72) | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
+| Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
 | Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (item 93) | checked-by-default — every kernel pays for the protocol code's safety |
 | Deprecations | none before the freeze: the deprecated bare constructors and W0202 are removed (item 77); the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
@@ -731,71 +731,6 @@ parameter) is unchanged.
 `fn(s) => s.len()` infers `string`; a conflicting use is one error naming
 both; the cascade is gone (pinned as "exactly one diagnostic"); the LSP
 hover shows the inferred type.
-
-### 71. Diagnostics quality
-
-**Why.** E0207 is one code for four different problems (inference, explicit
-type arguments, generic methods, closure inference — `generics.md:9-11`);
-E0200 is the catch-all that says `Array.push value: expected 'i32', found
-'C'` and not why; a trait default body, a `ref mut` pattern and other
-syntax the language lacks produce three parser cascades of E0100 with no
-"the language has no X"; `did you mean` lives inside the message text and
-the language server recovers it with a regular expression; and a
-`Diagnostic` carries one message and one span — no secondary label
-("expected `i32` because of this binding"), no `help` section, no
-`relatedInformation`, no `data` for the code action to match on (it
-matches on line/column/message today and the comments say that nearly
-broke E0206).
-
-**Change.** (1) Split E0207 into named codes per family; (2) E0200 gains a
-root-cause note where the checker knows it (item 72's collection rule
-removes the worst case); (3) the parser recognizes the shapes of
-not-yet-language and answers one diagnostic each ("a trait method cannot
-carry a default body yet", "there is no `ref` pattern"); (4) `Diagnostic`
-gains `notes: {span, message}[]`, `help?: string`, `suggestion?: string`
-(structured `did you mean`) and `data?`; the LSP maps notes to
-`relatedInformation`, help to a footer, and matches code actions on `data`;
-the CLI prints notes and help in the rustc shape. (5) `rho --explain` and
-the errors page carry the notes' examples.
-
-**Acceptance.** Every split code has its reproducible census row and its
-errors page; the three cascade cases answer exactly one diagnostic; the
-LSP tests pin `relatedInformation` and a quick fix matched through `data`;
-the language server's regular expression is deleted; the README's
-diagnostics section shows a note.
-
-### 72. The ergonomics batch
-
-**Why.** Six small walls a user hits in the first week: `Array.new()`,
-`[]`, `Map.new()` and `{}` without type information default silently to
-`i32` (the decisions table); a tuple's elements cannot be written even
-under `let mut` ("tuple destructuring binds immutable names; drop `mut`"
-— the kept-list decision this item revisits); `byte` and `u16` values do
-not widen into `Array[i32]` or an `i32` generic argument, so building
-numbers from `Bytes` is a chain of `as i32`; `getOr(k, expensive())`
-always evaluates the fallback (verified: it prints "evaluated!" on a
-hit); `Map.set` of an existing key during iteration traps (kind 11); and
-a `let mut` on an immutable read is E0218 with the fix at the call, not
-the declaration.
-
-**Change.** (1) Collections without any type information are an error
-naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an
-annotation, `Map.new[K, V]()`) with an LSP quick fix; nothing defaults to
-`i32`. (2) A tuple bound with `let mut` has writable elements (the tuple
-is still a value; the binding is the mutability). (3) `byte`, `u16`, `i8`
-and `i16` widen implicitly to `i32` (and `u32`/`i32` to `i64`) in generic
-argument positions, collection element positions and `push` — the
-widening the language already applies at call boundaries. (4) `getOrInit`
-(or a lazy `getOr` through the new `fn` form) takes a closure evaluated
-only on a miss. (5) `Map.set` of an existing key during iteration is
-allowed (it replaces in place; the iteration order law is unchanged);
-insertion during iteration stays a trap. (6) The E0218 fix points at the
-declaration.
-
-**Acceptance.** Each of the six has its fixture and its refusal; the
-`Array.new()` error carries the fix and the quick fix applies and
-compiles; a `Bytes` → `Array[i32]` build reads without `as`; `getOrInit`
-prints nothing on a hit; the existing E0218 pins move.
 
 ### 73. Variadics
 
@@ -1719,60 +1654,27 @@ list is on the site's library pages with its reason.
 
 ## Toolchain, site and documentation
 
-### 111. The LSP's production floor
-
-**Why.** Every keystroke runs a full-project synchronous check on the
-server's thread with no `$/cancelRequest` (explicitly ignored) and no
-worker — a large project's hover waits behind a re-typecheck; the
-importer's check reads the disk, so an unsaved edit in another open file
-is invisible to the file that imports it (the code's own comment says
-so); and the VS Code extension registers no `implementation` or
-`callHierarchy` provider (the server answers both) and marks every code
-action `QuickFix`, so refactors and `organizeImports` never appear in the
-Refactor and Source menus and `source.fixAll` cannot work.
-
-**Change.** (1) Cancellation and asynchrony: `$/cancelRequest` honoured
-at the analysis checkpoints; the analysis runs in a worker thread with
-the main thread doing I/O only; a per-file parse/check cache invalidated
-by text diff so a change re-checks the changed file and its dependents,
-not the project. (2) The open-documents overlay: the project check sees
-every open buffer's current text before it reads the disk. (3) The
-extension registers `ImplementationProvider` and `CallHierarchyProvider`,
-maps LSP `CodeActionKind` to `vscode.CodeActionKind` (refactor and source
-actions in their menus), passes `context.only`, and declares the editor
-context menus and keybindings.
-
-**Acceptance.** A 200-file project's hover answers under the debounce
-window during typing (the LSP suite's timing pin, wall-clock-free: an
-instrumented count of re-checked files per keystroke equals the changed
-file plus its importers); a cancelled request produces no diagnostics for
-the stale text; an unsaved edit in an imported file shows its diagnostic
-in the importer; the VS Code integration tests show Refactor → Inline,
-Source → Organize Imports, Go to Implementation and Call Hierarchy.
-
 ### 112. The LSP's expected surface
 
 **Why.** The server has hover, completion, signature help, definition,
 references, rename, symbols, semantic tokens, inlay hints of one kind,
 quick fixes, folding, selection, highlight, call hierarchy and links —
 and no parameter-name inlay hints, no configuration of any kind, auto
-import as a quick fix rather than part of completion, diagnostics without
-`relatedInformation` or `data` (item 71), no type hierarchy, declaration or
-type definition, semantic tokens without range/delta, no Testing panel
-(the `rho test` runner is invisible to the editor), a debugger without
-`setVariable` or conditional breakpoints, and a hand-written JSON-RPC
+import as a quick fix rather than part of completion, no type hierarchy,
+declaration or type definition, semantic tokens without range/delta, no
+Testing panel (the `rho test` runner is invisible to the editor), a debugger
+without `setVariable` or conditional breakpoints, and a hand-written JSON-RPC
 client in the extension instead of `vscode-languageclient`.
 
 **Change.** Parameter-name inlay hints at call sites (quiet on
 single-argument calls and where overload resolution is uncertain, the
 roadmap's rule); `workspace/configuration` and `initializationOptions`
 (`rho.inlay.*`, `rho.lint.*`, `rho.format.*`); auto-import through
-completion's `additionalTextEdits`; diagnostics carrying item 71's notes
-and `data`; `typeHierarchy`, `declaration`, `typeDefinition`; semantic
-tokens `range` and `delta`; the Testing panel (`TestController` over
-`rho test --list`, run and debug through `rho-dap`); `setVariable` and
-conditional breakpoints in the debugger; `vscode-languageclient` for
-cancel, progress and dynamic registration.
+completion's `additionalTextEdits`; `typeHierarchy`, `declaration`,
+`typeDefinition`; semantic tokens `range` and `delta`; the Testing panel
+(`TestController` over `rho test --list`, run and debug through `rho-dap`);
+`setVariable` and conditional breakpoints in the debugger;
+`vscode-languageclient` for cancel, progress and dynamic registration.
 
 **Acceptance.** The LSP suite pins each (inlay kinds, configuration
 change re-publishing, completion with an import edit, a `relatedInformation`
@@ -2041,8 +1943,9 @@ them: the roadmap's §3–§11
 describe what has landed and point here for what remains (its
 "Remaining" lists retire into this file); `1.0-target.md` takes the module
 law of `spec/reference/modules.md` and the attribute grammar;
-`versions.md` names this file's current items; the reference's stale sentences, `style.md`'s
-table, the std README and `internals/abi.md` regenerate or update; the
+`versions.md` names this file's current items; the reference's stale
+sentences, `style.md`'s table, the std README and `internals/abi.md`
+regenerate or update; the
 four preambles land in `spec/charter.md` and `spec/reference/types.md`;
 `spec/style.md` gains the string-building rule; an ecosystem document
 (`docs/ecosystem.md`) states each package's Goal, Depends on, Shape and
@@ -2309,10 +2212,10 @@ never refuses, its unknown clear-bit records are skipped, and only an
 unknown must-understand record refuses, by number; `rho abi` on a library
 reproduces the `.d.ts` its source build emits; a grep test finds no second
 section walker outside the conformance test; the flat-struct calls are
-recorded A/B under `lab/results/` with the thunks on and off; the boundary fuzz covers the
-thunk's tag and span checks; `pnpm build && pnpm test`, claimcheck, `rho
-fmt --check` and `rho lint` are green; the site's spec pages and the
-errors page regenerate.
+recorded A/B under `lab/results/` with the thunks on and off; the boundary
+fuzz covers the thunk's tag and span checks; `pnpm build && pnpm test`,
+claimcheck, `rho fmt --check` and `rho lint` are green; the site's spec
+pages and the errors page regenerate.
 
 ### 126. `rho build --component` — the stable face for everything that is not JavaScript
 
@@ -2424,7 +2327,7 @@ the pointer is here only until item 123 has verified every one of them is
   `string.len()` counts bytes, `charsCount()` counts scalars; `charAt(i)`
   decodes from the start (the non-ASCII constant-time form is item 64);
   `as` from float to int saturates and from int to float rounds;
-  a tuple is a value whose elements a `let mut` binding may write (item 72);
+  a tuple is a value whose elements a `let mut` binding may write;
   Map and Set iteration order is unspecified across toolchain versions and
   deterministic within one — `spec/reference/types.md`.
 - The relaxed-SIMD tier is a no-go on the determinism pillar; per-engine
@@ -2443,11 +2346,10 @@ Now — before anything else touches `rho_abi`
   to the positional layout.
 
 In flight (lanes)
-  72 ergonomics (ergo72) · 111 the LSP floor (lspfloor111) ·
   78 the runtime package (runtime78) · 86 --set and --build-id
   (setbuild86) · 52 (4) the dynamic shape (abi52p4) and (6) the bootstrap
-  module (stdwasm52) · 60 Eq/Cmp (eqcmp60) · 71 diagnostics (diag71) ·
-  90 IO traits (io90) · 113 prettier (prettier113)
+  module (stdwasm52) · 60 Eq/Cmp (eqcmp60) · 90 IO traits (io90) ·
+  113 prettier (prettier113)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
@@ -2456,7 +2358,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
-  128 the trap law · 71 diagnostics · 111 LSP floor · 113 prettier ·
+  128 the trap law · 113 prettier ·
   114 bundler plugins with the ABI check · 86 --set and --build-id ·
   78 runtime pkg
 

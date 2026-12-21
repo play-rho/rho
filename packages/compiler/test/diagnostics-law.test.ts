@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0232 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0233 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -109,9 +109,10 @@ describe("diagnostics numbering law", () => {
     // the #[export] attribute's placement law (E0225), the export-names
     // collision law (E0226) and the export closure's two families (E0227
     // the privacy law, E0228 the boundary law), the generic-declaration
-    // family (E0229), closure inference (E0230) and the Map/Set key-type
-    // law (E0231) — so its next family takes
-    // E0232 — and the reserved E03xx/E04xx blocks
+    // family (E0229), closure inference (E0230), the Map/Set key-type law
+    // (E0231) and the type-less collection construction family (E0232 —
+    // nothing defaults silently to i32) — so its next family takes E0233 —
+    // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
       DIAGNOSTIC_BLOCKS.filter((b) => b.next !== undefined).map((b) => [b.prefix, b.next!]),
@@ -137,7 +138,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0232");
+    assert.equal(documented.get("E02"), "E0233");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

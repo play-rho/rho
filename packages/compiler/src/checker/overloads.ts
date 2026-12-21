@@ -3,6 +3,7 @@
 import {
   ArrayLitExpr,
   CallExpr,
+  FieldExpr,
   ClosureExpr,
   Expr,
   FloatLitExpr,
@@ -25,6 +26,15 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { intFits } from "./int-literals.js";
+import { isTypelessCollectionCtor } from "./mono.js";
+
+/** The collection kind a type-less constructor call builds: array, map or set. */
+function ctorWantedKind(arg: Expr): "array" | "map" | "set" | undefined {
+  if (!isTypelessCollectionCtor(arg)) return undefined;
+  const head = (arg as CallExpr).callee;
+  if (head.kind !== "FieldExpr" || head.object.kind !== "IdentExpr") return undefined;
+  return head.object.name === "Array" ? "array" : head.object.name === "Map" ? "map" : "set";
+}
 import { OverloadMember, OverloadSet, overloadSigSpelling } from "./overload-types.js";
 
 export function WithOverloads<TBase extends CheckerCtor>(Base: TBase) {
@@ -87,7 +97,17 @@ return class extends Base {
     const deferred: number[] = [];
     for (let i = 0; i < expr.args.length; i++) {
       const arg = expr.args[i]!;
-      if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
+      // An empty collection literal — or the type-less constructor sugar
+      // call — defers like a light closure: context-free it has no element
+      // type to name (E0229 would fire before any member could), so it
+      // accepts by collection shape here and the winner's parameter names
+      // its element type in the real check below.
+      if (
+        arg.kind === "ClosureExpr" && arg.light !== undefined ||
+        (arg.kind === "ArrayLitExpr" && arg.elems.length === 0) ||
+        (arg.kind === "MapLitExpr" && arg.entries.length === 0) ||
+        isTypelessCollectionCtor(arg)
+      ) {
         deferred.push(i);
         argTypes.push(undefined);
         continue;
@@ -121,6 +141,27 @@ return class extends Base {
           // closure's arity (the body's types decide nothing here — they
           // check under the winner, or the ambiguity valve names the fix).
           if (!(p.type.kind === "fn" && p.type.params.length === arg.params.length)) {
+            fits = false;
+            break;
+          }
+          continue;
+        }
+        if (argTypes[i] === undefined) {
+          // A deferred argument accepts by shape alone: the light closure by
+          // its parameter count, the empty literal by the collection kind —
+          // the element type is the winner's to name, never a rank input.
+          const ctor = isTypelessCollectionCtor(arg);
+          const shapeOk =
+            arg.kind === "ClosureExpr"
+              ? p.type.kind === "fn" && p.type.params.length === arg.params.length
+              : arg.kind === "ArrayLitExpr"
+                ? p.type.kind === "array"
+                : arg.kind === "MapLitExpr"
+                  ? p.type.kind === "map"
+                  : ctor
+                    ? p.type.kind === ctorWantedKind(arg)
+                    : false;
+          if (!shapeOk) {
             fits = false;
             break;
           }
@@ -165,10 +206,10 @@ return class extends Base {
     const winner = accepted[0]!;
     for (let i = 0; i < expr.args.length; i++) {
       const arg = expr.args[i]!;
-      if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
+      if (argTypes[i] === undefined) {
         const paramType = winner.sig.params[i]!.type;
         const argType = this.checkExpr(arg, paramType);
-        this.unify(argType, paramType, arg.span, `argument ${i + 1} of '${set.name}'`);
+        this.unify(argType, paramType, arg.span, `argument ${i + 1} of '${set.name}'`, arg);
         continue;
       }
       this.adaptOverloadArg(arg, winner.sig.params[i]!.type);
@@ -195,6 +236,13 @@ return class extends Base {
    * choose. Every argument checks exactly once, on every path.
    */
   checkDeferredOverloadClosure(arg: Expr, param: RhoType): void {
+    if (arg.kind === "ArrayLitExpr" || arg.kind === "MapLitExpr" || isTypelessCollectionCtor(arg)) {
+      // A deferred empty literal or type-less constructor checks against the
+      // member's real collection type — the parameter names what the call
+      // site did not.
+      this.checkExpr(arg, param);
+      return;
+    }
     this.checkExpr(
       arg,
       param.kind === "fn" ? { kind: "fn", params: param.params, ret: { kind: "error" } } : param,

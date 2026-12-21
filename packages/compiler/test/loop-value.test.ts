@@ -104,7 +104,7 @@ describe("loop value: heap values move out leak-free", () => {
     // An Array handed out of the loop: the break site moves the owned
     // reference into the loop-result local, the loop's own temporaries die
     // inside, the caller owns exactly one reference.
-    "fn build(n: i32) -> Array[i32] {\n  loop {\n    let mut row = Array.new();\n    let mut k = 0;\n    while k < n {\n      row.push(k);\n      k += 1;\n    }\n    break row;\n  }\n}\nfn main() -> i32 {\n  let row = build(3);\n  row[0] + row[1] + row[2]\n}\n",
+    "fn build(n: i32) -> Array[i32] {\n  loop {\n    let mut row: Array[i32] = Array.new();\n    let mut k = 0;\n    while k < n {\n      row.push(k);\n      k += 1;\n    }\n    break row;\n  }\n}\nfn main() -> i32 {\n  let row = build(3);\n  row[0] + row[1] + row[2]\n}\n",
     3,
   );
 
@@ -131,7 +131,7 @@ describe("loop value: heap values move out leak-free", () => {
   expectMain(
     // A closure-captured loop value: the move crosses into the capture
     // table exactly once.
-    "fn main() -> i32 {\n  let f = fn() -> Array[i32] {\n    loop {\n      let mut a = Array.new();\n      a.push(5);\n      a.push(6);\n      break a;\n    }\n  };\n  let a = f();\n  a[0] + a[1]\n}\n",
+    "fn main() -> i32 {\n  let f = fn() -> Array[i32] {\n    loop {\n      let mut a: Array[i32] = Array.new();\n      a.push(5);\n      a.push(6);\n      break a;\n    }\n  };\n  let a = f();\n  a[0] + a[1]\n}\n",
     11,
   );
 });

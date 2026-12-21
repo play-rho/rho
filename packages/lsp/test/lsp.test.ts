@@ -292,9 +292,12 @@ describe("LSP lifecycle and stdio wiring", () => {
       }
     });
 
+    // Framing and crash survival are the subject here, and both are pinned
+    // in the inline mode's exact output ordering; the worker mode's
+    // asynchrony has its own end-to-end suite.
     const running = startStdioServer(input, output, (code) => {
       exitCode = code;
-    });
+    }, { workerAnalysis: false });
 
     input.write(
       encodeMessage({
@@ -1695,9 +1698,12 @@ describe("LSP robustness against pathological messages", () => {
       }
     });
 
+    // Framing and crash survival are the subject here, and both are pinned
+    // in the inline mode's exact output ordering; the worker mode's
+    // asynchrony has its own end-to-end suite.
     const running = startStdioServer(input, output, (code) => {
       exitCode = code;
-    });
+    }, { workerAnalysis: false });
 
     input.write(
       encodeMessage({
@@ -3499,6 +3505,7 @@ describe("LSP completion: receiver methods", () => {
       "set",
       "get",
       "getOr",
+      "getOrInit",
       "has",
       "remove",
       "len",
@@ -3508,7 +3515,8 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(mapItems[0]!.detail, "fn set(key: string, value: i32) -> unit");
     assert.equal(mapItems[1]!.detail, "fn get(key: string) -> Option[i32]");
     assert.equal(mapItems[2]!.detail, "fn getOr(key: string, fallback: i32) -> i32");
-    assert.equal(mapItems[6]!.detail, "fn keys() -> Array[string]");
+    assert.equal(mapItems[3]!.detail, "fn getOrInit(key: string, build: fn() -> i32) -> i32");
+    assert.equal(mapItems[7]!.detail, "fn keys() -> Array[string]");
 
     const setItems = completionsAt(h, positionOf(METHODS_SOURCE, "add", "set."));
     assert.deepEqual(setItems.map((item) => item.label), ["add", "has", "remove", "len"]);
@@ -3689,6 +3697,7 @@ describe("LSP completion: receiver methods", () => {
       "set",
       "get",
       "getOr",
+      "getOrInit",
       "has",
       "remove",
       "len",

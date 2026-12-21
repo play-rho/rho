@@ -1194,13 +1194,15 @@ export function layoutClosureCaptures(captureTypes: RhoType[], typeId: number): 
  * Type context: interns primitive types and registers user-declared structs and enums.
  */
 export class TypeContext {
-  private readonly prims = new Map<PrimName, PrimType>();
-  private readonly named = new Map<string, RhoType>();
-  private readonly fns = new Map<string, FnType>();
-  private readonly dyns = new Map<string, DynType>();
-  private readonly closureLayouts = new Map<string, ClosureDef>();
+  // Mutable (not readonly) so `revive` can install a transferred clone's
+  // tables after a worker boundary.
+  private prims = new Map<PrimName, PrimType>();
+  private named = new Map<string, RhoType>();
+  private fns = new Map<string, FnType>();
+  private dyns = new Map<string, DynType>();
+  private closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
-  private readonly cellLayouts = new Map<string, StructDef>();
+  private cellLayouts = new Map<string, StructDef>();
   private nextTypeId = 16;
 
   constructor() {
@@ -1610,6 +1612,36 @@ export class TypeContext {
   /** Every heap cell layout registered for this module (drop dispatch). */
   cellDefs(): StructDef[] {
     return Array.from(this.cellLayouts.values());
+  }
+
+  /**
+   * Rebuild a context from a structured clone (a worker transfer): the
+   * clone carries the interned maps as own properties but not the class
+   * prototype, and every method the query surfaces call lives on that
+   * prototype. The clone's own type objects are kept as-is — the check
+   * tables reference them by identity, so re-seeding the primitives from
+   * the constructor would break identity comparisons. A context revived
+   * this way is read-only in practice: interning into a revived context
+   * would append past the transferred tables, which no consumer does.
+   */
+  static revive(plain: {
+    prims: Map<PrimName, PrimType>;
+    named: Map<string, RhoType>;
+    fns: Map<string, FnType>;
+    dyns: Map<string, DynType>;
+    closureLayouts: Map<string, ClosureDef>;
+    cellLayouts: Map<string, StructDef>;
+    nextTypeId: number;
+  }): TypeContext {
+    const ctx = Object.create(TypeContext.prototype) as TypeContext;
+    ctx.prims = plain.prims;
+    ctx.named = plain.named;
+    ctx.fns = plain.fns;
+    ctx.dyns = plain.dyns;
+    ctx.closureLayouts = plain.closureLayouts;
+    ctx.cellLayouts = plain.cellLayouts;
+    ctx.nextTypeId = plain.nextTypeId;
+    return ctx;
   }
 }
 

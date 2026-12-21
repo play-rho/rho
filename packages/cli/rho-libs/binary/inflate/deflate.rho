@@ -259,7 +259,7 @@ fn lzScan(data: Bytes) -> Lz {
       }
       i += best;
     } else {
-      syms.push(data[i] as i32);
+      syms.push(data[i]);
       dists.push(0);
       lens.push(0);
       i += 1;

@@ -2308,7 +2308,8 @@ fn main() -&gt; i32 {
               family, E0226 the export-names family, E0227 the export
               closure's privacy family, E0228 the export closure's boundary
               family, E0229 the generic-declaration family, E0230 the
-              closure-inference family, E0231 the Map/Set key-type family), and
+              closure-inference family, E0231 the Map/Set key-type family, E0232 the
+              type-less collection family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2590,6 +2591,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>Map/Set key types</td>
                   <td>a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user <code>impl Eq</code> (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), <code>dyn</code>, closures, collections, <code>Weak</code>, slices, <code>V128</code> and <code>unit</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0232</code></th>
+                  <td>type checker</td>
+                  <td>collection construction without type information</td>
+                  <td>a collection is built with no type information anywhere at the site — <code>Array.new()</code> or <code>Array.new(n)</code> with no <code>Array[T]</code> expectation, the bare <code>Map.new()</code> / <code>Set.new()</code>, an empty array literal <code>[]</code>, or an empty map literal <code>{}</code>: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

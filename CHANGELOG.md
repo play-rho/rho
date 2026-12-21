@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the ergonomics batch** — the eight small walls a user hit in the first
+  week come down. Collections built without any type information refuse
+  with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
+  an annotation on the binding; `Map.new[K, V]()`, a keyed or annotated
+  `{}`/`Map.new()`), the LSP offers a quick fix that annotates the binding
+  with the diagnostic's own example and the edited program compiles, and
+  nothing defaults silently to `i32`. A tuple bound through `let mut`
+  destructuring (`let mut (a, b) = …`) declares writable names — the
+  binding is the mutability, the tuple is still a value, and the
+  formatter's printers keep the binding's `mut` (both had dropped it,
+  silently changing the AST). `byte`, `u16`, `i8` and `i16` widen into
+  generic argument positions, collection element positions and `push`
+  (`u32`/`i32` into `i64`), the lossless widening call boundaries already
+  apply, so a `Bytes` → `Array[i32]` build reads without an `as` chain.
+  `Map.getOrInit(key, build)` takes a zero-parameter closure evaluated
+  only on a miss — on a hit nothing runs and nothing prints — and stores
+  its answer under the key. `Map.set` of an existing key during iteration
+  replaces in place (the iteration order law is unchanged) while
+  new-key insertion during a walk still traps. The immutable-binding
+  refusals point at the declaration — the `E0218` mutator, index-write and
+  field-write spans name the `let` the fix edits, where the diagnostic's
+  own "change its declaration" note lives.
 - **the borrowed-receiver surface** — a mut method's receiver generalizes
   from a plain binding to a place: a chain of field, heap-index and `get`
   steps over a `let mut` root (`grid.rows[r].cells.get(c).bump()`), the
@@ -93,6 +115,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capability row rides `rho doc --capabilities` and the capability page's
   `env` column.
 
+- **the LSP's production floor** — every parse and type check of the
+  language server runs in a worker thread: the server thread does only
+  I/O and protocol, a job's file universe travels with it (the import
+  walk answers `need` rounds by reading the misses on the server
+  thread), and `$/cancelRequest` lands at the analysis checkpoints — a
+  superseded or cancelled run dies there instead of finishing in the
+  queue's order, a request that races an in-flight analysis defers and
+  answers RequestCancelled or from the freshest state, and a lost
+  worker degrades to inline analysis with a log line. The per-document
+  memo validates each served file by the law of where its text came
+  from (the disk file's mtime, the open buffer's exact text, the
+  recorded absence of a failed candidate), so a change re-checks the
+  changed file and the open documents whose check served it — the
+  instrumented re-check count per keystroke is exactly the changed file
+  plus its importers — while a same-text publish answers from the memo
+  without a job. The open-documents overlay sits in the one resolver
+  every check shares: an open buffer's current text answers before the
+  disk is touched, so an unsaved edit in an imported file shows its
+  diagnostic in the importer without a save. The extension registers
+  `ImplementationProvider` and `CallHierarchyProvider`, maps LSP code
+  action kinds onto `vscode.CodeActionKind` (the refactorings reach the
+  Refactor menu, organize imports the Source menu), passes
+  `context.only` through, and declares the editor context menu entries
+  and the Refactor/Source Action keybindings. `rho-lsp` runs the worker
+  by default (`RHO_LSP_INLINE=1` pins the inline mode), and the checker
+  tables a job returns revive across the worker boundary
+  (`reviveCheckResult`).
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
@@ -1171,6 +1220,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the extract function action keeps writes** — a selection that rebinds
+  an outer binding (`x = v`, `x += v`) offers an extraction whose new fn
+  returns the written binding and whose call site rebinds it, so the edit
+  compiles and runs to the program's own answer (before, the write rode a
+  parameter copy and was silently lost, or the offered edit did not
+  compile at all); a write through a place (`xs[i] = v`) extracts with a
+  `mut` parameter riding the shared object, and several escapes still
+  refuse naming the count.
 - **the std's and the libraries' largest units split into readable pieces
   (todo 51)** — a split is cut and paste under the module law: every file
   of the tree shares one namespace, so no import edit and no call site

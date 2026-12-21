@@ -967,13 +967,15 @@ const EXTRACT_SRC = [
 ].join("\n");
 
 describe("extract function", () => {
-  it("extracts whole statements into a new fn above, with the free reads as parameters", () => {
+  it("extracts whole statements into a new fn above, with the free reads as parameters", async () => {
+    const { run } = await import("@play-rho/compiler");
     const h = createHarness();
     const uri = "file:///workspace/extract.rho";
     h.open(uri, EXTRACT_SRC);
 
-    // Select `scaled = scaled + width; .. println(scaled);` — `scaled` is a
-    // free read the selection writes through, so its parameter spells mut.
+    // Select `scaled = scaled + width; .. println(scaled);` — `scaled` is an
+    // outer binding the selection rebinds and the fn's tail reads, so the
+    // write escapes through the new fn's return and the call site rebinds.
     const start = positionOf(EXTRACT_SRC, "scaled = scaled + width;");
     const endPos = {
       line: positionOf(EXTRACT_SRC, "println(scaled);").line,
@@ -987,11 +989,24 @@ describe("extract function", () => {
     const edited = applyEdits(EXTRACT_SRC, action.edit.changes[uri]!);
     assert.match(
       edited,
-      /fn extractedFn\(mut scaled: i32, width: i32\) \{\n  scaled = scaled \+ width;\n  println\(scaled\);\n\}\n\nfn report/,
-      "the new fn sits above the old one with the write-through read spelled mut, in first-use order",
+      /fn extractedFn\(mut scaled: i32, width: i32\) -> i32 \{\n  scaled = scaled \+ width;\n  println\(scaled\);\n  scaled\n\}\n\nfn report/,
+      "the new fn sits above the old one with the write-through parameter spelled mut, returning the written binding",
     );
-    assert.match(edited, /  extractedFn\(scaled, width\);\n  scaled\n\}/, "the call site replaces the selection");
+    assert.match(edited, /  scaled = extractedFn\(scaled, width\);\n  scaled\n\}/, "the call site rebinds the written-through binding");
     assertCompiles(edited, "the extracted program compiles");
+
+    // The refactor means the same thing: the program with a main around the
+    // report body runs to the same stdout and the same return value before
+    // and after the extraction (a parameter is a copy — without the return
+    // plumbing the write would be silently lost).
+    const withMain = (text: string): string =>
+      `${text}\n\nfn main() -> i32 { report(3, 4) }\n`;
+    const before = await run(withMain(EXTRACT_SRC));
+    const after = await run(withMain(edited));
+    assert.equal(before.ok, true, JSON.stringify(before));
+    assert.equal(after.ok, true, JSON.stringify(after));
+    assert.equal(before.stdout, after.stdout, "the extraction keeps the program's stdout");
+    assert.equal(before.value, after.value, "the extraction keeps the program's return value");
   });
 
   it("returns one escaped binding, spelling `let mut` when the binding is mutable", () => {
@@ -1016,6 +1031,88 @@ describe("extract function", () => {
     );
     assert.match(edited, /  let mut scaled = extractedFn\(area, width\);/, "the call site re-declares the escapee, mut included");
     assertCompiles(edited, "the escaping extraction compiles");
+  });
+
+  it("extracts an element write through an outer array with a mut parameter, and the edited program runs the same", async () => {
+    const { run } = await import("@play-rho/compiler");
+    const h = createHarness();
+    const uri = "file:///workspace/extract-index-write.rho";
+    const src = [
+      "fn fill(mut xs: Array[i32]) -> i32 {",
+      "  xs[0] = 9;",
+      "  xs[0]",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut xs: Array[i32] = Array.new(2, 0);",
+      "  fill(xs)",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, src);
+
+    // Select `xs[0] = 9;` — a write through a place: the object joins the
+    // parameters (spelled mut, the language's own index-write law) and the
+    // element write lands in the object the caller still references, so no
+    // return plumbing is needed.
+    const start = positionOf(src, "xs[0] = 9;");
+    const endPos = {
+      line: start.line,
+      character: "  xs[0] = 9;".length,
+    };
+    const action = actionOfKind(h, uri, { start, end: endPos }, "refactor.extract");
+    assert.ok(action !== undefined, "expected an extract action");
+    const edited = applyEdits(src, action.edit.changes[uri]!);
+    assert.match(
+      edited,
+      /fn extractedFn\(mut xs: Array\[i32\]\) \{\n  xs\[0\] = 9;\n\}\n\nfn fill/,
+      "the place write's object becomes a mut parameter, with no return plumbing",
+    );
+    assert.match(edited, /  extractedFn\(xs\);\n  xs\[0\]\n\}/, "the call site replaces the selection");
+    assertCompiles(edited, "the extracted program compiles");
+
+    // The write is observed: the run answers 9 before and after the extract.
+    const before = await run(src);
+    const after = await run(edited);
+    assert.equal(before.ok, true, JSON.stringify(before));
+    assert.equal(after.ok, true, JSON.stringify(after));
+    assert.equal(before.value, after.value, "the element write is kept");
+  });
+
+  it("refuses a selection that rebinds an outer binding the rest of the fn reads alongside a declared escapee", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/extract-two-escapes.rho";
+    const src = [
+      "fn work(n: i32) -> i32 {",
+      "  let mut total = 0;",
+      "  let bonus = n * 2;",
+      "  total = bonus + n;",
+      "  println(total + bonus);",
+      "  total + bonus",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, src);
+
+    // Select `let bonus .. total = bonus + n;` — `bonus` is declared in the
+    // selection and the rest of the fn reads it, and the selection rebinds
+    // the outer `total` the tail reads: two escapes, no single return shape.
+    const start = positionOf(src, "let bonus");
+    const endPos = {
+      line: positionOf(src, "total = bonus + n;").line,
+      character: "  total = bonus + n;".length,
+    };
+    const resp = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start, end: endPos },
+      context: { diagnostics: [] },
+    });
+    const actions = resp.result as CodeAction[];
+    assert.equal(
+      actions.find((a) => a.kind === "refactor.extract"),
+      undefined,
+      JSON.stringify(actions.map((a) => a.title)),
+    );
   });
 
   it("returns the tail expression's value when the selection covers it", () => {

@@ -84,7 +84,7 @@ describe("zip: runs, position-wise to the shorter side", () => {
 
   expectMain(
     // The shorter side decides; an empty side zips zero times.
-    "fn main() -> i32 {\n  let mut n = 0;\n  for a, b in [1, 2, 3], Array.new() {\n    n += 1;\n  }\n  n\n}\n",
+    "fn main() -> i32 {\n  let mut n = 0;\n  for a, b in [1, 2, 3], Array.new[i32]() {\n    n += 1;\n  }\n  n\n}\n",
     0,
   );
 
@@ -107,7 +107,7 @@ describe("zip: the sides keep their single-sequence laws", () => {
   expectMain(
     // A Map side rides the live table walk (slot order, hash-determined —
     // the sum is order-free), the array side the entry window.
-    "fn main() -> i32 {\n  let mut m = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut acc = 0;\n  for kv, y in m, [7, 7, 7, 7] {\n    acc += kv.1 + y;\n  }\n  acc\n}\n",
+    "fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut acc = 0;\n  for kv, y in m, [7, 7, 7, 7] {\n    acc += kv.1 + y;\n  }\n  acc\n}\n",
     44,
   );
 
@@ -126,12 +126,12 @@ describe("zip: the sides keep their single-sequence laws", () => {
   expectMain(
     // A Set side walks its live slots; the array side's window decides the
     // count when the set is longer.
-    "fn main() -> i32 {\n  let mut s = Set.new();\n  s.add(2);\n  s.add(4);\n  s.add(6);\n  let mut acc = 0;\n  for x, y in s, [1, 1, 1, 1, 1, 1] {\n    acc += x;\n  }\n  acc\n}\n",
+    "fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  s.add(2);\n  s.add(4);\n  s.add(6);\n  let mut acc = 0;\n  for x, y in s, [1, 1, 1, 1, 1, 1] {\n    acc += x;\n  }\n  acc\n}\n",
     12,
   );
 
   it("a table side's modification counter trips under zip (the fail-fast rule extends)", async () => {
-    const source = "fn main() -> i32 {\n  let mut s = Set.new();\n  s.add(5);\n  s.add(7);\n  for x, c in s, \"ab\" {\n    s.add(9);\n  }\n  0\n}\n";
+    const source = "fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  s.add(5);\n  s.add(7);\n  for x, c in s, \"ab\" {\n    s.add(9);\n  }\n  0\n}\n";
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
@@ -168,7 +168,7 @@ describe("zip: the sides keep their single-sequence laws", () => {
     // A no-op add (the element is already held) bumps nothing and never
     // trips the walk — the same silence the single-sequence law keeps. Two
     // set elements so the second iteration's mod check actually runs.
-    "fn main() -> i32 {\n  let mut s = Set.new();\n  s.add(5);\n  s.add(7);\n  let mut n = 0;\n  for x, c in s, \"ab\" {\n    s.add(5);\n    n += 1;\n  }\n  n\n}\n",
+    "fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  s.add(5);\n  s.add(7);\n  let mut n = 0;\n  for x, c in s, \"ab\" {\n    s.add(5);\n    n += 1;\n  }\n  n\n}\n",
     2,
   );
 });

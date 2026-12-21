@@ -497,15 +497,66 @@ describe("tuples: rejections", () => {
     );
   });
 
-  it("rejects `let mut (a, b) = ...`", () => {
-    reject(
+  it("`let mut (a, b) = ...` declares writable names; the tuple itself stays immutable", async () => {
+    await runMain(
       `
       fn main() -> i32 {
         let mut (a, b) = (1, 2);
+        a = a + 10;
+        b += 20;
+        return a * 100 + b;
+      }
+    `,
+      1122,
+    );
+  });
+
+  it("a plain `let` destructure still refuses the element write", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let (a, b) = (1, 2);
+        a = 10;
         return a + b;
       }
     `,
-      "drop 'mut'",
+      "cannot assign to immutable variable 'a'",
+    );
+  });
+
+  it("a mutable capture of a `let mut` destructured element is refused, not silently copied", () => {
+    const result = check(
+      `
+      fn main() -> i32 {
+        let mut (a, b) = (1, 2);
+        let g = fn() -> i32 {
+          a = a + 1;
+          return a;
+        };
+        return g() + a;
+      }
+    `,
+    );
+    assert.equal(result.ok, false, "the capture must refuse");
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === "E0218" && d.message.includes("no single cell can carry the mutation"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a `let mut` destructure of a heap element rebinding leaks nothing", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut (s, n) = ("abc", 3);
+        s = s + "de";
+        n = s.len();
+        return n;
+      }
+    `,
+      5,
     );
   });
 });

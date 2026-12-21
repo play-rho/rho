@@ -160,6 +160,7 @@ export interface BuiltinCallInfo {
     | "map_set"
     | "map_get"
     | "map_get_or"
+    | "map_get_or_init"
     | "map_has"
     | "map_len"
     | "map_remove"
@@ -494,6 +495,14 @@ export class AssignmentFlow {
   /** The offsets with a recorded state, sorted (diagnostic/test surface). */
   recordedOffsets(): number[] {
     return [...this.states.keys()].sort((a, b) => a - b);
+  }
+
+  /** Rebuild a flow table from a structured clone (a worker transfer): the
+   * clone keeps the recorded states but not the prototype `stateAt` rides. */
+  static revive(plain: { states: Map<number, boolean> }): AssignmentFlow {
+    const flow = Object.create(AssignmentFlow.prototype) as AssignmentFlow;
+    (flow as unknown as { states: Map<number, boolean> }).states = plain.states;
+    return flow;
   }
 }
 
@@ -964,3 +973,20 @@ export function tailNameIs(name: string, tail: string): boolean {
   return name === tail || name.endsWith(`.${tail}`);
 }
 
+
+/**
+ * Restore the class members a structured clone drops (`ctx`'s and `flow`'s
+ * prototypes) after a `CheckResult` crossed a worker boundary: the clone
+ * carries every Map and Set as plain data, but `ctx.lookup` and
+ * `flow.stateAt` — the two methods the query surfaces call — live on the
+ * prototypes, which postMessage does not transfer. Everything else on the
+ * result is plain data and arrives intact; the revived tables keep the
+ * clone's own type objects, which the other tables reference by identity.
+ */
+export function reviveCheckResult(check: CheckResult): CheckResult {
+  return {
+    ...check,
+    ctx: TypeContext.revive(check.ctx as unknown as Parameters<typeof TypeContext.revive>[0]),
+    flow: AssignmentFlow.revive(check.flow as unknown as Parameters<typeof AssignmentFlow.revive>[0]),
+  };
+}

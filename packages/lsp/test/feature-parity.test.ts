@@ -38,7 +38,8 @@ import {
  *   width-bound refusal publishes pointed at the spec digits.
  * - `mut self` methods: `h.` completes the imported Heap surface, `h.push`
  *   hovers the checker's `mut self` signature with the module's doc, and
- *   the E0218 mut-place refusal publishes pointed at the receiver.
+ *   the E0218 mut-place refusal publishes pointed at the immutable
+ *   declaration.
  * - closures with expected-type inference (`fn(a, b) => a - b`): the `fn`
  *   keyword hovers the inferred fn type with the light-form note, each
  *   parameter hovers the inferred type the checker bound — the only place
@@ -408,7 +409,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
     }
   });
 
-  it("publishes the E0218 mut-place refusal pointed at the immutable receiver", () => {
+  it("publishes the E0218 mut-place refusal pointed at the immutable declaration", () => {
     if (!stdAvailable() || !existsSync(join(builtinStdRoot()!, "pqueue.rho"))) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-mutplace-"));
     try {
@@ -432,9 +433,10 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
       const refusal = diag.diagnostics.find((d) => d.message.includes("receiver of a mut call must be a mutable place"));
       assert.ok(refusal !== undefined, JSON.stringify(diag.diagnostics.map((d) => d.message)));
       assert.match(refusal!.message, /change its declaration to 'let mut h'/);
-      // Pointed at the receiver's method call site (`h.push`'s receiver
-      // span): the `h.push` spelling on line 4.
-      assert.deepEqual(refusal!.range.start, { line: 4, character: 4 });
+      // Pointed at the DECLARATION the fix names (`let h` on line 3, the
+      // binding name's own span) — the message says "change its declaration
+      // to 'let mut h'", so the diagnostic sits where the edit goes.
+      assert.deepEqual(refusal!.range.start, { line: 3, character: 6 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

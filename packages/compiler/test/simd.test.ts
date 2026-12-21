@@ -793,8 +793,8 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
     const result = expectWindowDiag(
       seed,
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
-      25,
-      35,
+      7,
+      9,
       "E0218",
     );
     // The malformed text still earns its parse soup (the recovery is the
@@ -832,8 +832,8 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
     expectWindowDiag(
       "fn{let xs:Array[i32 n xs.storeF32x4()",
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
-      25,
-      35,
+      7,
+      9,
       "E0218",
     );
     // A plain mutator name under the same recovery: the one mutability law
@@ -841,8 +841,8 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
     expectWindowDiag(
       "fn{let xs:Array[f32 n xs.push()",
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
-      25,
-      29,
+      7,
+      9,
       "E0218",
     );
   });
