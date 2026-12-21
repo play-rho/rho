@@ -1976,11 +1976,12 @@ describe("built website", () => {
     // 20's threads phase 1) made it 59; webcodecs (the frames-and-encoders
     // binding, todo 35) made it 60; webgl (the second recorded-transcript
     // host binding, todo 35) made it 61; parallel (the data-parallel lane,
-    // todo 20 phase 2) makes it 62.
+    // todo 20 phase 2) makes it 62; wasm (the artifact record's reader)
+    // makes it 63; env (the program environment, todo 89) makes it 64.
     const units = [
-      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
-      "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
-      "test", "text", "time", "unicode",
+      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
+      "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd",
+      "sort", "test", "text", "time", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),

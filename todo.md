@@ -161,27 +161,6 @@ the web chunk; the capability page's host-group rows are unchanged.
 
 ## Runtime and system services
 
-### 89. Program arguments and environment
-
-**Why.** A rho program's only input today is `readLine()`: there is no
-`args()`, no `env(name)`, so no command-line tool, no configuration from
-the environment, no twelve-factor process — a real CLI cannot be written.
-
-**Change.** `std/env` over a `rho_env` extern group every supported host
-binds: `args() -> Array[string]` (the program's own name first, the
-convention of every platform), `env(name) -> Option[string]`,
-`has(name) -> bool`, `envAll() -> Array[(string, string)]` (ordered as the
-host supplies it). Hosts: `rho run`, Node's register hook and wasmtime
-(the argv and environ WASI carries), the browser (the embedder's
-`--extern rho_env=<shim>`; the playground answers its own arguments), the
-vite plugin's `externs` option. The group is a system service of std
-(item 52's placement law): declared, never implicit.
-
-**Acceptance.** `examples/` gains a program that greets `args()[1]` and
-reads an environment variable; it runs clean and leak-free under `rho run`
-with arguments, under Node and under wasmtime; the LSP completes the
-names; the capability page carries the `rho_env` row.
-
 ### 90. IO traits and the host seams
 
 **Why.** std has no Reader/Writer to program against: `binary/io`'s pure
@@ -2124,7 +2103,7 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
+  55 (c) the splits (split55c) · 72 ergonomics
   (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
   (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
