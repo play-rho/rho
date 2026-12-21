@@ -1,51 +1,51 @@
-// color — the imgkit color model: RGB8 colors, the hex spellings the scene
-// DSL accepts, the linear gradient, and THE ALPHA arithmetic the compositor
-// runs. Everything here is integer math in and integer math out, so every
-// law below is exact and testable bit for bit.
+/// color — the imgkit color model: RGB8 colors, the hex spellings the scene
+/// DSL accepts, the linear gradient, and THE ALPHA arithmetic the compositor
+/// runs. Everything here is integer math in and integer math out, so every
+/// law below is exact and testable bit for bit.
 //
-// THE CHANNELS. A color is three 0..255 i32 channels. The DSL spells them
-// `#rgb` and `#rrggbb`; the SVG emitter prints `#rrggbb` back (lower case,
-// zero padded). Nothing here invents a fourth channel: graphics/image stores
-// opaque RGB8 (its own header's law), so alpha lives OUTSIDE the pixel —
-// the compositor carries it per layer/shape and blends through THE ALPHA
-// law below.
+/// THE CHANNELS. A color is three 0..255 i32 channels. The DSL spells them
+/// `#rgb` and `#rrggbb`; the SVG emitter prints `#rrggbb` back (lower case,
+/// zero padded). Nothing here invents a fourth channel: graphics/image stores
+/// opaque RGB8 (its own header's law), so alpha lives OUTSIDE the pixel —
+/// the compositor carries it per layer/shape and blends through THE ALPHA
+/// law below.
 //
-// THE ALPHA. graphics/image has no alpha surface to lean on, so imgkit's
-// source-over blending is its own exact integer model, in three steps:
-//   1. `alphaOf(op)` — a decimal opacity 0.0..1.0 quantizes to 0..255 by
-//      round-half-up (`(op * 255 + 0.5)` truncated; the value is never
-//      negative, so truncation is floor). The parser refuses an opacity
-//      outside 0..1, so the clamp here is a boundary formality, not a
-//      silent fix.
-//   2. `combineAlpha(shape, layer)` — a shape's alpha under its layer's
-//      alpha composes as `(shape * layer + 127) / 255`, integer floor: the
-//      same round-half-up the blend uses, applied to the product. The
-//      composition is EXACT whenever either side is 255 (opaque shape or
-//      opaque layer pass through untouched: 255*a + 127 floors back to a),
-//      which is what lets the golden designs pin opaque layers byte for
-//      byte against graphics/geom's own painting.
-//   3. `blendChannel(src, dst, ea)` — one source-over step:
-//      `(src * ea + dst * (255 - ea) + 127) / 255`, integer floor. The +127
-//      before the divide is round-half-up on the exact rational; ea = 0 is
-//      the identity on dst and ea = 255 the identity on src EXACTLY (the
-//      correction term can never reach the divisor), so an opaque paint
-//      writes its color bit for bit — the property the SVG cross-render
-//      law is built on.
+/// THE ALPHA. graphics/image has no alpha surface to lean on, so imgkit's
+/// source-over blending is its own exact integer model, in three steps:
+///   1. `alphaOf(op)` — a decimal opacity 0.0..1.0 quantizes to 0..255 by
+///      round-half-up (`(op * 255 + 0.5)` truncated; the value is never
+///      negative, so truncation is floor). The parser refuses an opacity
+///      outside 0..1, so the clamp here is a boundary formality, not a
+///      silent fix.
+///   2. `combineAlpha(shape, layer)` — a shape's alpha under its layer's
+///      alpha composes as `(shape * layer + 127) / 255`, integer floor: the
+///      same round-half-up the blend uses, applied to the product. The
+///      composition is EXACT whenever either side is 255 (opaque shape or
+///      opaque layer pass through untouched: 255*a + 127 floors back to a),
+///      which is what lets the golden designs pin opaque layers byte for
+///      byte against graphics/geom's own painting.
+///   3. `blendChannel(src, dst, ea)` — one source-over step:
+///      `(src * ea + dst * (255 - ea) + 127) / 255`, integer floor. The +127
+///      before the divide is round-half-up on the exact rational; ea = 0 is
+///      the identity on dst and ea = 255 the identity on src EXACTLY (the
+///      correction term can never reach the divisor), so an opaque paint
+///      writes its color bit for bit — the property the SVG cross-render
+///      law is built on.
 //
-// THE GRADIENT. A linear gradient carries two endpoint colors and an
-// angle in degrees; 0 runs left to right, 90 runs top to bottom (the
-// y-down canvas). The compositor evaluates it per PIXEL CENTER against
-// the shape's own device box (SVG's objectBoundingBox convention): t is
-// the pixel center's projection on the unit axis, normalized into the
-// box's span and clamped to 0..1. A channel takes `from + t * (to - from)`
-// with the same round-half-up byte rule; the inputs stay inside 0..255, so
-// the +0.5 idiom never sees a negative. A zero span (a flat box along the
-// axis) pins t at 0.5 — the mid color — rather than dividing by zero.
+/// THE GRADIENT. A linear gradient carries two endpoint colors and an
+/// angle in degrees; 0 runs left to right, 90 runs top to bottom (the
+/// y-down canvas). The compositor evaluates it per PIXEL CENTER against
+/// the shape's own device box (SVG's objectBoundingBox convention): t is
+/// the pixel center's projection on the unit axis, normalized into the
+/// box's span and clamped to 0..1. A channel takes `from + t * (to - from)`
+/// with the same round-half-up byte rule; the inputs stay inside 0..255, so
+/// the +0.5 idiom never sees a negative. A zero span (a flat box along the
+/// axis) pins t at 0.5 — the mid color — rather than dividing by zero.
 //
-// Deterministic behavior: every function is a pure function of its
-// arguments; no input traps; the same color arithmetic answers the same
-// bytes on every run and every host.
-// version: 1.0.0
+/// Deterministic behavior: every function is a pure function of its
+/// arguments; no input traps; the same color arithmetic answers the same
+/// bytes on every run and every host.
+/// version: 1.0.0
 
 import "std/parse";
 
@@ -73,15 +73,15 @@ pub enum Paint {
   Linear(f64, Rgb, Rgb),
 }
 
-// The mid color of `c0` and `c1`: each channel the round-half-up average.
-// This is the exact color a gradient degrades to in the SVG emitter (the
-// svg subset carries no gradients), and the color the zero-span gradient
-// law lands on.
+/// The mid color of `c0` and `c1`: each channel the round-half-up average.
+/// This is the exact color a gradient degrades to in the SVG emitter (the
+/// svg subset carries no gradients), and the color the zero-span gradient
+/// law lands on.
 pub fn midColor(c0: Rgb, c1: Rgb) -> Rgb {
   Rgb { r: (c0.r + c1.r + 1) / 2, g: (c0.g + c1.g + 1) / 2, b: (c0.b + c1.b + 1) / 2 }
 }
 
-// One hex digit's value, or -1: 0-9, a-f, A-F.
+/// One hex digit's value, or -1: 0-9, a-f, A-F.
 fn hexVal(c: char) -> i32 {
   let v = c as i32;
   if v >= 0x30 && v <= 0x39 {
@@ -99,8 +99,8 @@ fn hexVal(c: char) -> i32 {
   }
 }
 
-// One hex BYTE at `cs[i..i+2]`: two digits, the high one first. The caller
-// has bounds-checked.
+/// One hex BYTE at `cs[i..i+2]`: two digits, the high one first. The caller
+/// has bounds-checked.
 fn hexByte(cs: Array[char], i: i32) -> Result[i32, HexErr] {
   let hi = hexVal(cs[i]);
   if hi < 0 {
@@ -241,8 +241,8 @@ pub fn parsePaint(s: string) -> Result[Paint, HexErr] {
   }
 }
 
-// The substring `cs[from..to)` as a string (the token builder the paint
-// parser's three halves share).
+/// The substring `cs[from..to)` as a string (the token builder the paint
+/// parser's three halves share).
 fn tokenOf(cs: Array[char], from: i32, to: i32) -> string {
   let mut out = "";
   let mut i = from;
@@ -330,7 +330,7 @@ pub fn toHex(c: Rgb) -> string {
   out
 }
 
-// One 0..255 channel as two lower-case hex digits.
+/// One 0..255 channel as two lower-case hex digits.
 fn byteHex(v: i32) -> string {
   let digits = "0123456789abcdef";
   let ds = digits.chars();

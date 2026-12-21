@@ -19,8 +19,7 @@ fn main() -> i32 {
     "e^{i\\pi} + 1 = 0",
   ];
   let mut ok = 0;
-  let mut i = 0;
-  while i < cases.len() {
+  for i in 0..cases.len() {
     match parse.parse(cases[i]) {
       Result.Ok(n) => {
         let l = layout.lay(f, n, 1.0);
@@ -32,7 +31,6 @@ fn main() -> i32 {
         println("${i + 1} REFUSED: ${parse.errMsg(e)} @${parse.errPos(e)}");
       },
     }
-    i += 1;
   }
   println("mathpaper: ${ok}/${cases.len()} formulas through parse -> layout -> svg");
   if ok == cases.len() {

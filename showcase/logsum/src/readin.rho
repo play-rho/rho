@@ -1,37 +1,37 @@
-// readin — stdin reading and the byte image, the logsum entry's front
-// porch.
+/// readin — stdin reading and the byte image, the logsum entry's front
+/// porch.
 //
-// THE READER. rho's `readLine()` answers "" for a blank line AND at end
-// of input, so the two are indistinguishable at the moment of the call
-// (the spec's own caveat). The reader therefore does not act on an empty
-// result at once: it counts the empties and keeps reading. A non-empty
-// line proves the empties were blank lines and flushes them before
-// itself; at true end of input the empties never stop, the count climbs
-// to the blank-run bound, and the read ends. Trailing blank lines are
-// dropped by the same law (they carry no events), and a mid-input
-// blank-line run longer than the bound would truncate there — no real
-// log does.
+/// THE READER. rho's `readLine()` answers "" for a blank line AND at end
+/// of input, so the two are indistinguishable at the moment of the call
+/// (the spec's own caveat). The reader therefore does not act on an empty
+/// result at once: it counts the empties and keeps reading. A non-empty
+/// line proves the empties were blank lines and flushes them before
+/// itself; at true end of input the empties never stop, the count climbs
+/// to the blank-run bound, and the read ends. Trailing blank lines are
+/// dropped by the same law (they carry no events), and a mid-input
+/// blank-line run longer than the bound would truncate there — no real
+/// log does.
 //
-// THE BYTE IMAGE. The std parsers scan bytes, not lines: csv.parse
-// takes the whole document. `imageOf` rebuilds that document from the
-// read lines — each line's UTF-8 bytes (`intoBytes`, the encoding
-// text.utf8Push spells per character) followed by one LF. A CRLF input
-// reconstructs exactly: readLine strips the LF and leaves the CR, the
-// image appends the LF back, and csv.parse treats the pair as the row
-// end it is. Line i of the array is line i + 1 of the image, which is
-// the identity every diagnostic line number rides on.
+/// THE BYTE IMAGE. The std parsers scan bytes, not lines: csv.parse
+/// takes the whole document. `imageOf` rebuilds that document from the
+/// read lines — each line's UTF-8 bytes (`intoBytes`, the encoding
+/// text.utf8Push spells per character) followed by one LF. A CRLF input
+/// reconstructs exactly: readLine strips the LF and leaves the CR, the
+/// image appends the LF back, and csv.parse treats the pair as the row
+/// end it is. Line i of the array is line i + 1 of the image, which is
+/// the identity every diagnostic line number rides on.
 //
-// Deterministic behavior: pure functions of their input; no input
-// traps; the same input always yields the same lines.
+/// Deterministic behavior: pure functions of their input; no input
+/// traps; the same input always yields the same lines.
 
-// How many consecutive empty readLine() results the reader tolerates
-// while deciding whether the empties were blank lines or end of input;
-// see the module header.
+/// How many consecutive empty readLine() results the reader tolerates
+/// while deciding whether the empties were blank lines or end of input;
+/// see the module header.
 fn blankRunMax() -> i32 {
   64
 }
 
-// Read stdin to end of input as lines, blank lines preserved as "".
+/// Read stdin to end of input as lines, blank lines preserved as "".
 pub fn readAllLines() -> Array[string] {
   let mut lines: Array[string] = Array.new();
   let mut blanks = 0;
@@ -50,8 +50,8 @@ pub fn readAllLines() -> Array[string] {
   lines
 }
 
-// The whole input as the std parsers scan it: one byte image with LF
-// after every line.
+/// The whole input as the std parsers scan it: one byte image with LF
+/// after every line.
 pub fn imageOf(lines: Array[string]) -> Bytes {
   let mut src = Bytes.new();
   for line in lines {

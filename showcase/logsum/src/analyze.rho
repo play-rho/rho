@@ -1,39 +1,39 @@
-// analyze — the aggregation engine of the logsum summarizer: one pass
-// over the normalized events, one Stats out.
+/// analyze — the aggregation engine of the logsum summarizer: one pass
+/// over the normalized events, one Stats out.
 //
-// THE SHAPE OF A RUN. Every question the report and the JSON summary
-// answer is computed here, once, from the event array:
-//   - the ladder counts (six buckets, indexed by Level's declaration
-//     order);
-//   - the per-service totals and error totals (ERROR + FATAL), sorted by
-//     errors descending then name ascending — the "worst first" order a
-//     human reads;
-//   - the duration statistics over the events that carry one: min, max,
-//     mean, and the p50/p95/p99 nearest-rank percentiles (sorted
-//     ascending, 1-based rank ceil(p*n/100) — no interpolation, the rank
-//     IS the answer);
-//   - the per-minute histogram (the timestamp floored to the minute),
-//     bucket-ascending, with the peak bucket (the earliest bucket wins a
-//     tie);
-//   - the repeated-message patterns: each message normalized by
-//     collapsing every digit run to `#` (std/regex, so "connection to
-//     10.0.0.7:5231 timed out" and "connection to 10.0.0.8:5232 timed
-//     out" are one pattern), counted, the repeats (count >= 2) ranked by
-//     count then text, top five, each with an xxHash64 fingerprint as
-//     the stable short id a diff can key on;
-//   - the error codes: `[A-Z][A-Z0-9]+-[0-9][0-9]+` shapes (NET-1042)
-//     scanned out of ERROR and FATAL messages, counted, top five;
-//   - the window (first and last timestamp, span) and the health
-//     verdict.
+/// THE SHAPE OF A RUN. Every question the report and the JSON summary
+/// answer is computed here, once, from the event array:
+///   - the ladder counts (six buckets, indexed by Level's declaration
+///     order);
+///   - the per-service totals and error totals (ERROR + FATAL), sorted by
+///     errors descending then name ascending — the "worst first" order a
+///     human reads;
+///   - the duration statistics over the events that carry one: min, max,
+///     mean, and the p50/p95/p99 nearest-rank percentiles (sorted
+///     ascending, 1-based rank ceil(p*n/100) — no interpolation, the rank
+///     IS the answer);
+///   - the per-minute histogram (the timestamp floored to the minute),
+///     bucket-ascending, with the peak bucket (the earliest bucket wins a
+///     tie);
+///   - the repeated-message patterns: each message normalized by
+///     collapsing every digit run to `#` (std/regex, so "connection to
+///     10.0.0.7:5231 timed out" and "connection to 10.0.0.8:5232 timed
+///     out" are one pattern), counted, the repeats (count >= 2) ranked by
+///     count then text, top five, each with an xxHash64 fingerprint as
+///     the stable short id a diff can key on;
+///   - the error codes: `[A-Z][A-Z0-9]+-[0-9][0-9]+` shapes (NET-1042)
+///     scanned out of ERROR and FATAL messages, counted, top five;
+///   - the window (first and last timestamp, span) and the health
+///     verdict.
 //
-// THE VERDICT. error rate = (ERROR + FATAL) / total, in percent; the
-// run is healthy when there is no FATAL and the rate is under
-// `budgetPct` (5.0). An empty input is healthy: nothing failed, there is
-// nothing to fail. The verdict is the program's exit code (2 when
-// unhealthy) — logsum doubles as a gate.
+/// THE VERDICT. error rate = (ERROR + FATAL) / total, in percent; the
+/// run is healthy when there is no FATAL and the rate is under
+/// `budgetPct` (5.0). An empty input is healthy: nothing failed, there is
+/// nothing to fail. The verdict is the program's exit code (2 when
+/// unhealthy) — logsum doubles as a gate.
 //
-// Deterministic behavior: a pure function of the event array; the same
-// events always yield the same Stats, byte for byte.
+/// Deterministic behavior: a pure function of the event array; the same
+/// events always yield the same Stats, byte for byte.
 
 import "model";
 import "std/hash";
@@ -41,20 +41,20 @@ import "std/regex";
 import "std/sort";
 import "std/text";
 
-// The error-rate budget, in percent of all events; the verdict and both
-// renderers quote it from here so they cannot drift.
+/// The error-rate budget, in percent of all events; the verdict and both
+/// renderers quote it from here so they cannot drift.
 pub fn budgetPct() -> f64 {
   5.0
 }
 
-// How many entries the pattern and code tables render at most.
+/// How many entries the pattern and code tables render at most.
 pub fn topK() -> i32 {
   5
 }
 
-// A duration's presence repeats the Optional law of the report: no
-// durations at all leaves every duration statistic "none", which the
-// renderers spell "-".
+/// A duration's presence repeats the Optional law of the report: no
+/// durations at all leaves every duration statistic "none", which the
+/// renderers spell "-".
 pub struct DurStats {
   n: i32,
   min: i64,
@@ -66,26 +66,29 @@ pub struct DurStats {
   any: bool,
 }
 
-// One service's totals during the walk.
+/// One service's totals during the walk.
 struct SvcStat {
   total: i32,
   errors: i32,
 }
 
-// One repeated-message pattern during the walk.
+/// One repeated-message pattern during the walk.
 struct PatStat {
   count: i32,
   sample: string,
 }
 
-// One row of the finished tables — the sort already applied, the
-// renderers read these straight.
+/// One row of the finished tables — the sort already applied, the
+/// renderers read these straight.
 pub struct ServiceRow {
   name: string,
   total: i32,
   errors: i32,
 }
 
+/// One row of the repeated-message table: the normalized pattern, how
+/// many events matched it, one sample message, and its share of the run
+/// spelled as a fixed-point fraction.
 pub struct PatternRow {
   norm: string,
   count: i32,
@@ -93,18 +96,22 @@ pub struct PatternRow {
   fp: string,
 }
 
+/// One row of the status-code table: the code and how many events
+/// carried it.
 pub struct CodeRow {
   code: string,
   count: i32,
 }
 
+/// One row of the per-minute histogram: the minute bucket (seconds since
+/// the epoch) and the events that fell in it.
 pub struct MinuteRow {
   bucket: i64,
   count: i32,
 }
 
-// The whole run's numbers; see the module header. An empty run carries
-// zeros, empty tables, and healthy = true.
+/// The whole run's numbers; see the module header. An empty run carries
+/// zeros, empty tables, and healthy = true.
 pub struct Stats {
   total: i32,
   perLevel: Array[i32],
@@ -126,7 +133,7 @@ pub struct Stats {
   healthy: bool,
 }
 
-// The run's one-pass aggregation.
+/// The run's one-pass aggregation.
 pub fn analyze(events: Array[model.Event]) -> Stats {
   let mut perLevel: Array[i32] = [0, 0, 0, 0, 0, 0];
   let mut services: Map[string, SvcStat] = Map.new();
@@ -235,12 +242,12 @@ pub fn analyze(events: Array[model.Event]) -> Stats {
   }
 }
 
-// ------------------------------------------------------------ helpers --
+/// ------------------------------------------------------------ helpers --
 
-// The bucket law's floor: `%` follows the dividend's sign, so a
-// pre-1970 timestamp would round UP to the next minute without this;
-// the histogram floors in both directions (epoch -1 lands in the -60
-// bucket, the minute it belongs to).
+/// The bucket law's floor: `%` follows the dividend's sign, so a
+/// pre-1970 timestamp would round UP to the next minute without this;
+/// the histogram floors in both directions (epoch -1 lands in the -60
+/// bucket, the minute it belongs to).
 fn floorMod(a: i64, b: i64) -> i64 {
   let r = a % b;
   if r < 0 {
@@ -261,8 +268,8 @@ fn levelRank(l: model.Level) -> i32 {
   }
 }
 
-// A constant pattern compiled once; the Option keeps a (theoretical)
-// refusal from becoming a trap.
+/// A constant pattern compiled once; the Option keeps a (theoretical)
+/// refusal from becoming a trap.
 fn compileOrNone(pat: string) -> Option[regex.Regex] {
   match regex.compile(pat) {
     Result.Ok(re) => Option.Some(re),
@@ -270,20 +277,17 @@ fn compileOrNone(pat: string) -> Option[regex.Regex] {
   }
 }
 
-// The pattern normalization: every digit run becomes one `#`; without a
-// compiled regex the message rides through unchanged.
+/// The pattern normalization: every digit run becomes one `#`; without a
+/// compiled regex the message rides through unchanged.
 fn normalize(digs: Option[regex.Regex], msg: string) -> string {
   match digs {
-    Option.Some(re) => match regex.replaceAll(re, msg, "#") {
-      Result.Ok(s) => s,
-      Result.Err(_) => msg,
-    },
+    Option.Some(re) => regex.replaceAll(re, msg, "#").unwrapOr(msg),
     Option.None => msg,
   }
 }
 
-// The service rows, worst first: errors descending, then name ascending
-// so equal-error services read in dictionary order.
+/// The service rows, worst first: errors descending, then name ascending
+/// so equal-error services read in dictionary order.
 fn serviceRows(m: Map[string, SvcStat]) -> Array[ServiceRow] {
   let mut rows: Array[ServiceRow] = Array.new();
   for k in m.keys() {
@@ -301,8 +305,8 @@ fn svcLess(a: ServiceRow, b: ServiceRow) -> bool {
   }
 }
 
-// The duration statistics; the nearest-rank percentiles sort a copy and
-// index rank-1.
+/// The duration statistics; the nearest-rank percentiles sort a copy and
+/// index rank-1.
 fn durationStats(durs: Array[i64]) -> DurStats {
   let mut ds = DurStats {
     n: durs.len(),
@@ -331,16 +335,16 @@ fn durationStats(durs: Array[i64]) -> DurStats {
   ds
 }
 
-// The nearest-rank percentile: the 1-based rank ceil(p*n/100), so p50 of
-// four values is the second, p95 of twenty is the nineteenth.
+/// The nearest-rank percentile: the 1-based rank ceil(p*n/100), so p50 of
+/// four values is the second, p95 of twenty is the nineteenth.
 fn atRank(sorted: Array[i64], p: i32) -> i64 {
   let n = sorted.len();
   let rank = (p * n + 99) / 100;
   sorted[rank - 1]
 }
 
-// The histogram rows, bucket-ascending, plus the peak (earliest bucket
-// wins a tie): the tuple keeps the Stats literal's shape flat.
+/// The histogram rows, bucket-ascending, plus the peak (earliest bucket
+/// wins a tie): the tuple keeps the Stats literal's shape flat.
 fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
   let keys = sort.sortBy(m.keys(), fn(a, b) => a < b);
   let mut rows: Array[MinuteRow] = Array.new();
@@ -357,9 +361,9 @@ fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
   (rows, peakBucket, peakCount)
 }
 
-// The pattern rows: repeats only (count >= 2), count descending then
-// normalized text ascending, top `topK`, each with the first eight hex
-// digits of the message's xxHash64 as the stable short id.
+/// The pattern rows: repeats only (count >= 2), count descending then
+/// normalized text ascending, top `topK`, each with the first eight hex
+/// digits of the message's xxHash64 as the stable short id.
 fn patternRows(counts: Map[string, i32], samples: Map[string, string]) -> Array[PatternRow] {
   let mut rows: Array[PatternRow] = Array.new();
   for k in counts.keys() {
@@ -394,7 +398,7 @@ fn patLess(a: PatternRow, b: PatternRow) -> bool {
   }
 }
 
-// The code rows, count descending then code ascending, top `topK`.
+/// The code rows, count descending then code ascending, top `topK`.
 fn codeRows(m: Map[string, i32]) -> Array[CodeRow] {
   let mut rows: Array[CodeRow] = Array.new();
   for k in m.keys() {

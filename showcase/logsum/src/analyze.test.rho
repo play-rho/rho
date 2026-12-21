@@ -15,10 +15,7 @@ import "std/test";
 // The event builder the whole suite rides on: seconds, level spelling,
 // service, message, duration (negative = none).
 fn ev(secs: i64, level: string, svc: string, msg: string, dur: i64) -> model.Event {
-  let lvl = match model.levelParse(level) {
-    Result.Ok(l) => l,
-    Result.Err(_) => model.Level.Info,
-  };
+  let lvl = model.levelParse(level).unwrapOr(model.Level.Info);
   let d: Option[i64] = if dur >= 0 {
     Option.Some(dur)
   } else {
@@ -53,7 +50,7 @@ fn budgetBoundary() -> string {
   let mut at20: Array[model.Event] = Array.new();
   let mut i = 0;
   while i < 19 {
-    at20.push(ev(1000 + i as i64, "info", "web", "ok", -1));
+    at20.push(ev(1000 + i, "info", "web", "ok", -1));
     i += 1;
   }
   at20.push(ev(1099, "error", "api", "boom", -1));
@@ -62,7 +59,7 @@ fn budgetBoundary() -> string {
   let mut at21: Array[model.Event] = Array.new();
   let mut i = 0;
   while i < 20 {
-    at21.push(ev(2000 + i as i64, "info", "web", "ok", -1));
+    at21.push(ev(2000 + i, "info", "web", "ok", -1));
     i += 1;
   }
   at21.push(ev(2099, "error", "api", "boom", -1));
@@ -71,7 +68,7 @@ fn budgetBoundary() -> string {
   let mut fatalOnly: Array[model.Event] = Array.new();
   let mut i = 0;
   while i < 99 {
-    fatalOnly.push(ev(3000 + i as i64, "info", "web", "ok", -1));
+    fatalOnly.push(ev(3000 + i, "info", "web", "ok", -1));
     i += 1;
   }
   fatalOnly.push(ev(3099, "fatal", "api", "down", -1));
@@ -118,7 +115,7 @@ fn twentyDurations() -> string {
   let mut events: Array[model.Event] = Array.new();
   let mut i = 0;
   while i < 20 {
-    events.push(ev(100 + i as i64, "info", "web", "a", (i + 1) as i64));
+    events.push(ev(100 + i, "info", "web", "a", i + 1));
     i += 1;
   }
   let st = statsOf(events);
@@ -284,12 +281,7 @@ fn main() -> i32 {
     ladderAndVerdict(),
   );
 
-  let s = test.eqStr(
-    s,
-    "the budget is met-or-exceeded: 5.0% fails, 4.76% passes, a lone fatal fails at 1%",
-    "at20 rate=5 healthy=false at21 rate=4.761904761904762 healthy=true fatal rate=1 healthy=false",
-    budgetBoundary(),
-  );
+  let s = test.eqStr(s, "the budget is met-or-exceeded: 5.0% fails, 4.76% passes, a lone fatal fails at 1%", "at20 rate=5.0 healthy=false at21 rate=4.761904761904762 healthy=true fatal rate=1.0 healthy=false", budgetBoundary());
 
   let s = test.eqStr(
     s,
@@ -354,7 +346,7 @@ fn main() -> i32 {
   let s = test.eqStr(
     s,
     "the empty run: zero everything, healthy",
-    "total=0 rate=0 healthy=true any=false svc=0 min=0 pat=0 code=0",
+    "total=0 rate=0.0 healthy=true any=false svc=0 min=0 pat=0 code=0",
     emptyStats(),
   );
 
