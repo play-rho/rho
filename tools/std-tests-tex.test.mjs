@@ -1183,6 +1183,10 @@ describe("std/hyphen edges", () => {
       `input-hyphens=${fmtArr(hyph("co-op"))}`,
       `mixed=${fmtArr(hyph("Web2Assembly"))}`,
       "offset=true",
+      // The pattern bank's own surface: the counts, the bucket table's
+      // shape, and DEK's exception word — mirrored through the same
+      // generator data the matcher oracle reads.
+      `bank count=${texBlob.split(" ").length} exc=${texExcTokens.length} buckets=${texEnds.length} first0=${texEnds[0] === 0} lastLen=${texEnds[texEnds.length - 1] === texBlob.length} excTable=${texExcTokens.includes("ta-ble")}`,
       "",
     ]);
     // The offset law the driver checks in rho: "pre-hyphenation" is the

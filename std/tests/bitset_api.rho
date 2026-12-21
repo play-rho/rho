@@ -29,6 +29,14 @@ fn main() -> i32 {
   let sp = bitset.set(bitset.set(bitset.set(bitset.new(), 1000000), 2000000), 3000001);
   println("sparse words=${bitset.allocatedWords(sp)} count=${bitset.count(sp)} t2000000=${bitset.test(sp, 2000000)} t2000001=${bitset.test(sp, 2000001)}");
 
+  // has is test's twin spelling (the Map/Set name): the same walk
+  // answers both, across the boundary, the negative and the sparse runs.
+  // has is test's twin spelling (the Map/Set name): the same walk
+  // answers both, on a fresh set across a word boundary, the negative
+  // and the empty set.
+  let hs = bitset.set(bitset.set(bitset.new(), 3), 70);
+  println("has t3=${bitset.has(hs, 3)} t4=${bitset.has(hs, 4)} t70=${bitset.has(hs, 70)} neg=${bitset.has(hs, 0 - 1)} empty0=${bitset.has(bitset.new(), 0)}");
+
   // setRange [60, 70): crosses the word boundary; grow law.
   let r = bitset.setRange(bitset.new(), 60, 70);
   println("range words=${bitset.allocatedWords(r)} count=${bitset.count(r)} t59=${bitset.test(r, 59)} t60=${bitset.test(r, 60)} t69=${bitset.test(r, 69)}");

@@ -574,6 +574,10 @@ describe("std/bitset", () => {
       "cleared isEmpty=true words=0",
       "negSetEq=true negTest=false negClearEq=true negFlipEq=true",
       "sparse words=46876 count=3 t2000000=true t2000001=false",
+      // has: test's twin spelling — the same walk answers both, across a
+      // word boundary (3 inside the first word, 70 in the second), the
+      // negative and the empty set.
+      "has t3=true t4=false t70=true neg=false empty0=false",
       "range words=2 count=10 t59=false t60=true t69=true",
       "clearRange count=5 t60=false t65=true",
       "clearBig isEmpty=true words=0",
