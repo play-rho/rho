@@ -1169,7 +1169,12 @@ fn main() -> i32 {
             namespace — the program's arguments and environment — which every supported host
             answers out of the box (<code>rho run</code> from its own argv and environment,
             wasmtime through the WASI data it carries, the page hosts with the playground's own
-            answers; <code>--extern rho_env=…</code> replaces) — a host
+            answers; <code>--extern rho_env=…</code> replaces); and <code>std/process</code>
+            through three scalar externs in the <code>rho_process</code> namespace — the exit
+            handoff, the cancellation poll and the interrupt registration — which every supported
+            host serves the same way (exit ends the process under <code>rho run</code> and
+            wasmtime, throws <code>RhoExit</code> on an embedder or in a browser; the poll reads
+            the host's flag; the registration refuses by name on every host today) — a host
             without a unit's externs names the missing import, the same loud refusal every extern
             gives.
           </p>

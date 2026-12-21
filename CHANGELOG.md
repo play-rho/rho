@@ -214,6 +214,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pins past the spread guards and `RHO_LOADGATE=1` the spawn-heavy legs
   past the load bar; neither can force past a misbiased calibration or an
   inflated compile anchor.
+- **std/process — exit, cancellation and the interrupt registration** — a
+  program ends itself with a status and hears its host's stop request: the
+  unit reads the `rho_process` extern group (three scalar, allocation-free
+  functions — `procExitHost(code)` the exit handoff, `cancelPoll()` the
+  host's interruption flag, `armInterrupt()` the registration handshake;
+  exit deliberately rides this namespace because a std unit's extern arrives
+  module-qualified, so re-declaring the WASI `proc_exit` spelling would
+  break every host's fixed shim, the engine's own included) and answers
+  `exit(code: i32)`, `cancelled() -> bool` and
+  `onInterrupt(f: () -> ())`, each stating its behavior per host. Under
+  `rho run` and `rho test` the run ends at once and the CLI process exits
+  with `code` (truncated to the low byte, the way a WASI `proc_exit`
+  truncates; the exit-time leak check does not run — the program ended
+  itself, and its abandoned locals are the abort mode's law until item
+  129's `unwind` lands); under `rho run --wasmtime` the preloaded process
+  bridge forwards the status to the engine's own `proc_exit` and the engine
+  exits natively (the bridge serves the cancellation poll with a plain 0 —
+  an engine run is never cancelled); under a Node embedder (the register
+  hook, a library over the generated glue) and in the browser the call
+  throws `RhoExit(code)` — the shape the glue's `proc_exit` shim has always
+  thrown — for the caller to catch. Exit is never a trap: no trap record is
+  written, the instance stays usable, and the next export call runs.
+  `cancelled()` is the interruption that works everywhere: a process host
+  never sets it (its own signals end the process; the shell's law), the
+  generated glue's module object carries `setCancelled()` for the page or
+  embedder, the compiler group takes a host's own `cancelled` answer, and a
+  long loop polls at the cadence the unit states — one host call per poll,
+  the only stop a running kernel accepts, the cooperative path that lets a
+  polling program end cleanly (its objects dropped, the leak check zero)
+  where the page's hard stop is the worker's termination.
+  `onInterrupt(fn)` is the registration whose dispatch no host serves yet —
+  calling a rho handler back needs the core handler slot (the panic-hook
+  machinery, items 65 and 80) — so every host refuses it by name at the
+  call (`RhoRefused`, the message naming the function and the alternative:
+  poll `cancelled()`, end with `exit(code)`), leaving no trap record and a
+  usable instance; under `--wasmtime` the refusal comes one step earlier,
+  at the spawn, naming the field. The unit is a std system service: the
+  capability row rides the capability page's `process` column, the spec
+  page states the per-host table, and a host without the group refuses an
+  exit- or poll-reading module at instantiate naming the pair.
+
 - **std/env — the program's arguments and environment** — a command-line
   tool's first inputs land: the unit reads the host's argv and environment
   through the `rho_env` extern group (eight scalar, total,

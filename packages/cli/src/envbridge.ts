@@ -224,3 +224,45 @@ export function envBridgeWat(fields: string[]): string {
   }
   return header + BRIDGE_BODY + (exports.length > 0 ? `${exports.join("\n")}\n)` : ")");
 }
+
+/**
+ * The `rho_process` fields the process bridge serves: exit forwards to the
+ * engine's own `proc_exit` (the process ends natively, status and all) and
+ * the cancellation poll answers 0 — a wasmtime run is never cancelled (the
+ * engine's own signals end the process). `armInterrupt` is served by
+ * nothing: the CLI refuses the run naming the field before any spawn, and
+ * a hand-spawned engine answers the missing export at instantiate — the
+ * loud refusal, either way.
+ */
+const PROCESS_FUNCTIONS = new Set(["procExitHost", "cancelPoll"]);
+
+/**
+ * The bridge for one run's `rho_process` imports: the WASI proc_exit import
+ * plus one export per served field the module declares (the after-dot law
+ * again — a std unit's extern arrives qualified). An empty list yields the
+ * body; the caller only spawns the bridge for a module that declares the
+ * namespace.
+ */
+export function processBridgeWat(fields: string[]): string {
+  const header = `;; The rho_process bridge: std/process's group over the WASI proc_exit this
+;; engine carries. Generated per run — the exports follow the run module's
+;; own rho_process imports.
+`;
+  const exports: string[] = [];
+  for (const field of fields) {
+    const plain = field.includes(".") ? field.slice(field.lastIndexOf(".") + 1) : field;
+    if (!PROCESS_FUNCTIONS.has(plain)) continue;
+    if (plain === "procExitHost") {
+      exports.push(`  (func (export ${JSON.stringify(field)}) (param i32) (call $proc_exit (local.get 0)))`);
+    } else {
+      exports.push(`  (func (export ${JSON.stringify(field)}) (result i32) (i32.const 0))`);
+    }
+  }
+  const body = `(module
+  (import "wasi_snapshot_preview1" "proc_exit" (func $proc_exit (param i32)))
+  ;; wasmtime's WASI bindings read the calling instance's own memory, so the
+  ;; bridge carries the one-page export the env bridge carries too.
+  (memory (export "memory") 1)
+`;
+  return header + body + (exports.length > 0 ? `${exports.join("\n")}\n)` : ")");
+}

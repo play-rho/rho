@@ -40,12 +40,15 @@ import {
   moduleAtOffset,
   offsetToLineCol,
   RhoAbiMismatch,
+  RhoExit,
   RhoOOM,
+  RhoRefused,
   RHO_ABI_VERSION,
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
   RHO_ENV_NAMESPACE,
+  RHO_PROCESS_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
   RHO_WEBCODECS_NAMESPACE,
@@ -61,6 +64,7 @@ import {
   rhoClockGroupFor,
   rhoClockImports,
   rhoEnvGroupFor,
+  rhoProcessGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
@@ -113,7 +117,7 @@ import {
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
-import { envBridgeWat } from "./envbridge.js";
+import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
 import {
   generateApiDoc,
@@ -1666,6 +1670,20 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
+  // The process surface rides the preloaded bridge (exit forwards to the
+  // engine's own proc_exit, the cancellation poll answers 0) — except the
+  // interrupt registration, which no engine-host serves: a signal ends the
+  // wasmtime process itself, so there is nothing to register against. The
+  // refusal names the field and the alternative, before any spawn.
+  const interruptWanted = WebAssembly.Module.imports(mod).some(
+    (imp) => imp.kind === "function" && imp.module === RHO_PROCESS_NAMESPACE && imp.name.endsWith("armInterrupt"),
+  );
+  if (interruptWanted) {
+    console.error(
+      `error: module '${label}' registers an interrupt handler (${RHO_PROCESS_NAMESPACE}.armInterrupt) — wasmtime runs plain WASI commands and cannot dispatch one: a signal ends the engine's own process (drop the onInterrupt call — poll process.cancelled() and end with process.exit(code) — or drop --wasmtime to run with the built-in engine, where the registration refuses by name the same way)`,
+    );
+    process.exit(1);
+  }
   if (wanted.length === 0) return;
   const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
@@ -1940,7 +1958,27 @@ function stdinSource(): () => Uint8Array | null {
  * module's memory and live counter after `main` is done with them (an
  * `imports` failure never instantiated, so it carries none). */
 type MainRun =
-  | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
+  | {
+      ok: true;
+      ret: unknown;
+      printed: boolean;
+      instance: WebAssembly.Instance;
+      /**
+       * Set when the program ended ITSELF through std/process.exit: the
+       * status the module handed the host, truncated to the low byte. The
+       * run's own `ret` is meaningless then (main never returned), the
+       * exit-time leak check does not apply (the program abandoned its
+       * frames on purpose), and this status is the process's exit status.
+       */
+      exitStatus?: number;
+    }
+  | {
+      ok: false;
+      kind: "refused";
+      /** The refusal's own message (it names the surface and the alternative). */
+      reason: string;
+      instance: WebAssembly.Instance;
+    }
   | { ok: false; kind: "no-main"; reason: string; instance: WebAssembly.Instance }
   | {
       ok: false;
@@ -2400,6 +2438,21 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
   try {
     ret = (main as () => unknown)();
   } catch (err) {
+    // The program ended itself through std/process.exit: a completed run
+    // whose status is the relayed code. No trap record was written (the
+    // host's throw is not a wasm trap), so this is not the trap path — the
+    // caller exits with the code and skips the exit-time leak check (the
+    // program abandoned its frames on purpose; whether its locals' defers
+    // and drops run is item 129's panic-mode law).
+    if (err instanceof RhoExit) {
+      return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
+    }
+    // A host-side refusal at the call (the process group's interrupt
+    // registration is the one today): the message names the surface and the
+    // alternative, no trap record was written, and the instance stays.
+    if (err instanceof RhoRefused) {
+      return { ok: false, kind: "refused", reason: err.message, instance };
+    }
     if (err instanceof RhoOOM) {
       // The program allocated beyond the memory limit; a clean runtime
       // error instead of a bare trap. The module's hook call passed the
@@ -2496,6 +2549,17 @@ function declaredEnvFields(wasm: Uint8Array<ArrayBufferLike>): string[] {
   }
 }
 
+/** The `rho_process` fields a module declares — the process bridge's export list. */
+function declaredProcessFields(wasm: Uint8Array<ArrayBufferLike>): string[] {
+  try {
+    return WebAssembly.Module.imports(new WebAssembly.Module(wasm as Uint8Array<ArrayBuffer>))
+      .filter((imp) => imp.kind === "function" && imp.module === RHO_PROCESS_NAMESPACE)
+      .map((imp) => imp.name);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * This process's environment as the snapshot's pair list: the entries whose
  * value is a string (the type admits undefined for values Node never
@@ -2573,6 +2637,12 @@ async function runMainText(
   const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
   const webgpuGroup = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
   const envGroup = env !== undefined ? rhoEnvGroupFor(wasm, env) : undefined;
+  // The built-in process surface (std/process's group) binds under the
+  // same law: exit ends the run (the caller reads the relayed status off
+  // the RhoExit throw), the cancellation poll answers "never cancelled" —
+  // a run's own signals end the process — and the interrupt registration
+  // refuses by name.
+  const procGroup = rhoProcessGroupFor(wasm);
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
@@ -2583,6 +2653,7 @@ async function runMainText(
     webglGroup !== undefined ||
     webgpuGroup !== undefined ||
     envGroup !== undefined ||
+    procGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
@@ -2594,6 +2665,7 @@ async function runMainText(
             ...(webglGroup?.imports ?? {}),
             ...(webgpuGroup?.imports ?? {}),
             ...(envGroup ?? {}),
+            ...(procGroup ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -3072,7 +3144,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -3244,6 +3316,8 @@ interface WasmtimeEnvOptions {
   argv?: string[];
   inheritEnv?: boolean;
   envFields?: string[];
+  /** The `rho_process` fields the module declares — the process bridge's exports follow them. */
+  procFields?: string[];
 }
 
 /**
@@ -3279,6 +3353,14 @@ function runWithWasmtime(
       const bridgePath = join(dir, "env-bridge.wat");
       writeFileSync(bridgePath, envBridgeWat(env.envFields));
       spawnArgs.push("--preload", `rho_env=${bridgePath}`);
+    }
+    if (env?.procFields !== undefined && env.procFields.length > 0) {
+      // The process bridge: exit forwards to the engine's own proc_exit and
+      // the cancellation poll answers 0. armInterrupt is exported by
+      // nothing — the CLI refuses the run naming it before the spawn.
+      const procPath = join(dir, "process-bridge.wat");
+      writeFileSync(procPath, processBridgeWat(env.procFields));
+      spawnArgs.push("--preload", `rho_process=${procPath}`);
     }
     if (env?.inheritEnv === true) {
       spawnArgs.push("-S", "inherit-env=y");
@@ -3866,6 +3948,16 @@ export async function runOneTest(
     return withCov({ name, passed: false, reason: run.reason, stdout });
   }
   const leakText = leakCheckActive ? renderLeakReport(run.instance, project, path) : undefined;
+  // A suite that ended itself through std/process.exit skips the leak
+  // check (the program abandoned its frames on purpose) and is judged by
+  // the status it handed the host: nonzero is a failed test, 0 passed.
+  if (run.exitStatus !== undefined) {
+    return withCov(
+      run.exitStatus !== 0
+        ? { name, passed: false, reason: `the suite exited with ${run.exitStatus} (std/process.exit)`, stdout }
+        : { name, passed: true },
+    );
+  }
   if (run.ret !== 0) {
     // Nonzero is the one verdict a test program itself can produce: a
     // failing check makes main() return the suite's nonzero exit code.
@@ -5217,6 +5309,7 @@ async function runCommand(): Promise<void> {
         argv: [label, ...programArgs],
         inheritEnv: true,
         envFields: declaredEnvFields(wasm),
+        procFields: declaredProcessFields(wasm),
       });
       if (run.spawnError !== null) {
         console.error(`error: failed to run wasmtime: ${run.spawnError}`);
@@ -5267,8 +5360,15 @@ async function runCommand(): Promise<void> {
       vars: processEnvVars(),
     };
     const envGroup = rhoEnvGroupFor(wasm, envSnapshot);
+    // The built-in process surface rides the same merge (std/process's
+    // group — exit ends the run with the relayed status, the cancellation
+    // poll answers "never cancelled" on a run, the interrupt registration
+    // refuses by name); --extern replaces the namespace wholesale like
+    // every built-in group's.
+    const procGroup = rhoProcessGroupFor(wasm);
     const externs: WebAssembly.Imports = {
       ...(envGroup ?? {}),
+      ...(procGroup ?? {}),
       ...rhoClockImports(),
       ...(externSpecs.length > 0 ? await externShims(externSpecs) : {}),
     };
@@ -5388,31 +5488,40 @@ async function runCommand(): Promise<void> {
     // check reads the same live counter the module always exports; an
     // opted-out build (`[build] allow-leaks = true`, or the record a
     // prebuilt module carries) skips it, and `--leak-report` alone keeps
-    // its report-and-pass shape.
-    const leakText =
-      leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
-    if (leakText !== undefined) {
-      if (leakCheckActive) {
-        const live = liveObjectCount(run.instance);
-        console.error(
-          `error: '${label}' leaked — ${live} live object${live === 1 ? "" : "s"} alive at exit (a run that leaks fails by default)`,
-        );
+    // its report-and-pass shape. A run that ended ITSELF through
+    // std/process.exit skips the check too: the program abandoned its
+    // frames on purpose, its in-flight locals are the abort mode's law,
+    // and the status it handed the host is the whole verdict.
+    if (run.exitStatus === undefined) {
+      const leakText =
+        leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
+      if (leakText !== undefined) {
+        if (leakCheckActive) {
+          const live = liveObjectCount(run.instance);
+          console.error(
+            `error: '${label}' leaked — ${live} live object${live === 1 ? "" : "s"} alive at exit (a run that leaks fails by default)`,
+          );
+        }
+        console.error(leakText);
+        if (leakCheckActive) process.exit(1);
       }
-      console.error(leakText);
-      if (leakCheckActive) process.exit(1);
+      if (run.ret !== undefined && !run.printed) {
+        console.log(String(run.ret));
+      }
     }
-    if (run.ret !== undefined && !run.printed) {
-      console.log(String(run.ret));
-    }
-    // Exit with the status main() returned: i32 and i64 results truncated to
-    // the low byte, the way a WASI proc_exit truncates too, and 0 for a unit
-    // main. An i64 result arrives as a BigInt.
+    // Exit with the status the program handed the host: std/process.exit's
+    // relayed code when the module ended itself, else main()'s own return —
+    // i32 and i64 results truncated to the low byte, the way a WASI
+    // proc_exit truncates too, and 0 for a unit main. An i64 result arrives
+    // as a BigInt.
     const status =
-      typeof run.ret === "number"
-        ? run.ret & 255
-        : typeof run.ret === "bigint"
-          ? Number(run.ret & 255n)
-          : 0;
+      run.exitStatus !== undefined
+        ? run.exitStatus
+        : typeof run.ret === "number"
+          ? run.ret & 255
+          : typeof run.ret === "bigint"
+            ? Number(run.ret & 255n)
+            : 0;
     process.exit(status);
   }
 
@@ -6090,6 +6199,12 @@ async function runCommand(): Promise<void> {
             );
           }
           failWithStdout(`error: '${label}' (${runLabel}) failed: ${run.reason}`, out);
+        }
+        if (run.exitStatus !== undefined) {
+          failWithStdout(
+            `error: '${label}' (${runLabel}) exited with ${run.exitStatus} (std/process.exit) — a bench file's main returns 0; an exit refuses the measurement`,
+            out,
+          );
         }
         if (run.ret !== 0) {
           failWithStdout(

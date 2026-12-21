@@ -114,6 +114,21 @@ export class RhoExit extends Error {
 }
 
 /**
+ * Thrown by a host binding that refuses a surface the module asked for, at
+ * the call: the message names the surface and the working alternative (the
+ * process group's interrupt registration refuses this way — no host
+ * dispatches interrupt handlers yet). The throw unwinds the wasm call the
+ * way a host-side refusal always has: no trap record is written, the
+ * instance stays usable, and the next export call runs.
+ */
+export class RhoRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RhoRefused";
+  }
+}
+
+/**
  * Thrown by the `rho.oom` shim when the module's allocator cannot grow linear
  * memory far enough — the program has allocated beyond the memory limit. The
  * error surfaces as the program's runtime failure, in place of the bare trap

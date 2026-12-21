@@ -96,7 +96,7 @@ const STD = join(REPO, "std");
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
   "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-  "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd",
+  "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
   "sort", "test", "text", "time", "unicode", "wasm",
 ];
 
@@ -1208,7 +1208,7 @@ const STD_UNIT_GROUPS = [
   ["std.group.text", ["case", "fmt", "json", "text"]],
   ["std.group.codecs", ["base64", "hash", "hex"]],
   ["std.group.data", ["arrays", "bits", "bytesio", "iter", "sort"]],
-  ["std.group.host", ["clock", "log", "securerandom"]],
+  ["std.group.host", ["clock", "log", "process", "securerandom"]],
   ["std.group.time", ["time"]],
   ["std.group.tools", ["bench", "props", "test"]],
 ];

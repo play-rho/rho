@@ -8,6 +8,7 @@ import {
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoEnvGroupFor,
+  rhoProcessGroupFor,
   rhoWebAudioGroupFor,
   softwareCanvasMaker,
   TRAP_RECORD_ADDR,
@@ -258,7 +259,7 @@ function describeTrap(
  * the run behavior both ways (a bound group's unit runs, an unbound group's
  * unit refuses).
  */
-export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio", "rho_env"];
+export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio", "rho_env", "rho_process"];
 
 /**
  * The instantiate options a page-side run carries: the built-in host clock,
@@ -293,7 +294,12 @@ function hostRunOptions(wasm: Uint8Array): {
   );
   const audio = rhoWebAudioGroupFor(wasm);
   const env = rhoEnvGroupFor(wasm, emptyEnvSnapshot());
-  if (clock === undefined && canvas === undefined && audio === undefined && env === undefined) {
+  // The process surface: exit throws the run's end (executeProgram's caller
+  // reports it), the cancellation poll answers false — the page interrupts a
+  // long loop by terminating the worker, not by the flag — and the
+  // interrupt registration refuses by name.
+  const proc = rhoProcessGroupFor(wasm);
+  if (clock === undefined && canvas === undefined && audio === undefined && env === undefined && proc === undefined) {
     return undefined;
   }
   return {
@@ -302,6 +308,7 @@ function hostRunOptions(wasm: Uint8Array): {
       ...(canvas?.imports ?? {}),
       ...(audio?.imports ?? {}),
       ...(env ?? {}),
+      ...(proc ?? {}),
     },
     ...(canvas !== undefined || audio !== undefined
       ? {
