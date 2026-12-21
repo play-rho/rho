@@ -1913,28 +1913,25 @@ is a module" and excludes attributes that landed; `spec/versions.md`
 says "todo.md, items 1–16"; `types.md` calls slice phase 2 out of scope
 and shows it landed; `style.md`'s diagnostic table stops at E0213; the
 std README and `spec/internals/abi.md` describe the pre-package and
-pre-`stdRoot`-removal shapes. Four spec preambles are missing: what is
-defined behavior (which wraps, what traps, what is UB inside the sandbox),
-the determinism law (two layers: same compiler, same bytes; any compiler,
-same behavior),
-the float literal fit law (item 77), and the string-building warning
-(hot concatenation uses `Bytes` or `join`).
+pre-`stdRoot`-removal shapes.
 
-**Change.** One pass, one commit per document, the four spec preambles
-first — they state laws the reference assumes, and nothing else waits on
-them: the roadmap's §3–§11
+**Change.** One pass, one commit per document: the roadmap's §3–§11
 describe what has landed and point here for what remains (its
 "Remaining" lists retire into this file); `1.0-target.md` takes the module
 law of `spec/reference/modules.md` and the attribute grammar;
 `versions.md` names this file's current items; the reference's stale
 sentences, `style.md`'s table, the std README and `internals/abi.md`
-regenerate or update; the
-four preambles land in `spec/charter.md` and `spec/reference/types.md`;
-`spec/style.md` gains the string-building rule; an ecosystem document
+regenerate or update; an ecosystem document
 (`docs/ecosystem.md`) states each package's Goal, Depends on, Shape and
 Acceptance law; `AGENTS.md` keeps the map and moves the measurement and
 wall-pin detail to `docs/development.md`; the migration guide and the
 "why is my module slow or large" walkthrough follow item 104's analyzer.
+Of the four spec preambles, three are in place — defined behavior, the
+determinism law and the string-building rule, pinned by
+`tools/preambles.test.mjs` — and the float literal fit law's preamble
+sentence, the piece that states a law the checker does not enforce yet,
+lands with item 77 beside its diagnostics and pins
+(`spec/reference/types.md`, the float literals' bullet).
 A freshness pin (the kind the errors page already has) ties each
 document's "landed/not landed" sentences to the tree where a test can.
 The pointer law of this file's header is enforced here for the documents
@@ -1945,9 +1942,9 @@ chapters, and the census test of item 124 keeps every document, comment
 and tool free of todo citations.
 
 **Acceptance.** `git grep` for the stale sentences is empty; the
-four preambles are in place and the errors-page-style freshness pin
-covers the roadmap's landed statements; the ecosystem document names
-every package; the site's spec pages regenerate.
+errors-page-style freshness pin covers the roadmap's landed statements;
+the ecosystem document names every package; the site's spec pages
+regenerate.
 
 ### 124. The cleanup pass — no work records, no dead comments, no compatibility code
 
@@ -2335,7 +2332,7 @@ In flight (lanes)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
-  125 slices 2–4 · 123's four preambles · 60 Eq, Cmp and Clone (its lane
+  125 slices 2–4 · 60 Eq, Cmp and Clone (its lane
   carries the item)
 
 Wave 1 — the production floor

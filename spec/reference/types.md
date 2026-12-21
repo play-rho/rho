@@ -32,7 +32,9 @@ single source of truth — is `spec/internals/diagnostics.md`.
   `400`. The masking is the byte law only while BOTH operands are
   byte: the widening below lifts a byte operand into an `i32`/`i64` expression, whose
   arithmetic runs at the wider width unmasked.
-- Floats: `f32`, `f64`. Each float value carries the method surface the wasm
+- Floats: `f32`, `f64`. A literal's value is the IEEE round-to-nearest (ties to
+  even) of its digits at its type's precision — an `f32` literal answers `f32`'s
+  rounding of the digits, not the `f64` one. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
   `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,

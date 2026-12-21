@@ -8,6 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the spec preambles** — the charter states the behavior laws the
+  reference assumes. `spec/charter.md` gains "What the language defines"
+  (arithmetic wraps in the default build — the two's-complement edge with
+  the byte's modulo-256 mask — while a debug build traps at the crossing;
+  the numeric casts truncate and saturate; every checked failure fills the
+  six-word trap record whose kinds are the ABI's table; and the sandbox has
+  one doorway to undefined behavior, the `*Unchecked` spellings used
+  outside their proof, with everything beyond the sandbox the host's word)
+  and "The determinism law" in its two layers (same compiler and same
+  inputs answer the same bytes, correctness judged by tests rather than
+  cross-version byte comparisons; one artifact answers the same on every
+  engine the matrix measures, with floating point following the engine's
+  IEEE arithmetic under the tier law and the hash collections' slot order
+  deterministic within a toolchain and unspecified across versions).
+  `spec/reference/types.md` states the float literal's value law (the IEEE
+  round-to-nearest of its digits at the type's own precision), and
+  `spec/style.md` gains the string-building rule: hot concatenation rebinds
+  through `+=` or gathers and joins — never a chained self-rebind, the
+  quadratic shape — citing the lab records that measured the amortized
+  in-place append and the per-character cost of the interpolated append.
+  `tools/preambles.test.mjs` is the freshness pin: the preamble's wrap
+  values compile and run through the real pipeline, the charter's trap-kind
+  count stays in step with `spec/abi.md`'s table, every unchecked builtin
+  row keeps its sandbox sentence, the hash-order and byte-identity
+  sentences stay tied to the sections they point at, and the style rule's
+  cited records still state what they are cited for. The site's style page
+  regenerates from the same `spec/style.md` through the site's build.
+
 - **the ergonomics batch** — the eight small walls a user hit in the first
   week come down. Collections built without any type information refuse
   with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
