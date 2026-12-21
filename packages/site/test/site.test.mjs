@@ -86,6 +86,24 @@ const DEPENDENCY_UNITS = new Map([
   ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
 ]);
 
+// The resolver's contract (the module law): a candidate arrives AS WRITTEN
+// for a probe under the importing file's directory — the host joins it
+// against that directory and answers located ({source, display}), exactly
+// what the deep-link sweep below and the playground's engine do, so a std
+// unit's bare sibling import (`import "text";` inside std/base64.rho) lands
+// on the std/<stem>.rho key the layer carries. A dependency root's probe
+// arrives already joined and answers by its canonical key.
+const joinCandidate = (path, importingFile) => {
+  const dir = importingFile.includes("/") ? importingFile.slice(0, importingFile.lastIndexOf("/")) : "";
+  return dir === "" ? path : `${dir}/${path}`;
+};
+const stdLayerResolve = (path, importingFile) => {
+  const joined = joinCandidate(path, importingFile);
+  const direct = STD_LAYER.has(path);
+  const source = direct ? STD_LAYER.get(path) : STD_LAYER.get(joined) ?? null;
+  return source === null ? null : { source, display: direct ? path : joined };
+};
+
 /** Every built page and the copy layers its route renders with. */
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
@@ -4062,7 +4080,7 @@ describe("website in a real browser", () => {
         assert.equal(state, "done", `${name}: ${card.output}`);
         const reference = await compiler.run(examples.get(name).program, {
           path: name,
-          resolve: (path) => STD_LAYER.get(path) ?? null,
+          resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
         });
         assert.equal(reference.ok, true, `${name}: the reference run failed: ${reference.error ?? ""}`);
@@ -4077,7 +4095,7 @@ describe("website in a real browser", () => {
       for (const row of report.benchmarks) {
         const reference = await compiler.run(examples.get(row.file).program, {
           path: row.file,
-          resolve: (path) => STD_LAYER.get(path) ?? null,
+          resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
         });
         assert.equal(reference.ok, true, `${row.file}: the reference run failed: ${reference.error ?? ""}`);
@@ -4245,7 +4263,7 @@ describe("website in a real browser", () => {
         } else {
           const reference = await compiler.run(examples.get(run.file).program, {
             path: run.file,
-            resolve: (path) => STD_LAYER.get(path) ?? null,
+            resolve: stdLayerResolve,
             dependencyUnits: DEPENDENCY_UNITS,
           });
           assert.equal(reference.ok, true, `${run.file}: the reference run failed: ${reference.error ?? ""}`);
@@ -4944,7 +4962,7 @@ describe("website in a real browser", () => {
     // file, `file=` each further pane — and the playground must adopt it
     // exactly: the editor holds the source, a multi-file card opens as the
     // project it shows, and the loaded program runs.
-    const main = "import \"geometry.rho\";\n\nfn main() -> i32 {\n  geometry.triangle(6, 4)\n}\n";
+    const main = "import \"geometry\";\n\nfn main() -> i32 {\n  geometry.triangle(6, 4)\n}\n";
     const geometry = "pub fn triangle(base: i32, height: i32) -> i32 {\n  base * height / 2\n}\n";
     const query = `?code=${encodeURIComponent(main)}&file=${encodeURIComponent(`geometry.rho=${geometry}`)}`;
     const page = await browser.open({ url: `${server.origin}/playground/${query}` });
@@ -6319,7 +6337,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics .rho-fix-apply').textContent"),
-        /Import "vec\.rho"/,
+        /Import "vec"/,
       );
       await page.click("#diagnostics .rho-fix-apply");
       assert.match(

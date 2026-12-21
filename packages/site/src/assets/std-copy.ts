@@ -25,7 +25,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "Try them",
     "std.try.title": "Four units, running here",
     "std.try.lede":
-      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json.rho\";</code> on disk.",
+      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json\";</code> on disk.",
     "std.try.json":
       "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
@@ -148,7 +148,7 @@ export const STD_COPY: Copy = {
     "std.try.eyebrow": "试一试",
     "std.try.title": "四个单元，就在这里运行",
     "std.try.lede":
-      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
+      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
     "std.try.json":
       "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":

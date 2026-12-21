@@ -4943,6 +4943,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The module law's browser leg catches up: the four Chrome-only reds the
+  landing left behind** — the law's copy moved without the artifacts and
+  pins only the browser suite reads (`pnpm --filter @play-rho/site
+  test:browser`, excluded from the fast gates). The guide's and the std
+  page's copy-layer dictionaries still spelled the retired imports
+  (`guide.modules.body`'s `import "geometry.rho";`,
+  `std.try.lede`'s `import "json.rho";`) against shipped HTML that had
+  already moved to the extension-less law — the i18n fallback-drift guard
+  names the first and the second hid behind it; both dictionaries (en and
+  zh) follow the law now. The examples page's Node-side reference runs
+  resolved std units through the pre-law flat-key contract, so
+  std/base64's and std/hash's bare sibling imports (`import "text"`,
+  `import "hex"`) refused with E0211 and red `33-transport-checksum.rho` —
+  the reference `resolve` joins an as-written candidate against the
+  importing file's directory and answers located (`{source, display}`),
+  the contract the deep-link sweep and the playground's engine already
+  run. The `?code=` docs-card test built its multi-file link with the
+  retired spelling — an E0224 refusal under the law, so the project never
+  ran and the output wait timed out — and spells `import "geometry";`
+  now; the sibling-import quick-fix pin expected `Import "vec.rho"` where
+  the shipped fix button spells the module (`Import "vec"`, the
+  playground's quick fixes having moved with the law) and follows it. The
+  cheat sheet's imports row spelled `import "vector.rho";` (the syntax
+  inventory's display spelling) — it shows `import "vector";` and
+  `spec/reference/syntax.md` regenerated through the real generator. A
+  new fast-leg pin (`packages/site/test/import-spellings.test.mjs`)
+  scans the copy layers, the hand-written pages and the syntax inventory
+  for the retired spelling, so this drift class fails before the build
+  instead of only in Chrome.
 - **A wrong qualified path through a real module blamed the module with the
   wrong kind — `unknown enum 'vec'` on a module, `unknown type
   'vec.Point'` with no cure, and a pattern's `vec.Red` could claim an
