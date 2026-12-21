@@ -86,11 +86,16 @@ programs/*.rho          the built-in programs (showcase programs; the smoke pins
                         their results in code)
 probes/*.rho            the new-surface probes, run and byte-compared by the smoke
 probes/*.stdout         each probe's byte-exact CLI answer, captured from `rho run`
-std/*.rho               verbatim copies of the repo's std units — the import closure
-                        of the programs and probes (image, simd, iter and the six
-                        units they pull in: bytesio, hash, hex, inflate, math and
-                        text), refreshed from the repository's std/ when a unit
-                        moves, served under the same origin
+std/*.rho               verbatim copies of the repo's library sources — the import
+                        closure of the programs and probes (simd, iter and the six
+                        std units they pull in: bytesio, hash, hex, math and text;
+                        image from the graphics package and inflate from the
+                        binary package, the two units the packages law moved out
+                        of std), each refreshed verbatim from its current home
+                        (std/ or packages/rho-libs/<pkg>/) when a unit moves,
+                        served under the same origin; the app keys them by the
+                        routes their imports spell (std/<stem>.rho,
+                        graphics/image.rho, binary/inflate.rho)
 ```
 
 The renderer and the worker share ONE compiler file (`vendor/compiler.js`,

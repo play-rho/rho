@@ -5,12 +5,12 @@
 
 import "std/fmt";
 
-// v with exactly `digits` digits after the decimal point.
+/// `v` with exactly `digits` digits after the decimal point.
 pub fn fixed(v: f64, digits: i32) -> string {
   fmt.f64(v, fmt.Spec { prec: digits, ..fmt.spec() })
 }
 
-// v in a `width`-character column, space-padded.
+/// `v` in a `width`-character column, space-padded.
 pub fn column(v: i32, width: i32) -> string {
   fmt.i32(v, fmt.Spec { width, ..fmt.spec() })
 }

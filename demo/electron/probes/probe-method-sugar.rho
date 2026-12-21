@@ -17,12 +17,12 @@ fn main() -> i32 {
 
   // iter.map(xs, f).sum() is iter.sum(iter.map(xs, f)): the sugar rides
   // the call machinery (generic inference with a light closure included).
-  let total = iter.map(xs, fn(snake_x) => snake_x * 2).sum();
+  let total = iter.map(xs, fn(n) => n * 2).sum();
   println("total: ${total}");
 
   // A chained sugar: iter.filter over iter.map's result, then a real
   // method (Array's own len) on the filtered array.
-  let kept = iter.map(xs, fn(snake_y) => snake_y + 1).filter(fn(v: i32) -> bool {
+  let kept = iter.map(xs, fn(n) => n + 1).filter(fn(v: i32) -> bool {
     v > 2
   });
   println("kept: ${kept.len()} ${kept[0]} ${kept[1]}");

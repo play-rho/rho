@@ -84,8 +84,8 @@ fn dataVal(c: char) -> i32 {
   0 - 1
 }
 
-// The Crockford base32 of `b`: no padding, the final group truncated to
-// its real characters.
+/// The Crockford base32 of `b`: no padding, the final group truncated to
+/// its real characters.
 pub fn encodeAll(b: Bytes) -> string {
   let mut out = "";
   let n = b.len();
@@ -132,21 +132,14 @@ pub fn encodeAll(b: Bytes) -> string {
   out
 }
 
-// The Crockford base32 of the UTF-8 bytes of `s` — the string flavor,
-// through std/text's utf8Push exactly like the RFC flavor's.
+/// The Crockford base32 of the UTF-8 bytes of `s` — the string flavor,
+/// riding the language's own `s.intoBytes()` exactly like the RFC flavor's.
 pub fn encodeStrAll(s: string) -> string {
-  let b: Bytes = Bytes.new(s.chars().len());
-  let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
-    text.utf8Push(b, cs[i] as i32);
-    i += 1;
-  }
-  encodeAll(b)
+  encodeAll(s.intoBytes())
 }
 
-// Decode `s` (see the module header for the accepted spellings) into a
-// NEW `Bytes`.
+/// Decode `s` (see the module header for the accepted spellings) into a
+/// NEW `Bytes`.
 pub fn decodeAll(s: string) -> Result[Bytes, rfc4648.DecodeErr] {
   let cs = s.chars();
   let n = cs.len();

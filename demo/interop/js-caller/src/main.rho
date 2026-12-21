@@ -18,36 +18,42 @@ fn main() -> i32 {
   0
 }
 
+/// The distance between the two points, through geom's hypot.
 pub fn distance(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
   geom.hypot(bx - ax, by - ay)
 }
 
+/// The circle's area for radius `r`, fixed to `digits` places.
 pub fn areaReport(r: f64, digits: i32) -> string {
   format.fixed(geom.circleArea(r), digits)
 }
 
+/// `text` space-padded to `width` columns.
 pub fn pad(text: string, width: i32) -> string {
   fmt.str(text, fmt.Spec { width, ..fmt.spec() })
 }
 
-// The struct cell of the value-mapping table: a rho struct crosses as a
-// plain JS object, field by field, and comes back the same way.
+/// The struct cell of the value-mapping table: a rho struct crosses as a
+/// plain JS object, field by field, and comes back the same way.
 pub struct Vec2 {
   dx: f64,
   dy: f64,
 }
 
-// The enum cell: one payload-less variant (its name string in JS) and one
-// payload variant (a tagged object, { tag: "Named", f0: ... }).
+/// The enum cell: one payload-less variant (its name string in JS) and one
+/// payload variant (a tagged object, { tag: "Named", f0: ... }).
 pub enum Hue {
   Named(string),
   Plain,
 }
 
+/// The vector scaled by `k`, field by field.
 pub fn scale(v: Vec2, k: f64) -> Vec2 {
   Vec2 { dx: v.dx * k, dy: v.dy * k }
 }
 
+/// A number distilled from a hue: the payload's length, 0 for Plain —
+/// the variant read the boundary performs.
 pub fn hueCode(h: Hue) -> i32 {
   match h {
     Hue.Named(text) => text.len(),
@@ -61,6 +67,7 @@ pub fn hueCode(h: Hue) -> i32 {
 // an inline enum (a group of scalar words the host ABI does not carry —
 // it moves single values and heap pointers), so exports refuse it and the
 // cell rides the boxed shape.
+/// `v`'s reciprocal as text, None at zero — the absence cell.
 pub fn ratio(v: i32) -> Option[string] {
   if v != 0 {
     Option.Some("${100 / v}")
@@ -71,6 +78,8 @@ pub fn ratio(v: i32) -> Option[string] {
 
 // The failure cell: Result[f64, string] resolves Ok and throws an RhoError
 // carrying the Err payload.
+/// Half of `v`, or the named refusal at a negative input — the failure
+/// cell the caller sees as a thrown RhoError.
 pub fn safeHalf(v: f64) -> Result[f64, string] {
   if v < 0.0 {
     Result.Err("negative input")
