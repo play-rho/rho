@@ -29,6 +29,7 @@ import { instance } from "./claims/instance.mjs";
 import { stdUnits } from "./claims/std-units.mjs";
 import { debug } from "./claims/debug.mjs";
 import { stdExtras } from "./claims/std-extras.mjs";
+import { stdSerial } from "./claims/std-serial.mjs";
 import { slices } from "./claims/slices.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
@@ -85,6 +86,7 @@ export const P = [
   ...stdUnits,
   ...debug,
   ...stdExtras,
+  ...stdSerial,
   ...slices,
 ];
 

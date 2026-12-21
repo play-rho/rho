@@ -40,6 +40,27 @@ const SUB_MEMORY_COPY = 0x0a;
 const SUB_MEMORY_FILL = 0x0b;
 /** `0xFD` prefix: SIMD sub-opcodes follow as a u32 immediate. */
 const OP_PREFIX_0FD = 0xfd;
+/**
+ * `0xFE` prefix: the threads proposal's atomic space. One sub-opcode u32
+ * follows; every atomic form the emitter writes then carries a memarg
+ * (align, offset) exactly like the plain loads and stores, except
+ * `atomic.fence` (sub 3), whose single immediate is one reserved zero byte.
+ */
+const OP_PREFIX_0FE = 0xfe;
+const SUB_ATOMIC_FENCE = 0x03;
+
+/** The atomic sub-opcodes the emitter writes and both walkers know. */
+const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x10, 0x11, 0x17, 0x18, 0x1e, 0x1f, 0x48, 0x49]);
+
+function scanAtomicImmediate(b: Uint8Array, pc: number, sub: number): number {
+  if (sub === SUB_ATOMIC_FENCE) return pc + 1; // one reserved zero byte
+  if (!ATOMIC_SUBS_MEMARG.has(sub)) {
+    throw new Error(`internal: the body scan met the 0xfe sub-opcode ${sub}, outside the emitter's known set`);
+  }
+  const [, afterAlign] = readU32(b, pc);
+  const [, afterOffset] = readU32(b, afterAlign);
+  return afterOffset;
+}
 
 function readU32(b: Uint8Array, p: number): [number, number] {
   let r = 0, s = 0;
@@ -170,6 +191,14 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           }
           break;
         }
+        case OP_PREFIX_0FE: {
+          // The atomic space: sub-opcode u32, then a memarg (fence: the
+          // reserved zero byte). The sub set is the same pinned vocabulary
+          // the stack-depth walk knows; an unknown sub throws here too.
+          const [sub, next] = readU32(b, pc);
+          pc = scanAtomicImmediate(b, next, sub);
+          break;
+        }
         default:
           break; // every remaining opcode takes no immediate
       }
@@ -292,6 +321,44 @@ function simdDelta(sub: number): number {
       return 0;
     default:
       throw new Error(`internal: the stack-depth scan met the SIMD sub-opcode ${sub}, outside the emitter's known set`);
+  }
+}
+
+/**
+ * The atomic (0xfe) sub-opcodes the emitter writes, with their unit deltas.
+ * The operand orders follow the threads proposal: notify pops a count and an
+ * address for one i32 (−1); wait32 pops an address, an expected i32 and an
+ * i64 timeout for one i32 (−3); fence is height-neutral; the loads pop an
+ * address for the value (i32 0, i64 +1); the stores pop value and address
+ * (i32 −2, i64 −3); the rmw-adds pop value and address for the OLD value
+ * (−1 in both widths); the cmpxchgs pop expected and swap too (−2 in both
+ * widths). Everything else throws — the same pinned-vocabulary checksum the
+ * SIMD space keeps.
+ */
+function atomicDelta(sub: number): number {
+  switch (sub) {
+    case 0x00: // memory.atomic.notify
+      return -1;
+    case 0x01: // memory.atomic.wait32
+      return -3;
+    case 0x03: // atomic.fence
+      return 0;
+    case 0x10: // i32.atomic.load
+      return 0;
+    case 0x11: // i64.atomic.load
+      return 1;
+    case 0x17: // i32.atomic.store
+      return -2;
+    case 0x18: // i64.atomic.store
+      return -3;
+    case 0x1e: // i32.atomic.rmw.add
+    case 0x1f: // i64.atomic.rmw.add
+      return -1;
+    case 0x48: // i32.atomic.rmw.cmpxchg
+    case 0x49: // i64.atomic.rmw.cmpxchg
+      return -2;
+    default:
+      throw new Error(`internal: the stack-depth scan met the 0xfe sub-opcode ${sub}, outside the emitter's known set`);
   }
 }
 
@@ -496,6 +563,11 @@ export function scanBodyMaxStack(
         pc = afterLane;
       }
       height += simdDelta(sub);
+      note();
+    } else if (op === 0xfe) {
+      const [sub, next] = readU32(b, pc);
+      pc = scanAtomicImmediate(b, next, sub);
+      height += atomicDelta(sub);
       note();
     } else {
       throw new Error(`internal: the stack-depth scan met opcode 0x${op.toString(16)}, outside the emitter's known set`);

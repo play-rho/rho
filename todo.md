@@ -71,16 +71,19 @@ where the law says so.
 
 ## 35. Host bindings — what remains
 
-**Stands.** Canvas 2D (`std/canvas`) and Web Audio (`std/webaudio`), each
-with its built-in `rho run` group and its pinned deterministic engine.
+**Stands.** Canvas 2D (`std/canvas`), Web Audio (`std/webaudio`) and Web
+Serial (`std/serial` — the recorded-transcript pattern the remaining
+bindings follow: JSON replay fixtures, the round-trip and lifetime-law
+tests, the capability page's host-group row), each with its built-in host
+group and its pinned deterministic engine.
 
 **Change.** In dependency order, each a module of `@rho-libs/web` (item
 55) named after its API, plus the JS side it needs: WebCodecs — frames in
 and out with sizes, strides and pixel formats stated, frame pools with
 strict ownership; WebGL/WebGPU — packed vertex and uniform layouts and
-upload paths over typed-array views; Web Serial/USB — over `std/io` and
-`std/codec`. Each ships a TypeScript project that runs in CI against
-recorded data.
+upload paths over typed-array views; the remaining USB half of the serial
+binding (a real-hardware embedder behind the same `rho_serial` group).
+Each ships a TypeScript project that runs in CI against recorded data.
 
 **Acceptance.** Each binding has a round-trip test and a lifetime-law
 test; the capability page lists each under its host group.

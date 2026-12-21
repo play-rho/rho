@@ -236,6 +236,30 @@ export const SUB_F32X4_DIV = 231;
 export const SUB_F32X4_MIN = 232;
 export const SUB_F32X4_MAX = 233;
 
+// `0xFE`-prefixed opcodes: the threads proposal's atomic memory access space.
+// The sub-opcode follows as a u32 immediate; the wait/notify/rmw/load/store
+// forms take a memarg (align, offset) exactly like the plain loads and
+// stores, and `atomic.fence` takes one reserved zero byte instead. Every
+// number below was validated against a real engine by the threads lane's
+// probe (V8 accepts each shape; the opcode scan in the probe record pinned
+// the encodings, several of which sit at non-obvious numbers — notify at
+// 0x00, the waits at 0x01/0x02, the fence at 0x03 with the reserved byte,
+// and the cmpxchg family at 0x48, not adjacent to the rmw families it
+// mirrors).
+export const OP_PREFIX_0FE = 0xfe;
+export const SUB_ATOMIC_NOTIFY = 0x00; // (count i32, addr i32) -> i32 — addr pushed first
+export const SUB_ATOMIC_WAIT32 = 0x01; // (addr, expected i32, timeout i64) -> i32
+export const SUB_ATOMIC_WAIT64 = 0x02; // (addr, expected i64, timeout i64) -> i32
+export const SUB_ATOMIC_FENCE = 0x03; // one reserved zero byte, no memarg
+export const SUB_ATOMIC_I32_LOAD = 0x10;
+export const SUB_ATOMIC_I64_LOAD = 0x11;
+export const SUB_ATOMIC_I32_STORE = 0x17;
+export const SUB_ATOMIC_I64_STORE = 0x18;
+export const SUB_ATOMIC_I32_RMW_ADD = 0x1e;
+export const SUB_ATOMIC_I64_RMW_ADD = 0x1f;
+export const SUB_ATOMIC_I32_RMW_CMPXCHG = 0x48;
+export const SUB_ATOMIC_I64_RMW_CMPXCHG = 0x49;
+
 /**
  * The v128 binop encoding per SIMD operator. The IR's v128 binops spell the
  * lane family in the operator name (`f32x4_add`, `i32x4_and`, ...), so the

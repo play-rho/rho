@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * CLI entry point for rho (`rho build`, `rho check`, `rho doc`, `rho run`,
- * `rho test`, `rho fmt`, `rho init`/`rho new`, `rho package`).
+ * `rho test`, `rho bench`, `rho fmt`, `rho init`/`rho new`, `rho package`).
  *
  * Commands that take a rho file work standalone; `rho build`, `rho run` and
  * `rho test` with no file argument, and `rho package` always, work on the
@@ -23,7 +23,7 @@ import {
   type Dirent,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { availableParallelism, tmpdir } from "node:os";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { isMainThread, Worker } from "node:worker_threads";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -45,12 +45,18 @@ import {
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
+  RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
+  parseSerialTranscript,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
+  rhoSerialGroupFor,
   rhoWebAudioGroupFor,
+  replayDeviceMaker,
+  type SerialTranscript,
   readRhoAbiVersion,
+  readSharedMemoryImport,
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
@@ -109,6 +115,34 @@ import { formatHostLine, resolveHostBuild } from "./hostmode.js";
 import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
+import {
+  BENCH_ROUNDS,
+  BENCH_WARMUP_RUNS,
+  DEFAULT_NOISE_BAR,
+  QUIET_LOADAVG_1M,
+  BenchRefusal,
+  aggregateKernel,
+  baselineLine,
+  benchGateDecision,
+  benchSetMismatch,
+  buildBenchRecord,
+  compareWithBaseline,
+  duplicateKernelMessage,
+  fmtMs,
+  gateSuffix,
+  malformedLineMessage,
+  parseBenchLine,
+  quietSidecarPath,
+  readBaselineRecord,
+  readMockGate,
+  regressionLine,
+  renderGateLine,
+  roundShapeMessage,
+  type BenchGate,
+  type BenchKernelStats,
+  type BenchSample,
+} from "./benchcmd.js";
+import { calibrationReading } from "@play-rho/compiler/calibration";
 import { rhoDiskResolver } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
 
@@ -864,14 +898,15 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
 /**
  * The host's mode decides debug (item 53): one precedence in every host.
  * The CLI's commands carry their own default mode — run and test default
- * to the dev profile when the manifest defines one, build and package to
- * release — spelled here, one entry per command.
+ * to the dev profile when the manifest defines one, build, bench and
+ * package to release — spelled here, one entry per command.
  */
 const COMMAND_MODES: Record<string, "dev" | "release"> = {
   run: "dev",
   test: "dev",
   build: "release",
   package: "release",
+  bench: "release",
 };
 
 /** Print the shared host lines the CLI's way: stderr, and an error level exits 1. */
@@ -1329,7 +1364,8 @@ function refuseWasmtimeOomHook(): never {
  * functions (the pair std/clock wraps, or a sibling extern a program
  * declared in the same namespace), `rho_canvas` functions (the surface
  * std/canvas wraps), `rho_webaudio` functions (the graph std/webaudio
- * wraps), or the `rho_debug.step` hook (the instrumented
+ * wraps), `rho_serial` functions (the replay ports std/serial wraps), or
+ * the `rho_debug.step` hook (the instrumented
  * `debug = "full"` build's debugger leg), and wasmtime is a plain WASI
  * engine that links no host functions. The refused pairs are named, and so
  * is the way out — the in-process engine carries the built-in groups by
@@ -1349,6 +1385,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
         (imp.module === RHO_CLOCK_NAMESPACE ||
           imp.module === RHO_CANVAS_NAMESPACE ||
           imp.module === RHO_WEBAUDIO_NAMESPACE ||
+          imp.module === RHO_SERIAL_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -1356,7 +1393,16 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
   const stepWanted = wanted.some((name) => name.startsWith(`${RHO_DEBUG_NAMESPACE}.`));
-  const group = clockWanted ? "clock" : audioWanted ? "audio graph" : stepWanted ? "step hook" : "canvas";
+  const serialWanted = wanted.some((name) => name.startsWith(`${RHO_SERIAL_NAMESPACE}.`));
+  const group = clockWanted
+    ? "clock"
+    : audioWanted
+      ? "audio graph"
+      : stepWanted
+        ? "step hook"
+        : serialWanted
+          ? "serial ports"
+          : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -1582,6 +1628,7 @@ type MainRun =
   | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
   | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
   | { ok: false; kind: "imports"; reason: string }
+  | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
   | {
       ok: false;
       kind: "trap";
@@ -1997,43 +2044,53 @@ function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
  * which is what showing a failed test's own output under its result line
  * wants. Its `readLine()` input comes from `read`. `oomHook` binds the
- * `rho.oom` import for a module built with `oom: "hook"`.
+ * `rho.oom` import for a module built with `oom: "hook"`. `serial`
+ * carries the recorded serial transcripts `rho test --serial-transcripts`
+ * loaded — the replay devices the rho_serial group answers opens with
+ * (an absent set is the empty recorded farm: every open refuses with the
+ * no-such-device condition).
  */
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
   write: (text: string, fd: number) => void,
   read: WasiRead,
   oomHook: boolean,
+  serial?: SerialTranscript[],
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
   // The built-in host groups bind under a test run exactly as they do
   // under `rho run`: the rho_clock pair std/clock wraps is the host's own
   // performance and epoch clocks, the rho_canvas group is the software
-  // canvas std/canvas wraps, and the rho_webaudio group is the offline
-  // audio engine std/webaudio wraps — each bound under every spelling the
-  // wasm declares (a std extern arrives qualified — `clock.monotonicMs`,
-  // `canvas.canvasCreateHost`, `webaudio.audioContextCreateHost` — and the
-  // plain spelling is a program's own declaration), so a clock-, canvas-
-  // or audio-reading suite runs with no flag. Anything past the covered
-  // names still refuses with the missing-import line.
+  // canvas std/canvas wraps, the rho_webaudio group is the offline audio
+  // engine std/webaudio wraps, and the rho_serial group is the replay
+  // engine std/serial wraps over `serial`'s recorded devices — each bound
+  // under every spelling the wasm declares (a std extern arrives
+  // qualified — `clock.monotonicMs`, `canvas.canvasCreateHost`,
+  // `webaudio.audioContextCreateHost`, `serial.serialOpenHost` — and the
+  // plain spelling is a program's own declaration), so a clock-, canvas-,
+  // audio- or serial-reading suite runs with no flag. Anything past the
+  // covered names still refuses with the missing-import line.
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm);
   // The step hook binds as a no-op here too: a suite compiled with
   // `debug = "full"` runs like any other, the debugger absent.
   const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
   const audio = rhoWebAudioGroupFor(wasm);
+  const serialGroup = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
     canvas !== undefined ||
     audio !== undefined ||
+    serialGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
             ...(clock ?? {}),
             ...(canvas?.imports ?? {}),
             ...(audio?.imports ?? {}),
+            ...(serialGroup?.imports ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -2049,12 +2106,14 @@ async function runMainText(
       read,
       host,
     );
-    // The canvas and audio groups' attach hands their functions the
-    // instance's memory views (the clock needs no instance; the canvas
+    // The canvas, audio and serial groups' attach hands their functions
+    // the instance's memory views (the clock needs no instance; the canvas
     // reads and writes module memory during each pixel call, the audio
-    // engine writes each capture's f32 frames there).
+    // engine writes each capture's f32 frames there, the serial ports
+    // read and write it during each exchange call).
     canvas?.attach(instance);
     audio?.attach(instance);
+    serialGroup?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2073,12 +2132,14 @@ async function runMainText(
  * `externs` carries the extern shim functions, one group per wasm import
  * namespace, merged beside the host's own namespaces — the built-in
  * `rho_clock` clock under every plain run (merged by the caller), the
- * built-in `rho_canvas` canvas and `rho_webaudio` audio graph bound HERE
- * for exactly the modules that declare them (their surfaces and engines
- * are per-run state the binding attaches to the instance), plus one group
- * per `--extern` spec (see `externShims`); a caller-provided namespace
- * replaces the built-in group wholesale, the same law the clock keeps.
- * `externed` says whether the user named any
+ * built-in `rho_canvas` canvas, `rho_webaudio` audio graph and `rho_serial`
+ * replay ports bound HERE for exactly the modules that declare them (their
+ * surfaces and engines are per-run state the binding attaches to the
+ * instance; `serial` carries the recorded transcripts
+ * `--serial-transcripts` loaded, the empty recorded farm without it), plus
+ * one group per `--extern` spec (see `externShims`); a caller-provided
+ * namespace replaces the built-in group wholesale, the same law the clock
+ * keeps. `externed` says whether the user named any
  * `--extern` module, so the shortfall message can blame the right absence.
  */
 async function runMainBytes(
@@ -2089,11 +2150,14 @@ async function runMainBytes(
   externs?: WebAssembly.Imports,
   externed = false,
   afterMain?: (instance: WebAssembly.Instance) => void,
+  serial?: SerialTranscript[],
+  workers = 0,
 ): Promise<MainRun> {
-  // The built-in canvas and audio groups bind for exactly the modules that
-  // declare them; a caller's own rho_canvas or rho_webaudio table
-  // (--extern, or an import object an embedder path assembled) replaces it
-  // wholesale, the namespace-level replace law the clock keeps.
+  // The built-in canvas, audio and serial groups bind for exactly the
+  // modules that declare them; a caller's own rho_canvas, rho_webaudio or
+  // rho_serial table (--extern, or an import object an embedder path
+  // assembled) replaces it wholesale, the namespace-level replace law the
+  // clock keeps.
   const canvasBinding = rhoCanvasGroupFor(wasm);
   const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
   const canvasAttach =
@@ -2111,13 +2175,18 @@ async function runMainBytes(
   const userProvidesAudio = externs?.[RHO_WEBAUDIO_NAMESPACE] !== undefined;
   const audioAttach =
     audioBinding !== undefined && !userProvidesAudio ? audioBinding.attach : undefined;
+  const serialBinding = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
+  const userProvidesSerial = externs?.[RHO_SERIAL_NAMESPACE] !== undefined;
+  const serialAttach =
+    serialBinding !== undefined && !userProvidesSerial ? serialBinding.attach : undefined;
   const builtInHost =
-    canvasAttach === undefined && audioAttach === undefined
+    canvasAttach === undefined && audioAttach === undefined && serialAttach === undefined
       ? undefined
       : {
           imports: {
             ...(canvasAttach !== undefined ? canvasBinding!.imports : {}),
             ...(audioAttach !== undefined ? audioBinding!.imports : {}),
+            ...(serialAttach !== undefined ? serialBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -2144,26 +2213,118 @@ async function runMainBytes(
     oomHook ? { oomHook: true } : undefined,
   );
   let instance: WebAssembly.Instance;
+  // The threads tier's shared memory: the module imports it (`rho.memory`,
+  // shared limits — the emitting side of this contract is
+  // `[build].features = ["threads"]`), so THIS host creates the one
+  // `WebAssembly.Memory({ initial, maximum, shared: true })` every
+  // instance shares. The `rho` namespace merge keeps the oom hook when a
+  // module asks for both; a plain module imports nothing here and never
+  // notices.
+  const sharedLimits = readSharedMemoryImport(wasm);
+  const sharedMemory =
+    sharedLimits !== undefined
+      ? new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true })
+      : undefined;
+  const hostImports: WebAssembly.Imports =
+    sharedMemory === undefined
+      ? host.imports
+      : { ...host.imports, rho: { ...host.imports.rho, memory: sharedMemory } };
+  let compiled: WebAssembly.Module;
   try {
     const bound = await WebAssembly.instantiate(wasm, {
       ...stepGroup,
       ...externGroups?.groups,
-      ...host.imports,
+      ...hostImports,
     });
     instance = bound.instance;
+    compiled = bound.module;
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
     throw err;
   }
   host.attach(instance);
-  // The canvas and audio groups' functions read and write module memory
-  // during each pixel/capture call, so they need the instance's memory
-  // views — handed over here, after instantiate succeeded and before any
-  // module code runs.
+  // The canvas, audio and serial groups' functions read and write module
+  // memory during each pixel/capture/exchange call, so they need the
+  // instance's memory views — handed over here, after instantiate
+  // succeeded and before any module code runs.
   canvasAttach?.(instance);
   audioAttach?.(instance);
-  return callModuleMain(instance, () => printed, afterMain);
+  serialAttach?.(instance);
+  // The threads tier's worker pool (the host glue — never rho source):
+  // N worker threads, each instantiating the SAME module against the SAME
+  // shared memory and running the designated `workerMain(workerId: i32)`
+  // entry with its id, while the main thread's own main() runs the
+  // program's coordinating half. Spawned BEFORE main so a protocol that
+  // starts polling immediately meets a pool already instantiating. A
+  // successful main JOINS the pool (every worker's verdict lands before
+  // the process exits); a failed or thrown main TERMINATED it — a main
+  // that never reached its end leaves parked workers nobody will notify,
+  // and waiting for them would hang the run past its own failure.
+  if (workers > 0) {
+    if (sharedMemory === undefined) {
+      return {
+        ok: false,
+        kind: "workers",
+        reason:
+          "was built without the threads feature — 'rho run --workers N' needs a module whose [build].features list includes \"threads\" (a shared memory to run the pool against)",
+      };
+    }
+    const exportNames = WebAssembly.Module.exports(compiled).map((e) => e.name);
+    if (!exportNames.includes(WORKER_ENTRY)) {
+      return {
+        ok: false,
+        kind: "workers",
+        reason: `exports no '${WORKER_ENTRY}(workerId: i32)' entry for the pool to run — add a #[cfg(threads)] pub fn ${WORKER_ENTRY}(workerId: i32) -> i32 to the program's root file`,
+        instance,
+      };
+    }
+  }
+  if (workers === 0) {
+    return callModuleMain(instance, () => printed, afterMain);
+  }
+  const pool: Worker[] = [];
+  const workerUrl = new URL("./run-worker.js", import.meta.url);
+  for (let id = 0; id < workers; id++) {
+    pool.push(
+      new Worker(workerUrl, {
+        workerData: { wasm: Buffer.from(wasm), memory: sharedMemory, entry: WORKER_ENTRY, id },
+      }),
+    );
+  }
+  let mainRun: MainRun;
+  try {
+    mainRun = callModuleMain(instance, () => printed, afterMain);
+  } catch (err) {
+    for (const w of pool) void w.terminate();
+    throw err;
+  }
+  if (!mainRun.ok) {
+    for (const w of pool) void w.terminate();
+    return mainRun;
+  }
+  const verdicts = await Promise.all(
+    pool.map(
+      (w) =>
+        new Promise<{ ok: boolean; message?: string }>((resolve) => {
+          w.on("message", (m) => resolve(m));
+          w.on("error", (e) => resolve({ ok: false, message: String(e) }));
+          w.on("exit", (code) =>
+            resolve(code === 0 ? { ok: true } : { ok: false, message: `worker exited with status ${code}` }),
+          );
+        }),
+    ),
+  );
+  const failed = verdicts.filter((v) => !v.ok);
+  if (failed.length > 0) {
+    return {
+      ok: false,
+      kind: "workers",
+      reason: failed.map((v) => v.message ?? "worker failed").join("; "),
+      instance,
+    };
+  }
+  return mainRun;
 }
 
 /**
@@ -2196,6 +2357,15 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
 
 /** The namespaces `rho run` itself provides; `--extern` cannot name them. */
 const HOST_PROVIDED_NAMESPACES = new Set(["wasi_snapshot_preview1", "rho", RHO_DEBUG_NAMESPACE]);
+
+/**
+ * The designated worker entry `rho run --workers N` runs on every pool
+ * member: the exported `pub fn workerMain(workerId: i32) -> i32` in the
+ * program's root file (the threads tier's naming law — one convention the
+ * glue and the std/atomic docs both spell, so a program needs no flag to
+ * name its own entry).
+ */
+const WORKER_ENTRY = "workerMain";
 
 /** One parsed `--extern` value: a wasm import namespace and a module path. */
 interface ExternSpec {
@@ -2357,9 +2527,40 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
+}
+
+/**
+ * Load the recorded serial transcripts `--serial-transcripts <dir>` names:
+ * every `.json` file directly in the directory, parsed through the
+ * compiler's `parseSerialTranscript` (the format the rho_serial group's
+ * header spells). Any unreadable file or parse failure is a clean exit-1
+ * error naming the file and the reason; an empty directory loads nothing
+ * (the group answers every open with the no-such-device condition), and a
+ * path that is not a directory is the same clean error.
+ */
+function loadSerialTranscripts(dir: string): SerialTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --serial-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const transcripts: SerialTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(1);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
 }
 
 /**
@@ -2495,6 +2696,11 @@ function discoverRhoFiles(root: string, suffix: string): string[] {
 /** Every `*.test.rho` under `root`, recursively — see `discoverRhoFiles`. */
 function discoverTests(root: string): string[] {
   return discoverRhoFiles(root, ".test.rho");
+}
+
+/** Every `*.bench.rho` under `root`, recursively — the convention `rho bench` searches by. */
+function discoverBenchFiles(root: string): string[] {
+  return discoverRhoFiles(root, ".bench.rho");
 }
 
 /**
@@ -2635,9 +2841,11 @@ export async function runOneTest(
     scopes?: ProjectScope[];
     timeoutSec?: number;
     hooks?: TestRunHooks;
+    /** The recorded serial transcripts `--serial-transcripts` loaded. */
+    serialTranscripts?: SerialTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -2751,6 +2959,7 @@ export async function runOneTest(
       },
       () => null,
       build.oom === "hook",
+      serialTranscripts,
     );
   } catch (err) {
     // A trapped run is a failed test carrying the trap's message.
@@ -2895,6 +3104,8 @@ interface TestTask {
   scopes?: ProjectScope[];
   /** The file's `--timeout` budget in seconds; 0 disables the limit. */
   timeoutSec: number;
+  /** The recorded serial transcripts `--serial-transcripts` loaded, shared by every task. */
+  serialTranscripts?: SerialTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -2982,7 +3193,14 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
     });
     worker.postMessage({
       kind: "run",
-      task: { file: task.file, wasmtime: task.wasmtime, build: task.build, scopes: task.scopes, timeoutSec: task.timeoutSec },
+      task: {
+        file: task.file,
+        wasmtime: task.wasmtime,
+        build: task.build,
+        scopes: task.scopes,
+        timeoutSec: task.timeoutSec,
+        serialTranscripts: task.serialTranscripts,
+      },
     });
   });
 }
@@ -3644,9 +3862,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--profile", "--debug", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --debug, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -3658,6 +3876,24 @@ async function runCommand(): Promise<void> {
         "error: --report reads the in-process engine's counter table after the run — --wasmtime runs the module externally and cannot provide it",
       );
       process.exit(1);
+    }
+    // The threads tier's worker pool size: 1..64 workers, each one thread
+    // running the module's workerMain entry against the shared memory.
+    const workersSpec = values.get("--workers");
+    let workers = 0;
+    if (workersSpec !== undefined) {
+      const parsed = Number(workersSpec);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 64) {
+        console.error(`error: --workers expects an integer in 1..64, found '${workersSpec}'`);
+        process.exit(1);
+      }
+      workers = parsed;
+      if (useWasmtime) {
+        console.error(
+          "error: --workers runs the pool on this process's worker threads — --wasmtime runs the module externally and cannot provide them (a plain wasmtime refuses a shared memory besides; see docs/engine-matrix.md's threads row)",
+        );
+        process.exit(1);
+      }
     }
     const leakReport = flags.has("--leak-report");
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
@@ -3673,6 +3909,19 @@ async function runCommand(): Promise<void> {
       );
       process.exit(1);
     }
+    // The recorded serial ports the rho_serial group replays: a directory
+    // of JSON transcripts (the format the group's header spells), loaded
+    // up front so a bad fixture is a clean error before any build. Without
+    // the flag the group replays the empty recorded farm — every open
+    // answers the no-such-device condition, and a serial module still runs.
+    const serialFlag = values.get("--serial-transcripts");
+    if (useWasmtime && serialFlag !== undefined) {
+      console.error(
+        "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
@@ -3892,6 +4141,8 @@ async function runCommand(): Promise<void> {
       externs,
       externSpecs.length > 0,
       afterMain,
+      serialTranscripts,
+      workers,
     );
     if (!run.ok) {
       if (run.kind === "result-err") {
@@ -3917,6 +4168,13 @@ async function runCommand(): Promise<void> {
         // The hook path: the module's allocator called rho.oom and the shim
         // threw RhoOOM — no record, no size, just the failure.
         console.error(`error: ${run.reason}`);
+        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+      } else if (run.kind === "workers") {
+        // The threads pool refused or a worker failed: the reason names the
+        // missing feature, the missing workerMain entry, or the worker's own
+        // trap text. Nothing else prints — the pool's stdout discipline is
+        // the main thread's, and a failed main already said its part.
+        console.error(`error: module '${label}' ${run.reason}`);
         if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no
@@ -4005,9 +4263,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -4045,6 +4303,19 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
     }
+    // The recorded serial ports the rho_serial group replays — the same law
+    // `rho run --serial-transcripts` keeps, loaded once for the whole run
+    // and shared by every task (a bad fixture is a clean error before any
+    // file compiles). Without the flag the group replays the empty recorded
+    // farm: every open answers the no-such-device condition.
+    if (useWasmtime && values.get("--serial-transcripts") !== undefined) {
+      console.error(
+        "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const serialFlag = values.get("--serial-transcripts");
+    const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
 
     // 'rho test' stays a source command: a compiled module named as a path is
@@ -4211,6 +4482,7 @@ async function runCommand(): Promise<void> {
           build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
           timeoutSec,
+          ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
         });
       }
     }
@@ -4294,6 +4566,477 @@ async function runCommand(): Promise<void> {
       }
     }
     process.exit(failed > 0 ? 1 : 0);
+  }
+
+  if (cmd === "bench") {
+    const { inputs, flags, values } = parseArgs(
+      "bench",
+      args.slice(1),
+      [
+        "--list",
+        "--baseline",
+        "--json",
+        "--force",
+        "--allow-loaded",
+        "--profile",
+        "--debug",
+        ...BUILD_FLAG_FLAGS,
+        ...BUILD_VALUE_FLAGS,
+      ],
+      "accepted flags: --list, --baseline <record.json>, --json <file>, --force, --allow-loaded, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--baseline", "--json", "--profile", ...BUILD_VALUE_FLAGS],
+      true,
+      false,
+    );
+    const listOnly = flags.has("--list");
+    const forced = flags.has("--force");
+    const allowLoaded = flags.has("--allow-loaded");
+    const baselinePath = values.get("--baseline");
+    const jsonPath = values.get("--json");
+    if (allowLoaded && baselinePath === undefined) {
+      console.error("error: --allow-loaded only means something beside --baseline <record.json>");
+      process.exit(1);
+    }
+    const overrides = buildFlagOverrides(flags, values);
+
+    // 'rho bench' stays a source command, the gate `rho test` keeps: a
+    // compiled module named as a path is refused by its extension alone.
+    for (const input of inputs) {
+      if (isWasmPath(input)) {
+        console.error(
+          `error: '${displayPath(input)}' is a compiled module — compiled modules are not bench sources: 'rho bench' compiles *.bench.rho files every run; run a module with 'rho run'`,
+        );
+        process.exit(1);
+      }
+    }
+
+    // What to search: the same walk `rho test` keeps — with no paths the
+    // enclosing project when there is one, the working directory otherwise;
+    // each path given is one file to measure as it stands, or a directory
+    // searched with the same rules. Each root forms a group governed by the
+    // project its directory sits in: the manifest's `[build]` options (the
+    // release-mode profile layered over them — bench is a
+    // release-defaulting command, item 53 — or the selected profile's,
+    // `--profile`) and the `[dependencies]` graph shape the compiles.
+    let defaultRoot = process.cwd();
+    if (inputs.length === 0) {
+      const found = findManifest(process.cwd());
+      if (found !== null) {
+        defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
+      }
+    }
+    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string> }[] = [];
+    for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
+      let stats;
+      try {
+        stats = statSync(root);
+      } catch {
+        console.error(`error: '${root}' does not exist`);
+        process.exit(1);
+      }
+      let base: string;
+      try {
+        base = realpathSync(root);
+      } catch {
+        base = resolve(root);
+      }
+      let manifest: Manifest | undefined;
+      let fileModeNote: string | undefined;
+      if (stats.isDirectory()) {
+        const found = findManifest(base);
+        if (found !== null) manifest = withManifestErrors(() => loadManifest(found));
+      } else {
+        const found = findManifest(dirname(base));
+        if (found !== null) {
+          manifest = withManifestErrors(() => loadManifest(found));
+          fileModeNote = base;
+        }
+      }
+      const buildOpts = resolveBuildOptions(
+        activeBuildBase(
+          manifest,
+          values,
+          flags,
+          fileModeNote !== undefined ? { name: "bench", fileMode: fileModeNote } : { name: "bench" },
+        ),
+        overrides,
+      );
+      const files = new Set<string>();
+      if (stats.isDirectory()) {
+        for (const file of discoverBenchFiles(base)) files.add(resolve(file));
+      } else {
+        files.add(resolve(base));
+      }
+      groups.push({ buildOpts, manifest, files });
+    }
+    const ordered: string[] = [];
+    const claimed = new Set<string>();
+    for (const group of groups) {
+      for (const file of [...group.files].sort()) {
+        if (!claimed.has(file)) {
+          claimed.add(file);
+          ordered.push(file);
+        }
+      }
+    }
+    if (ordered.length === 0) {
+      console.error(
+        inputs.length > 0
+          ? `error: no '*.bench.rho' bench files found under ${inputs.join(", ")}`
+          : defaultRoot !== process.cwd()
+            ? `error: no '*.bench.rho' bench files found under the project at ${displayPath(defaultRoot)}`
+            : "error: no '*.bench.rho' bench files found under the current directory",
+      );
+      process.exit(1);
+    }
+
+    if (listOnly) {
+      for (const file of ordered) {
+        console.log(relative(process.cwd(), file));
+      }
+      process.exit(0);
+    }
+
+    // THE QUIET GATE, before anything compiles (the wall-pins law: the
+    // calibration runs before the first compile, so a regression's
+    // allocation pressure cannot reach the kernel's timing). The runner
+    // refuses to report numbers on a loaded or slowed machine: the
+    // calibration kernel inside its guard band AND the 1-minute load
+    // average under the recipe's bar. --force overrides with a loud
+    // warning; every number the run goes on to report names the gate below
+    // it. Exit 2 is the gate's own refusal — distinct from the command's
+    // other refusals, exactly the lab's convention.
+    let gate: BenchGate;
+    try {
+      const mock = readMockGate(process.env, forced);
+      gate = mock ?? { calibration: calibrationReading(), loadavg1m: loadavg()[0]!, forced, mocked: false };
+    } catch (err) {
+      if (err instanceof BenchRefusal) {
+        console.error(`error: ${err.message}`);
+        process.exit(1);
+      }
+      throw err;
+    }
+    console.log(renderGateLine(gate));
+    const gateDecision = benchGateDecision(gate);
+    if (!gateDecision.proceed && !forced) {
+      console.error(gateDecision.message!);
+      process.exit(2);
+    }
+
+    // The run queue, in discovery order, one file at a time — measurement
+    // is serial by construction: parallel files would contend and lie.
+    const tasks: { file: string; buildOpts: EmitOptions; scopes: ProjectScope[] }[] = [];
+    for (const group of groups) {
+      const files = ordered.filter((file) => group.files.has(file));
+      for (const file of files) {
+        tasks.push({
+          file,
+          buildOpts: group.buildOpts,
+          scopes: group.manifest !== undefined ? compilerScopes(group.manifest, true) : singleFileScopes(file),
+        });
+      }
+    }
+
+    console.log(
+      `rho bench — ${ordered.length} bench file${ordered.length === 1 ? "" : "s"} (${BENCH_WARMUP_RUNS} warm-up + ${BENCH_ROUNDS} timed rounds per file, one file at a time)`,
+    );
+
+    function fail(message: string): never {
+      console.error(message);
+      process.exit(1);
+    }
+    function failWithStdout(message: string, out: string): never {
+      const lines = out.split("\n");
+      if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+      for (const line of lines) {
+        console.error(`  ${line}`);
+      }
+      fail(message);
+    }
+
+    const kernelOwners = new Map<string, string>();
+    const collected: BenchKernelStats[] = [];
+    const collectedFiles: string[] = [];
+    let stoppedBefore: string | undefined;
+
+    for (const task of tasks) {
+      // The gate's mid-run half: a machine that warms up under the run
+      // stops taking numbers instead of taking loaded ones (the lab's own
+      // law). --force accepts loaded numbers and skips the re-checks.
+      if (!forced && !gate.mocked) {
+        const loadNow = loadavg()[0]!;
+        if (loadNow >= QUIET_LOADAVG_1M) {
+          console.error(
+            `stopping before ${displayPath(task.file)}: load rose to ${loadNow.toFixed(2)} mid-run (bar < ${QUIET_LOADAVG_1M.toFixed(2)}) — the files not yet measured are not measured, and no record is written; the numbers already reported keep their gate lines`,
+          );
+          stoppedBefore = displayPath(task.file);
+          break;
+        }
+      }
+      const label = displayPath(task.file);
+      let source: string;
+      try {
+        source = readFileSync(task.file, "utf8");
+      } catch (err) {
+        fail(`error: failed to read '${label}': ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const project = compileProject(source, {
+        path: task.file,
+        resolve: diskResolver(),
+        build: task.buildOpts,
+        scopes: task.scopes,
+        dependencyUnits: dependencyUnitsFor(task.scopes),
+      });
+      const result = project.result;
+      if (!result.ok || !result.wasm) {
+        printProjectDiagnostics(result.diagnostics, project.modules, label);
+        fail(`error: '${label}' does not compile — nothing measured beyond this point, and no record is written`);
+      }
+      const wasm = result.wasm;
+      const oomHook = task.buildOpts.oom === "hook";
+
+      // One run of the bench file: instantiate fresh (a clean heap per
+      // round), call main once, capture its stdout, require its return to
+      // be 0 and its heap to come back clean — a leaking kernel slows as
+      // it runs, so its numbers are refused, not reported.
+      const runOnce = async (runLabel: string): Promise<string> => {
+        let out = "";
+        let run: MainRun;
+        try {
+          run = await runMainText(
+            wasm.slice(),
+            (text, fd) => {
+              if (fd !== 2) out += text;
+            },
+            () => null,
+            oomHook,
+          );
+        } catch (err) {
+          failWithStdout(`error: '${label}' (${runLabel}) trapped: ${err instanceof Error ? err.message : String(err)}`, out);
+        }
+        if (!run.ok) {
+          if (run.kind === "no-main") {
+            fail(`error: '${label}' does not define a 'main' function — a bench file is a program, and its main speaks the protocol`);
+          }
+          if ((run.kind === "trap" || run.kind === "result-err") && run.trap !== undefined) {
+            failWithStdout(
+              `error: '${label}' (${runLabel}) failed: ${trapMessage(run.trap, project, label, run.kind === "result-err" ? run.reason : undefined)}`,
+              out,
+            );
+          }
+          failWithStdout(`error: '${label}' (${runLabel}) failed: ${run.reason}`, out);
+        }
+        if (run.ret !== 0) {
+          failWithStdout(
+            `error: '${label}' (${runLabel}) returned ${String(run.ret)} — a bench file's main returns 0; a nonzero return refuses the measurement`,
+            out,
+          );
+        }
+        const liveFn = run.instance.exports["__rho_live_objects"];
+        const live = typeof liveFn === "function" ? Number(liveFn()) : 0;
+        if (live !== 0) {
+          fail(
+            `error: '${label}' (${runLabel}) left ${live} heap object(s) live after main() returned — a bench run must end on a clean heap (a leaking kernel slows as it runs, so its numbers would be a drift, not a measurement)`,
+          );
+        }
+        return out;
+      };
+
+      const parseRun = (out: string, runLabel: string): BenchSample[] => {
+        const lines = out.split("\n");
+        if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+        const samples: BenchSample[] = [];
+        const seen = new Set<string>();
+        for (let i = 0; i < lines.length; i++) {
+          const parsed = parseBenchLine(lines[i]!);
+          if (parsed === "malformed") {
+            fail(malformedLineMessage(`${label} (${runLabel})`, i + 1, lines[i]!));
+          }
+          if (parsed === "other") continue;
+          if (seen.has(parsed.name)) {
+            fail(duplicateKernelMessage(`${label} (${runLabel})`, parsed.name));
+          }
+          seen.add(parsed.name);
+          samples.push(parsed);
+        }
+        return samples;
+      };
+
+      // The warm-up speaks the protocol first: it fixes the kernel set, the
+      // order and the counts every timed round must repeat. Its readings
+      // are discarded — the first run pays the engine's warm-up, which says
+      // nothing about rho.
+      const warmOut = await runOnce("warm-up");
+      const warmSamples = parseRun(warmOut, "warm-up");
+      if (warmSamples.length === 0) {
+        fail(
+          `error: '${label}' speaks no bench lines — a bench file's main runs std/bench's bench() per kernel and prints one summarize line per kernel ('name: batches=N iters=M min=Xms median=Yms')`,
+        );
+      }
+      for (const sample of warmSamples) {
+        const owner = kernelOwners.get(sample.name);
+        if (owner !== undefined && owner !== label) {
+          fail(
+            `error: kernel '${sample.name}' is stated by both '${owner}' and '${label}' — a kernel name identifies one measurement across the whole bench set`,
+          );
+        }
+        kernelOwners.set(sample.name, label);
+      }
+
+      const perKernel = new Map<string, BenchSample[]>();
+      for (const sample of warmSamples) perKernel.set(sample.name, []);
+
+      for (let round = 1; round <= BENCH_ROUNDS; round++) {
+        const out = await runOnce(`round ${round}`);
+        const samples = parseRun(out, `round ${round}`);
+        if (samples.length !== warmSamples.length) {
+          fail(
+            roundShapeMessage(label, round, `${samples.length} result line${samples.length === 1 ? "" : "s"} vs the warm-up's ${warmSamples.length}`),
+          );
+        }
+        for (let i = 0; i < samples.length; i++) {
+          const warm = warmSamples[i]!;
+          const sample = samples[i]!;
+          if (sample.name !== warm.name) {
+            fail(roundShapeMessage(label, round, `line ${i + 1} names '${sample.name}', the warm-up named '${warm.name}'`));
+          }
+          if (sample.batches !== warm.batches || sample.iters !== warm.iters) {
+            fail(
+              roundShapeMessage(
+                label,
+                round,
+                `'${sample.name}' ran ${sample.batches} batches x ${sample.iters} iters, the warm-up ran ${warm.batches} x ${warm.iters}`,
+              ),
+            );
+          }
+          perKernel.get(sample.name)!.push(sample);
+        }
+      }
+
+      console.log(`bench ${label}`);
+      for (const warm of warmSamples) {
+        const stat = aggregateKernel(warm.name, label, perKernel.get(warm.name)!);
+        collected.push(stat);
+        const spreadText = Number.isFinite(stat.spread) ? `${stat.spread.toFixed(2)}x` : "n/a";
+        console.log(
+          `  ${stat.name}: best ${fmtMs(stat.bestMs)} median ${fmtMs(stat.medianMs)} spread ${spreadText} — ${stat.rounds} rounds x ${stat.batches} batches x ${stat.iters} iters ${gateSuffix(gate)}`,
+        );
+        if (stat.spread > DEFAULT_NOISE_BAR) {
+          console.log(
+            `  note: '${stat.name}'s spread ${stat.spread.toFixed(2)}x over the rounds' best readings is past the recipe's ${DEFAULT_NOISE_BAR.toFixed(2)}x churn bar — the best reading is the one least polluted; quote it with the spread named`,
+          );
+        }
+      }
+      collectedFiles.push(label);
+    }
+
+    const kernelNoun = collected.length === 1 ? "kernel" : "kernels";
+    if (stoppedBefore !== undefined) {
+      console.log(
+        `${collected.length} ${kernelNoun} measured from ${collectedFiles.length} of ${ordered.length} file${ordered.length === 1 ? "" : "s"} before the run stopped at ${stoppedBefore}`,
+      );
+      process.exit(2);
+    }
+    console.log(
+      `${collected.length} ${kernelNoun} measured from ${collectedFiles.length} of ${ordered.length} file${ordered.length === 1 ? "" : "s"} — ${BENCH_WARMUP_RUNS} warm-up + ${BENCH_ROUNDS} timed rounds per file`,
+    );
+
+    // The record (--json) first: the measurements happened, whatever the
+    // compare goes on to conclude. '-' means stdout, so the record stays
+    // the output's one machine-readable payload.
+    if (jsonPath !== undefined) {
+      const record = buildBenchRecord({
+        gate,
+        files: collectedFiles,
+        kernels: collected,
+        rhoVersion: VERSION,
+        takenAt: new Date().toISOString(),
+      });
+      const text = JSON.stringify(record, null, 2) + "\n";
+      if (jsonPath === "-") {
+        process.stdout.write(text);
+      } else {
+        try {
+          writeFileSync(jsonPath, text);
+        } catch (err) {
+          fail(`error: failed to write '${displayPath(jsonPath)}': ${err instanceof Error ? err.message : String(err)}`);
+        }
+        console.log(
+          `wrote ${displayPath(jsonPath)} (${collected.length} ${kernelNoun}, quiet ${record["quiet"] === true ? "yes" : "NO"})`,
+        );
+      }
+    }
+
+    // THE PER-COMMIT REGRESSION GATE: today's numbers against a record's.
+    // The noise bar is the record's own where it carries one, else the
+    // recipe's re-run bar; a kernel past it is a regression and exits 1.
+    if (baselinePath !== undefined) {
+      const baselineLabel = displayPath(baselinePath);
+      const recordText = readSource(baselinePath);
+      const sidecar = quietSidecarPath(baselinePath);
+      if (!existsSync(sidecar)) {
+        if (!allowLoaded) {
+          console.error(
+            `error: '${baselineLabel}' carries no quiet provenance (no '${basename(sidecar)}' beside it) — numbers from a loaded machine are not a baseline; take the baseline on a quiet machine (the walls-retake recipe), or pass --allow-loaded to proceed anyway`,
+          );
+          process.exit(1);
+        }
+        console.error(
+          `warning: baseline '${baselineLabel}' carries no quiet provenance — numbers from a loaded machine are not a baseline; proceeding on --allow-loaded`,
+        );
+      } else {
+        console.log(`baseline provenance: ${displayPath(sidecar)} (a quiet run's sidecar)`);
+      }
+      let baseline: ReturnType<typeof readBaselineRecord>;
+      try {
+        baseline = readBaselineRecord(recordText, baselineLabel);
+      } catch (err) {
+        if (err instanceof BenchRefusal) {
+          console.error(`error: ${err.message}`);
+          process.exit(1);
+        }
+        throw err;
+      }
+      console.log(`baseline ${baselineLabel} — noise bar ${baseline.noiseBar.toFixed(2)}x (${baseline.barSource})`);
+      const mismatch = benchSetMismatch(
+        collected.map((s) => s.name),
+        baseline.names,
+      );
+      if (mismatch.missingInBaseline.length > 0 || mismatch.notInBaseline.length > 0) {
+        const todayList = collected.map((s) => s.name).join(", ") || "(none)";
+        const recordList = baseline.names.join(", ") || "(none)";
+        const parts: string[] = [];
+        if (mismatch.missingInBaseline.length > 0) {
+          parts.push(`the record has no numbers for ${mismatch.missingInBaseline.join(", ")}`);
+        }
+        if (mismatch.notInBaseline.length > 0) {
+          parts.push(`the record carries numbers today's bench set does not measure: ${mismatch.notInBaseline.join(", ")}`);
+        }
+        console.error(
+          `error: the baseline's kernels do not match today's bench set — ${parts.join("; ")} (today's bench set: ${todayList}; the record carries: ${recordList})`,
+        );
+        process.exit(1);
+      }
+      const verdicts = compareWithBaseline(collected, baseline.kernels, baseline.noiseBar);
+      const suffix = gateSuffix(gate);
+      let regressions = 0;
+      for (const verdict of verdicts) {
+        if (verdict.verdict === "regression") {
+          regressions += 1;
+          console.log(regressionLine(verdict, baseline.noiseBar, suffix));
+        } else {
+          console.log(baselineLine(verdict, baseline.noiseBar, suffix));
+        }
+      }
+      const bar = baseline.noiseBar.toFixed(2);
+      if (regressions > 0) {
+        console.log(`${regressions} ${kernelNoun} regressed beyond the ${bar}x noise bar`);
+        process.exit(1);
+      }
+      console.log(`no ${kernelNoun} regressed beyond the ${bar}x noise bar`);
+    }
+    process.exit(0);
   }
 
   if (cmd === "fmt") {

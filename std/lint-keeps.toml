@@ -34,7 +34,7 @@ reason = "the body writes the counter elsewhere and there is no trailing += 1: c
 [keep.json-big-from-digits]
 code = "W0210"
 path = "json.rho"
-line = 1545
+line = 1640
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
 
 [keep.pdf-glyph-walk]
@@ -174,3 +174,4 @@ code = "W0210"
 path = "tests/utf8feed_api.rho"
 line = 49
 reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"
+

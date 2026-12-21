@@ -18,8 +18,8 @@ error.
 | --- | --- | --- | --- | --- |
 | Baseline | — | the default; everything in rho including std lowers to it | never (no entry means baseline) | — |
 | SIMD | `simd` | today's default surface, switchable (`features = []` turns it off; E0213 at the call sites) | the emitted code carries v128 | yes |
+| Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What phase 1 answers per engine, below | the build declares it | yes |
 | Reserved | `relaxed-simd` | reserved — no codegen yet | the build declares it | yes |
-| Reserved | `threads` | reserved — no codegen yet | the build declares it | yes |
 | Reserved | `tail-call` | reserved — no codegen yet | the build declares it | yes |
 | Reserved | `memory64` | reserved — no codegen yet | the build declares it | yes |
 | Reserved | `js-promise-integration` | reserved — no codegen yet; import-shaped, so validation cannot see it on today's engines | the build declares it | no — the engine answers at instantiate |
@@ -43,12 +43,18 @@ the glue's refusal acts on:
 
 | Engine | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration |
 | --- | --- | --- | --- | --- | --- | --- |
-| Node (in-process WebAssembly) | yes | yes | yes | yes | yes | n/a — no probe |
-| wasmtime (the parity sweep's reference runtime) | yes | yes | yes | yes | yes | n/a — no probe |
-| Chrome / Chromium (headless, `test:browser`) | yes | yes | yes | yes | yes | n/a — no probe |
+| Node (in-process WebAssembly) | yes | yes | yes — the whole tier: shared memory, atomics, `memory.atomic.wait`/`notify` from inside wasm, worker_threads sharing one Memory object | yes | yes | n/a — no probe |
+| wasmtime (the parity sweep's reference runtime) | yes | yes | validates, then refused — two walls: a module DEFINING a shared memory fails at instantiate ("shared memory support is disabled for this engine", `-W threads=y -W shared-memory=y` accepts it), and a rho threads module — whose memory is an IMPORT (`rho.memory`, the host-glue contract) — fails earlier still under plain `wasmtime run` with "unknown import: rho::memory has not been defined", because a plain wasmtime command provides no host glue to create the one shared memory. The documented ceiling, never a default build's shape | yes | yes | n/a — no probe |
+| Chrome / Chromium (headless, `test:browser`) | yes | yes | yes (the probe validates; the browser pool story — cross-origin isolation headers — is the threads phase plan's, not landed) | yes | yes | n/a — no probe |
 
 An engine that answers NO for a tier a module records is refused by name —
-that row is what the tier law is for, not a defect. The browser families'
+that row is what the tier law is for, not a defect. The threads row's
+validate/instantiate split is why: the glue's probe answers what
+`WebAssembly.validate` can see, and wasmtime's shared-memory refusal
+fires one step later, at instantiate — so a threads artifact must never
+ship to a plain-wasmtime target, and the tier's opt-in declaration is
+what keeps the default build's bytes free of one (the probe matrix and
+the design laws: `lab/notes/threads.md`). The browser families'
 introduction versions (the numbers the vite plugin's browserslist mapping
 pins for target selection) live in
 `packages/cli/src/browserslist.ts` with their sources.

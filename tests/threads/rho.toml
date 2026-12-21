@@ -1,0 +1,10 @@
+# The threads tier's proof programs (tools/threads.test.mjs): the [build]
+# features list declares the opt-in threads tier for every file run inside
+# this directory — the shared memory, the shared region and std/atomic are
+# exactly what the tier's declaration switches on.
+[package]
+name = "threads-proofs"
+version = "0.1.0"
+
+[build]
+features = ["threads"]

@@ -1,0 +1,335 @@
+// The std/serial driver: the recorded-port laws under the built-in replay
+// group — the round trip through std/codec's CRC framing and std/io's
+// reader (the sensor's measurement read, the GPS's hardware-flow fix, the
+// DTR-gated sleep), the open law's order (settings mismatch, invalid
+// request, already open, no such device), the error surface's exact
+// conditions and positions (would-block, input/output error, the
+// no-silent-clip read, the exchange-counter positions), the replay law (a
+// fresh open re-arms the transcript), and the lifetime law (closing twice
+// is the named state, a read after close is the positioned refusal, a port
+// dropped mid-exchange releases the path, copies share the one port). JS
+// asserts the exact lines and, host-side, that every device the run built
+// the drop hooks closed.
+import "../codec";
+import "../io";
+import "../serial";
+
+// The measurement request the sensor fixture records: field 1 = the read
+// command, CRC-framed — the wire bytes the driver writes.
+fn measurementRequest() -> Bytes {
+  let mut e = codec.encoder();
+  let _ = e.varint(1, 4);
+  codec.frameCrc32(e.intoBytes())
+}
+
+// The measurement response the fixture records: status 0, the millivolt
+// reading, the label — compared byte for byte with what the port answers,
+// pinning the recording honest through the real codec.
+fn measurementResponse() -> Bytes {
+  let mut e = codec.encoder();
+  let _ = e.varint(1, 0);
+  let _ = e.fixed32(2, 3300);
+  let _ = e.text(3, "25.4C");
+  codec.frameCrc32(e.intoBytes())
+}
+
+// The sleep command's request frame: field 1 = the sleep code, CRC-framed.
+fn sleepRequest() -> Bytes {
+  let mut e = codec.encoder();
+  let _ = e.varint(1, 7);
+  codec.frameCrc32(e.intoBytes())
+}
+
+// The port's lines as one text field: dtr/rts/brk.
+fn linesText(p: serial.Port) -> string {
+  match p.signals() {
+    Result.Err(_) => "?",
+    Result.Ok(l) => "${l.dtr}/${l.rts}/${l.brk}",
+  }
+}
+
+// Open the sensor, write the measurement request, return — the port's
+// strong count reaches zero here, the drop hook closes it mid-exchange
+// (the request written, its answer never read).
+fn droppedMidExchange() {
+  let p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(_) => {
+      return;
+    },
+    Result.Ok(port) => port,
+  };
+  let _ = p.write(measurementRequest());
+}
+
+fn main() -> i32 {
+  // THE ROUND TRIP: open the sensor at its recorded line, write the framed
+  // request, read the recorded answer, decode it through the field walker.
+  let mut p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(e) => {
+      println("open refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(port) => port,
+  };
+  let sent = match p.write(measurementRequest()) {
+    Result.Err(we) => {
+      println("write refused: ${serial.errMsg(we)}");
+      return 1;
+    },
+    Result.Ok(n) => n,
+  };
+  // THE NO-SILENT-CLIP LAW: an ask past its buffer is invalid argument at
+  // the exchange counter, and the refused read consumes nothing — the
+  // read after it answers the whole recorded frame still.
+  let tiny = Bytes.new(4, 0);
+  match p.read(tiny, 8) {
+    Result.Ok(_) => {
+      println("clip BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("clip ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  let frame = match p.readAll(64) {
+    Result.Err(re) => {
+      println("read refused: ${serial.errMsg(re)} at ${serial.errPos(re)}");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  if frame == measurementResponse() {
+    println("roundtrip true");
+  } else {
+    println("roundtrip false");
+    return 1;
+  }
+  let payload = match codec.unframeCrc32(frame) {
+    Result.Err(fe) => {
+      println("unframe refused: ${codec.errMsg(fe)}");
+      return 1;
+    },
+    Result.Ok(pl) => pl,
+  };
+  let mut r = io.overBytes(payload);
+  let mut d = codec.decoder(r);
+  let status = match d.uvarintField(1) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1i64,
+  };
+  let mv = match d.fixed32Field(2) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1,
+  };
+  println("sent ${sent} wire ${frame.len()} status ${status} mv ${mv}");
+  // THE LINE GATE: the sleep exchange was captured under DTR. Written with
+  // the line down, the bytes match no exchange — input/output error. The
+  // line up, the same write completes and the answer reads back.
+  match p.write(sleepRequest()) {
+    Result.Ok(_) => {
+      println("gate BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("gate ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  let _ = p.setSignals(serial.Lines { dtr: true, rts: false, brk: false });
+  match p.write(sleepRequest()) {
+    Result.Ok(n) => {
+      println("gate-up ${n}");
+    },
+    Result.Err(e) => {
+      println("gate-up refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+  }
+  let sleepFrame = match p.readAll(64) {
+    Result.Ok(f) => f,
+    Result.Err(e) => {
+      println("sleep read refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+  };
+  match codec.unframeCrc32(sleepFrame) {
+    Result.Err(_) => {
+      println("sleep frame bad");
+      return 1;
+    },
+    Result.Ok(pl) => {
+      let mut r2 = io.overBytes(pl);
+      let mut d2 = codec.decoder(r2);
+      match d2.uvarintField(1) {
+        Result.Ok(v) => {
+          println("sleep status ${v}");
+        },
+        Result.Err(_) => {
+          println("sleep field bad");
+          return 1;
+        },
+      }
+    },
+  }
+  println("lines ${linesText(p)}");
+  // THE OPEN LAW'S ORDER, every refusal at position 0: the path in no
+  // port set; the recorded device's settings mismatch (the GPS is not
+  // open yet, so the request reaches the settings check); the invalid
+  // request (the sensor's own path — the request law runs before the
+  // state law); the path open already.
+  match serial.open("/dev/tty.absent", serial.settings(9600)) {
+    Result.Err(e) => {
+      println("absent ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+    Result.Ok(_) => {
+      println("absent BAD");
+      return 1;
+    },
+  }
+  match serial.open("/dev/tty.replay-gps", serial.settings(9600)) {
+    Result.Err(e) => {
+      println("mismatch ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+    Result.Ok(_) => {
+      println("mismatch BAD");
+      return 1;
+    },
+  }
+  match serial.open("/dev/tty.replay-sensor", serial.settings(0)) {
+    Result.Err(e) => {
+      println("badbaud ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+    Result.Ok(_) => {
+      println("badbaud BAD");
+      return 1;
+    },
+  }
+  match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(e) => {
+      println("busy ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+    Result.Ok(_) => {
+      println("busy BAD");
+      return 1;
+    },
+  }
+  // THE GPS: a hardware-flow device at 115200 — its fix exchange decodes
+  // through the same walker, the fixed64 time and the text label; and THE
+  // COPY LAW: copies share the ONE port — the request written through the
+  // copy is the request the original's read answers.
+  let mut gs = serial.settings(115200);
+  gs.flow = serial.Flow.Hardware;
+  let g = match serial.open("/dev/tty.replay-gps", gs) {
+    Result.Err(e) => {
+      println("gps refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(port) => port,
+  };
+  let gc = g;
+  let mut ge = codec.encoder();
+  let _ = ge.varint(1, 1);
+  match gc.write(codec.frameCrc32(ge.intoBytes())) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
+      println("gps write refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+  }
+  match g.readAll(64) {
+    Result.Err(e) => {
+      println("gps read refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(f) => {
+      match codec.unframeCrc32(f) {
+        Result.Err(_) => {
+          println("gps frame bad");
+          return 1;
+        },
+        Result.Ok(pl) => {
+          let mut r3 = io.overBytes(pl);
+          let mut d3 = codec.decoder(r3);
+          let status = match d3.uvarintField(1) {
+            Result.Ok(v) => v,
+            Result.Err(_) => 0 - 1i64,
+          };
+          let timeUs = match d3.fixed64Field(2) {
+            Result.Ok(v) => v,
+            Result.Err(_) => 0 - 1i64,
+          };
+          let label = match d3.bytesField(3) {
+            Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
+            Result.Err(_) => "?",
+          };
+          println("gps ${status} ${timeUs} ${label}");
+        },
+      }
+    },
+  }
+  println("gps lines ${linesText(g)}");
+  // THE LIFETIME LAW. The explicit close answers once; the second close
+  // and every later call refuse naming the state, positioned at the
+  // tombstoned counter — the sensor's exchanges moved 8 + 20 + 8 + 8
+  // bytes (the clip read and the gated write refused and moved nothing).
+  match p.close() {
+    Result.Ok(_) => {
+      println("closed true");
+    },
+    Result.Err(e) => {
+      println("close refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+  }
+  println("isOpen ${p.isOpen()}");
+  match p.close() {
+    Result.Ok(_) => {
+      println("second close BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("re-close ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  let scratch = Bytes.new(8, 0);
+  match p.read(scratch, 8) {
+    Result.Ok(_) => {
+      println("read-after-close BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("after-close ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  match p.write(measurementRequest()) {
+    Result.Ok(_) => {
+      println("write-after-close BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("after-close-write ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  // THE DROP LAW, rho side: the helper's port dies at return —
+  // mid-exchange, its request written and unanswered — and the path is
+  // free at once; the fresh open starts a fresh device at counter 0, the
+  // transcript re-armed (a read with nothing written is would-block, not
+  // a stale answer).
+  droppedMidExchange();
+  let p3 = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(e) => {
+      println("reopen refused: ${serial.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(port) => port,
+  };
+  match p3.readAll(64) {
+    Result.Ok(_) => {
+      println("rearm BAD");
+      return 1;
+    },
+    Result.Err(e) => {
+      println("rearm ${serial.errMsg(e)} at ${serial.errPos(e)}");
+    },
+  }
+  0
+}

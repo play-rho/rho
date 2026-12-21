@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 /** The commands with a per-command manual, in help order. */
-const COMMANDS = ["build", "check", "run", "watch", "test", "fmt", "lint", "doc", "init", "new", "package", "help"];
+const COMMANDS = ["build", "check", "run", "watch", "test", "bench", "fmt", "lint", "doc", "init", "new", "package", "help"];
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
@@ -94,7 +94,9 @@ const FLAGS = [
   "--debug",
   "--wasmtime",
   "--extern",
+  "--serial-transcripts",
   "--leak-report",
+  "--workers",
   "--run",
   "--list",
   "--filter",
@@ -109,6 +111,9 @@ const FLAGS = [
   "--builtins",
   "--capabilities",
   "--force",
+  "--allow-loaded",
+  "--baseline",
+  "--json",
   "--version",
 ];
 const DISPATCH_FLAGS = ["--help", "-h", "--explain", "--version", "-v", "-V", "version"];

@@ -6,8 +6,101 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`rho bench` (the Measurement row's per-commit regression flag)** — the
+  project-level entry to the wall-measurement recipe
+  (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
+  `*.bench.rho` files the way `rho test` discovers tests — each one a rho
+  program whose `main` runs std/bench's `bench()` per kernel and prints one
+  summarize line per kernel (`name: batches=N iters=M min=Xms median=Yms`),
+  the protocol the runner parses — and measures them one file at a time: one
+  untimed warm-up per file (its heap must come back clean, and every timed
+  round must repeat the warm-up's protocol shape), then five timed rounds.
+  The runner reports per kernel the best (the rounds' minimum of the lines'
+  min), the median (the rounds' median of the lines' median) and the round
+  spread, and every number's line names the calibration and the load it rode
+  (the honest-measurement law). The quiet gate refuses to report numbers on
+  a loaded or slowed machine — the compiler's calibration kernel inside its
+  band (@play-rho/compiler/calibration, the module wall-pins.ts re-exports,
+  one source of truth for the kernel, the anchor and the factor) plus the
+  recipe's load bar (< 1.5), exiting 2; `--force` overrides with a loud
+  warning. `--json` writes the run's record (the lab results record shape,
+  the walls-ledger classifier reads it — a record committed under
+  `lab/results/` needs its ledger row like any other member of the family);
+  `--baseline <record>` is the per-commit regression gate: it compares
+  today's best readings against the record's stored numbers (its own shape
+  or a lab record's `kernels.<name>.rho_ms`), refuses a record whose kernels
+  do not match today's bench set naming both sides, refuses a record without
+  its `.quiet.json` sidecar (numbers from a loaded machine are not a
+  baseline) unless `--allow-loaded` says otherwise, and exits 1 when a
+  kernel regresses beyond the noise bar — the record's own `noise_bar` where
+  it carries one, else the recipe's 1.5x re-run bar. Bench defaults to the
+  release profile (item 53's mode law). The calibration core moved to
+  `@play-rho/compiler/calibration` (`src/calibration.ts`) so the CLI's gate
+  reads the same anchor the wall pins and the lab's quiet gates read;
+  `wall-pins.ts` re-exports it unchanged for every existing importer.
+  Pinned in `packages/cli/test/bench.test.mjs` (discovery, the protocol,
+  the gate through the documented `RHO_BENCH_GATE_MOCK` synthetic-reading
+  seam, the record, the compare) and `packages/cli/test/mode.test.mjs`
+  (bench's release default); no test asserts a wall-clock value — the gate
+  readings in tests come from the mock, never the machine.
+- **std/serial — the host's serial ports, the recorded-transcript host binding
+  (todo 35)** — the smallest of the remaining host bindings, chosen to establish
+  the recorded-data pattern: eight externs under the new `rho_serial` group
+  (open with line settings, close, write/read, the DTR/RTS/break signal lines,
+  the positioned error's exchange counter, liveness) wrapped by a pure-rho unit
+  whose error surface names the OS condition — `no such device`, `device or
+  resource busy`, `port not open` (closing twice included), `invalid argument`,
+  `input/output error`, `would block` — each positioned at the port's exchange
+  counter (bytes written plus read; tombstoned at close, so a read after an
+  explicit close is still positioned). The `Port` value carries the lifetime
+  law: copies share the one port, the drop hook releases the host port and its
+  buffers mid-exchange, an explicit close answers once and every later call
+  refuses named. The built-in group is the deterministic replay engine over
+  recorded transcripts — JSON fixtures (path, line settings, hex
+  request/response exchanges, per-exchange signal-line requirements; the
+  format spelled in the group's header and the unit's doc), parsed by the
+  compiler's `parseSerialTranscript`, replayed timing-independently by prefix
+  matching (a completed request queues its recorded response; a write matching
+  no exchange is `input/output error` and commits nothing; a line-gated
+  exchange answers only under its recorded DTR/RTS/break). `rho run` and
+  `rho test` bind the group on every run — the empty recorded farm by default
+  (every open refuses with `no such device`, the module still instantiates),
+  `--serial-transcripts <dir>` names the fixture directory (the repository's
+  live under `std/tests/fixtures/serial`, recorded through the real codec),
+  `--extern rho_serial=<shim>` replaces wholesale, `--wasmtime` refuses a
+  serial module by name, and the capability page lists the unit under the new
+  `serial` column (the playground's badge picks it up as unbound there). The
+  round trip composes std/codec's CRC framing and std/io's reader; the tests:
+  the std/tests driver's law table plus the host-side lifetime count
+  (`tools/std-tests-serial.test.mjs`), the CLI legs (`packages/cli/test/
+  serial.test.mjs`), the doc fences compiled and pinned in
+  `tests/std-docs/codec.test.rho`, and two claimcheck probes
+  (`serial/round-trip-law`, `serial/lifetime-law`).
+
 ### Changed
 
+- **std/json's member sort keeps its worst case linearithmic** — a closed
+  object's member list was sorted by a stable insertion sort, O(m²) shifts
+  and key comparisons per object on the parse hot path, with the
+  reverse-ordered member list a real document can carry as the worst case.
+  `sortMembersInPlace` now rides the insertion sort for the first 24
+  members (the typical object's path, unchanged) and a natural bottom-up
+  merge sort past that: maximal non-descending runs, adjacent-run
+  ping-pong merges, one scratch copy — both branches stable under the same
+  strict-`<` tie law, so every input answers the same sorted, deduped
+  array bit for bit. Measured (the committed A/B,
+  `lab/results/stdalg.json`; method in `lab/notes/stdalg-census.md`): the
+  16-object x M-member reverse-ordered kernel moves from the quadratic
+  band (3.7x wall per member doubling at m=2048) to the m·log m band
+  (2.06x) — 297 ms → 18 ms at m=2048, no regression at m=64. The census
+  beside it walks all 57 std units: the per-call table/blob rebuilds
+  (unicode, case, hyphen), ini's O(S²) section scan and the smaller
+  bounded keeps are examined and kept with their reasons and growth
+  curves; the member-sort pins (30-member reverse, duplicate-laden and
+  already-sorted lists answering byte-identical canonical output) joined
+  std/json's driver.
 - **An import names a module, never a file — the module law lands (todo 51,
   phase a)** — the project grammar's three nouns are the law now: a
   **unit** is a `.rho` file or a directory of them; a **module** is what
@@ -46,6 +139,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — the auto-import completions, the missing-import quick fixes, organize
   imports, the import-path completions and the document links all spell
   `vec` and `geom/vec`, never a file name.
+
 - **The collector survives `rho_abi_reset` (the repeat-after-reset law,
   item 56's named follow-up)** — a `rho_gc_collect()` run after a
   `rho_abi_reset()` plus fresh re-leaks left two of thirty-two objects
@@ -742,6 +836,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **the threads tier: shared memory, atomics and the two-worker pool
+  (todo item 20's Parallelism lever, phase 1)** — `threads` joins
+  `[build].features` as the one opt-in tier with codegen: a build that
+  declares it imports its linear memory (`rho.memory`, shared limits —
+  the emitting shape the hosts answer: the compiler's `instantiateRho`
+  and the CLI's byte host read the limits back out of the import section
+  via `readSharedMemoryImport` and create the ONE
+  `WebAssembly.Memory({ initial, maximum, shared: true })` every instance
+  shares, exporting it under the usual `memory` name), reserves a
+  4 KiB shared region between the static data and the heap start
+  (immortal, zero-initialized, never allocated over — `atomic.regionBase()`
+  answers its address), and gains std/atomic: the typed atomic surface
+  (`AtomicI32`/`AtomicI64` handles plus the raw free functions — load,
+  store, rmw-add answering the old value, cas, the infinite-timeout
+  `pollI32` futex wait and `notifyI32`), every item `#[cfg(threads)]`-gated
+  so the off build compiles the unit to nothing and stays byte-identical
+  (same module size, no import, no recorded tier — pinned). The
+  primitives are std-only (`STD_ONLY_PRIMITIVES`; user code cannot spell
+  the snake names), lower to plain calls, and expand AT EMISSION through
+  the element-access inline machinery to one 0xFE atomic instruction per
+  site — no runtime helper body, no call at run time, no IR kind added;
+  scan.ts's two body walkers learned the 0xFE vocabulary under the same
+  unknown-sub-opcode-throws checksum law the SIMD space keeps (the
+  encodings were pinned against V8 by an opcode scan: notify at 0x00,
+  the waits at 0x01/0x02, the fence at 0x03 with its reserved byte,
+  cmpxchg at 0x48 — constants in emit/ops.ts now). The probe verdicts
+  that decided the shape (lab/notes/threads.md): Node 26 / V8 answers
+  everything natively — including `memory.atomic.wait`/`notify` called
+  from inside wasm and two `worker_threads` sharing ONE Memory object —
+  while plain wasmtime 40 validates the tier and then refuses — a module
+  defining the shared memory fails at instantiate ("shared memory
+  support is disabled for this engine"; `-W threads=y -W shared-memory=y`
+  accepts it) and a rho threads module fails one wall earlier under a
+  plain `wasmtime run` ("unknown import: `rho::memory` has not been
+  defined" — a plain command provides no host glue), so the opt-in
+  declaration keeps the default build engine-portable, exactly the
+  engines law requires. The host glue: `rho run --workers N` (1..64) spawns N
+  worker_threads (packages/cli/src/run-worker.ts), each instantiating the
+  same module against the same shared memory and calling the designated
+  `#[cfg(threads)] pub fn workerMain(workerId: i32) -> i32` with its id
+  while main runs — a successful main joins the pool, a failed or thrown
+  one terminates it; `--wasmtime` and non-threads modules refuse by name.
+  The proofs ride the suite (tools/threads.test.mjs, 13 checks): two
+  workers × 1000 atomic adds on one cell total exactly 2000, and two
+  workers cas-claiming ranges of 0..999 off one shared cursor sum to
+  exactly 499500 whatever the claim order — deterministic by protocol,
+  three rounds each — beside the byte-shape pins, the cfg-gate pins, the
+  E0213 contract pin, and the std/atomic API driver (every primitive and
+  handle at its documented boundary, leak-free, RC-verified). The
+  engine matrix's threads row now says what phase 1 answers per engine,
+  and docs/capabilities.md renders the new unit (pure as loaded — the
+  threads requirement is the build's selection law). Phase 2+ (the
+  data-parallel loops with the deterministic reduction order, the futex
+  patterns, the playground's worker story) build on this note's laws:
+  RC values never cross a thread, worker pools come from the glue, and
+  what crosses is raw memory only.
 - **the cycle collector and the whole-heap reset (todo 12's two opt-in
   builds)** — `[build] cycle-collector = true` links every heap object into
   an intrusive registry (an eight-byte trailer per object, riding the
@@ -4793,6 +4943,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The module law's browser leg catches up: the four Chrome-only reds the
+  landing left behind** — the law's copy moved without the artifacts and
+  pins only the browser suite reads (`pnpm --filter @play-rho/site
+  test:browser`, excluded from the fast gates). The guide's and the std
+  page's copy-layer dictionaries still spelled the retired imports
+  (`guide.modules.body`'s `import "geometry.rho";`,
+  `std.try.lede`'s `import "json.rho";`) against shipped HTML that had
+  already moved to the extension-less law — the i18n fallback-drift guard
+  names the first and the second hid behind it; both dictionaries (en and
+  zh) follow the law now. The examples page's Node-side reference runs
+  resolved std units through the pre-law flat-key contract, so
+  std/base64's and std/hash's bare sibling imports (`import "text"`,
+  `import "hex"`) refused with E0211 and red `33-transport-checksum.rho` —
+  the reference `resolve` joins an as-written candidate against the
+  importing file's directory and answers located (`{source, display}`),
+  the contract the deep-link sweep and the playground's engine already
+  run. The `?code=` docs-card test built its multi-file link with the
+  retired spelling — an E0224 refusal under the law, so the project never
+  ran and the output wait timed out — and spells `import "geometry";`
+  now; the sibling-import quick-fix pin expected `Import "vec.rho"` where
+  the shipped fix button spells the module (`Import "vec"`, the
+  playground's quick fixes having moved with the law) and follows it. The
+  cheat sheet's imports row spelled `import "vector.rho";` (the syntax
+  inventory's display spelling) — it shows `import "vector";` and
+  `spec/reference/syntax.md` regenerated through the real generator. A
+  new fast-leg pin (`packages/site/test/import-spellings.test.mjs`)
+  scans the copy layers, the hand-written pages and the syntax inventory
+  for the retired spelling, so this drift class fails before the build
+  instead of only in Chrome.
 - **A wrong qualified path through a real module blamed the module with the
   wrong kind — `unknown enum 'vec'` on a module, `unknown type
   'vec.Point'` with no cure, and a pattern's `vec.Red` could claim an

@@ -56,6 +56,40 @@ export const FRAME_FIXED_OVERHEAD_BYTES = 448;
 export const FREE_HEADS = 3712;
 export const FREE_LIST_CLASSES = 32;
 
+/**
+ * The threads build's shared region (`[build].features = ["threads"]`): a
+ * fixed-size, zero-initialized, immortal block of linear memory reserved
+ * between the static data and the bump heap, 8-aligned like every region
+ * below heapStart. THE THREADS DESIGN LAW puts it here: rho heap objects
+ * (strings, structs, closures) are single-threaded — their RC headers are
+ * plain words no second thread may touch — so the only bytes that ever
+ * cross threads are the RAW scalars a program places in this region through
+ * std/atomic's primitives. Nothing the allocator hands out can ever overlap
+ * it (the heap starts above it) and nothing frees it (it lives as long as
+ * the module), so an address taken once stays valid for the module's whole
+ * life, on every instance sharing the memory.
+ *
+ * The emitter exposes the base through the `rho_atomic_region_base` inline
+ * (an `i32.const` of the reserved address); std/atomic's `regionBase()`
+ * wraps it. 4 KiB is the phase-1 size — an address space the deterministic
+ * proofs and the follow-up lanes' coordination cells fit in with room to
+ * spare; a data-parallel phase that wants more can grow the constant (and
+ * nothing else) with the layout comment naming the change.
+ */
+export const SHARED_REGION_BYTES = 4096;
+
+/**
+ * The shared memory's default maximum (`emitWasm`'s threads builds): 256
+ * pages (16 MiB) or the initial size, whichever is larger, when neither
+ * `[build].max-pages` nor fixed-size mode spelled one. The threads
+ * proposal requires every shared memory to declare a maximum — it is the
+ * number the importing host creates the `WebAssembly.Memory` with — and
+ * this is the documented grow ceiling a plain threads build gets. An
+ * explicit max-pages raises it; the ceiling is opt-in territory (the
+ * whole tier is), so the default build's unlimited-grow law is untouched.
+ */
+export const THREADS_DEFAULT_MAX_PAGES = 256;
+
 export const DROP_STACK_BASE = 3864;
 export const DROP_STACK_TOP = 3868;
 export const DROP_STACK_CAP = 3872;

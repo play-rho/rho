@@ -1,0 +1,411 @@
+{
+  "date": "2026-12-20",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "engine": "node V8 (wasmtime not exercised; the iterlazy precedent)",
+    "loadAverageAtGate": "87.10",
+    "loadAverageAtEnd": "72.87",
+    "loadCaveat": "the ~4-parallel-agent loaded machine; interleaved passes with best-of per program keep the ratios the fairest reading, and the byte/page/live columns are exact and load-independent"
+  },
+  "jsort": {
+    "kernel": "std/json parse, 16 objects x M reverse-ordered members, accessed back through memberAt/get with an in-code strict-ascending law check",
+    "sizes": [
+      {
+        "members": 64,
+        "beforeMs": 1.025,
+        "afterMs": 0.729,
+        "afterOverBefore": 0.7111,
+        "beforeSlope": null,
+        "afterSlope": null
+      },
+      {
+        "members": 128,
+        "beforeMs": 2.314,
+        "afterMs": 1.221,
+        "afterOverBefore": 0.5277,
+        "beforeSlope": 2.258,
+        "afterSlope": 1.675
+      },
+      {
+        "members": 256,
+        "beforeMs": 6.707,
+        "afterMs": 2.317,
+        "afterOverBefore": 0.3455,
+        "beforeSlope": 2.898,
+        "afterSlope": 1.898
+      },
+      {
+        "members": 512,
+        "beforeMs": 23.063,
+        "afterMs": 4.622,
+        "afterOverBefore": 0.2004,
+        "beforeSlope": 3.439,
+        "afterSlope": 1.995
+      },
+      {
+        "members": 1024,
+        "beforeMs": 83.959,
+        "afterMs": 8.873,
+        "afterOverBefore": 0.1057,
+        "beforeSlope": 3.64,
+        "afterSlope": 1.92
+      },
+      {
+        "members": 2048,
+        "beforeMs": 311.795,
+        "afterMs": 18.313,
+        "afterOverBefore": 0.0587,
+        "beforeSlope": 3.714,
+        "afterSlope": 2.064
+      }
+    ],
+    "programs": [
+      {
+        "name": "jsort-before-m64",
+        "size": 64,
+        "variant": "before",
+        "bestMs": 1.025,
+        "moduleBytes": 50265,
+        "initialPages": 1,
+        "peakPages": 6,
+        "live": 0,
+        "checksum": 535797166
+      },
+      {
+        "name": "jsort-after-m64",
+        "size": 64,
+        "variant": "after",
+        "bestMs": 0.729,
+        "moduleBytes": 52425,
+        "initialPages": 1,
+        "peakPages": 6,
+        "live": 0,
+        "checksum": 535797166
+      },
+      {
+        "name": "jsort-before-m128",
+        "size": 128,
+        "variant": "before",
+        "bestMs": 2.314,
+        "moduleBytes": 50266,
+        "initialPages": 1,
+        "peakPages": 11,
+        "live": 0,
+        "checksum": 1012236235
+      },
+      {
+        "name": "jsort-after-m128",
+        "size": 128,
+        "variant": "after",
+        "bestMs": 1.221,
+        "moduleBytes": 52426,
+        "initialPages": 1,
+        "peakPages": 11,
+        "live": 0,
+        "checksum": 1012236235
+      },
+      {
+        "name": "jsort-before-m256",
+        "size": 256,
+        "variant": "before",
+        "bestMs": 6.707,
+        "moduleBytes": 50266,
+        "initialPages": 1,
+        "peakPages": 20,
+        "live": 0,
+        "checksum": 2079804420
+      },
+      {
+        "name": "jsort-after-m256",
+        "size": 256,
+        "variant": "after",
+        "bestMs": 2.317,
+        "moduleBytes": 52426,
+        "initialPages": 1,
+        "peakPages": 20,
+        "live": 0,
+        "checksum": 2079804420
+      },
+      {
+        "name": "jsort-before-m512",
+        "size": 512,
+        "variant": "before",
+        "bestMs": 23.063,
+        "moduleBytes": 50266,
+        "initialPages": 1,
+        "peakPages": 33,
+        "live": 0,
+        "checksum": 1923979871
+      },
+      {
+        "name": "jsort-after-m512",
+        "size": 512,
+        "variant": "after",
+        "bestMs": 4.622,
+        "moduleBytes": 52426,
+        "initialPages": 1,
+        "peakPages": 33,
+        "live": 0,
+        "checksum": 1923979871
+      },
+      {
+        "name": "jsort-before-m1024",
+        "size": 1024,
+        "variant": "before",
+        "bestMs": 83.959,
+        "moduleBytes": 50267,
+        "initialPages": 1,
+        "peakPages": 59,
+        "live": 0,
+        "checksum": 1712151187
+      },
+      {
+        "name": "jsort-after-m1024",
+        "size": 1024,
+        "variant": "after",
+        "bestMs": 8.873,
+        "moduleBytes": 52427,
+        "initialPages": 1,
+        "peakPages": 59,
+        "live": 0,
+        "checksum": 1712151187
+      },
+      {
+        "name": "jsort-before-m2048",
+        "size": 2048,
+        "variant": "before",
+        "bestMs": 311.795,
+        "moduleBytes": 50267,
+        "initialPages": 1,
+        "peakPages": 111,
+        "live": 0,
+        "checksum": 1302965167
+      },
+      {
+        "name": "jsort-after-m2048",
+        "size": 2048,
+        "variant": "after",
+        "bestMs": 18.313,
+        "moduleBytes": 52427,
+        "initialPages": 1,
+        "peakPages": 111,
+        "live": 0,
+        "checksum": 1302965167
+      }
+    ],
+    "law": "the before/after checksums agree per size (gated above); both bodies are stable sorts, so the outputs are bit-identical by the sort law, asserted in-code and across the A/B"
+  },
+  "wide": {
+    "kernel": "unicode.isWideChar per character vs one unicode.columnWidth call over the same characters",
+    "sizes": [
+      {
+        "chars": 500,
+        "perCharMs": 8.736,
+        "onceMs": 0.244,
+        "perCharOverOnce": 35.9,
+        "perCharSlope": null
+      },
+      {
+        "chars": 2000,
+        "perCharMs": 37.003,
+        "onceMs": 0.37,
+        "perCharOverOnce": 99.9,
+        "perCharSlope": 4.236
+      },
+      {
+        "chars": 8000,
+        "perCharMs": 141.953,
+        "onceMs": 0.594,
+        "perCharOverOnce": 239.1,
+        "perCharSlope": 3.836
+      },
+      {
+        "chars": 32000,
+        "perCharMs": 564.243,
+        "onceMs": 1.607,
+        "perCharOverOnce": 351.1,
+        "perCharSlope": 3.975
+      }
+    ],
+    "programs": [
+      {
+        "name": "wide-perchar-n500",
+        "size": 500,
+        "variant": "current",
+        "bestMs": 8.736,
+        "moduleBytes": 107193,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 277
+      },
+      {
+        "name": "wide-once-n500",
+        "size": 500,
+        "variant": "current",
+        "bestMs": 0.244,
+        "moduleBytes": 110197,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 777
+      },
+      {
+        "name": "wide-perchar-n2000",
+        "size": 2000,
+        "variant": "current",
+        "bestMs": 37.003,
+        "moduleBytes": 107194,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 1110
+      },
+      {
+        "name": "wide-once-n2000",
+        "size": 2000,
+        "variant": "current",
+        "bestMs": 0.37,
+        "moduleBytes": 110198,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 3110
+      },
+      {
+        "name": "wide-perchar-n8000",
+        "size": 8000,
+        "variant": "current",
+        "bestMs": 141.953,
+        "moduleBytes": 107194,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 4445
+      },
+      {
+        "name": "wide-once-n8000",
+        "size": 8000,
+        "variant": "current",
+        "bestMs": 0.594,
+        "moduleBytes": 110198,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 12445
+      },
+      {
+        "name": "wide-perchar-n32000",
+        "size": 32000,
+        "variant": "current",
+        "bestMs": 564.243,
+        "moduleBytes": 107196,
+        "initialPages": 2,
+        "peakPages": 5,
+        "live": 0,
+        "checksum": 17777
+      },
+      {
+        "name": "wide-once-n32000",
+        "size": 32000,
+        "variant": "current",
+        "bestMs": 1.607,
+        "moduleBytes": 110202,
+        "initialPages": 2,
+        "peakPages": 15,
+        "live": 0,
+        "checksum": 49777
+      }
+    ],
+    "verdict": "examined and kept — the per-call table rebuild is language-bound (scalar-literal-only consts, no module state); the compiler lever (aggregate consts/static tables) owns the fix"
+  },
+  "inisec": {
+    "kernel": "std/ini parse of S sections, two keys each (findSection's per-header linear scan)",
+    "sizes": [
+      {
+        "sections": 100,
+        "parseMs": 0.195,
+        "slope": null
+      },
+      {
+        "sections": 200,
+        "parseMs": 0.32,
+        "slope": 1.639
+      },
+      {
+        "sections": 400,
+        "parseMs": 0.896,
+        "slope": 2.801
+      },
+      {
+        "sections": 800,
+        "parseMs": 3.134,
+        "slope": 3.496
+      },
+      {
+        "sections": 1600,
+        "parseMs": 10.722,
+        "slope": 3.421
+      }
+    ],
+    "programs": [
+      {
+        "name": "inisec-s100",
+        "size": 100,
+        "variant": "current",
+        "bestMs": 0.195,
+        "moduleBytes": 15104,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "checksum": 100
+      },
+      {
+        "name": "inisec-s200",
+        "size": 200,
+        "variant": "current",
+        "bestMs": 0.32,
+        "moduleBytes": 15104,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "checksum": 200
+      },
+      {
+        "name": "inisec-s400",
+        "size": 400,
+        "variant": "current",
+        "bestMs": 0.896,
+        "moduleBytes": 15104,
+        "initialPages": 1,
+        "peakPages": 3,
+        "live": 0,
+        "checksum": 400
+      },
+      {
+        "name": "inisec-s800",
+        "size": 800,
+        "variant": "current",
+        "bestMs": 3.134,
+        "moduleBytes": 15104,
+        "initialPages": 1,
+        "peakPages": 3,
+        "live": 0,
+        "checksum": 800
+      },
+      {
+        "name": "inisec-s1600",
+        "size": 1600,
+        "variant": "current",
+        "bestMs": 10.722,
+        "moduleBytes": 15105,
+        "initialPages": 1,
+        "peakPages": 6,
+        "live": 0,
+        "checksum": 1600
+      }
+    ],
+    "verdict": "examined and kept — the O(S^2) is real at the knee this curve shows, but realistic configs sit far below it and the index fix needs a plan field the lane's function-bodies-only rule forbids"
+  }
+}

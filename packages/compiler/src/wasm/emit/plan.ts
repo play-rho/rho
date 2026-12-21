@@ -50,7 +50,26 @@ export type ElementAccessShape =
    * elements, 16 bytes) drives the bounds check and the range analysis.
    */
   | { kind: "loadV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" }
-  | { kind: "storeV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" };
+  | { kind: "storeV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" }
+  /**
+   * The threads tier's atomic inlines (std/atomic): one 0xFE-prefixed
+   * instruction (or a bare `i32.const` for the region base) replacing the
+   * call. `width` names the access width; every atomic shape pops its raw
+   * address first. No bounds check (the shared region's addresses are the
+   * program's own discipline), no RC traffic (scalar words only — the
+   * threads design law), no trap path: an atomic site is one instruction
+   * plus its operand pushes. `atomicWait` is memory.atomic.wait32 with an
+   * INFINITE timeout spelled inside the expansion (`i64.const -1`); the
+   * result is the wait's answer (0 ok / 1 not-equal — 2 unreachable with
+   * no timeout).
+   */
+  | { kind: "atomicRegionBase" }
+  | { kind: "atomicLoad"; width: "i32" | "i64" }
+  | { kind: "atomicStore"; width: "i32" | "i64" }
+  | { kind: "atomicRmwAdd"; width: "i32" | "i64" }
+  | { kind: "atomicCas"; width: "i32" | "i64" }
+  | { kind: "atomicWait" }
+  | { kind: "atomicNotify" };
 
 /** The bounds window of a SIMD access shape, in the length's own units. */
 export const SIMD_WINDOW_OF: Record<"f32x4" | "i32x4", { array: number; bytes: number }> = {
@@ -110,6 +129,25 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
         entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
       }
     }
+    // The threads tier's atomics (std/atomic), one spelling per name — no
+    // checked/borrowed/unchecked quartet, because an atomic site has no
+    // bounds check to elide and no receiver to borrow: the lowering emits
+    // exactly these names with exactly these arities. Every site expands
+    // unconditionally (see accessOf), so no runtime body ever exists.
+    const atomicEntries: [string, ElementAccessShape][] = [
+      ["rho_atomic_region_base", { kind: "atomicRegionBase" }],
+      ["rho_atomic_load_i32", { kind: "atomicLoad", width: "i32" }],
+      ["rho_atomic_load_i64", { kind: "atomicLoad", width: "i64" }],
+      ["rho_atomic_store_i32", { kind: "atomicStore", width: "i32" }],
+      ["rho_atomic_store_i64", { kind: "atomicStore", width: "i64" }],
+      ["rho_atomic_add_i32", { kind: "atomicRmwAdd", width: "i32" }],
+      ["rho_atomic_add_i64", { kind: "atomicRmwAdd", width: "i64" }],
+      ["rho_atomic_cas_i32", { kind: "atomicCas", width: "i32" }],
+      ["rho_atomic_cas_i64", { kind: "atomicCas", width: "i64" }],
+      ["rho_atomic_poll_i32", { kind: "atomicWait" }],
+      ["rho_atomic_notify_i32", { kind: "atomicNotify" }],
+    ];
+    entries.push(...atomicEntries);
     return entries;
   })(),
 );
@@ -789,6 +827,21 @@ export function planFunc(fn: IrFunc): FnPlan {
         return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       case "storeV":
         return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      // Atomic sites (std/atomic): raw scalar arguments only, no receiver,
+      // no conversions, no heap flags, no dup/drop, no check. The arities
+      // are the primitives' own: region base 0, load 1, store/add 2, poll
+      // (wait32) and notify 2, cas 3 (address, expected, swap).
+      case "atomicRegionBase":
+        return clean(0) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
+      case "atomicLoad":
+        return clean(1) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
+      case "atomicStore":
+      case "atomicRmwAdd":
+      case "atomicWait":
+      case "atomicNotify":
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
+      case "atomicCas":
+        return clean(3) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
     }
   };
 

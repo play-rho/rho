@@ -530,6 +530,92 @@ return class extends Base {
         });
         return optType;
       }
+      // The threads tier's atomic primitives (std/atomic is their only
+      // home — the std-only gate above refuses them everywhere else, and
+      // the unit's own #[cfg(threads)] wrappers are the feature gate, the
+      // same law std/simd keeps). Every address is a raw i32 into the
+      // shared region; every op lowers to ONE wasm atomic instruction at
+      // the site (plan.ts's atomic inlines). The rmw ops answer the OLD
+      // value; cas answers the pre-swap value whether or not it swapped;
+      // poll is memory.atomic.wait32 with the infinite timeout (0 = woken
+      // by a notify, 1 = the value already differed); notify answers how
+      // many waiting agents it woke. No gate here beyond the std-only law:
+      // a threads-off build drops std/atomic whole, so no call site can
+      // reach these names through the ordinary surface.
+      case "atomic_region_base": {
+        if (expr.args.length !== 0) {
+          this.error(`atomic_region_base expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "atomic_region_base", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "atomic_load_i32":
+      case "atomic_load_i64":
+      case "atomic_add_i32":
+      case "atomic_add_i64": {
+        const is64 = name.endsWith("_i64");
+        const expect = name === "atomic_load_i32" || name === "atomic_load_i64" ? 1 : 2;
+        if (expr.args.length !== expect) {
+          this.error(`${name} expects ${expect} argument${expect === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const valType = is64 ? this.ctx.i64 : this.ctx.i32;
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        if (expect === 2) {
+          const v = this.checkExpr(expr.args[1]!, valType);
+          this.unify(v, valType, expr.args[1]!.span, `${name} value`);
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return valType;
+      }
+      case "atomic_store_i32":
+      case "atomic_store_i64": {
+        const is64 = name.endsWith("_i64");
+        if (expr.args.length !== 2) {
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const valType = is64 ? this.ctx.i64 : this.ctx.i32;
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        const v = this.checkExpr(expr.args[1]!, valType);
+        this.unify(v, valType, expr.args[1]!.span, `${name} value`);
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      case "atomic_cas_i32":
+      case "atomic_cas_i64": {
+        const is64 = name.endsWith("_i64");
+        if (expr.args.length !== 3) {
+          this.error(`${name} expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const valType = is64 ? this.ctx.i64 : this.ctx.i32;
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        const e = this.checkExpr(expr.args[1]!, valType);
+        this.unify(e, valType, expr.args[1]!.span, `${name} expected`);
+        const s = this.checkExpr(expr.args[2]!, valType);
+        this.unify(s, valType, expr.args[2]!.span, `${name} swap`);
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return valType;
+      }
+      case "atomic_poll_i32":
+      case "atomic_notify_i32": {
+        if (expr.args.length !== 2) {
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
+        const secondType = name === "atomic_poll_i32" ? this.ctx.i32 : this.ctx.i32;
+        const v = this.checkExpr(expr.args[1]!, secondType);
+        this.unify(v, secondType, expr.args[1]!.span, name === "atomic_poll_i32" ? "atomic_poll_i32 expected" : "atomic_notify_i32 count");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
       case "array_new": {
         if (expr.args.length !== 0) {
           this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
