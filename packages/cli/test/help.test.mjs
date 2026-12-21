@@ -92,6 +92,7 @@ const FLAGS = [
   "--fixed-memory",
   "--oom-hook",
   "--debug",
+  "--wasm-opt",
   "--wasmtime",
   "--extern",
   "--serial-transcripts",

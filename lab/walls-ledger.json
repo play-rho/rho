@@ -906,6 +906,27 @@
         ]
       },
       "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
+    },
+    {
+      "record": "wasmopt.json",
+      "kind": "absolute",
+      "harness": "lab/wasmopt-ab.mjs",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run, checksums held to the JS replicas) and wasmtime (min-of-15 interleaved whole-process spawns, per-round stdout/exit/stderr equality); a new WebAssembly.Module() instantiation leg interleaved the same way",
+      "retake": {
+        "command": [
+          "node",
+          "lab/wasmopt-ab.mjs",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "instant",
+          "wasmtime"
+        ]
+      },
+      "note": "the optional offline wasm-opt pass's record (todo 20's Codegen row, the lever landed with it, so both flavors re-run on the current tree via the harness's own compiled variants - era-free): the four lab kernels at SMALL sizes, the plain emission against the same bytes through wasm-opt -O2/-O3 exactly as the CLI's pass invokes it. The honest reading: parity to slightly worse at run time on these shapes (v8 0.94-1.11x, wasmtime spawn-dominated 0.92-1.13x, instant parity) - the pass is an optional offline tool, not a systematic speed win here, and the record frames run speed only, never module bytes"
     }
   ]
 }

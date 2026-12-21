@@ -157,6 +157,21 @@ export interface BuildConfig {
    * Absent: the compiler's default applies.
    */
   coverage?: boolean;
+  /**
+   * The optional offline optimizer: true hands the built module to a
+   * locally installed Binaryen `wasm-opt` (the speed ladder, `-O2` by
+   * default through the CLI's `--wasm-opt[=1|2|3]`) between emission and
+   * every consumer — the artifact `rho build` writes, the `--web` glue, the
+   * declarations and `rho package`'s archive module all carry the optimized
+   * bytes; `rho run` and `rho test` are dev loops and build plain.
+   * Build-side tooling only — never the browser compiler, never required:
+   * when no binary resolves, the flag-given spelling refuses with a named
+   * message and the manifest spelling skips cleanly with a note; a pass
+   * that fails (nonzero exit, an output that fails `WebAssembly.validate`)
+   * is a build error and nothing is written — a processed module ships only
+   * when the pass succeeded. Absent: the pass never runs.
+   */
+  wasmOpt?: boolean;
 }
 
 /**
@@ -708,9 +723,16 @@ function parseBuildTable(
         );
       }
       build.coverage = value;
+    } else if (key === "wasm-opt") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'wasm-opt' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.wasmOpt = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, coverage`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, coverage, wasm-opt`,
       );
     }
   }
@@ -1065,6 +1087,14 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# manifest and prints per-file statements and lines. The default",
       "# (false) emits none of it.",
       "# coverage = false",
+      "# The optional offline optimizer: true hands the built module to a",
+      "# locally installed Binaryen wasm-opt (the speed ladder, -O2 by",
+      "# default; 'rho build --wasm-opt[=1|2|3]' spells the same request) —",
+      "# the artifact, the glue, the declarations and the package archive all",
+      "# carry the optimized bytes. Never required: with no binary resolvable",
+      "# the build notes and ships unoptimized, and a failed pass is a build",
+      "# error with nothing written. The default (false) never runs the pass.",
+      "# wasm-opt = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",
       "# keys as [build] and layers over it when a command selects it with",
