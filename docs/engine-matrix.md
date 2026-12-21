@@ -19,10 +19,10 @@ error.
 | Baseline | — | the default; everything in rho including std lowers to it | never (no entry means baseline) | — |
 | SIMD | `simd` | today's default surface, switchable (`features = []` turns it off; E0213 at the call sites) | the emitted code carries v128 | yes |
 | Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). What phase 1 answers per engine, below | the build declares it | yes |
-| Reserved | `relaxed-simd` | reserved — no codegen yet | the build declares it | yes |
-| Reserved | `tail-call` | reserved — no codegen yet | the build declares it | yes |
-| Reserved | `memory64` | reserved — no codegen yet | the build declares it | yes |
-| Reserved | `js-promise-integration` | reserved — no codegen yet; import-shaped, so validation cannot see it on today's engines | the build declares it | no — the engine answers at instantiate |
+| Reserved | `relaxed-simd` | reserved — no codegen yet; every browser engine has it since Safari 27.3, Firefox 145 is its own floor, and Wasmer/wasm3 have none (the landscape section below) | the build declares it | yes |
+| Reserved | `tail-call` | reserved — no codegen yet; every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the build declares it | yes |
+| Reserved | `memory64` | reserved — no codegen yet; the browsers are complete as of Safari 27.3, Wasmer has none (the landscape section below) | the build declares it | yes |
+| Reserved | `js-promise-integration` | reserved — no codegen yet; import-shaped, so validation cannot see it on today's engines; Node 26 is on, wasmtime never (it routes async through the component model) | the build declares it | no — the engine answers at instantiate |
 
 Determinism law: a tier that can change results across engines is opt-in
 and gives up bit-identity by declaration. `relaxed-simd` is the standing
@@ -58,6 +58,96 @@ the design laws: `lab/notes/threads.md`). The browser families'
 introduction versions (the numbers the vite plugin's browserslist mapping
 pins for target selection) live in
 `packages/cli/src/browserslist.ts` with their sources.
+
+## The landscape beyond the tiers
+
+The tier table is what rho lowers to; this section is what the engines
+offer, so a tier's promotion can be decided against measured floors rather
+than guesses. The numbers are a December 2026 reading of the
+[webassembly.org feature table](https://webassembly.org/features/) (its
+`features.json`), the same source the SIMD cutoffs in
+`packages/cli/src/browserslist.ts` pin — a `flag` cell means the engine has
+the proposal behind a switch, a `—` cell that it does not implement it.
+Every cell here is the first shipped version unless it says otherwise.
+
+### Standardized, and every browser engine has it
+
+| Proposal | Chrome | Firefox | Safari | Node | Deno | wasmtime | Wasmer | wasm3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tail-call (`return_call`) | 112 | 121 | 18.2 | 20 | 1.32 | 7.1 | flag | 0.9.0 |
+| extended-const | 114 | 112 | 17.4 | 21 | 1.33 | 25 | 7.1 | 0.9.0 |
+| memory64 | 133 | 134 | 27.3 | 24 | 2.2 | 30 | — | 0.9.1 |
+| relaxed SIMD | 114 | 145 | 27.3 | 21 | 1.33 | 15 | 7.1 | — |
+| GC | 119 | 120 | 18.2 | 22 | 1.38 | 47 | — | — |
+| typed function references | 119 | 120 | 18 | 22 | 1.38 | 47 | — | 0.9.2 |
+| multi-memory | 120 | 125 | — | 22 | 1.38 | 15 | 7.3 | 0.9.1 |
+| JS String Builtins | 130 | 134 | 26.2 | flag | 2.1 | — | — | — |
+| JS Promise Integration | 137 | 153 | 27 | 26 | 2.3.2 | — | — | — |
+| exceptions, final (`exnref`) | 137 | 131 | 18.4 | 24.15 | 2.3.2 | 47 | 6.0 | 0.9.1 |
+
+What this means per tier:
+
+- **`tail-call`** is engine-complete: nothing in the grid below refuses a
+  `return_call`. Its codegen, when it lands, lifts the one-return-shape law
+  the tail-recursion pass lives under today (a cross-shape tail call can stay
+  a call instead of a trampoline); the pass's loop rewrite stays the default
+  because it costs nothing at run time.
+- **`relaxed-simd`** just closed its browser row: Safari 27.3 and Firefox 145
+  are the floors, and the pre-27.3 iOS installed base is why the
+  `#[cfg(not(relaxed-simd))]` bit-identical arm is permanent. Wasmer and
+  wasm3 refuse the tier outright, so a relaxed artifact never ships to a
+  plain-Wasmer target — the same shape as the threads ceiling below.
+- **`memory64`** is browser-complete as of Safari 27.3, with Wasmer the one
+  hold-out among the runtimes. If stage 7's evaluation lands codegen, the
+  browserslist floors are 133 / 134 / 27.3 and the tier stays off for Wasmer
+  targets.
+- **`js-promise-integration`** is a browser-and-embedder tier by nature:
+  wasmtime will never carry it, so its hosts are the web glue, Node 26 and
+  Deno 2.3.2.
+
+### Phase 4 — standardizing
+
+| Proposal | Chrome | Firefox | Safari | Node | Deno | wasmtime | Wasmer | wasm3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| threads | 74 | 79 | flag | 16.4 | 1.9 | 15 | 4.0 | flag |
+| wide arithmetic (64×64→128) | flag | flag | flag | flag | flag | 49 | 7.1 | 0.9.2 |
+| compact import section | flag | — | — | flag | flag | 0.9.0 | 0.9.0 | — |
+
+- **threads**: the codegen tier exists (the row above); the engine that
+  still gates it is Safari, where the proposal sits behind a flag — on top
+  of the cross-origin-isolation requirement every browser adds. The tier
+  stays opt-in until Safari ships, whatever the other cells say.
+- **wide arithmetic** is not a tier: the runtimes all have it (wazero and
+  wasm-tools too) and no browser does, so it is a server-first candidate for
+  `std/bigint` the day a tier is wanted — a `reserved` row in the table
+  above would be a lie until `features.ts` names it.
+- **compact import section** is a size-only proposal; it enters the
+  conversation at stage 3's size budgets, not before.
+
+### Deliberately not tiers
+
+- **GC** — the engine row is complete, but rho's heap is linear memory with
+  the RC pass's own headers; a GC-tier artifact would be a different memory
+  model, not a faster one.
+- **multi-memory** — Safari has none, and rho's one-memory law has no need
+  of a second.
+- **legacy exceptions** — the proposal is inactive; wasmtime implemented only
+  the final `exnref` shape. A future cross-host catch would be built on the
+  final proposal, and then the floors are Chrome 137 / Firefox 131 / Safari
+  18.4 / Node 24.15.
+
+### Earlier phases, for orientation
+
+Stack switching (Chrome and wasmtime behind flags, Wasmer 7.0, wasm-tools —
+the base of WASI 0.3's async), ESM integration (Deno 2.1 only), custom page
+sizes (wasmtime 0.9.0, Wasmer 0.41, Binaryen — no browser; it would refine
+the 64 KiB granularity of `initial-pages`), the extended name section (a
+candidate for the rho-native debugger's name needs, tooling only), custom
+descriptors, memory control, flexible vectors (SIMD beyond the fixed 128
+bits), FP16, acquire-release atomics, compilation hints, shared-everything
+threads and the component model (phase 1 on paper, real in the tooling —
+WASI preview 2 and 3 are built on it, and the 1.0 target keeps it a backlog
+item over `rho_abi`).
 
 ## The corpus legs
 

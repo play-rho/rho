@@ -1190,3 +1190,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `webcodecs/frame-laws`
 - `webcodecs/encode-lifetime-law`
+
+## webgl
+
+- `webgl/round-trip-law`
+- `webgl/lifetime-law`

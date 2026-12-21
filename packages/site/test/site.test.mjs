@@ -580,11 +580,15 @@ describe("built website", () => {
     // webaudio landings carried eleven more (image 10 per-item fences
     // 3 -> 13, webaudio 1; the two units' module-intro fences render on
     // the unit pages); serial's two per-item fences (settings, open — the
-    // round trip and the refusal render on the unit page) bring 170.
-    // Raise or lower the pin when std doc examples move.
+    // round trip and the refusal render on the unit page) brought 170,
+    // webcodecs' three joined on master after that recording (the count
+    // drifted on master and only this leg reads it), and webgl's two
+    // (settings, new — the round trip and the refusal render on the unit
+    // page) bring the union to 175. Raise or lower the pin when std doc
+    // examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 170, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 175, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -801,11 +805,14 @@ describe("built website", () => {
     // plus its ten new unit-page renders (one stale fence's program
     // rewritten), webaudio's bar and two fences, the cookbook's ninth
     // recipe card, and the narrow-types landing re-spelling one std/bits
-    // doc example off the retired unsigned method family. Every payload
-    // still compiles on arrival.
-    assert.equal(stdPayloads, 60, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 610, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 62, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // doc example off the retired unsigned method family. The webcodecs
+    // and webgl landings each added their unit's ?std= arrival and the
+    // unit pages' fences — 61 ?std= arrivals now (one per shipped unit),
+    // 617 unique payloads measured against the built union tree. Every
+    // payload still compiles on arrival.
+    assert.equal(stdPayloads, 61, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 617, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 63, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1952,12 +1959,13 @@ describe("built website", () => {
     // fill40b's log, lru and xml made the shipped list 56; webaudio (the
     // 57th unit, the AudioWorklet landing) made it 57; serial (the
     // recorded-transcript host binding, todo 35) made it 58; atomic (todo
-    // 20's threads phase 1) makes it 59 — the count drifted on master's
-    // threads landing and the browser leg alone read it.
+    // 20's threads phase 1) made it 59; webcodecs (the frames-and-encoders
+    // binding, todo 35) made it 60; webgl (the second recorded-transcript
+    // host binding, todo 35) makes it 61.
     const units = [
       "arrays", "atomic", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
       "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "webcodecs", "xml",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "webcodecs", "webgl", "xml",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2471,10 +2479,12 @@ describe("built website", () => {
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
     // the lint rows, the widening-law section the widening landing added
-    // to the type-system reference) (spec-alias measures 54.24 — the spec
-    // fragment grew from the previous 50.78 recording across the widening
-    // landing's type-system sections).
-    assert.ok(gzipKb("spec-alias") < 56, "spec-alias grew past its budget");
+    // to the type-system reference) (spec-alias measures 56.35 over the
+    // union tree — the spec fragment grew from the previous 50.78
+    // recording across the widening landing's type-system sections, then
+    // master's abi52 landing's ABI reference sections carried it past the
+    // 56 budget).
+    assert.ok(gzipKb("spec-alias") < 58, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2486,7 +2496,8 @@ describe("built website", () => {
     // then decimal and linalg (8.60 at 52 units), then canvas and
     // fill40b's log, lru and xml (9.50 at 56 units), then serial; atomic
     // (todo 20's threads phase 1) and the shared nav's ABI entry (the
-    // abi52 lane's docs page) measure 10.08.
+    // abi52 lane's docs page) measured 10.08; webcodecs' and webgl's page
+    // copies joined since — the union measures 10.73.
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2517,9 +2528,12 @@ describe("built website", () => {
     // gained what the api page's per-item tables dropped (874.60 at 52
     // units); canvas plus fill40b's log, lru and xml bring four more unit
     // chunks (canvas 8.37, log 12.58, lru 9.10, xml 11.99); the json
-    // byte-cursor restructure re-measured the total at 951.22.
+    // byte-cursor restructure re-measured the total at 951.22; webcodecs'
+    // chunk (24.4, the frames-and-encoders laws) and webgl's chunk (25.3,
+    // the replay law's docs) joined the 61-unit set — the union measures
+    // 1027.50.
     assert.ok(
-      unitChunkTotal < 1000,
+      unitChunkTotal < 1064,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2571,9 +2585,10 @@ describe("built website", () => {
     // .fromBits and string.fromBytes twins' doc runs) and canvas plus
     // fill40b's log/lru/xml fences joined (measures 160.09). Raise when the
     // documented surface grows.
-    // serial's api section (two per-item fences and their tables) grew
-    // the generated data past the 168 recording (measures 168.24).
-    assert.ok(gzipKb("api") < 172, "api grew past its budget");
+    // serial's api section grew the generated data past the 168 recording
+    // (measures 168.24); webcodecs' section joined on master, then webgl's
+    // (two per-item fences and their tables) — the union measures 176.20.
+    assert.ok(gzipKb("api") < 182, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2625,7 +2640,9 @@ describe("built website", () => {
     // image-kernels landing (ten new kernels) plus the narrow-types
     // migration (eleven units re-spelled off the retired unsigned method
     // family) push the source to 500.75 measured.
-    assert.ok(gzipKb("std-sources") < 520, "std-sources grew past its budget");
+    // webcodecs' and webgl's sources joined the embedded layer — the union
+    // measures 537.46.
+    assert.ok(gzipKb("std-sources") < 554, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2652,8 +2669,10 @@ describe("built website", () => {
     // names the pages actually read (the language services' `check`
     // included), so nothing dead loads by URL.
     // The module law's resolver and refusals (E0212/E0224 and the located
-    // answers) grew the bundle past the 266 recording (measures 266.16).
-    assert.ok(gzipKb("compiler") < 270, "compiler.js grew past its budget");
+    // answers) grew the bundle past the 266 recording (measures 266.16);
+    // the webcodecs host group's replay engine and the webgl host group's
+    // joined it — the union measures 275.95.
+    assert.ok(gzipKb("compiler") < 285, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -2664,10 +2683,12 @@ describe("built website", () => {
     // migration guides and the cheat sheet joined after, with their 8
     // sections, at 90.4; prim3's builtin-primitive registry docs — the
     // Weak.new/upgrade and fromBits/fromBytes twins' doc runs on the api
-    // and unit pages — bring the index to 95.80). Raise when pages,
+    // and unit pages — bring the index to 95.80; webcodecs' documented
+    // externs and webgl's 39 joined after — the union measures 105.53).
+    // Raise when pages,
     // sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 102, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 108, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -3097,7 +3118,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 60, "one card per std unit");
+      assert.equal(cards.length, 61, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3111,7 +3132,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 60, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 61, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3255,12 +3276,13 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 60 units ship now (atomic, todo 20's threads phase 1, and
-      // webcodecs, todo 35's frames-and-encoders binding, joined the set — the count drifted
-      // on master's threads landing and the browser leg alone read it).
+      // tables. 61 units ship now (atomic, todo 20's threads phase 1;
+      // webcodecs, todo 35's frames-and-encoders binding; and webgl, todo
+      // 35's second recorded-transcript host binding, joined the set), so
+      // 62 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        60,
+        62,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3307,10 +3329,11 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // 60 unit sections, each with its own unit-page link (canvas plus
+      // 61 unit sections, each with its own unit-page link (canvas plus
       // fill40b's log, lru and xml, then webaudio35's audio graph, then
-      // serial, then atomic's threads phase 1); builtins ships none.
-      assert.equal(sourceLinks.length, 60, "one unit-page link per unit section (builtins ships none)");
+      // serial, then atomic's threads phase 1, then webcodecs and webgl);
+      // builtins ships none.
+      assert.equal(sourceLinks.length, 61, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

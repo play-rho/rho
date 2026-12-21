@@ -511,7 +511,7 @@ describe("help names the new verbs", () => {
   it("the pages carry --filter, --timeout, -q and --diff with their laws", () => {
     const testPage = rho("help", "test");
     assert.ok(
-      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--wasmtime]"),
+      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--wasmtime]"),
       testPage.stdout,
     );
     assert.ok(testPage.stdout.includes("Usage: rho test [paths...]"), testPage.stdout);

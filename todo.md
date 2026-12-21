@@ -74,21 +74,27 @@ where the law says so.
 **Stands.** Canvas 2D (`std/canvas`), Web Audio (`std/webaudio`), Web
 Serial (`std/serial` — the recorded-transcript pattern the remaining
 bindings follow: JSON replay fixtures, the round-trip and lifetime-law
-tests, the capability page's host-group row) and WebCodecs
+tests, the capability page's host-group row), WebCodecs
 (`std/webcodecs` — frames in and out with sizes, strides and pixel
 formats stated at construction, copyTo's plane law naming needed vs
 given, frame pools with strict ownership (released twice, the wrong pool,
 the close naming the count, the drop hook's wholesale close), and the
 encoder surface over recorded chunk transcripts under its key-frame
-flags), each with its built-in host group and its pinned deterministic
+flags) and WebGL (`std/webgl` — the GL pipeline over the same
+recorded-transcript pattern: JSON command-stream fixtures, the
+round-trip and lifetime-law tests, the capability page's host-group
+row), each with its built-in host group and its pinned deterministic
 engine or pure host state.
 
 **Change.** In dependency order, each a module of `@rho-libs/web` (item
-55) named after its API, plus the JS side it needs: WebGL/WebGPU — packed
-vertex and uniform layouts and upload paths over typed-array views; the
+55) named after its API, plus the JS side it needs: WebGPU — the
+command-buffer shape over the same recorded-replay discipline; the
 remaining USB half of the serial binding (a real-hardware embedder behind
 the same `rho_serial` group); the real-decoder half of the WebCodecs
-binding (a real-hardware embedder behind the same `rho_webcodecs` group).
+binding (a real-hardware embedder behind the same `rho_webcodecs` group);
+the real-GPU half of the webgl binding (a real `WebGLRenderingContext`
+embedder behind the same `rho_webgl` group — the replay engine's answers
+are the byte contract a real context must meet).
 Each ships a TypeScript project that runs in CI against recorded data.
 
 **Acceptance.** Each binding has a round-trip test and a lifetime-law

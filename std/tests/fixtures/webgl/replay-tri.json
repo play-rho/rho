@@ -1,0 +1,212 @@
+{
+  "name": "webgl.replay-tri",
+  "width": 8,
+  "height": 8,
+  "calls": [
+    {
+      "call": "createShader",
+      "args": [
+        35633
+      ],
+      "ret": 1
+    },
+    {
+      "call": "shaderSource",
+      "args": [
+        1
+      ],
+      "src": "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }"
+    },
+    {
+      "call": "compileShader",
+      "args": [
+        1
+      ]
+    },
+    {
+      "call": "shaderStatus",
+      "args": [
+        1
+      ],
+      "ret": 1
+    },
+    {
+      "call": "createShader",
+      "args": [
+        35632
+      ],
+      "ret": 2
+    },
+    {
+      "call": "shaderSource",
+      "args": [
+        2
+      ],
+      "src": "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }"
+    },
+    {
+      "call": "compileShader",
+      "args": [
+        2
+      ]
+    },
+    {
+      "call": "shaderStatus",
+      "args": [
+        2
+      ],
+      "ret": 1
+    },
+    {
+      "call": "createProgram",
+      "ret": 3
+    },
+    {
+      "call": "attachShader",
+      "args": [
+        3,
+        1
+      ]
+    },
+    {
+      "call": "attachShader",
+      "args": [
+        3,
+        2
+      ]
+    },
+    {
+      "call": "linkProgram",
+      "args": [
+        3
+      ]
+    },
+    {
+      "call": "programStatus",
+      "args": [
+        3
+      ],
+      "ret": 1
+    },
+    {
+      "call": "useProgram",
+      "args": [
+        3
+      ]
+    },
+    {
+      "call": "attribLocation",
+      "args": [
+        3
+      ],
+      "name": "a_pos",
+      "ret": 0
+    },
+    {
+      "call": "uniformLocation",
+      "args": [
+        3
+      ],
+      "name": "u_tint",
+      "ret": 0
+    },
+    {
+      "call": "createBuffer",
+      "ret": 4
+    },
+    {
+      "call": "bindBuffer",
+      "args": [
+        34962,
+        4
+      ]
+    },
+    {
+      "call": "bufferData",
+      "args": [
+        34962
+      ],
+      "data": "000000000000803f000080bf000080bf0000803f000080bf"
+    },
+    {
+      "call": "enable",
+      "args": [
+        2929
+      ]
+    },
+    {
+      "call": "vertexAttribPointer",
+      "args": [
+        0,
+        2,
+        5126,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "call": "uniform1f",
+      "args": [
+        0,
+        1.0
+      ]
+    },
+    {
+      "call": "viewport",
+      "args": [
+        0,
+        0,
+        8,
+        8
+      ]
+    },
+    {
+      "call": "clearColor",
+      "args": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "call": "clear",
+      "args": [
+        16384
+      ]
+    },
+    {
+      "call": "drawArrays",
+      "args": [
+        4,
+        0,
+        3
+      ]
+    },
+    {
+      "call": "readPixels",
+      "args": [
+        0,
+        0,
+        8,
+        8
+      ],
+      "data": "000000ff000000ff000000ff000000ff000000ff000000ff000000ffff0000ff000000ff000000ff000000ff000000ff000000ff000000ffff0000ffff0000ff000000ff000000ff000000ff000000ff000000ffff0000ffff0000ffff0000ff000000ff000000ff000000ff000000ffff0000ffff0000ffff0000ffff0000ff000000ff000000ff000000ffff0000ffff0000ffff0000ffff0000ffff0000ff000000ff000000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ff000000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ff"
+    },
+    {
+      "call": "getFloats",
+      "args": [
+        3106
+      ],
+      "data": "0000000000000000000000000000803f"
+    },
+    {
+      "call": "getInts",
+      "args": [
+        2978
+      ],
+      "data": "00000000000000000800000008000000"
+    }
+  ]
+}

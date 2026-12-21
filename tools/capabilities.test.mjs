@@ -532,8 +532,8 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
-    // stream, console, crypto, serial and webcodecs units are exactly the
-    // ones the browser playground refuses at instantiate — and the badge
+    // stream, console, crypto, serial, webcodecs and webgl units are exactly
+    // the ones the browser playground refuses at instantiate — and the badge
     // names the group the refusal names. The simd rows run: the committed
     // browser row answers yes to the tier, so no unit is refused by tier
     // today.
@@ -542,6 +542,7 @@ describe("capabilities: the playground marking's content law", () => {
     assert.deepEqual(MARKING.securerandom, ["crypto"]);
     assert.deepEqual(MARKING.serial, ["serial"]);
     assert.deepEqual(MARKING.webcodecs, ["webcodecs"]);
+    assert.deepEqual(MARKING.webgl, ["webgl"]);
     for (const unit of ["image", "nn", "simd", "canvas", "clock", "webaudio", "arrays", "json"]) {
       assert.deepEqual(MARKING[unit], [], `${unit} must read runnable-here`);
     }

@@ -122,6 +122,7 @@ export const STD_COPY: Copy = {
     "std.unit.serial": "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "std.unit.webcodecs":
       "video frames in and out: build a frame from rho memory with its sizes, strides and pixel format stated, read its planes back, recycle frames through a strictly-owned pool, and encode through a recorded encoder.",
+    "std.unit.webgl": "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
     "std.unit.securerandom": "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
     "std.unit.regex":
       "a regular-expression engine in pure rho: Thompson NFA construction plus simulation, the honest engineering answer for a wasm language whose whole program is one linear-memory module.",
@@ -242,6 +243,7 @@ export const STD_COPY: Copy = {
     "std.unit.serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
     "std.unit.webcodecs":
       "视频帧的进出：用 rho 内存构建帧——尺寸、步长与像素格式在构造时声明，读回平面字节，经严格持有权的池回收帧，通过录制好的编码器编码。",
+    "std.unit.webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
     "std.unit.securerandom": "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",
     "std.unit.regex":
       "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟——对一个整个程序就是单个线性内存模块的 wasm 语言来说，这是诚实的工程答案。",

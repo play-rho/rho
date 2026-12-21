@@ -34,6 +34,8 @@ import {
   instantiateRho,
   parseSerialTranscript,
   parseWebcodecsTranscript,
+  parseWebglTranscript,
+  replayContextMaker,
   replayDeviceMaker,
   replayEncoderMaker,
   rhoCanvasGroupFor,
@@ -41,6 +43,7 @@ import {
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
+  rhoWebglGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 import { stdScopes } from "./import-resolver.mjs";
@@ -50,13 +53,14 @@ const STD_DIR = join(ROOT, "std");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
 const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
-/** The recorded serial ports the doc examples (and the std-docs pins) run against. */
+/** The recorded serial ports, webcodecs encoders and WebGL contexts the doc examples (and the std-docs pins) run against. */
 const SERIAL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "serial");
+const WEBGL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webgl");
 
 /** The recorded webcodecs encoders the doc examples (and the std-docs pins) run against. */
 const WEBCODECS_FIXTURES = join(ROOT, "std", "tests", "fixtures", "webcodecs");
 
-/** The fixture directories' transcripts, parsed — the replay farms the serial and webcodecs groups bind. */
+/** The fixture directories' transcripts, parsed — the replay farms the serial, webcodecs and webgl groups bind. */
 function loadSerialTranscripts() {
   return readdirSync(SERIAL_FIXTURES)
     .filter((name) => name.endsWith(".json"))
@@ -72,6 +76,17 @@ function loadWebcodecsTranscripts() {
     .filter((name) => name.endsWith(".json"))
     .map((name) => {
       const parsed = parseWebcodecsTranscript(readFileSync(join(WEBCODECS_FIXTURES, name), "utf8"));
+      if (!parsed.ok) throw new Error(`fixture ${name}: ${parsed.error}`);
+      return parsed.transcript;
+    });
+}
+
+/** The fixture directory's WebGL transcripts, parsed — the farm the webgl group binds. */
+function loadWebglTranscripts() {
+  return readdirSync(WEBGL_FIXTURES)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const parsed = parseWebglTranscript(readFileSync(join(WEBGL_FIXTURES, name), "utf8"));
       if (!parsed.ok) throw new Error(`fixture ${name}: ${parsed.error}`);
       return parsed.transcript;
     });
@@ -114,21 +129,23 @@ async function runDocBlock(file, block) {
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed for a doc block");
   // The built-in host groups a doc block may reach (the clock, the
   // canvas, the audio graph, the recorded serial ports, the recorded
-  // webcodecs encoders), merged under one imports object; the canvas,
-  // audio, serial and webcodecs bindings keep their attach hooks — the
-  // group functions read or write module memory during each pixel,
-  // capture, exchange, copy or encode call, so they need the instance
-  // before main runs.
+  // webcodecs encoders and the recorded WebGL contexts), merged under one
+  // imports object; the canvas, audio, serial, webcodecs and webgl
+  // bindings keep their attach hooks — the group functions read or write
+  // module memory during each pixel, capture, exchange, copy, encode,
+  // upload or read call, so they need the instance before main runs.
   const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
   const audioBinding = rhoWebAudioGroupFor(compiled.wasm);
   const serialBinding = rhoSerialGroupFor(compiled.wasm, replayDeviceMaker(loadSerialTranscripts()));
   const webcodecsBinding = rhoWebcodecsGroupFor(compiled.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
+  const webglBinding = rhoWebglGroupFor(compiled.wasm, replayContextMaker(loadWebglTranscripts()));
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
     ...(audioBinding?.imports ?? {}),
     ...(serialBinding?.imports ?? {}),
     ...(webcodecsBinding?.imports ?? {}),
+    ...(webglBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
@@ -141,6 +158,7 @@ async function runDocBlock(file, block) {
   audioBinding?.attach(instance);
   serialBinding?.attach(instance);
   webcodecsBinding?.attach(instance);
+  webglBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();
@@ -242,6 +260,8 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         SERIAL_FIXTURES,
         "--webcodecs-transcripts",
         WEBCODECS_FIXTURES,
+        "--webgl-transcripts",
+        WEBGL_FIXTURES,
         "tests/std-docs",
       ],
       {
@@ -262,7 +282,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial",
         "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
         "✔ std docs: crypto — crypto, securerandom",
-        "✔ std docs: graphics — color, font, geom, pdf, tex",
+        "✔ std docs: graphics — color, font, geom, pdf, tex, webgl",
         "✔ std docs: harnesses — props, test",
         "✔ std docs: media — audio, design, dsp, image, svg, video, wav, webcodecs",
         "✔ std docs: numeric — bigint, bits, checked, decimal, linalg, math, nn, random, simd",
@@ -289,12 +309,17 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         true,
         `${name} failed to compile:\n${project.result.diagnostics.map((d) => d.message).join("\n")}`,
       );
-      // The serial and webcodecs groups bind the recorded fixtures, the
-      // farms the std-docs pins' serial and webcodecs examples run
-      // against.
+      // The serial, webcodecs and webgl groups bind the recorded fixtures,
+      // the farms the std-docs pins' serial, webcodecs and webgl examples
+      // run against.
       const serialBinding = rhoSerialGroupFor(project.result.wasm, replayDeviceMaker(loadSerialTranscripts()));
       const webcodecsBinding = rhoWebcodecsGroupFor(project.result.wasm, replayEncoderMaker(loadWebcodecsTranscripts()));
-      const groups = { ...(serialBinding?.imports ?? {}), ...(webcodecsBinding?.imports ?? {}) };
+      const webglBinding = rhoWebglGroupFor(project.result.wasm, replayContextMaker(loadWebglTranscripts()));
+      const groups = {
+        ...(serialBinding?.imports ?? {}),
+        ...(webcodecsBinding?.imports ?? {}),
+        ...(webglBinding?.imports ?? {}),
+      };
       const instance = await instantiateRho(
         project.result.wasm.slice(),
         () => {},
@@ -303,6 +328,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       );
       serialBinding?.attach(instance);
       webcodecsBinding?.attach(instance);
+      webglBinding?.attach(instance);
       const value = instance.exports.main();
       assert.equal(value, 0, `${name}'s main() must return the green exit status`);
       assert.equal(instance.exports.__rho_live_objects(), 0, `${name} must end leak-free`);
@@ -332,6 +358,8 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
           SERIAL_FIXTURES,
           "--webcodecs-transcripts",
           WEBCODECS_FIXTURES,
+          "--webgl-transcripts",
+          WEBGL_FIXTURES,
           copyPath,
         ],
         {
