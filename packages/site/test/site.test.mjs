@@ -801,9 +801,11 @@ describe("built website", () => {
     // recipe card, and the narrow-types landing re-spelling one std/bits
     // doc example off the retired unsigned method family. Every payload
     // still compiles on arrival.
-    assert.equal(stdPayloads, 58, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 599, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 60, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 59, "one ?std= arrival per shipped std unit");
+    // atomic (the threads tier) joined: its unit-page fences plus its api-page
+    // renders added two unique payloads (599 -> 601).
+    assert.equal(whereOf.size, 601, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 61, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1933,9 +1935,10 @@ describe("built website", () => {
     // saw them land); decimal and linalg joined on master since; canvas and
     // fill40b's log, lru and xml made the shipped list 56; webaudio (the
     // 57th unit, the AudioWorklet landing) made it 57; serial (the
-    // recorded-transcript host binding, todo 35) makes it 58.
+    // recorded-transcript host binding, todo 35) made it 58, and atomic
+    // (the threads tier, todo 20) makes it 59.
     const units = [
-      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
+      "arrays", "atomic", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
       "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
       "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
     ];
@@ -2464,8 +2467,9 @@ describe("built website", () => {
     // every /std/<unit> page registers it beside STD_UNIT_COPY. codec,
     // crypto, io, securerandom and unicode joined since the < 8 recording,
     // then decimal and linalg (8.60 at 52 units), then canvas and
-    // fill40b's log, lru and xml (measures 9.50 at 56 units).
-    assert.ok(gzipKb("std-unit-copy") < 10, "std-unit-copy grew past its budget");
+    // fill40b's log, lru and xml (measures 9.50 at 56 units), then serial
+    // and atomic (measures 10.11 at 59 units — re-measured, not chased).
+    assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments, law docs included) plus the
@@ -3075,7 +3079,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 58, "one card per std unit");
+      assert.equal(cards.length, 59, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3089,7 +3093,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 58, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 59, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3237,7 +3241,7 @@ describe("website in a real browser", () => {
       // host binding, joined the webaudio set the 57-recording pinned).
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        59,
+        60,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3287,7 +3291,7 @@ describe("website in a real browser", () => {
       // 58 unit sections, each with its own unit-page link (canvas plus
       // fill40b's log, lru and xml, then webaudio35's audio graph, then
       // serial, joined after the 52-recording); builtins ships none.
-      assert.equal(sourceLinks.length, 58, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 59, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
