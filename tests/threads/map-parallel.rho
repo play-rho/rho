@@ -1,0 +1,107 @@
+// The threads tier's data-parallel proof: two workers mapping disjoint
+// slices of a chunked region pipeline produce exactly the serial answer.
+//
+// main fills two heap arrays with the same LCG words, pipelines the first
+// through the shared region in 64-element chunks (std/parallel's copy-in /
+// publish / wait / copy-out recipe), while the workers map their own slice
+// of every chunk with the kernel y = y * 3 + 1 in wrapping i32. After the
+// shutdown, main runs the same kernel serially over the second array and
+// compares every element: the split is a pure function of (count,
+// workers), so the pooled answer IS the serial one whatever the scheduler
+// did with the two workers. tools/parallel.test.mjs runs this program
+// three times against the real pool and holds the printed line.
+//
+// The workers() constant must equal the --workers count the run passes:
+// main's arrival barrier sizes itself from it.
+import "std/atomic";
+import "std/parallel";
+
+fn workers() -> i32 {
+  2
+}
+
+const LEN: i32 = 500;
+const CAP: i32 = 64;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let count = parallel.currentCount();
+      let data = parallel.dataBase();
+      let start = parallel.sliceStart(count, workers(), workerId);
+      let end = start + parallel.sliceLen(count, workers(), workerId);
+      let mut i = start;
+      while i < end {
+        atomic.storeI32(data + i * 4, atomic.loadI32(data + i * 4) * 3 + 1);
+        i += 1;
+      }
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn fill(mut xs: Array[i32], n: i32) {
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    xs[i] = state;
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let w = workers();
+  let mut xs: Array[i32] = Array.new();
+  let mut ser: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < LEN {
+    xs.push(0);
+    ser.push(0);
+    i += 1;
+  }
+  fill(xs, LEN);
+  fill(ser, LEN);
+  let base = parallel.dataBase();
+  let chunks = parallel.chunkCount(LEN, CAP);
+  let mut seq = 0;
+  let mut c = 0;
+  while c < chunks {
+    let count = parallel.chunkLen(LEN, CAP, c);
+    parallel.copyInI32(base, xs, c * CAP, count);
+    seq += 1;
+    parallel.publishChunk(seq, count);
+    parallel.waitChunk();
+    parallel.copyOutI32(xs, c * CAP, base, count);
+    c += 1;
+  }
+  parallel.shutdown();
+  let mut i2 = 0;
+  while i2 < LEN {
+    ser[i2] = ser[i2] * 3 + 1;
+    i2 += 1;
+  }
+  let mut i3 = 0;
+  while i3 < LEN {
+    if xs[i3] != ser[i3] {
+      print("map mismatch at ${i3}: ${xs[i3]} vs ${ser[i3]}");
+      return 1;
+    }
+    i3 += 1;
+  }
+  let plan = parallel.regionPlan(LEN, w);
+  if plan[w - 1].start + plan[w - 1].len != LEN {
+    print("plan does not cover the workload");
+    return 1;
+  }
+  print("map=ok workers=${w} lastSlice=${plan[w - 1].start}+${plan[w - 1].len}");
+  0
+}

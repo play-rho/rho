@@ -1,0 +1,108 @@
+// The threads tier's deterministic-reduction proof: the fold's order is
+// worker-id order, pinned by a NON-COMMUTATIVE combine where the other
+// order answers something else.
+//
+// Eight i32 words (1..8) move into the region as one chunk; the two
+// workers sum their own disjoint slices into i64 partials (worker 0 sums
+// the first slice into 10, worker 1 the rest into 26), and main folds the
+// partials with acc = acc * 10 + partial. Because that combine is not
+// commutative, folding in worker-id order and folding in the reversed
+// order answer DIFFERENT values: the program computes both from the same
+// cells through the same closure, refuses itself if they ever agree (the
+// operation must stay order-sensitive), and holds the fold to the
+// worker-id order's answer. The map proof pins that the pooled answer
+// equals the serial one; this proof pins WHICH order the fold runs — the
+// deterministic reduction order.
+//
+// Data layout in the program's data area (from parallel.dataBase()): the
+// chunk payload at +0 (8 i32 words), the i64 partial cells at +32 (an
+// 8-byte stride per worker), the done flags at +48 (a 4-byte stride).
+//
+// The workers() constant must equal the --workers count the run passes.
+import "std/atomic";
+import "std/parallel";
+
+fn workers() -> i32 {
+  2
+}
+
+const LEN: i32 = 8;
+const PART: i32 = 32;
+const FLAG: i32 = 48;
+
+fn mulAdd(acc: i64, v: i64) -> i64 {
+  acc * 10 + v
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      // The shutdown: publish this worker's partial, then its flag — the
+      // store before the signal is the order the waiter's read expects —
+      // and exit. Main folds only after waiting on every flag.
+      let count = parallel.currentCount();
+      let base = parallel.dataBase();
+      let start = parallel.sliceStart(count, workers(), workerId);
+      let end = start + parallel.sliceLen(count, workers(), workerId);
+      let mut sum: i64 = 0;
+      let mut i = start;
+      while i < end {
+        sum += atomic.loadI32(base + i * 4) as i64;
+        i += 1;
+      }
+      atomic.storeI64(base + PART + workerId * 8, sum);
+      parallel.signalDone(base + FLAG + workerId * 4);
+      running = false;
+    } else {
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn sliceSum(xs: Array[i32], s: parallel.Slice) -> i64 {
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < s.len {
+    sum += xs[s.start + i] as i64;
+    i += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  let w = workers();
+  let xs: Array[i32] = [1, 2, 3, 4, 5, 6, 7, 8];
+  let base = parallel.dataBase();
+  let count = parallel.chunkLen(LEN, LEN, 0);
+  parallel.copyInI32(base, xs, 0, count);
+  parallel.publishChunk(1, count);
+  parallel.waitChunk();
+  parallel.shutdown();
+  let mut id = 0;
+  while id < w {
+    parallel.waitDone(base + FLAG + id * 4);
+    id += 1;
+  }
+  let folded = parallel.foldI64(base + PART, w, fn(acc, v) => mulAdd(acc, v));
+  let swapped = mulAdd(mulAdd(0, atomic.loadI64(base + PART + (w - 1) * 8)), atomic.loadI64(base + PART + 0));
+  print("fold=${folded} swapped=${swapped}");
+  if folded == swapped {
+    print("the combine is order-insensitive — the proof's operation moved");
+    return 1;
+  }
+  // The worker-id-order answer, computed from the split itself: worker 0
+  // owns the first slice's sum, worker 1 the second's.
+  let plan = parallel.regionPlan(LEN, w);
+  let expect = mulAdd(mulAdd(0, sliceSum(xs, plan[0])), sliceSum(xs, plan[1]));
+  if folded != expect {
+    print("fold=${folded} but the worker-id order says ${expect}");
+    return 1;
+  }
+  0
+}

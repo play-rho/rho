@@ -883,6 +883,29 @@
         ]
       },
       "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler — the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) — so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
+    },
+    {
+      "record": "threads2-parallel.json",
+      "kind": "absolute",
+      "harness": "lab/threads2/run.mjs",
+      "engines": "rho on V8 (the CLI's worker pool: Node worker_threads, one `rho run` process spawn per timed run on a prebuilt module)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/threads2/run.mjs",
+          "--out",
+          "{out}"
+        ],
+        "out": "results/walls-retake/threads2-parallel.json",
+        "headlines": [
+          "kernels.map:serial:niter1.best_ms",
+          "kernels.map:w2:niter1.ratio_vs_serial",
+          "kernels.map:w2:niter128.ratio_vs_serial",
+          "kernels.map:w4:niter128.ratio_vs_serial",
+          "kernels.reduce:w2.ratio_vs_serial"
+        ]
+      },
+      "note": "the threads phase-2 probe's A/B (todo 20's parallelism lever, the lane behind std/parallel): the chunked shared-region lane against the serial loop over the niter 1/16/128 kernel-cost ladder and the reduce shape, at 2 and 4 workers; every pooled checksum is held to a bit-exact JS replica of the program's exact association (the record's exactness block), and the record was taken under load (its load_note names the load and the calibration) so the within-record ratio_vs_serial fields are the only claims - re-take on a quiet machine before quoting any absolute wall"
     }
   ]
 }

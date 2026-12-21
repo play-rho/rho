@@ -1,0 +1,175 @@
+// Lab probe (threads phase 2): the pooled reduce kernel — the sum of f32
+// squares over the same LCG input as reduce.rho, computed by W workers over
+// disjoint slices: each worker accumulates its own f64 partial across the
+// whole run (every chunk, every rep, in chunk order), stores it in the
+// region at shutdown, and main folds the partials in WORKER-ID ORDER — the
+// deterministic reduction order this probe exists to measure. The fold's
+// association differs from the serial loop's, so the total legitimately
+// differs from reduce.rho's line; the harness (run.mjs) replicates exactly
+// this association (slice by slice, chunk by chunk, folded in id order) in
+// JavaScript and requires bit equality with it, run to run.
+//
+// Region layout, offsets from atomic.regionBase() (std/atomic primitives
+// only — worker bodies never allocate, never print, never read):
+//
+//    +0     go        i32  the chunk sequence main publishes: 1, 2, 3, ...
+//                          counting up across reps; -1 is the shutdown
+//    +4     arrived   i32  per-chunk arrival count, reset by main each chunk
+//    +8     done      i32  the last arriver sets 1 and notifies
+//    +12    count     i32  the current chunk's element count
+//    +16    data      i32  CAP slots of chunk payload (f32 bit patterns)
+//    +4048  pdone     i32  per-worker partial-published flags (4 cells)
+//    +4064  partials  i64  per-worker f64 partials as bit patterns (4 cells)
+//
+// The workers() constant MUST equal the --workers count the run passes.
+
+import "std/atomic";
+
+fn samples() -> i32 {
+  2000000
+}
+
+fn reps() -> i32 {
+  30
+}
+
+fn workers() -> i32 {
+  2
+}
+
+const GO: i32 = 0;
+const ARRIVED: i32 = 4;
+const DONE: i32 = 8;
+const COUNT: i32 = 12;
+const DATA: i32 = 16;
+const CAP: i32 = 1008;
+const PDONE: i32 = 4048;
+const PARTIALS: i32 = 4064;
+
+fn chunkCount() -> i32 {
+  (samples() + CAP - 1) / CAP
+}
+
+fn sliceStart(count: i32, w: i32, id: i32) -> i32 {
+  let base = count / w;
+  let rem = count % w;
+  let floor = if id < rem { id } else { rem };
+  id * base + floor
+}
+
+fn sliceLen(count: i32, w: i32, id: i32) -> i32 {
+  let base = count / w;
+  let rem = count % w;
+  let extra = if id < rem { 1 } else { 0 };
+  base + extra
+}
+
+fn fill(mut xs: Array[f32], n: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn totalBits(total: f64) -> i64 {
+  total.toBits()
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let w = workers();
+  let mut sum: f64 = 0.0;
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    atomic.pollI32(base + GO, seen);
+    seen = atomic.loadI32(base + GO);
+    if seen < 0 {
+      running = false;
+    } else {
+      let count = atomic.loadI32(base + COUNT);
+      let start = sliceStart(count, w, workerId);
+      let end = start + sliceLen(count, w, workerId);
+      let mut i = start;
+      while i < end {
+        let x = f32.fromBits(atomic.loadI32(base + DATA + i * 4));
+        let p: f32 = x * x;
+        sum += p as f64;
+        i += 1;
+      }
+      let old = atomic.addI32(base + ARRIVED, 1);
+      if old == w - 1 {
+        atomic.storeI32(base + DONE, 1);
+        atomic.notifyI32(base + DONE, 1);
+      }
+    }
+  }
+  atomic.storeI64(base + PARTIALS + workerId * 8, sum.toBits());
+  atomic.storeI32(base + PDONE + workerId * 4, 1);
+  atomic.notifyI32(base + PDONE + workerId * 4, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let w = workers();
+  let n = samples();
+  let rounds = reps();
+  let chunks = chunkCount();
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    xs.push(0.0);
+    i += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut seq = 0;
+  let mut r = 0;
+  while r < rounds {
+    fill(xs, n);
+    let mut c = 0;
+    while c < chunks {
+      let off = c * CAP;
+      let rest = n - off;
+      let count = if rest < CAP { rest } else { CAP };
+      let mut i2 = 0;
+      while i2 < count {
+        atomic.storeI32(base + DATA + i2 * 4, xs[off + i2].toBits());
+        i2 += 1;
+      }
+      seq += 1;
+      atomic.storeI32(base + ARRIVED, 0);
+      atomic.storeI32(base + DONE, 0);
+      atomic.storeI32(base + COUNT, count);
+      atomic.storeI32(base + GO, seq);
+      atomic.notifyI32(base + GO, 64);
+      atomic.pollI32(base + DONE, 0);
+      c += 1;
+    }
+    r += 1;
+  }
+  atomic.storeI32(base + GO, -1);
+  atomic.notifyI32(base + GO, 64);
+  let mut id = 0;
+  while id < w {
+    atomic.pollI32(base + PDONE + id * 4, 0);
+    id += 1;
+  }
+  let mut total: f64 = 0.0;
+  let mut id2 = 0;
+  while id2 < w {
+    total += f64.fromBits(atomic.loadI64(base + PARTIALS + id2 * 8));
+    id2 += 1;
+  }
+  acc += totalBits(total);
+  print("checksum ${acc}");
+  0
+}

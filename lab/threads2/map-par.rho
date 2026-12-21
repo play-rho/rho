@@ -1,0 +1,195 @@
+// Lab probe (threads phase 2): the pooled map kernel. The same LCG input
+// and the same per-element kernel as map.rho, pipelined through the 4 KiB
+// shared region in chunks: main copies one chunk in, the workers map
+// disjoint slices of it, main copies the chunk back out. The printed line
+// must equal the serial program's for the same constants — the harness
+// (run.mjs) holds the three programs to that, run to run.
+//
+// Region layout, offsets from atomic.regionBase() (std/atomic primitives
+// only — worker bodies never allocate, never print, never read):
+//
+//    +0   go        i32  the chunk sequence main publishes: 1, 2, 3, ...
+//                      counting up across reps without restarting; -1 is
+//                      the shutdown the workers exit on
+//    +4   arrived   i32  per-chunk arrival count, reset by main each chunk
+//    +8   done      i32  the last arriver sets 1 and notifies; main parks
+//                      on it with pollI32
+//    +12  count     i32  the current chunk's element count (the last chunk
+//                      of a rep can be partial)
+//    +16  data      i32  CAP slots of chunk payload (f32 bit patterns)
+//
+// The workers() constant MUST equal the --workers count the run passes:
+// main's arrival barrier sizes itself from it.
+//
+// The chunk handshake's laws, spelled here because the probe predates the
+// std/parallel packaging: main resets arrived and done BEFORE publishing
+// the next go (a worker only touches them after observing go, and the
+// sequentially-consistent atomics make the reset visible before any
+// worker's next add); the LAST arriver sets done, so main parks exactly
+// once per chunk; the go sequence never repeats a value while a worker
+// waits, so no poll can miss its wake.
+
+import "std/atomic";
+
+fn samples() -> i32 {
+  2000000
+}
+
+fn niter() -> i32 {
+  1
+}
+
+fn reps() -> i32 {
+  30
+}
+
+fn workers() -> i32 {
+  2
+}
+
+const GO: i32 = 0;
+const ARRIVED: i32 = 4;
+const DONE: i32 = 8;
+const COUNT: i32 = 12;
+const DATA: i32 = 16;
+const CAP: i32 = 1020;
+
+fn chunkCount() -> i32 {
+  (samples() + CAP - 1) / CAP
+}
+
+fn sliceStart(count: i32, w: i32, id: i32) -> i32 {
+  let base = count / w;
+  let rem = count % w;
+  let floor = if id < rem { id } else { rem };
+  id * base + floor
+}
+
+fn sliceLen(count: i32, w: i32, id: i32) -> i32 {
+  let base = count / w;
+  let rem = count % w;
+  let extra = if id < rem { 1 } else { 0 };
+  base + extra
+}
+
+fn fill(mut xs: Array[f32], n: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn checksum(xs: Array[f32], n: i32, acc: i64) -> i64 {
+  let mut total = acc;
+  let mut i = 0;
+  while i < n {
+    let bits = xs[i].toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    total += b64;
+    i += 1;
+  }
+  total
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let w = workers();
+  let steps = niter();
+  let one: f32 = 1.0;
+  let ka: f32 = one + 0.0000001;
+  let kb: f32 = one / 4.0;
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    atomic.pollI32(base + GO, seen);
+    seen = atomic.loadI32(base + GO);
+    if seen < 0 {
+      running = false;
+    } else {
+      let count = atomic.loadI32(base + COUNT);
+      let start = sliceStart(count, w, workerId);
+      let end = start + sliceLen(count, w, workerId);
+      let mut i = start;
+      while i < end {
+        let x = f32.fromBits(atomic.loadI32(base + DATA + i * 4));
+        let mut y = x;
+        let mut k = 0;
+        while k < steps {
+          y = y * ka + kb;
+          k += 1;
+        }
+        atomic.storeI32(base + DATA + i * 4, y.toBits());
+        i += 1;
+      }
+      let old = atomic.addI32(base + ARRIVED, 1);
+      if old == w - 1 {
+        atomic.storeI32(base + DONE, 1);
+        atomic.notifyI32(base + DONE, 1);
+      }
+    }
+  }
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let w = workers();
+  let n = samples();
+  let steps = niter();
+  let rounds = reps();
+  let chunks = chunkCount();
+  let mut xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    xs.push(0.0);
+    i += 1;
+  }
+  let one: f32 = 1.0;
+  let mut acc: i64 = 0;
+  let mut seq = 0;
+  let mut r = 0;
+  while r < rounds {
+    fill(xs, n);
+    let mut c = 0;
+    while c < chunks {
+      let off = c * CAP;
+      let rest = n - off;
+      let count = if rest < CAP { rest } else { CAP };
+      let mut i2 = 0;
+      while i2 < count {
+        atomic.storeI32(base + DATA + i2 * 4, xs[off + i2].toBits());
+        i2 += 1;
+      }
+      seq += 1;
+      atomic.storeI32(base + ARRIVED, 0);
+      atomic.storeI32(base + DONE, 0);
+      atomic.storeI32(base + COUNT, count);
+      atomic.storeI32(base + GO, seq);
+      atomic.notifyI32(base + GO, 64);
+      atomic.pollI32(base + DONE, 0);
+      let mut i3 = 0;
+      while i3 < count {
+        xs[off + i3] = f32.fromBits(atomic.loadI32(base + DATA + i3 * 4));
+        i3 += 1;
+      }
+      c += 1;
+    }
+    acc = checksum(xs, n, acc);
+    r += 1;
+  }
+  atomic.storeI32(base + GO, -1);
+  atomic.notifyI32(base + GO, 64);
+  print("checksum ${acc}");
+  0
+}
