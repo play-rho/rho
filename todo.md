@@ -81,26 +81,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 35. Host bindings — the real-hardware halves
-
-**Why.** Every host binding (canvas, webaudio, serial, webcodecs, webgl,
-webgpu) is proven against a recorded replay host; the real device behind
-the same extern group is unproven until an embedder runs the contract the
-replay pins.
-
-**Change.** Four real-hardware embedders, each a TypeScript project run in
-CI against recorded data and, where the owner has the device, the device:
-the USB half of the serial binding (behind `rho_serial`), the real decoder
-of the WebCodecs binding (behind `rho_webcodecs`), a real
-`WebGLRenderingContext` behind `rho_webgl`, and a real
-`GPUAdapter`/`GPUDevice` behind `rho_webgpu` (the write-mapped half of the
-mapping rides there). Each meets the replay engine's answers byte for
-byte. The lane `realgl35` carries them.
-
-**Acceptance.** Each embedder passes its binding's round-trip test and
-lifetime-law test unchanged — the replay fixtures are the contract — and
-the capability page lists each under its host group.
-
 ## 51. Packages, modules and units — the splits
 
 **Why.** The module law (a file or a directory with a `mod.rho` entry, the
@@ -345,33 +325,6 @@ dropping from x12 to the class's own overshoot with no regression on
 records are unchanged.
 
 ## Language
-
-### 57. Aggregate constants become data segments
-
-**Why.** `const` accepts a scalar literal and nothing else (the literal-only
-law, E0215/E0216/E0217): `const A: Array[i32] = [1, 2]` and `const M = N
-* 2` are errors, so every lookup table is a zero-argument function that
-rebuilds it on each call — `std/unicode`'s `isWideChar` reparses its range
-blob per call, and `case`, `hyphen` and the regex tables with it
-(`lab/notes/stdalg-census.md` names the family). It is the std's most-cited
-performance blocker and a user's first-hour wall.
-
-**Change.** A `const` initializer may be any literal of the declared type —
-an array, struct, enum or tuple literal, nested — or a constant expression
-over other constants of scalar type (`N * 2`, `-N`, a cast). The checker
-evaluates it once; the lowering emits it as a data segment (immutable,
-below the heap start, addressed directly — the shape the static closure
-pool already uses) and every mention reads from it. Heap-typed elements
-(strings) live in the string pool; a const array of structs is a flat
-record. A const is still not addressable for writing. Build-time override
-of a scalar const is item 86.
-
-**Acceptance.** The `tests/syntax` fixtures cover array, struct, enum and
-tuple constants, nested literals and constant expressions, read from two
-modules and from a closure; `std/unicode`, `std/case` and `hyphen`'s
-tables become constants and the census's per-call allocations read zero;
-the escape/alloc-log probes show no allocation on the reading paths; the
-emitter's data-segment pin is byte-recorded; `rho doc` renders the value.
 
 ### 58. Generic methods' own type parameters, partial impls, generic functions as values
 
@@ -2171,9 +2124,11 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  55 (c) the splits (split55c) · 52 phases 4–6 (abi52p4, stdwasm52) ·
-  20 the indexed-element RC elision (idxelide20) · 35 the real-GPU halves
-  (realgl35) · the electron demo's smoke (electronsmoke)
+  55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
+  (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
+  (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
+  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
+  guard (loadguard) · the site's Chrome pins (sitepins)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
