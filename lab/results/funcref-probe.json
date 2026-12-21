@@ -1,0 +1,170 @@
+{
+ "record": "typed function references: the engine probe matrix (default and opt-in, per shape)",
+ "date": "2026-12-21",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "Darwin arm64 25.2.0",
+  "load_1m": 42.54
+ },
+ "shapes": {
+  "baseline": "i32 table slot + call_indirect — rho's shipped fn-value shape",
+  "reftypes": "reference-types proposal alone (ref.null func / ref.func / table.set+get / declarative elem) — no callable funcref value: dispatch stays call_indirect",
+  "typed_table": "(ref null $sig) table + table.get + call_ref — typed-function-references, the rung-one flavor",
+  "bare_ref": "ref.func + call_ref, table-free — the rung-two non-capturing shape",
+  "gc_struct": "funcref in a GC struct field + struct.get + call_ref — the rung-two capturing-closure shape, needs GC on top"
+ },
+ "node": {
+  "default": {
+   "baseline": {
+    "accepted": true,
+    "answer": 42,
+    "expected": 42,
+    "matches": true
+   },
+   "reftypes": {
+    "accepted": true,
+    "answer": 43,
+    "expected": 43,
+    "matches": true
+   },
+   "typed_table": {
+    "accepted": true,
+    "answer": 42,
+    "expected": 42,
+    "matches": true
+   },
+   "bare_ref": {
+    "accepted": true,
+    "answer": 42,
+    "expected": 42,
+    "matches": true
+   },
+   "gc_struct": {
+    "accepted": true,
+    "answer": 42,
+    "expected": 42,
+    "matches": true
+   }
+  },
+  "flags": {
+   "typed_funcref_staged": {
+    "status": 9,
+    "stdout": "",
+    "flag_unknown": true,
+    "stderr_first_line": "/opt/homebrew/Cellar/node/26.15.0/bin/node: bad option: --experimental-wasm-typed-funcref"
+   },
+   "staging": {
+    "status": 0,
+    "stdout": "valid",
+    "flag_unknown": false,
+    "stderr_first_line": ""
+   }
+  },
+  "flags_note": "flag_unknown: true means the V8 flag no longer exists — the proposal is shipped, no opt-in exists or is needed"
+ },
+ "wasmtime": {
+  "bin": "/opt/homebrew/bin/wasmtime",
+  "version": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "baseline": {
+   "default": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references_plus_gc": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   }
+  },
+  "reftypes": {
+   "default": {
+    "status": 0,
+    "accepted": true,
+    "answer": "43",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references": {
+    "status": 0,
+    "accepted": true,
+    "answer": "43",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references_plus_gc": {
+    "status": 0,
+    "accepted": true,
+    "answer": "43",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   }
+  },
+  "typed_table": {
+   "default": {
+    "status": 1,
+    "accepted": false,
+    "answer": "",
+    "stderr_first_line": "Error: failed to parse WebAssembly module"
+   },
+   "function_references": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references_plus_gc": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   }
+  },
+  "bare_ref": {
+   "default": {
+    "status": 1,
+    "accepted": false,
+    "answer": "",
+    "stderr_first_line": "Error: failed to compile: wasm[0]::function[1]"
+   },
+   "function_references": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   },
+   "function_references_plus_gc": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   }
+  },
+  "gc_struct": {
+   "default": {
+    "status": 1,
+    "accepted": false,
+    "answer": "",
+    "stderr_first_line": "Error: failed to parse WebAssembly module"
+   },
+   "function_references": {
+    "status": 1,
+    "accepted": false,
+    "answer": "",
+    "stderr_first_line": "Error: failed to parse WebAssembly module"
+   },
+   "function_references_plus_gc": {
+    "status": 0,
+    "accepted": true,
+    "answer": "42",
+    "stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future"
+   }
+  }
+ }
+}

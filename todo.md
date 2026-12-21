@@ -48,15 +48,30 @@ slots (empty/tombstone/occupied-`hash>>>25`) with the start-slot fast paths
 kept — A/B-recorded in `lab/results/strhash.json` (rho 0.97x on the
 composite strmap unit, fill 0.96x, 40-char keys 0.91x, warm gets 1.00x; the
 group-scan Swiss variant measured 1.2-1.3x slower at these loads and was
-replaced by the byte walk, see `lab/notes/strhash-map.md`).
+replaced by the byte walk, see `lab/notes/strhash-map.md`), and the
+Allocation row's non-capturing-closure lever: the borrowed-env calling
+convention (zero RC operations per fn-value call, `borrowRecv` on every
+indirect site — `lab/results/nocap-after.json`) and the static immortal
+closure pool behind `[build].static-closures` (a non-capturing creation
+folds to one address below the heap start; the churn kernel's 2M
+creations+calls run x0.284 with the allocation counters 2,000,000 -> 0 —
+`lab/results/static-closures-ab.json`; the off build is byte-identical).
+The Codegen row's typed-function-references representation stays open,
+staged on a named gate: the fresh probe
+(`lab/results/funcref-probe.json`) has node 26 running every shape
+natively while plain wasmtime 40 refuses `call_ref` and the GC-struct
+shape, the ABI's plain-wasmtime contract pins the default build, and the
+typed-table flavor measured ARG-negative on V8 — land it when plain
+wasmtime accepts the GC-struct closure shape (the ceiling is recorded:
+0.40 ns/dispatch).
 
 **Change.** By lever, largest first:
 
 | Lever | Items |
 | --- | --- |
 | Parallelism | threads over SharedArrayBuffer with atomics; data-parallel loops with a deterministic reduction order; RC values never cross a thread; worker pools from the glue |
-| Allocation and RC | paired increment/decrement elision and a local-value (borrow) analysis; escape analysis that stack-allocates non-escaping structs, tuples and enums; non-capturing closures as plain function references |
-| Codegen | an auto-vectorizer for alias-free element-wise loops over `Array[f32]`/`Array[i32]`/`Bytes`; the relaxed-SIMD tier; `return_call` where the engine has tail calls (the emitter emits none today); typed function references instead of integer table indices; an optional offline `wasm-opt`; per-engine function-size budgets for tier-up; loop unswitching |
+| Allocation and RC | paired increment/decrement elision and a local-value (borrow) analysis; escape analysis that stack-allocates non-escaping structs, tuples and enums; non-capturing closures as plain function references — the borrowed-env convention and the `[build].static-closures` immortal pool have landed (the creation folds to one address, the churn kernel x0.284; the off build byte-identical) |
+| Codegen | an auto-vectorizer for alias-free element-wise loops over `Array[f32]`/`Array[i32]`/`Bytes`; the relaxed-SIMD tier; `return_call` where the engine has tail calls (the emitter emits none today); typed function references instead of integer table indices (probed both engines; staged until plain wasmtime accepts the shape — `lab/notes/funcref.md`); an optional offline `wasm-opt`; per-engine function-size budgets for tier-up; loop unswitching |
 | Layout | packed layout for file and wire formats; strided views (rows, planes, pitch); arena scopes that reset per frame — the string hash and `Map[string]` control-byte probing have landed (the hash is eight bytes a step; the byte walk replaced FNV's word walk) |
 | Strings | an ASCII flag in the string header so `charAt`/`chars` skip decoding on ASCII strings |
 | Measurement | JavaScriptCore start-up split, SpiderMonkey; per-commit regression flags |

@@ -76,6 +76,32 @@ frame. Boxed enums and tuples: tuples already ride the zero-heap group
 shapes; boxed `allocEnum` values are the widening path, not this pass's
 shape.
 
+## Static closures: the immortal closure pool
+
+A non-capturing closure is the one heap shape whose object carries no
+per-instance state: the header is inert (a fn value cannot be compared,
+hashed, shown, serialized or held weakly — the checker refuses every identity
+read, so no law ever looks at the count), the capture layout is the shared
+empty one, and the only live word is the funcref-table slot of the hoisted
+body. `static-closures = true` in `[build]` folds every such creation to an
+address in a static pool below the heap start — the string-literal pool's
+law exactly: a block with the `IMMORTAL_RC` strong word, one per distinct
+(capture-layout tag, hoisted-body slot) pair, laid out in the deterministic
+kept-function order. The creation compiles to one `i32.const`: no
+allocation, no free-list traffic, and the reference-count twins range-check
+a pointer below the heap base out before touching a header, so a static
+value's dup and release do no memory work at all. The value IS the
+function's identity — same type, same body, one block — which is
+unobservable because there is no `==`, hash or show over fn values to read
+it through. The dispatch is untouched (the slot word at +12 stays what the
+indirect call loads); capturing closures and trait-object boxes keep
+today's heap objects (their captures and vtable payloads are real state),
+so an on-build program with no non-capturing site emits byte-identically to
+the plain shape, and the off build always does. The pool rides the threads
+tier's layout (the reservation sits after the shared region, before the
+bump heap) and composes with every instrument: the allocation counters and
+the alloc-log see nothing, because there is nothing to see.
+
 ## The cycle collector and the whole-heap reset
 
 The **cycle collector** is the opt-in safety net for the shapes RC cannot reach.

@@ -293,6 +293,32 @@ export interface EmitOptions {
    */
   cycleCollector?: boolean;
   /**
+   * Fold every NON-CAPTURING closure creation into a static immortal pool
+   * object (default false). A non-capturing closure's 16-byte heap object
+   * carries nothing per-instance: the header is inert (a fn value cannot be
+   * compared, hashed, shown, serialized or held weakly — the checker refuses
+   * every identity read), the capture layout is the shared empty one and the
+   * only live word is the funcref-table slot of the hoisted body. The on
+   * build therefore emits one immortal pool block per distinct
+   * (capture-layout tag, hoisted-body slot) pair below the bump heap — the
+   * string-literal pool's law (`IMMORTAL_RC` strong word, an address below
+   * `heapStart`) — and folds the creation to `i32.const <pool address>`: no
+   * `rho_alloc`, no free-list traffic, no per-instance drop work at the
+   * scope-end release (`rho_dup`/`rho_drop`/the weak twins range-check a
+   * static immortal out before touching a header, so the counts never move).
+   * The value is the FUNCTION's identity: same type, same body, one block.
+   * Identity is unobservable (no fn equality or hashing exists to read it),
+   * the blocks ride the deterministic kept-function order, and the emitted
+   * dispatch is untouched (the slot word at +12 stays what `callIndirect`
+   * loads). Capturing closures and trait objects (`allocDyn` — the payload
+   * capture is real state) never take the pool: their sites keep today's
+   * bytes, so an on build whose program has no non-capturing site is
+   * byte-identical to the plain shape. A build without the flag emits no
+   * pool, no reservation and no fold — byte-identical to the plain shape,
+   * the law `debug`/`allocLog`/`cycleCollector` keep.
+   */
+  staticClosures?: boolean;
+  /**
    * Export `rho_abi_reset() -> i32` (default false): drop every object in
    * the cycle registry (each Drop hook running exactly once per object, in
    * registry order — allocation order), then reset the allocator wholesale —

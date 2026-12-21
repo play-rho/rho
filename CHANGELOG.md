@@ -8,6 +8,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`[build].static-closures` — non-capturing closures as static immortal
+  pool objects (todo 20's codegen lever, the half the engines carry)** —
+  the on build folds every non-capturing closure creation to one
+  `i32.const`: the address of an immortal pool block below the heap start,
+  the string-literal pool's law exactly (`IMMORTAL_RC` strong word, zero
+  weak word, capture-layout tag, the hoisted body's remapped funcref-table
+  slot at +12; one block per distinct tag-and-slot pair in deterministic
+  kept-function order), so the creation performs no allocation, no
+  free-list traffic, and its dup/drop churn is range-checked out by the RC
+  twins' existing below-the-heap-base guard. The value IS the function's
+  identity — unobservable, because the checker refuses fn equality,
+  hashing, show and serialization. Capturing closures, method values and
+  trait-object boxes keep today's heap objects (their captures and vtable
+  payloads are real state), the IR keeps its `allocClosure` instruction so
+  reachability, table compaction, the RC balance verifier and
+  devirtualization read the same instructions, the indirect dispatch is
+  untouched, the threads tier composes (the pool reserves after the shared
+  region), and the off build emits not one byte differently — so does an
+  on build whose program has no pool site. Measured
+  (`lab/results/static-closures-ab.json`, era A/B against a master-era
+  compiler, churn-guarded): the churn kernel — 2M fresh closures through a
+  non-inlinable barrier — runs ×0.284 (19.6 → 5.6 ms) with the
+  allocation counters 2,000,000 → 0; dispatch-dominated shapes (a
+  per-sort comparator, a devirtualized local) stay at parity, honestly
+  named: the dispatch residual is the typed-funcrefs rung's, not this
+  lever's. The typed-references probe is recorded fresh on both engines
+  (`lab/results/funcref-probe.json`, harness `lab/funcref-probe.mjs`):
+  node 26 runs every shape natively (the staged V8 flag is gone — typed
+  function references ship), plain wasmtime 40 refuses `call_ref` and the
+  GC-struct shape (function-references off by default; the ABI's
+  plain-wasmtime contract pins it), and the reference-types instructions
+  (`ref.func`, `ref.null func`, `table.get`/`set`) run everywhere but
+  cannot call a funcref without `call_ref` — so the representation lever
+  stays staged with its measured ceiling (0.40 ns/dispatch), the gate
+  being plain wasmtime accepting the GC-struct shape. The compiler tests
+  (`packages/compiler/test/static-closures.test.ts`) pin the counters
+  delta exactly (56 → 4, the delta IS the non-capturing creations), the
+  byte-identity edges, the runtime's composite-key path over a static eq
+  closure, and the threads composition;
+  `spec/internals/memory.md` states the pool's law beside escape
+  promotion.
+
 - **The std's packages (item 55)** — the flat 57-unit std tree becomes the
   package catalog: `@play-rho/std` (the default, implicit, pure set plus
   its one host-facing area, the system services: `clock`, `log`,

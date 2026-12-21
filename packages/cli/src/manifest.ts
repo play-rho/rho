@@ -145,6 +145,19 @@ export interface BuildConfig {
    */
   heapReset?: boolean;
   /**
+   * Static closures: true folds every NON-CAPTURING closure creation into a
+   * static immortal pool object below the bump heap — the string-literal
+   * pool's law — so the creation is one `i32.const`: no allocation, no
+   * free-list traffic, no per-instance drop work, and the value is the
+   * function's own identity. Capturing closures and trait objects keep
+   * today's heap objects (their captures are real state), and identity is
+   * unobservable either way (the checker refuses fn equality, hashing, show
+   * and serialization). false (the compiler's default) emits no pool —
+   * byte-identical to the plain shape. Absent: the compiler's default
+   * applies.
+   */
+  staticClosures?: boolean;
+  /**
    * The coverage build (`rho test --coverage` turns it on per run without a
    * manifest): true emits the per-statement coverage counters — one i32 word
    * per statement boundary in a counter region below the bump heap, bumped
@@ -720,6 +733,13 @@ function parseBuildTable(
         );
       }
       build.heapReset = value;
+    } else if (key === "static-closures") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'static-closures' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.staticClosures = value;
     } else if (key === "coverage") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -729,7 +749,7 @@ function parseBuildTable(
       build.coverage = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, coverage`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage`,
       );
     }
   }
@@ -1078,6 +1098,14 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# while a view it handed out is live). The default (false) exports",
       "# nothing — byte-identical to the plain shape.",
       "# heap-reset = false",
+      "# Static closures: every non-capturing closure creation folds into a",
+      "# static immortal pool object below the bump heap (the string",
+      "# literal's law), so it is one address constant — no allocation, no",
+      "# free-list traffic, no per-instance drop work; the value is the",
+      "# function's own identity. Capturing closures and trait objects keep",
+      "# today's heap objects. The default (false) emits none of it —",
+      "# byte-identical to the plain shape.",
+      "# static-closures = false",
       "# The coverage build: one counter per statement (bumped at the top of",
       "# each statement's range), the statement map in the rho_debug section;",
       "# 'rho test --coverage' turns it on for its own runs without a",

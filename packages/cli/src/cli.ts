@@ -1051,6 +1051,7 @@ function resolveBuildOptions(
     ...(allocLog ? { allocLog: true } : {}),
     ...(base.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(base.heapReset === true ? { heapReset: true } : {}),
+    ...(base.staticClosures === true ? { staticClosures: true } : {}),
   };
 }
 
