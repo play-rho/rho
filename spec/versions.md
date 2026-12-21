@@ -8,8 +8,10 @@ existed in code — the compiler's `VERSION` as the single source of truth
 (`packages/compiler/src/index.ts`, pinned across packages by
 `tools/versions.test.mjs`), the `rho_abi` format version
 (`RHO_ABI_VERSION`, enforced by the reader and the mismatch tests), the
-per-unit `// version:` lines of std (pinned by `tools/std-tests-core.test.mjs`) and
-the diagnostics code allocation (spec/overview.md §5, "Diagnostics") —
+packages law's one-version-per-package rule (a module's version is its
+package's `[package]` version, pinned by `tools/versions.test.mjs` and
+`tools/packages.test.mjs`) and the diagnostics code allocation
+(spec/overview.md §5, "Diagnostics") —
 into one written policy.
 
 ## The pre-publication clause
@@ -100,10 +102,14 @@ with its migration note, and move the reference and the syntax index in
 the same change — the index turns red first if the docs and the compiler
 drift apart.
 
-The standard library does not ride the toolchain's freeze: every unit
-moves under its own `// version: x.y.z` line, and the unit law in the
-section below — not the toolchain's class — decides what a unit's change
-is.
+The standard library rides the toolchain's one version: every library
+package (`@play-rho/std` and the `@rho-libs/*` scope) releases at the
+toolchain's version — a module's version is its package's `[package]`
+version, and the sources carry no version lines of their own (nothing
+reads one; the manifest holds the only version). What a unit's change is —
+fix, addition, break — still reads exactly as the unit section below
+spells it; the verdict lands in the package's one version and the
+changelog, not in a per-unit header.
 
 ## Breaking after 0.1.0 — the minor slot, then editions
 
@@ -215,13 +221,21 @@ only):
   the same sentence the changelog has carried since the reset to the
   published numbering.
 
-## The standard library's units
+## The standard library's packages
 
-Every std unit carries a `// version: x.y.z` line in its leading comment
-(all 50 units; `tools/std-tests-core.test.mjs` pins the line's presence, placement
-and shape, and `tools/versions.test.mjs` pins each unit's exact number).
-Unit versions are the unit's own semver, independent of the
-package version:
+The library ships as packages (the packages law, todo 55's catalog):
+`@play-rho/std` — the default, implicit set every program resolves without
+a manifest entry — and the `@rho-libs/*` scope, installed only when a
+program needs it (`collections`, `binary`, `crypto`, `decimal`, `csv`,
+`ini`, `xml`, `graphics`, `audio`, `web`, `nn`). Every package releases at
+the toolchain's version; a module's version is its package's `[package]`
+version, and no source carries a `// version:` line
+(`tools/versions.test.mjs` pins the absence and the manifest files lists
+against the catalog, `tools/packages.test.mjs` pins the disk to the
+catalog set-equal both ways).
+
+A unit's change class still reads the same way the per-unit law spelled
+it, applied to the package's one version:
 
 - *Patch*: a fix invisible to a correct caller (a wrong result corrected,
   a leak closed, a diagnostic improved) — a positioned refusal that
@@ -230,16 +244,14 @@ package version:
 - *Minor*: additive exports or newly accepted inputs; every existing
   documented behavior keeps its shape and output.
 - *Major* (post-publication): a signature, naming or behavioral break;
-  while the unit's major is 0, the minor breaks. Until publication every
-  unit is in that 0.x reading regardless of its leading digit — the 1.x
-  numbers in the tree are pre-publication development numbers, so a break
-  bumps the minor (bytesio's `BIOErr` → `BioErr` rename rode
-  1.2.0 → 1.3.0), and the first release is what fixes the numbers into
-  binding majors.
+  while the major is 0 the minor breaks (the 0.x freeze's own reading).
 
-The units' versions ride the CLI's tarball, so a unit bump ships with the
-next CLI release; the changelog records it (the release notes name the
-units whose versions moved).
+The packages ride the CLI's tarball's release train: a package's modules
+ship from its own package root (the npm layout law —
+`node_modules/@rho-libs/<pkg>/<module>.rho`), the dependency metadata
+names exactly the catalog's edges (graphics: std and binary; every other
+package: std), and the changelog records the change under the toolchain
+version that carries it.
 
 ## Deprecation
 

@@ -8,6 +8,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The std's packages (item 55)** — the flat 57-unit std tree becomes the
+  package catalog: `@play-rho/std` (the default, implicit, pure set plus
+  its one host-facing area, the system services: `clock`, `log`,
+  `securerandom`, `bench` and the `rho_stream` adapter `std/io`) and eleven
+  packages under the `@rho-libs` scope, installed only when a program
+  needs them — `collections` (omap, deque, pqueue, bitset, lru), `binary`
+  (the pure `Bytes` Reader/Writer, codec, inflate — the `rho_stream`
+  adapter stays among std's services so codec drags no host group),
+  `crypto`, `decimal`, `csv`, `ini`, `xml`, `graphics` (image, geom,
+  linalg, color, font, svg, design, hyphen, tex, pdf — the one package
+  whose dependency graph adds `binary`), `audio` (audio, dsp, wav, video),
+  `web` (canvas, webaudio, serial — the host-bound surfaces) and `nn`.
+  Every package ships its modules at the package root (the npm layout
+  law), releases at the toolchain's version, and names exactly the
+  catalog's dependencies in its rho.toml and its package.json (graphics:
+  std and binary; every other package: std) — `npm install
+  @rho-libs/graphics` pulls std and binary and nothing else, pinned by
+  `tools/packages.test.mjs` (the disk answers the catalog set-equal both
+  ways, the manifests carry the catalog's tables, the packaged std layout
+  resolves a unit's bare siblings, and the acceptance projects compile:
+  a std-only program over arrays, a map, clock and log; a graphics program
+  riding graphics and binary alone). No `std-` prefixes: the dependency key
+  in `rho.toml` is the import prefix, an import spells
+  `graphics/image`, and a scoped npm dependency
+  (`"@rho-libs/graphics" = { npm = "^0.1.0" }`) resolves
+  `node_modules/@rho-libs/graphics` while its imports route under the
+  unscoped name. Every unit carries one `// version:` line fewer than
+  before — all of them: no tool ever read the lines, so the codemod
+  deleted them, a module's version is its package's `[package]` version
+  (spec/versions.md rewritten), and `tools/versions.test.mjs` pins the
+  absence. The helper census's real duplicates consolidate:
+  `bigBitLen`/`bigDivmod` live once in `bigint` (`bitLen`, `divmodBig` —
+  fmt, json and parse import them; parse and json's private limb
+  toolkits lose their parallel copies), the exact `f64` power-of-two table
+  is `math.pow2` (fmt, parse and math's own exponent walks share it),
+  `math.isFin` is the geometry kernels' one finiteness guard, `parse`'s
+  radix digit value reads `hex.digitVal`'s table, and ini's byte-range
+  skimmers take their own names (`trimSpaceStart`/`trimSpaceEnd` — text's
+  `trimStart`/`trimEnd` are the string trims' home). The harnesses
+  enumerate packages: the CLI's `fmt`/`lint` over the std tree walk every
+  package (the lint keeps move with their files — one `lint-keeps.toml`
+  per package root), `rho lint` inside the repo's library routes the
+  builtin dependencies at the source trees (never at the packaging
+  copies, so a climb and a package route answer one module), the LSP's
+  dependency units come from the same table, `copy-std` copies every
+  package, and the site splits its std-sources chunk per package and per
+  module (`std-sources/std/<module>.ts` beside each package index, the
+  playground serving @play-rho/std only). The site's docs pages fetch a
+  library module for the cards (`data-needs="graphics/image"` resolves
+  `assets/std/<pkg>/<module>.rho`, the generated `std-lib-modules` table
+  the build's card check shares). std/atomic (the threads tier's
+  coordination surface) joins @play-rho/std — the language's parallelism
+  primitive, like simd.
+
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
