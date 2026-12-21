@@ -1,0 +1,376 @@
+/// resample — the geometry and filtering half of image: grayscale,
+/// bilinear and bicubic resizing, cropping, the flips and the 3x3
+/// convolution, with the blur and the morphology beside it.
+
+import "std/math";
+
+// ---------------------------------------------------------- operations --
+
+/// Integer BT.601 luma (the lab kernel's weights), stored in all three
+/// channels: y = (r*299 + g*587 + b*114) / 1000, truncating.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // (100*299 + 20*587 + 10*114) / 1000 = 42, truncating, stored in
+///   // all three channels of a FRESH image (the input is untouched).
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 100;
+///   img.pixels[1] = 20;
+///   img.pixels[2] = 10;
+///   let g = image.toGray(img);
+///   println("${g.pixels[0]} ${g.pixels[1]} ${g.pixels[2]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `42 42 42` — the gray stored in a fresh image.
+pub fn toGray(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let n = img.width * img.height;
+  let mut i = 0;
+  while i < n {
+    let r = img.pixels[i * 3] as i32;
+    let g = img.pixels[i * 3 + 1] as i32;
+    let b = img.pixels[i * 3 + 2] as i32;
+    let y = (r * 299 + g * 587 + b * 114) / 1000;
+    out.pixels.push(y);
+    out.pixels.push(y);
+    out.pixels.push(y);
+    i += 1;
+  }
+  out
+}
+
+/// Bilinear resize to `w2` x `h2` (both at least 1): the sample mapping is
+/// src = (dst + 0.5) * srcSize / dstSize - 0.5, clamped at the edges, so
+/// each destination pixel reads its four neighbors with the right weights
+/// and the byte rounds half up (clampByte's law). Column coordinates are
+/// precomputed once; nothing is allocated per pixel.
+pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = blankImage(w2, h2);
+  // Per destination column: the two source columns and the fractional step.
+  // All three arrays fill to exactly w2 entries, so the reservation serves
+  // the fill loops with no intermediate growth.
+  let mut xs0: Array[i32] = Array.new(w2);
+  let mut xs1: Array[i32] = Array.new(w2);
+  let mut fx: Array[f64] = Array.new(w2);
+  let lastX = (img.width - 1) as f64;
+  let lastY = (img.height - 1) as f64;
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * img.width as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    xs0.push(x0);
+    xs1.push(math.clamp(x0 + 1, 0, img.width - 1));
+    fx.push(sc - x0 as f64);
+    x += 1;
+  }
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * img.height as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let y1 = math.clamp(y0 + 1, 0, img.height - 1);
+    let fy = sc - y0 as f64;
+    let row0 = y0 * img.width * 3;
+    let row1 = y1 * img.width * 3;
+    x = 0;
+    while x < w2 {
+      let col0 = xs0[x] * 3;
+      let col1 = xs1[x] * 3;
+      let gx = fx[x];
+      let w00 = (1.0 - gx) * (1.0 - fy);
+      let w01 = gx * (1.0 - fy);
+      let w10 = (1.0 - gx) * fy;
+      let w11 = gx * fy;
+      let mut c = 0;
+      while c < 3 {
+        let v = w00 * img.pixels[row0 + col0 + c] as f64 +
+          w01 * img.pixels[row0 + col1 + c] as f64 +
+          w10 * img.pixels[row1 + col0 + c] as f64 +
+          w11 * img.pixels[row1 + col1 + c] as f64;
+        out.pixels.push(clampByte(v));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The sub-rectangle at (x, y) sized w x h, copied row by row. The rectangle
+/// must sit fully inside the image.
+pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageErr] {
+  if w < 1 || h < 1 {
+    return Result.Err(ImageErr.BadArgs("crop needs a positive size", 0));
+  }
+  if x < 0 || y < 0 || x + w > img.width || y + h > img.height {
+    return Result.Err(ImageErr.BadArgs("crop rectangle outside the image", 0));
+  }
+  let mut out = blankImage(w, h);
+  let mut row = 0;
+  while row < h {
+    let src = (y + row) * img.width * 3 + x * 3;
+    let mut c = 0;
+    while c < w * 3 {
+      out.pixels.push(img.pixels[src + c]);
+      c += 1;
+    }
+    row += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Mirrored left-right. Fresh image; the argument's pixels are untouched.
+pub fn flipH(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let base = y * img.width * 3;
+    let mut x = 0;
+    while x < img.width {
+      let src = base + (img.width - 1 - x) * 3;
+      out.pixels.push(img.pixels[src]);
+      out.pixels.push(img.pixels[src + 1]);
+      out.pixels.push(img.pixels[src + 2]);
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// Mirrored top-bottom. Fresh image; the argument's pixels are untouched.
+pub fn flipV(img: Image) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let src = (img.height - 1 - y) * img.width * 3;
+    let mut c = 0;
+    while c < img.width * 3 {
+      out.pixels.push(img.pixels[src + c]);
+      c += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// 3x3 convolution with edge-clamped sampling: `kernel` holds exactly 9 f32
+/// weights, row-major (kernel[row * 3 + col]), accumulated in f32 per
+/// channel, rounded half up into a byte. Fresh image.
+pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
+  if kernel.len() != 9 {
+    return Result.Err(ImageErr.BadArgs("kernel must hold 9 weights", 0));
+  }
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let mut x = 0;
+    while x < img.width {
+      let mut c = 0;
+      while c < 3 {
+        let mut acc: f32 = 0.0;
+        let mut ky = 0;
+        while ky < 3 {
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1);
+          let mut kx = 0;
+          while kx < 3 {
+            let nx = math.clamp(x + kx - 1, 0, img.width - 1);
+            acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The Catmull-Rom kernel weight at signed distance `t` (the a = -0.5
+// graphics standard): inside the unit interval 1.5|t|^3 - 2.5|t|^2 + 1,
+// across the far lobe -0.5|t|^3 + 2.5|t|^2 - 4|t| + 2. A tap four-window's
+// weights sum to 1 (the partition of unity the tone law rides) and the
+// kernel is exactly 0 at |t| = 1 and |t| = 2 — the zeros the grid law
+// passes through. The expression order is the float law: the JS oracles
+// spell it identically, so the bytes match bit for bit.
+fn cubicWeight(t: f64) -> f64 {
+  let a = if t < 0.0 {
+    0.0 - t
+  } else {
+    t
+  };
+  if a <= 1.0 {
+    1.5 * a * a * a - 2.5 * a * a + 1.0
+  } else {
+    -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0
+  }
+}
+
+/// Catmull-Rom bicubic resize to `w2` x `h2` (both at least 1): the SAME
+/// sample mapping as `resizeBilinear` — src = (dst + 0.5) * srcSize /
+/// dstSize - 0.5, clamped into the image — with the classic a = -0.5
+/// cubic kernel over the 4x4 neighborhood the coordinate names: the taps
+/// at floor(s) - 1 .. floor(s) + 2, each read edge-clamped, each weighted
+/// by `cubicWeight` of its signed distance, accumulated in f64 in the
+/// fixed row-major order and rounded half up into a byte (clampByte's
+/// law). The four weights per destination column precompute with the
+/// column, the four row weights per row — nothing is allocated per
+/// pixel; fresh image; a non-positive size is the BadArgs refusal
+/// `resizeBilinear` answers too. THE GRID LAW: a destination coordinate
+/// whose sample lands exactly on a source pixel reads weights (0, 1, 0,
+/// 0), so the answer there IS the source byte — `resizeBicubic(img,
+/// img.width, img.height)` reproduces the input bit for bit, and the
+/// corners of an upscale that clamps its sample to 0 or the last
+/// coordinate ride the same exactness.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The identity: every destination coordinate lands on its own
+///   // source pixel, the weights read (0, 1, 0, 0), the answer is the
+///   // input bit for bit.
+///   let mut img = image.newImage(3, 2);
+///   img.pixels[0] = 200;
+///   let same = image.resizeBicubic(img, 3, 2);
+///   match same {
+///     Result.Ok(b) => println("id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `id=true at=200` — the grid points pass through exactly.
+pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = blankImage(w2, h2);
+  let lastX = (img.width - 1) as f64;
+  let lastY = (img.height - 1) as f64;
+  // Per destination column: the base source column and the four taps'
+  // weights (the window floor(s) - 1 .. floor(s) + 2, clamped at the
+  // read). The weights fill 4 * w2 entries of one array — the reservation
+  // serves the fill loops with no intermediate growth.
+  let mut xb: Array[i32] = Array.new(w2);
+  let mut wx: Array[f64] = Array.new(w2 * 4);
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * img.width as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    let dx = sc - x0 as f64;
+    xb.push(x0);
+    wx.push(cubicWeight(0.0 - 1.0 - dx));
+    wx.push(cubicWeight(0.0 - dx));
+    wx.push(cubicWeight(1.0 - dx));
+    wx.push(cubicWeight(2.0 - dx));
+    x += 1;
+  }
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * img.height as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let dy = sc - y0 as f64;
+    let wy0 = cubicWeight(0.0 - 1.0 - dy);
+    let wy1 = cubicWeight(0.0 - dy);
+    let wy2 = cubicWeight(1.0 - dy);
+    let wy3 = cubicWeight(2.0 - dy);
+    // The four rows, clamped once.
+    let r0 = math.clamp(y0 - 1, 0, img.height - 1) * img.width * 3;
+    let r1 = math.clamp(y0, 0, img.height - 1) * img.width * 3;
+    let r2 = math.clamp(y0 + 1, 0, img.height - 1) * img.width * 3;
+    let r3 = math.clamp(y0 + 2, 0, img.height - 1) * img.width * 3;
+    x = 0;
+    while x < w2 {
+      let x0 = xb[x];
+      let c0 = math.clamp(x0 - 1, 0, img.width - 1) * 3;
+      let c1 = math.clamp(x0, 0, img.width - 1) * 3;
+      let c2 = math.clamp(x0 + 1, 0, img.width - 1) * 3;
+      let c3 = math.clamp(x0 + 2, 0, img.width - 1) * 3;
+      let wx0 = wx[x * 4];
+      let wx1 = wx[x * 4 + 1];
+      let wx2 = wx[x * 4 + 2];
+      let wx3 = wx[x * 4 + 3];
+      // The 16 taps, row-major, the fixed f64 order the JS oracles
+      // mirror term for term (the float law — a reordered sum rounds
+      // differently and would drift off the pinned bytes).
+      let mut c = 0;
+      while c < 3 {
+        let mut acc: f64 = 0.0;
+        acc += wy0 * wx0 * img.pixels[r0 + c0 + c] as f64;
+        acc += wy0 * wx1 * img.pixels[r0 + c1 + c] as f64;
+        acc += wy0 * wx2 * img.pixels[r0 + c2 + c] as f64;
+        acc += wy0 * wx3 * img.pixels[r0 + c3 + c] as f64;
+        acc += wy1 * wx0 * img.pixels[r1 + c0 + c] as f64;
+        acc += wy1 * wx1 * img.pixels[r1 + c1 + c] as f64;
+        acc += wy1 * wx2 * img.pixels[r1 + c2 + c] as f64;
+        acc += wy1 * wx3 * img.pixels[r1 + c3 + c] as f64;
+        acc += wy2 * wx0 * img.pixels[r2 + c0 + c] as f64;
+        acc += wy2 * wx1 * img.pixels[r2 + c1 + c] as f64;
+        acc += wy2 * wx2 * img.pixels[r2 + c2 + c] as f64;
+        acc += wy2 * wx3 * img.pixels[r2 + c3 + c] as f64;
+        acc += wy3 * wx0 * img.pixels[r3 + c0 + c] as f64;
+        acc += wy3 * wx1 * img.pixels[r3 + c1 + c] as f64;
+        acc += wy3 * wx2 * img.pixels[r3 + c2 + c] as f64;
+        acc += wy3 * wx3 * img.pixels[r3 + c3 + c] as f64;
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}

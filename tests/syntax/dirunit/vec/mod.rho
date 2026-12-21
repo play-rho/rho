@@ -1,0 +1,6 @@
+/// vec — the sub-module: a directory with its own entry imports as its own
+/// module, and its files speak the enclosing namespace.
+
+pub fn twice(p: Part) -> i32 {
+  run(p) * 2
+}

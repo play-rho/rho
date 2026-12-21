@@ -1,0 +1,134 @@
+// The container wrappers: the zlib and gzip headers and trailers over
+// the raw decoder.
+
+import "std/hash";
+
+// ----------------------------------------------------------------- zlib --
+
+/// zlib (RFC 1950): the two-byte header, raw deflate, big-endian Adler-32.
+pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
+  if data.len() < 2 {
+    return Result.Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
+  }
+  let cmf = data[0];
+  let flg = data[1];
+  if cmf as i32 & 0x0F != 8 {
+    return Result.Err(InflateErr { msg: "bad compression method", pos: 0 });
+  }
+  if cmf >> 4 > 7 {
+    return Result.Err(InflateErr { msg: "invalid window size", pos: 0 });
+  }
+  if (cmf as i32 * 256 + flg) % 31 != 0 {
+    return Result.Err(InflateErr { msg: "invalid header check", pos: 1 });
+  }
+  if flg as i32 & 0x20 != 0 {
+    return Result.Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
+  }
+  let mut out = Bytes.new();
+  let end = inflateInto(atStart(data, 2), out)?;
+  if end + 4 > data.len() {
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+  }
+  let want = data[end] << 24 | (data[end + 1] << 16) as i32 | data[end + 2] << 8 |
+    data[end + 3] as i32;
+  if hash.adler32(out) != want {
+    return Result.Err(InflateErr { msg: "bad adler-32 checksum", pos: end });
+  }
+  if end + 4 != data.len() {
+    return Result.Err(InflateErr { msg: "trailing data after stream", pos: end + 4 });
+  }
+  Result.Ok(out)
+}
+
+// ----------------------------------------------------------------- gzip --
+
+// One zero-terminated field (FNAME / FCOMMENT): returns the position just
+// past the zero byte.
+fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr] {
+  let mut p = pos;
+  while p < data.len() && data[p] != 0 {
+    p += 1;
+  }
+  if p >= data.len() {
+    return Result.Err(InflateErr { msg: what, pos: data.len() });
+  }
+  Result.Ok(p + 1)
+}
+
+/// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
+/// FCOMMENT, FHCRC), raw deflate, little-endian CRC-32 and ISIZE.
+///
+/// # Example
+///
+/// Prints `true` — the round trip is bit-exact — then `trailing data after stream`.
+pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
+  if data.len() < 10 {
+    return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+  }
+  if data[0] != 0x1F || data[1] != 0x8B {
+    return Result.Err(InflateErr { msg: "bad gzip magic", pos: 0 });
+  }
+  if data[2] != 8 {
+    return Result.Err(InflateErr { msg: "bad compression method", pos: 2 });
+  }
+  let flg = data[3];
+  if flg as i32 & 0xE0 != 0 {
+    return Result.Err(InflateErr { msg: "unknown header flags", pos: 3 });
+  }
+  // MTIME (4), XFL, OS are skipped: timestamps and host ids never affect
+  // the decoded bytes.
+  let mut pos = 10;
+  if flg as i32 & 0x04 != 0 {
+    if pos + 2 > data.len() {
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+    let xlen = data[pos] as i32 | data[pos + 1] << 8;
+    pos += 2 + xlen;
+    if pos > data.len() {
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+  }
+  if flg as i32 & 0x08 != 0 {
+    let p = skipZeroField(data, pos, "unterminated gzip name")?;
+    pos = p;
+  }
+  if flg as i32 & 0x10 != 0 {
+    let p = skipZeroField(data, pos, "unterminated gzip comment")?;
+    pos = p;
+  }
+  if flg as i32 & 0x02 != 0 {
+    if pos + 2 > data.len() {
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+    let want = data[pos] as i32 | data[pos + 1] << 8;
+    // CRC-32 of everything before the field itself, folded to 16 bits.
+    let mut hb = Bytes.new();
+    let mut hi = 0;
+    while hi < pos {
+      hb.push(data[hi]);
+      hi += 1;
+    }
+    let got = hash.crc32Bytes(hb) & 0xFFFF;
+    if got != want {
+      return Result.Err(InflateErr { msg: "bad gzip header crc", pos });
+    }
+    pos += 2;
+  }
+  let mut out = Bytes.new();
+  let end = inflateInto(atStart(data, pos), out)?;
+  if end + 8 > data.len() {
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+  }
+  let crc = data[end] as i32 | data[end + 1] << 8 | data[end + 2] << 16 | data[end + 3] << 24;
+  if hash.crc32Bytes(out) != crc {
+    return Result.Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
+  }
+  let isize = data[end + 4] as i32 | data[end + 5] << 8 | data[end + 6] << 16 | data[end + 7] << 24;
+  if out.len() as i64 & 0xFFFFFFFFi64 != isize as i64 & 0xFFFFFFFFi64 {
+    return Result.Err(InflateErr { msg: "bad isize", pos: end + 4 });
+  }
+  if end + 8 != data.len() {
+    return Result.Err(InflateErr { msg: "trailing data after stream", pos: end + 8 });
+  }
+  Result.Ok(out)
+}

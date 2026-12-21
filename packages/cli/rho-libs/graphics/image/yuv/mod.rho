@@ -1,0 +1,86 @@
+/// yuv — the YUV color conversions: the studio-swing RGB round trip the
+/// video paths speak.
+
+import "std/math";
+
+/// RGB to YUV, BT.601 FULL-RANGE — the JPEG/JFIF swing, every component
+/// 0..255 — as 16-bit fixed point with one shared rounding step: the
+/// inputs clamp into 0..255 first, then
+/// Y  = (19595*R + 38470*G + 7471*B + 32768) >> 16,
+/// Cb = (-11058*R - 21710*G + 32768*B + 32768) >> 16,
+/// Cr = (32768*R - 27440*G - 5329*B + 32768) >> 16 — the `>>` of a
+/// possibly negative intermediate is the arithmetic shift (floor), and
+/// the +32768 before it is round-half-up on the exact scale. The answers
+/// ride the byte swing (U = Cb + 128, V = Cr + 128) and clamp into
+/// 0..255: the exact chroma of the two pure primaries sits one step past
+/// the byte, and the clamp is the law. Gray maps to itself exactly (the
+/// weights sum to 65536): every `(v, v, v)` answers `(v, 128, 128)`.
+/// THE ROUND TRIP: `rgbFromYuv(yuvFromRgb(r, g, b))` lands within ONE of
+/// each input byte, over every 2^24 color — never further (the two
+/// half-ulp fixed-point roundings bound the drift).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The red primary rides at luma 76 with full chroma; the gray
+///   // midpoint is its own luma with the neutral chroma.
+///   let yuv = image.yuvFromRgb(255, 0, 0);
+///   println("red ${yuv.0},${yuv.1},${yuv.2}");
+///   let gray = image.yuvFromRgb(128, 128, 128);
+///   println("gray ${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `red 76,85,255` and `gray 128,128,128` — the primaries at the
+/// swing's edges, gray exact.
+pub fn yuvFromRgb(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let y = 19595 * rr + 38470 * gg + 7471 * bb + 32768 >> 16;
+  let cb = -11058 * rr - 21710 * gg + 32768 * bb + 32768 >> 16;
+  let cr = 32768 * rr - 27440 * gg - 5329 * bb + 32768 >> 16;
+  (math.clamp(y, 0, 255), math.clamp(cb + 128, 0, 255), math.clamp(cr + 128, 0, 255))
+}
+
+/// YUV to RGB, `yuvFromRgb`'s inverse under the same fixed point: the
+/// inputs clamp into 0..255, the chroma re-centers (`u - 128`, `v - 128`)
+/// and the 16-bit constants undo the forward weights —
+/// R = (65536*Y + 91881*Cr + 32768) >> 16,
+/// G = (65536*Y - 22554*Cb - 46802*Cr + 32768) >> 16,
+/// B = (65536*Y + 116130*Cb + 32768) >> 16 — each clamped into 0..255.
+/// Round-tripping a `yuvFromRgb` answer moves every byte at most ONE
+/// (the law on the forward fn, measured across all 2^24 colors); gray
+/// chroma `(v, 128, 128)` answers `(v, v, v)` exactly.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The red primary's own YUV comes back one step off at most — here
+///   // exactly one on the red byte, zero on the others.
+///   let rgb = image.rgbFromYuv(76, 85, 255);
+///   println("${rgb.0},${rgb.1},${rgb.2}");
+///   let gray = image.rgbFromYuv(128, 128, 128);
+///   println("${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `254,0,0` and `128,128,128` — the round trip's worst step, and
+/// gray exact.
+pub fn rgbFromYuv(y: i32, u: i32, v: i32) -> (i32, i32, i32) {
+  let yy = math.clamp(y, 0, 255);
+  let cb = math.clamp(u, 0, 255) - 128;
+  let cr = math.clamp(v, 0, 255) - 128;
+  let r = yy * 65536 + 91881 * cr + 32768 >> 16;
+  let g = yy * 65536 - 22554 * cb - 46802 * cr + 32768 >> 16;
+  let b = yy * 65536 + 116130 * cb + 32768 >> 16;
+  (math.clamp(r, 0, 255), math.clamp(g, 0, 255), math.clamp(b, 0, 255))
+}

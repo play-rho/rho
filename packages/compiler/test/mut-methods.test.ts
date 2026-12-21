@@ -1,10 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, compile, compileProject, format, lowerModule, insertRc, verifyRcBalance, instantiateRho } from "../src/index.js";
 import type { IrModule } from "../src/ir.js";
+import { diskModuleResolver } from "./disk-module-resolver.js";
 
 /**
  * The mut-self lane's pins: a mut method (`fn bump(mut self)`) hands the
@@ -549,17 +549,7 @@ describe("mut methods: the std/random Rng object (the law at a shipped unit)", (
   function stdErrors(source: string): { code: string; message: string }[] {
     const project = compileProject(source, {
       path: "/proj/src/main.rho",
-      resolve: (candidate, importingFile) => {
-        const rooted = candidate.startsWith("/")
-          ? candidate
-          : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${candidate}`;
-        if (!rooted.startsWith(STD_ROOT + "/")) return null;
-        try {
-          return readFileSync(rooted, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/")),
       scopes: STD_SCOPES,
     });
     assert.equal(project.result.ok, false, "expected a compile error");

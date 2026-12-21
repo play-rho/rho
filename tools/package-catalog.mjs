@@ -91,18 +91,21 @@ export function unitSources(dir, unit) {
   const entry = join(moduleDir, "mod.rho");
   if (!existsSync(entry)) return [];
   const sources = [{ path: "mod.rho", source: readFileSync(entry, "utf8") }];
-  for (const name of readdirSync(moduleDir, { withFileTypes: true })
-    .filter(
-      (e) =>
-        e.isFile() &&
-        e.name.endsWith(".rho") &&
-        e.name !== "mod.rho" &&
-        !e.name.endsWith(".test.rho"),
-    )
-    .map((e) => e.name)
-    .sort()) {
-    sources.push({ path: name, source: readFileSync(join(moduleDir, name), "utf8") });
-  }
+  // The tree walk, depth-first, names sorted at each level: the sibling
+  // units, then each sub-module directory (a folder holding its own
+  // `mod.rho`) contributing its entry and its files to the same composite —
+  // the namespace merge the resolver answers a compile.
+  const walk = (base, prefix) => {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && prefix === "") continue;
+        sources.push({ path: `${prefix}${item.name}`, source: readFileSync(join(base, item.name), "utf8") });
+      } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+        walk(join(base, item.name), `${prefix}${item.name}/`);
+      }
+    }
+  };
+  walk(moduleDir, "");
   return sources;
 }
 

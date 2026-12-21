@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileProject, format, instantiateRho, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";
 import { SYNTAX_INVENTORY, validateInventory } from "./syntax-inventory.mjs";
+import { resolveCandidate } from "./import-resolver.mjs";
 
 const SYNTAX_DIR = fileURLToPath(new URL("../tests/syntax/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
@@ -151,34 +152,7 @@ function listIndexFiles() {
  * units, sorted, `*.test.rho` drivers excluded): the string answer would
  * hide the siblings from the namespace merge.
  */
-function resolveImport(path, importingFile) {
-  const candidate = resolve(resolve(importingFile, ".."), path);
-  if (candidate.split("/").pop() !== "mod.rho") {
-    try {
-      return readFileSync(candidate, "utf8");
-    } catch {
-      return null;
-    }
-  }
-  const entry = readOrNull(candidate);
-  if (entry === null) return null;
-  const dir = resolve(candidate, "..");
-  const files = [{ path: candidate, source: entry }];
-  let siblings = [];
-  try {
-    siblings = readdirSync(dir)
-      .filter((name) => name.endsWith(".rho") && name !== "mod.rho" && !name.endsWith(".test.rho"))
-      .sort();
-  } catch {
-    siblings = [];
-  }
-  for (const name of siblings) {
-    const source = readOrNull(join(dir, name));
-    if (source !== null) files.push({ path: join(dir, name), source });
-  }
-  return { entry: candidate, files };
-}
-
+const resolveImport = resolveCandidate;
 /** The file's text, or null when it cannot be read. */
 function readOrNull(file) {
   try {
@@ -342,9 +316,10 @@ describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
   const DIR_UNIT = join(SYNTAX_DIR, "dirunit");
   const ENTRY = join(DIR_UNIT, "mod.rho");
 
-  it("has the three files of the one module", () => {
+  it("has the three files of the one module, plus the vec sub-module", () => {
     const names = readdirSync(DIR_UNIT).sort();
-    assert.deepEqual(names, ["helpers.rho", "mod.rho", "parts.rho"]);
+    assert.deepEqual(names, ["helpers.rho", "mod.rho", "parts.rho", "vec"]);
+    assert.deepEqual(readdirSync(join(DIR_UNIT, "vec")).sort(), ["mod.rho"]);
   });
 
   it("compiles, runs and leak-checks as one module: the files share one namespace", async () => {
@@ -354,6 +329,7 @@ describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
     // itself: the entry's main calls its siblings' names with no import.
     const driver = [
       'import "dirunit";',
+      'import "dirunit/vec" as vec;',
       "",
       "fn main() -> i32 {",
       '  let p = dirunit.Part { id: 4 };',
@@ -367,6 +343,16 @@ describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
       "  // siblings' names with no import inside the module.",
       "  if dirunit.all(p) != 40 + 6 {",
       "    return 3;",
+      "  }",
+      "  // The sub-module imports as its own module: its namespace is the",
+      "  // enclosing tree minus the enclosing entries, so its fn reads the",
+      "  // sibling units' names and constructs its own copy of Part.",
+      "  if vec.twice(vec.Part { id: 2 }) != 40 {",
+      "    return 4;",
+      "  }",
+      "  // The parent carries the sub-module's items beside the entry's.",
+      "  if dirunit.twice(p) != 80 {",
+      "    return 5;",
       "  }",
       "  0",
       "}",
@@ -391,7 +377,7 @@ describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
     assert.equal(instance.exports.__rho_live_objects(), 0, "the run must leak nothing");
 
     // The three files stay in canonical format.
-    for (const name of ["mod.rho", "parts.rho", "helpers.rho"]) {
+    for (const name of ["mod.rho", "parts.rho", "helpers.rho", "vec/mod.rho"]) {
       const source = readFileSync(join(DIR_UNIT, name), "utf8");
       assert.equal(format(source), source, `${name}: the fixture must be formatter-clean`);
     }

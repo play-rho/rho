@@ -1,0 +1,244 @@
+// The RGBA surface and its compositing operators: over, plus, erase and
+// the mask stencil.
+
+import "std/math";
+
+// --------------------------------------------------------------- rgba --
+
+/// An RGBA8 image: `w * h * 4` interleaved bytes, row-major from the
+/// top-left pixel — red, green, blue, then the alpha byte (0 transparent,
+/// 255 opaque). THE RGBA SURFACE: this is the compositing form the blend
+/// ops below take and return, while the canonical `Image` stays
+/// RGB8-opaque; `rgbaFromImage` and `imageFromRgba` move between the two,
+/// and `imageFromRgba` is where alpha is lost (the law lives on the fn).
+pub struct Rgba {
+  w: i32,
+  h: i32,
+  pixels: Bytes,
+}
+
+/// A fresh fully transparent (all-zero) RGBA surface: `w * h * 4` zeroed
+/// bytes, reserved in one allocation. Negative or zero sizes yield the
+/// empty buffer (no trap); the checked entry points validate before
+/// building.
+pub fn rgbaNew(w: i32, h: i32) -> Rgba {
+  let mut pixels: Bytes = Bytes.new(w * h * 4);
+  let n = w * h * 4;
+  let mut i = 0;
+  while i < n {
+    pixels.push(0);
+    i += 1;
+  }
+  Rgba { w, h, pixels }
+}
+
+// A fresh RGBA surface whose pixel buffer is reserved but EMPTY: the
+// push-based builders below fill it, and because the capacity was sized
+// up front the pushes never reallocate (the known-size-builder law).
+fn blankRgba(w: i32, h: i32) -> Rgba {
+  Rgba { w, h, pixels: Bytes.new(w * h * 4) }
+}
+
+// One contribution capped at 255 (the additive op's saturation law).
+fn sat255(v: i32) -> i32 {
+  if v > 255 {
+    255
+  } else {
+    v
+  }
+}
+
+/// Byte-for-byte equality of two RGBA surfaces: same dimensions and same
+/// pixel bytes (the law every round-trip test wants, `pixelsEqual`'s
+/// twin).
+pub fn rgbaPixelsEqual(a: Rgba, b: Rgba) -> bool {
+  if a.w != b.w || a.h != b.h {
+    return false;
+  }
+  let n = a.pixels.len();
+  if b.pixels.len() != n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if a.pixels[i] != b.pixels[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// An opaque RGBA copy of an RGB8 image: every pixel keeps its three
+/// color bytes and answers alpha 255 — the surface an always-opaque paint
+/// starts from.
+pub fn rgbaFromImage(img: Image) -> Rgba {
+  let mut out = blankRgba(img.width, img.height);
+  let n = img.width * img.height;
+  let mut i = 0;
+  while i < n {
+    out.pixels.push(img.pixels[i * 3]);
+    out.pixels.push(img.pixels[i * 3 + 1]);
+    out.pixels.push(img.pixels[i * 3 + 2]);
+    out.pixels.push(255);
+    i += 1;
+  }
+  out
+}
+
+/// THE FLATTEN. Resolve an RGBA surface onto opaque black and answer the
+/// RGB8 image: each channel takes `blendChannel(c, 0, a)` —
+/// `(c * a + 127) / 255`, the source-over law against a black matte — and
+/// the alpha byte is dropped. The loss is the law, not a defect: a
+/// partially transparent pixel darkens toward black by its own alpha and
+/// the resolved image cannot recover the dropped coverage — a file that
+/// must keep its alpha never flattens (decodeRgba/encodePngRgba carry it
+/// whole).
+pub fn imageFromRgba(img: Rgba) -> Image {
+  let mut out = blankImage(img.w, img.h);
+  let n = img.w * img.h;
+  let mut i = 0;
+  while i < n {
+    let a = img.pixels[i * 4 + 3];
+    out.pixels.push(blendChannel(img.pixels[i * 4], 0, a));
+    out.pixels.push(blendChannel(img.pixels[i * 4 + 1], 0, a));
+    out.pixels.push(blendChannel(img.pixels[i * 4 + 2], 0, a));
+    i += 1;
+  }
+  out
+}
+
+/// Source-over, pixel by pixel, whole surface: `src` blends over `dst` at
+/// each pixel's own alpha `sa` — the channels through `blendChannel(src.c,
+/// dst.c, sa)` and the coverage through `blendChannel(255, dst.a, sa)`
+/// (exactly the `sa + dst.a * (255 - sa)` over-law, round-half-up). An
+/// opaque src pixel replaces dst bit for bit; a fully transparent one
+/// leaves dst untouched. The surfaces must be same-sized (a mismatch is a
+/// BadArgs refusal); the answer is fresh and the arguments' pixels are
+/// untouched.
+pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
+  if src.w != dst.w || src.h != dst.h {
+    return Result.Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
+  }
+  let mut out = blankRgba(src.w, src.h);
+  let n = src.w * src.h;
+  let mut i = 0;
+  while i < n {
+    let sa = src.pixels[i * 4 + 3];
+    out.pixels.push(blendChannel(src.pixels[i * 4], dst.pixels[i * 4], sa));
+    out.pixels.push(blendChannel(src.pixels[i * 4 + 1], dst.pixels[i * 4 + 1], sa));
+    out.pixels.push(blendChannel(src.pixels[i * 4 + 2], dst.pixels[i * 4 + 2], sa));
+    out.pixels.push(blendChannel(255, dst.pixels[i * 4 + 3], sa));
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The additive op, pixel by pixel: each channel takes the source's
+/// contribution `(src * sa + 127) / 255` — the round-half-up scale the
+/// other laws share — ADDED to the destination and saturated at 255 (no
+/// wrap surprise), and the coverage adds the same way, `min(255, dst.a +
+/// sa)`. Light accumulates: two half-alpha whites meet near one full
+/// white. Same-sized surfaces or BadArgs; fresh answer, arguments
+/// untouched.
+pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
+  if src.w != dst.w || src.h != dst.h {
+    return Result.Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
+  }
+  let mut out = blankRgba(src.w, src.h);
+  let n = src.w * src.h;
+  let mut i = 0;
+  while i < n {
+    // The blend math runs in i32: the bytes widen explicitly, because a
+    // byte * byte product would mask to its low 8 bits mid-formula.
+    let sa = src.pixels[i * 4 + 3] as i32;
+    out.pixels.push(sat255(dst.pixels[i * 4] + (src.pixels[i * 4] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 1] + (src.pixels[i * 4 + 1] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 2] + (src.pixels[i * 4 + 2] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Soft erase: every pixel's alpha falls to `(a * (255 - amount) + 127) /
+/// 255` — the same round-half-up scale — while the color bytes keep their
+/// values (the color memory an erased pixel keeps for later paints; the
+/// flatten is where the memory ends). `amount` clamps into 0..255: 0 is
+/// the identity, 255 clears every alpha to 0. Fresh surface; the
+/// argument's pixels are untouched.
+pub fn erase(img: Rgba, amount: i32) -> Rgba {
+  let amt = math.clamp(amount, 0, 255);
+  let mut out = blankRgba(img.w, img.h);
+  let n = img.w * img.h;
+  let mut i = 0;
+  while i < n {
+    out.pixels.push(img.pixels[i * 4]);
+    out.pixels.push(img.pixels[i * 4 + 1]);
+    out.pixels.push(img.pixels[i * 4 + 2]);
+    out.pixels.push((img.pixels[i * 4 + 3] * (255 - amt) + 127) / 255);
+    i += 1;
+  }
+  out
+}
+
+/// THE ANTI-ALIAS PRIMITIVE. Paint one color onto an RGBA surface through
+/// a coverage mask's soft bytes: the mask sits with its (0, 0) at (x0, y0)
+/// on `dst`, each covered pixel's effective alpha is the mask coverage
+/// under the paint alpha (`combineAlpha(cov, a)` — the exact compose
+/// law), and the pixel blends source-over (`blendChannel` per channel,
+/// `blendChannel(255, dst.a, ea)` for the coverage). The paint channels
+/// and alpha clamp into 0..255 first; a zero-coverage pixel and a pixel
+/// whose effective alpha is 0 write nothing (the fill's degenerate law);
+/// mask pixels past the surface clip off. The surface mutates IN PLACE —
+/// the paint path's law, graphics/geom's fills' own — and the answer counts
+/// the pixels written.
+pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let aa = math.clamp(a, 0, 255);
+  // The mask's window on the surface, clipped once (no per-pixel bounds
+  // work): rows first, then columns.
+  let mut my = 0;
+  if y0 < 0 {
+    my = 0 - y0;
+  }
+  let myEnd = if y0 + m.h > dst.h {
+    dst.h - y0
+  } else {
+    m.h
+  };
+  let mut mxStart = 0;
+  if x0 < 0 {
+    mxStart = 0 - x0;
+  }
+  let mxEnd = if x0 + m.w > dst.w {
+    dst.w - x0
+  } else {
+    m.w
+  };
+  let mut painted = 0;
+  while my < myEnd {
+    let dy = y0 + my;
+    let mut mx = mxStart;
+    while mx < mxEnd {
+      let cov = m.cov[my * m.w + mx];
+      if cov > 0 {
+        let ea = combineAlpha(cov, aa);
+        if ea > 0 {
+          let dx = x0 + mx;
+          let at = (dy * dst.w + dx) * 4;
+          dst.pixels[at] = blendChannel(rr, dst.pixels[at], ea);
+          dst.pixels[at + 1] = blendChannel(gg, dst.pixels[at + 1], ea);
+          dst.pixels[at + 2] = blendChannel(bb, dst.pixels[at + 2], ea);
+          dst.pixels[at + 3] = blendChannel(255, dst.pixels[at + 3], ea);
+          painted += 1;
+        }
+      }
+      mx += 1;
+    }
+    my += 1;
+  }
+  painted
+}

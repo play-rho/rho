@@ -42,8 +42,11 @@ import {
  * (always a file path — `x.rho`, or a directory module's entry `x/mod.rho`),
  * and `./x.rho` and `x.rho` name the same file. A directory-entry probe
  * answers the whole directory module: the entry plus the map's other keys
- * directly under its directory (sorted, `*.test.rho` drivers excluded),
- * exactly what a disk host enumerates.
+ * under its directory (sorted, `*.test.rho` drivers excluded), each
+ * sub-module's tree (a subdirectory holding its own `mod.rho`) walking
+ * recursively into the same namespace, a directory without `mod.rho` staying
+ * out, and a probe nested inside another directory module answering that
+ * tree without the enclosing entries — exactly what a disk host enumerates.
  */
 function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {
   return (path) => {
@@ -57,23 +60,52 @@ function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve
     const dir = name.slice(0, cut + 1);
     const entry = map[`${dir}mod.rho`];
     if (entry === undefined) return map[name] ?? null;
-    const siblingNames = Object.keys(map)
-      .filter(
-        (key) =>
-          key.startsWith(dir) &&
-          key !== `${dir}mod.rho` &&
-          !key.slice(dir.length).includes("/") &&
-          key.endsWith(".rho") &&
-          !key.endsWith(".test.rho"),
-      )
-      .sort();
-    return {
-      entry: `${dir}mod.rho`,
-      files: [
-        { path: `${dir}mod.rho`, source: entry },
-        ...siblingNames.map((key) => ({ path: key, source: map[key]! })),
-      ],
+    // The topmost enclosing directory module of the probe: climb while the
+    // parent directory holds its own entry (the sub-module law).
+    let top = dir;
+    for (;;) {
+      const trimmed = top.slice(0, -1);
+      const parentCut = trimmed.lastIndexOf("/");
+      if (parentCut <= 0) break;
+      const parent = `${trimmed.slice(0, parentCut + 1)}`;
+      if (map[`${parent}mod.rho`] === undefined) break;
+      top = parent;
+    }
+    // An entry above the probe's own directory (a strict ancestor holding
+    // mod.rho) stays out of the answer: the sub-module speaks the enclosing
+    // namespace minus the enclosing entries.
+    const above = (base: string): boolean => base !== dir && dir.startsWith(base);
+    const out: Array<{ path: string; source: string }> = [
+      { path: `${dir}mod.rho`, source: entry },
+    ];
+    const walk = (base: string): void => {
+      const rels = new Set<string>();
+      for (const key of Object.keys(map)) {
+        if (!key.startsWith(base) || !key.endsWith(".rho") || key.endsWith(".test.rho")) continue;
+        const rel = key.slice(base.length);
+        if (rel === "") continue;
+        rels.add(rel.includes("/") ? rel.slice(0, rel.indexOf("/") + 1) : rel);
+      }
+      for (const rel of [...rels].sort()) {
+        if (rel.endsWith("/")) {
+          // A directory: a sub-module only when it holds the entry — a plain
+          // folder of file modules stays outside the namespace.
+          if (map[`${base}${rel}mod.rho`] === undefined) continue;
+          if (!above(`${base}${rel}`) && `${base}${rel}mod.rho` !== `${dir}mod.rho`) {
+            out.push({ path: `${base}${rel}mod.rho`, source: map[`${base}${rel}mod.rho`]! });
+          }
+          walk(`${base}${rel}`);
+        } else if (rel === "mod.rho") {
+          // The walk's own directory entry: the dir branch above emitted it
+          // (or excluded it as an enclosing entry above the probe), and the
+          // probe's own copy is already first — nothing to do here.
+        } else {
+          out.push({ path: `${base}${rel}`, source: map[`${base}${rel}`]! });
+        }
+      }
     };
+    walk(top);
+    return { entry: `${dir}mod.rho`, files: out };
   };
 }
 
@@ -2097,6 +2129,107 @@ describe("multi-file: directory modules", () => {
 });
 
 // The refusal trio of the module law, each with its pointed fix.
+describe("multi-file: sub-modules", () => {
+  // A directory module whose sibling units include sub-module directories:
+  // geo/mod.rho (the entry, its own item), geo/vec/ (a sub-module whose files
+  // name mat's items unqualified — the cut-and-paste namespace), geo/mat/,
+  // and geo/extra.rho (a plain sibling file beside the entry).
+  const geo = {
+    "geo/mod.rho": "pub fn origin() -> i32 { return 1; }\n",
+    "geo/vec/mod.rho": "pub fn zero() -> i32 { return matSide() + 1; }\n",
+    "geo/mat/mod.rho": "pub fn matSide() -> i32 { return 4; }\n",
+    "geo/extra.rho": "pub fn spare() -> i32 { return 9; }\n",
+  };
+
+  it("a sub-module imports as its own module and runs", async () => {
+    const { value, live } = await runProject(
+      `import "geo/vec" as vec;
+      fn main() -> i32 { return vec.zero(); }
+      `,
+      geo,
+    );
+    // zero() answers mat's item plus one: the sub-module's namespace is the
+    // enclosing module's minus the enclosing entries, so its cut-and-paste
+    // names resolve.
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+
+  it("the parent still merges every sub-module: the entry names their items bare", async () => {
+    const { value } = await runProject(
+      `import "geo";
+      fn main() -> i32 { return geo.origin() + geo.zero() + geo.matSide() + geo.spare(); }
+      `,
+      geo,
+    );
+    assert.equal(value, 1 + 5 + 4 + 9);
+  });
+
+  it("both spellings in one program compile and run", async () => {
+    const { value } = await runProject(
+      `import "geo";
+      import "geo/vec" as vec;
+      fn main() -> i32 { return geo.zero() * 10 + vec.zero(); }
+      `,
+      geo,
+    );
+    assert.equal(5 * 10 + 5, value);
+  });
+
+  it("a standalone sub-module does not carry the enclosing entry's own items", () => {
+    const project = checkProject(
+      `import "geo/vec" as vec;
+      fn main() -> i32 { return vec.origin(); }
+      `,
+      { resolve: files(geo) },
+    );
+    assert.equal(project.ok, false);
+    const miss = project.diagnostics.find((d) => d.severity === "error");
+    assert.ok(miss !== undefined);
+    assert.ok(
+      miss.message.includes("origin"),
+      `expected the unknown-name diagnostic: ${miss.message}`,
+    );
+  });
+
+  it("the files-inside-module refusal keeps firing for a sibling file", () => {
+    const project = checkProject(`import "geo/extra";\nfn main() -> i32 { 0 }`, {
+      resolve: files(geo),
+    });
+    assert.equal(project.ok, false);
+    const refusal = project.diagnostics.find((d) => d.code === "E0211");
+    assert.ok(refusal, `expected E0211: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    assert.equal(refusal.message, "the files of 'geo' are not modules; import 'geo'", refusal.message);
+  });
+
+  it("a nested file reaches its package root's siblings by bare name", () => {
+    // The candidate law: the package the importing file itself lives in (the
+    // dependency root that prefixes its path) is a candidate location, so
+    // `import "color";` from inside graphics/linalg/vec/ resolves at the
+    // graphics root.
+    const map = {
+      "/p/main.rho": `import "graphics/linalg/vec" as vec;
+      fn main() -> i32 { return vec.tinted(); }`,
+      "/g/linalg/vec/mod.rho": `import "color";
+      pub fn tinted() -> i32 { return color.tint(); }`,
+      "/g/color.rho": "pub fn tint() -> i32 { return 7; }",
+    };
+    const scopes: ProjectScope[] = [
+      { dir: "/p", dependencies: [{ name: "graphics", root: "/g" }] },
+    ];
+    const project = checkProject(map["/p/main.rho"]!, {
+      path: "/p/main.rho",
+      resolve: files(map),
+      scopes,
+    });
+    assert.equal(
+      project.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`,
+    );
+  });
+});
+
 describe("multi-file: the module refusals", () => {
   it("refuses the .rho spelling outright with the module spelling as the fix", () => {
     const project = checkProject('import "json.rho";\nfn main() -> i32 { 0 }', {

@@ -12,7 +12,7 @@
  * @rho-libs package's module tree with the same skips (`node_modules` and
  * the manifests are the package's own plumbing, never library units).
  */
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,6 +53,19 @@ if (units.length === 0) {
   throw new Error(`copy-std: no std units found under ${repoStd}`);
 }
 mkdirSync(outDir, { recursive: true });
+// The bundle mirrors the source tree exactly: a top-level entry the source
+// no longer holds is stale — a flat file left behind answers an import
+// beside its directory-module replacement and makes every sibling import
+// ambiguous.
+const sourceTop = new Set(readdirSync(repoStd).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name)));
+for (const entry of readdirSync(outDir, { withFileTypes: true })) {
+  if (sourceTop.has(entry.name)) continue;
+  if (entry.isFile() && entry.name.endsWith(".rho")) {
+    rmSync(join(outDir, entry.name));
+  } else if (entry.isDirectory() && existsSync(join(outDir, entry.name, "mod.rho"))) {
+    rmSync(join(outDir, entry.name), { recursive: true });
+  }
+}
 for (const [dir, name] of units) {
   const rel = dir.slice(repoStd.length);
   const target = join(outDir, rel);
@@ -60,18 +73,37 @@ for (const [dir, name] of units) {
   copyFileSync(join(dir, name), join(target, name));
 }
 // The @rho-libs packages: every package directory under packages/rho-libs
-// with at least one .rho unit at its root (a file module or a directory
-// module's entry), copied per package with its whole module tree (the module
-// set an npm install of that package ships, minus its manifests).
+// holding at least one module in either shape — a `.rho` file at its root or
+// a directory module (an `x/` folder with `mod.rho`) — copied per package
+// with its whole module tree (the module set an npm install of that package
+// ships, minus its manifests).
 let libs = 0;
 try {
   for (const entry of readdirSync(repoLibs, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
     const pkgRoot = join(repoLibs, entry.name);
-    const libUnits = rhoFiles(pkgRoot).filter(([dir]) => dir === pkgRoot);
+    const atRoot = readdirSync(pkgRoot, { withFileTypes: true });
+    const libUnits = atRoot.filter(
+      (e) =>
+        (e.isFile() && e.name.endsWith(".rho")) ||
+        (e.isDirectory() && existsSync(join(pkgRoot, e.name, "mod.rho"))),
+    );
     if (libUnits.length === 0) continue;
     const target = join(libsOutDir, entry.name);
     mkdirSync(target, { recursive: true });
+    // The package's bundle mirrors its source root exactly: a top-level
+    // entry the source root no longer holds is stale (a flat file beside
+    // its directory-module replacement makes sibling imports ambiguous).
+    const sourceRootTop = new Set(readdirSync(pkgRoot).filter((name) => !name.startsWith(".") && !SKIPPED_DIRS.has(name) && name !== "rho.toml" && name !== "package.json" && name !== "lint-keeps.toml" && !name.endsWith(".md") && !name.endsWith(".toml")));
+    for (const item of readdirSync(target, { withFileTypes: true })) {
+      if (sourceRootTop.has(item.name)) continue;
+      const stale = join(target, item.name);
+      if (item.isFile() && item.name.endsWith(".rho")) {
+        rmSync(stale);
+      } else if (item.isDirectory() && existsSync(join(stale, "mod.rho"))) {
+        rmSync(stale, { recursive: true });
+      }
+    }
     for (const [dir, name] of rhoFiles(pkgRoot)) {
       const rel = dir.slice(pkgRoot.length);
       const targetDir = join(target, rel);

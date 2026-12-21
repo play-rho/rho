@@ -11,10 +11,13 @@
  * resolver spells (packages/cli/src/embed.ts): a probe whose FILE NAME is
  * the entry — `mod.rho`, exact — answers the whole directory module
  * (ResolvedModule): the entry plus its sibling units, sorted, each `*.rho`
- * directly under the entry's directory, the `*.test.rho` drivers excluded.
- * A string answer for such a probe would hide the siblings from the
- * namespace merge — the entry's bare references to its siblings' names
- * would not resolve — so a disk host always enumerates.
+ * directly under the entry's directory, plus each sub-module's tree (a
+ * subdirectory holding its own `mod.rho` — the namespace merge the
+ * cut-and-paste law needs), the `*.test.rho` drivers excluded, and a probe
+ * nested inside another directory module answering that tree without the
+ * enclosing entries. A string answer for such a probe would hide the
+ * siblings from the namespace merge — the entry's bare references to its
+ * siblings' names would not resolve — so a disk host always enumerates.
  *
  * `stdScopes()` registers the repo's whole dependency table exactly the way
  * the CLI's `singleFileScopes` does — the builtin std over the repo's std/
@@ -25,7 +28,7 @@
  * imports, so the wide table is the honest spelling of "the repo's packages".
  */
 import { basename, dirname, join, resolve } from "node:path";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { repoDependencyTable, STD_ROOT as stdDir } from "./package-catalog.mjs";
 
@@ -67,6 +70,18 @@ function readFileOrNull(candidate) {
  * (`{ entry, files }`) for an entry probe, null when nothing answers. The
  * display path is the one actually read, forward-slashed — one file answering
  * under two candidate spellings counts as the one module it is.
+ *
+ * The entry probe answers the whole module tree: the entry first, then the
+ * siblings sorted, each `*.rho` directly under the entry's directory, then
+ * each sub-module's tree (a subdirectory holding its own `mod.rho`) — the
+ * module's whole namespace merges, so a directory-module split is cut and
+ * paste. A directory without `mod.rho` is a plain folder of file modules and
+ * stays outside; the `*.test.rho` drivers stay outside (they are roots
+ * `rho test` runs, never units an import merges). A probe nested inside
+ * another directory module (a sub-module import) answers the enclosing
+ * module's tree WITHOUT the enclosing entries — the enclosing namespace
+ * minus the entries above it, the namespace the sub-module's own files
+ * speak.
  */
 export function resolveCandidate(candidate, importingFile) {
   const target = resolverTarget(candidate, importingFile);
@@ -81,27 +96,36 @@ export function resolveCandidate(candidate, importingFile) {
   }
   const entry = readFileOrNull(target);
   if (entry === null) return null;
-  const dir = dirname(target);
   const files = [{ path: slashed, source: entry }];
-  let siblings;
-  try {
-    siblings = readdirSync(dir, { withFileTypes: true })
-      .filter(
-        (entry2) =>
-          entry2.isFile() &&
-          entry2.name.endsWith(".rho") &&
-          entry2.name !== "mod.rho" &&
-          !entry2.name.endsWith(".test.rho"),
-      )
-      .map((entry2) => entry2.name)
-      .sort();
-  } catch {
-    siblings = [];
+  // The topmost enclosing directory module: a nested probe (a sub-module)
+  // walks that tree with the enclosing entries left out.
+  const probeDir = dirname(target);
+  let top = probeDir;
+  for (;;) {
+    const parent = dirname(top);
+    if (parent === top || !existsSync(join(parent, "mod.rho"))) break;
+    top = parent;
   }
-  for (const name of siblings) {
-    const source = readFileOrNull(join(dir, name));
-    if (source !== null) files.push({ path: `${slashed}/${name}`, source });
-  }
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of entries) {
+      const child = join(dir, item.name);
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && (dir === top || child === target)) continue;
+        const source = readFileOrNull(child);
+        if (source !== null) files.push({ path: child.split("\\").join("/"), source });
+      } else if (item.isDirectory() && existsSync(join(child, "mod.rho"))) {
+        walk(child);
+      }
+    }
+  };
+  walk(top);
   return { entry: slashed, files };
 }
 

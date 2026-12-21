@@ -1,0 +1,370 @@
+/// nn — neural-network operators over f32 matrices, written in rho on
+/// top of std/math's transcendentals.
+///
+/// This unit covers both halves of a neural network: the forward operators
+/// (matmul, elementwise, activations, dense, conv2d, maxpool), the losses
+/// and backward primitives that turn a loss into parameter gradients, and
+/// the optimizers that turn gradients into updated weights — all pure,
+/// state-passing, and seeded-deterministic end to end.
+///
+/// THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
+/// element (r, c) at data[r * cols + c]. The fields are public and are the
+/// hot path — the ops below read and write `data` by index directly — while
+/// the constructors (`ofShape`, `zeros`, `xavierInit`, `heInit`) pin every
+/// matrix this module answers to positive dimensions: an empty or oversized
+/// matrix is an `NnErr`, never a zero-size value. Every operation allocates
+/// a fresh output and never touches its arguments — no in-place forms
+/// (unlike audio/dsp's FFTs, nothing here mutates an input), so partial
+/// results alias nothing.
+///
+/// THE NUMBER LAW. Storage and accumulation are f32: matmul, the elementwise
+/// ops, dense, conv2d and maxpool2d multiply and add in f32 exactly as
+/// written, so a naive reference looping in the same order reproduces them
+/// bit for bit (the test drivers do). The transcendentals — sigmoid, tanh
+/// and softmax's exponentials — are f64 functions in std/math, so each
+/// operand widens, computes, and rounds to f32 once, on store. Xavier's
+/// limit and He's sigma are f64 math for the same reason, rounded once per
+/// weight.
+///
+/// THE SIMD WALK. matmul, matmulBlocked, the conv2d pair, the elementwise
+/// family, the two SGD steps and denseBackward's db walk FOUR output cells
+/// (or four elements) per step through std/simd: each lane carries its own
+/// output through the same f32 operations in the same order as the scalar
+/// loop — one IEEE op per lane for the elementwise family and the steps,
+/// one ascending-row (or ascending-k) accumulator per lane for the walk
+/// kernels — so the vector form is bit-identical to the scalar one for
+/// EVERY input, NaN payloads and signed zeros included: the width comes
+/// from independent outputs, never from reassociating one sum (dense rides
+/// matmul's walk; its own bias row measured slower as a window add and
+/// stays scalar). What stays scalar, on purpose: softmax's and mse's
+/// reductions and every single-chain sum (reassociation would change the
+/// bits — measured on denseBackward's db shape, whose four-column walk
+/// lands only 1.1x because the accumulator chain, not the loads, sets the
+/// pace), and maxpool2d's `if >` chain (f32x4Max carries the wasm
+/// NaN/signed-zero law, not the strict-`>` law, and the surface still has
+/// no lane compare or blend to reproduce it — relu's strict law is refused
+/// for the same reason).
+///
+/// THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
+/// four variants classify the failure and carry a short message (the
+/// arguments are values, so there is no byte position to report):
+///   ShapeMismatch  shapes that disagree — an inner dimension matmul or
+///                  dense cannot bridge, elementwise shapes that differ, a
+///                  data length that does not fill its rows x cols, an
+///                  out-of-bounds at/row/col index, a size no even grid of
+///                  2x2 maxpool windows covers, an upstream gradient whose
+///                  shape is not the op's documented output shape, a
+///                  rows*cols the i32 index math cannot express;
+///   Empty          a matrix claim on non-positive dimensions, or a vector
+///                  claim (argmax, mean, mse) on an empty array;
+///   BadKernel      a conv kernel that is not square, is even where same
+///                  padding needs a center, or is larger than its input;
+///   BadParams      an optimizer hyperparameter outside its documented
+///                  domain (adam's step count below 1, a beta outside
+///                  [0, 1), a negative epsilon).
+/// Claims that need no answer are total: `sum` of an empty vector is 0.0,
+/// relu/sigmoid/tanh/scale/transpose/softmax cannot fail, sgdStep's and the
+/// momentum step's hyperparameters have no invalid value, and trainLoop
+/// answers (0.0, 0.0) for an epoch count below 1 instead of failing.
+///
+/// THE INIT LAW. xavierInit draws Glorot's uniform — limit
+/// sqrt(6 / (rows + cols)), each weight in [-limit, limit); heInit draws
+/// He's normal — sigma sqrt(2 / rows) (the row count is the fan-in), one
+/// Box-Muller pair per weight (two uniforms, the cosine branch). Both draw
+/// from the std/random.Xo stream passed in and returned advanced — the
+/// value-passing shape std/random itself uses — so a fixed seed reproduces
+/// the identical weights forever, on every host.
+///
+/// THE TRAINING LAW. The backward primitives mirror the forward ones one
+/// to one: denseBackward answers dW, db and dX for dense, conv2dBackward
+/// answers dKernel and dInput for conv2dValid, maxpool2x2Backward routes
+/// each window's upstream gradient to its max's first position. Each
+/// element's accumulation order is pinned in the doc header, so a naive
+/// reference written in the same order reproduces the result bit for bit.
+/// The optimizers carry their state as VALUES, never globals (rho has
+/// none): sgdStep needs none and answers the new parameter, sgdMomentumStep
+/// takes the velocity in and answers (parameter, velocity) out, adamStep
+/// takes (m, v, t) in and answers (parameter, m, v) out — the same shape
+/// std/random's streams use, so a saved copy replays the identical
+/// trajectory. Like every op in the unit the optimizers allocate fresh
+/// outputs and never touch their arguments (the dense-style fresh-output
+/// law); the per-step cost is one new Matrix per returned state.
+///
+/// THE LOOP LAW. trainLoop runs a full-batch epoch closure `epochs` times
+/// and answers (first loss, last loss) — the smallest loop that pins a
+/// trajectory's endpoints; every architecture's specifics stay in the
+/// closure the caller writes.
+///
+/// Deterministic behavior: every function is a pure function of its inputs
+/// (the init pair of dimensions and state); no input traps, and every run
+/// is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "nn/nn";
+///
+/// fn main() -> Result[i32, string] {
+///   // (2x2)·(2x1) multiplies and adds in f32 exactly as written; the
+///   // shape guard refuses the mismatched product before touching a cell.
+///   let a = nn.ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   let b = nn.ofShape(2, 1, [5.0, 6.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   let p = nn.matmul(a, b).mapErr(fn(e) => nn.errMsg(e))?;
+///   println("${nn.at(p, 0, 0).mapErr(fn(e) => nn.errMsg(e))?} ${nn.at(p, 1, 0).mapErr(fn(e) => nn.errMsg(e))?}");
+///   let bad = nn.ofShape(1, 3, [1.0, 2.0, 3.0]).mapErr(fn(e) => nn.errMsg(e))?;
+///   match nn.matmul(a, bad) {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println(nn.errMsg(e)),
+///   }
+///   Result.Ok(0)
+/// }
+/// ```
+
+// ------------------------------------------------------------- errors --
+
+/// One failure, classified (module header's law). Every variant carries a
+/// short reason; errMsg reads it without a match.
+pub enum NnErr {
+  ShapeMismatch(string),
+  Empty(string),
+  BadKernel(string),
+  BadParams(string),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: NnErr) -> string {
+  match e {
+    NnErr.ShapeMismatch(m) => m,
+    NnErr.Empty(m) => m,
+    NnErr.BadKernel(m) => m,
+    NnErr.BadParams(m) => m,
+  }
+}
+
+// ------------------------------------------------------------- matrix --
+
+/// A row-major f32 matrix: element (r, c) at data[r * cols + c]. Build one
+/// with ofShape, zeros, xavierInit or heInit — every matrix those answer
+/// has positive dimensions.
+pub struct Matrix {
+  rows: i32,
+  cols: i32,
+  data: Array[f32],
+}
+
+// The Err twins the ops below return; each names its variant at the call
+// site (shape / empty / bad kernel) and the shape it travels in.
+fn shapeM(msg: string) -> Result[Matrix, NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeF(msg: string) -> Result[f32, NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeA(msg: string) -> Result[Array[f32], NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn emptyF(msg: string) -> Result[f32, NnErr] {
+  Result.Err(NnErr.Empty(msg))
+}
+
+fn emptyI(msg: string) -> Result[i32, NnErr] {
+  Result.Err(NnErr.Empty(msg))
+}
+
+fn kernelM(msg: string) -> Result[Matrix, NnErr] {
+  Result.Err(NnErr.BadKernel(msg))
+}
+
+fn paramsP(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.BadParams(msg))
+}
+
+// The Shape twins of the backward/optimizer calls, one per tuple shape
+// they travel in (same law as the scalar twins above).
+fn shapeDW(msg: string) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapeDD(msg: string) -> Result[(Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+fn shapePM(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result.Err(NnErr.ShapeMismatch(msg))
+}
+
+// The shared constructor validation, answered before anything is built:
+// positive dimensions, and a rows*cols the i32 index math can express (the
+// product is checked in i64, so a huge claim cannot wrap past it — the
+// same guard graphics/image's decoder applies to PNG dimensions).
+fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
+  if rows <= 0 || cols <= 0 {
+    return Result.Err(NnErr.Empty("rows and cols must be positive"));
+  }
+  if rows as i64 * cols as i64 > 2147483647i64 {
+    return Result.Err(NnErr.ShapeMismatch("matrix size overflows the index range"));
+  }
+  Result.Ok(())
+}
+
+// A fresh zero-filled matrix over dimensions already validated by
+// checkDims.
+fn built(rows: i32, cols: i32) -> Matrix {
+  let mut data: Array[f32] = Array.new();
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  Matrix { rows: rows, cols: cols, data: data }
+}
+
+/// A matrix adopting `data` as its row-major storage: rows x cols must be
+/// positive, expressible in the index math, and `data` must hold exactly
+/// rows*cols weights (the matrix aliases the array, no copy). Any other
+/// argument is an `NnErr` and the array is untouched.
+pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  if data.len() != rows * cols as i64 {
+    return shapeM("data length does not fill the shape");
+  }
+  Result.Ok(Matrix { rows: rows, cols: cols, data: data })
+}
+
+/// A fresh rows x cols matrix of zeros. Non-positive or oversized
+/// dimensions are an `NnErr`.
+pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  Result.Ok(built(rows, cols))
+}
+
+/// The shape as a (rows, cols) pair.
+pub fn shape(m: Matrix) -> (i32, i32) {
+  let mut out = (m.rows, m.cols);
+  out
+}
+
+/// The weight at (r, c). An index outside the matrix is a
+/// `ShapeMismatch` — never a trap.
+pub fn at(m: Matrix, r: i32, c: i32) -> Result[f32, NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeF("row index outside the matrix");
+  }
+  if c < 0 || c >= m.cols {
+    return shapeF("col index outside the matrix");
+  }
+  Result.Ok(m.data[r * m.cols + c])
+}
+
+/// Row `r` copied into a fresh array. An out-of-range row is a
+/// `ShapeMismatch`.
+pub fn row(m: Matrix, r: i32) -> Result[Array[f32], NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeA("row index outside the matrix");
+  }
+  let mut out: Array[f32] = Array.new();
+  let base = r * m.cols;
+  let mut c = 0;
+  while c < m.cols {
+    out.push(m.data[base + c]);
+    c += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Column `c` copied into a fresh array. An out-of-range column is a
+/// `ShapeMismatch`.
+pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
+  if c < 0 || c >= m.cols {
+    return shapeA("col index outside the matrix");
+  }
+  let mut out: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < m.rows {
+    out.push(m.data[r * m.cols + c]);
+    r += 1;
+  }
+  Result.Ok(out)
+}
+
+// ------------------------------------------------------------- train --
+
+/// The full-batch training loop: `step` (an epoch closure over whatever
+/// parameters, data and optimizer state the caller holds — rho has no
+/// globals, so the closure's captured cells ARE the training state) runs
+/// `epochs` times, and the pair (first loss, last loss) comes back: the
+/// trajectory's two endpoints, exactly what a converged-training pin
+/// needs. An epoch count below 1 runs no step and answers (0.0, 0.0).
+pub fn trainLoop(epochs: i32, step: () -> f32) -> (f32, f32) {
+  if epochs < 1 {
+    return (0.0, 0.0);
+  }
+  let first = step();
+  let mut last = first;
+  let mut e = 1;
+  while e < epochs {
+    last = step();
+    e += 1;
+  }
+  (first, last)
+}
+
+// ------------------------------------------------------------- init --
+
+/// Xavier (Glorot) uniform initialization: rows*cols weights drawn
+/// uniformly from [-limit, limit) with limit sqrt(6 / (rows + cols)), the
+/// bound that keeps a forward signal's variance stable through the layer.
+/// Each draw is one std/random.nextF64 uniform mapped through the limit
+/// in f64 and rounded to f32 on store; the stream state is returned
+/// advanced next to the matrix. Non-positive or oversized dimensions are
+/// an `NnErr`.
+pub fn xavierInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let limit = math.sqrt(6.0 / (rows as f64 + cols as f64));
+  let mut out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let draw = random.nextF64(cur);
+    cur = draw.0;
+    out.data[i] = ((draw.1 * 2.0 - 1.0) * limit) as f32;
+    i += 1;
+  }
+  Result.Ok((out, cur))
+}
+
+/// He (Kaiming) normal initialization: rows*cols weights drawn from a
+/// normal distribution of sigma sqrt(2 / rows) (the row count is the
+/// fan-in), the bound that keeps a ReLU network's signal variance stable.
+/// Each weight is one Box-Muller draw — two uniforms u1, u2, the radius
+/// sqrt(-2 ln(1 - u1)) (u1 is in [0, 1), so 1 - u1 never vanishes) times
+/// the cosine branch cos(2*pi*u2) — computed in f64 and rounded to f32 on
+/// store; the stream state is returned advanced next to the matrix.
+/// Non-positive or oversized dimensions are an `NnErr`.
+pub fn heInit(rows: i32, cols: i32, state: random.Xo) -> Result[(Matrix, random.Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let sigma = math.sqrt(2.0 / rows as f64);
+  let twoPi = 2.0 * math.acos(-1.0);
+  let mut out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let d1 = random.nextF64(cur);
+    cur = d1.0;
+    let d2 = random.nextF64(cur);
+    cur = d2.0;
+    let radius = math.sqrt(-2.0 * math.ln(1.0 - d1.1));
+    out.data[i] = (radius * math.cos(twoPi * d2.1) * sigma) as f32;
+    i += 1;
+  }
+  Result.Ok((out, cur))
+}
+
+import "std/math";
+import "std/random";

@@ -46,7 +46,7 @@ import {
   rhoWebglGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
-import { unitNames } from "./package-catalog.mjs";
+import { unitComposite, unitNames } from "./package-catalog.mjs";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -115,7 +115,8 @@ const EXAMPLE_FILES = [
 /** One compile+run of a doc block: the block must work as written, ending leak-free. */
 async function runDocBlock(file, block) {
   const plan = docCompilePlan(block, file);
-  const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+  const project = compileProject(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+  const compiled = project.result;
   const diagnostics = compiled.ok
     ? []
     : compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`);
@@ -204,12 +205,15 @@ async function runDocBlock(file, block) {
 }
 
 describe("doc examples compile and run clean (std)", () => {
+  // The module law's both shapes: the doc blocks are read off the module's
+  // composite (a file module's own text, a directory module's files joined
+  // entry first), exactly the text the reference pages document.
   for (const unit of STD_UNITS) {
-    const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+    const source = unitComposite(STD_DIR, unit);
     const blocks = docBlocksOf(source);
-    const file = { kind: "std", unit, stdDir: STD_DIR, label: `std/${unit}.rho` };
+    const file = { kind: "std", unit, stdDir: STD_DIR, label: `std/${unit}` };
     for (const [at, block] of blocks.entries()) {
-      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing std/${unit}.rho, runs clean, leaks nothing`, async () => {
+      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing std/${unit}, runs clean, leaks nothing`, async () => {
         await runDocBlock(file, block);
       });
     }
@@ -217,7 +221,7 @@ describe("doc examples compile and run clean (std)", () => {
 
   it("every std unit carries example blocks at all (the law needs something to check)", () => {
     const carrying = STD_UNITS.filter((unit) => {
-      const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+      const source = unitComposite(STD_DIR, unit);
       return docBlocksOf(source).length > 0;
     });
     assert.deepEqual(carrying, STD_UNITS);
@@ -229,7 +233,7 @@ describe("doc examples compile and run clean (std)", () => {
       // stripped: a fence whose first code line is a `// word:` header is
       // an expectation in a comment — the fence's computed values belong
       // in the tests that pin this unit instead.
-      const doc = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8")
+      const doc = unitComposite(STD_DIR, unit)
         .split("\n")
         .map((line) => line.replace(/^\s*\/\/\/ ?/, ""))
         .join("\n");

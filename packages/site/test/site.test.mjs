@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
 import { listExamples } from "../../../tools/examples.mjs";
+import { resolveCandidate } from "../../../tools/import-resolver.mjs";
 // The lab's kernel registry: the live bench's sizes come from it, so the
 // tests hold the generated data to the same source prepare.mjs reads.
 import { KERNELS as LAB_KERNELS, applySmallSizes } from "../../../lab/common.mjs";
@@ -2279,14 +2280,10 @@ describe("built website", () => {
           ],
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(importingFile, "..", p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      // The module law's shared disk answer: a directory unit's entry probe
+      // must answer the whole tree, not the entry file alone — the bare
+      // string read dropped the split units' siblings from the namespace.
+      resolve: resolveCandidate,
     });
     assert.equal(project.result.ok, true, "the mathpaper site driver compiles");
     const out = { text: "" };

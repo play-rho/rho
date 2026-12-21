@@ -268,14 +268,7 @@ describe("std/webgl", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webgl_empty.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,
@@ -456,14 +449,7 @@ describe("std/webgl", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webgl_twice.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,

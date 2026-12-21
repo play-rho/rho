@@ -116,10 +116,17 @@ export function resolvedPackageDependencies(fromDir: string): ProjectDependency[
   return deps;
 }
 
-/** True when `dir` directly holds at least one `.rho` unit. */
+/**
+ * True when `dir` directly holds at least one module in either shape — a
+ * `.rho` file or a directory holding an entry `mod.rho`.
+ */
 function hasRhoUnit(dir: string): boolean {
   try {
-    return readdirSync(dir).some((entry) => entry.endsWith(".rho"));
+    return readdirSync(dir, { withFileTypes: true }).some(
+      (entry) =>
+        (entry.isFile() && entry.name.endsWith(".rho")) ||
+        (entry.isDirectory() && existsSync(join(dir, entry.name, "mod.rho"))),
+    );
   } catch {
     return false;
   }

@@ -278,14 +278,7 @@ poster replay render and encode byte-identical = true
           dependencies: repoDependencyTable(),
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     };
     const a = compileProject(src, opts);
     const b = compileProject(src, opts);

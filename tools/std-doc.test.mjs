@@ -26,7 +26,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateApiDoc } from "../packages/cli/dist/doc.js";
-import { LIBRARIES, STD_ROOT, libRoot } from "./package-catalog.mjs";
+import { LIBRARIES, STD_ROOT, libRoot, libUnits, stdUnits, unitComposite } from "./package-catalog.mjs";
 
 /**
  * Doc cells that are allowed to stay empty: `"<unit>/<Kind>/<name>"`.
@@ -37,21 +37,23 @@ const DOC_CELL_ALLOWLIST = [];
 describe("the library sources are fully documented", () => {
   it("every pub item of every unit carries a /// doc-comment run", () => {
     // One unit list over one library: the std tree and every @rho-libs
-    // package's modules, each documented at its package path.
+    // package's modules, each documented at its package path — the module
+    // law's both shapes (a file module's own source, a directory module's
+    // composite), exactly what the site documents.
     const units = [];
-    for (const name of readdirSync(STD_ROOT).filter((f) => f.endsWith(".rho")).sort()) {
+    for (const name of stdUnits()) {
       units.push({ dir: STD_ROOT, name, path: `std/${name}` });
     }
     for (const lib of LIBRARIES) {
-      for (const name of readdirSync(libRoot(lib.pkg)).filter((f) => f.endsWith(".rho")).sort()) {
+      for (const name of libUnits(lib.pkg)) {
         units.push({ dir: libRoot(lib.pkg), name, path: `${lib.pkg}/${name}` });
       }
     }
     assert.ok(units.length >= 50, `expected the full unit list, found ${units.length}`);
     const empty = [];
     for (const unit of units) {
-      const source = readFileSync(join(unit.dir, `${unit.name}`), "utf8");
-      const doc = generateApiDoc(source, { name: unit.name.replace(/\.rho$/, ""), path: unit.path });
+      const source = unitComposite(unit.dir, unit.name);
+      const doc = generateApiDoc(source, { name: unit.name, path: unit.path });
       // A parse error silently shrinks the documented surface, so a unit
       // that does not parse fails the pin outright (rho doc refuses it too).
       assert.deepEqual(

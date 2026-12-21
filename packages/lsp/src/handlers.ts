@@ -31,7 +31,7 @@ import {
   type TraitDecl,
   type TraitMethodSig,
 } from "@play-rho/compiler";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
@@ -621,31 +621,8 @@ function diskResolverFor(
     if (basename(candidate) !== "mod.rho") {
       return { source: read.text, display: candidate.split(sep).join("/") };
     }
-    const dir = dirname(candidate);
-    let siblings: string[];
-    try {
-      siblings = readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isFile() &&
-            entry.name.endsWith(".rho") &&
-            entry.name !== "mod.rho" &&
-            !entry.name.endsWith(".test.rho"),
-        )
-        .map((entry) => entry.name)
-        .sort();
-    } catch {
-      siblings = [];
-    }
-    const files: Array<{ path: string; source: string }> = [
-      { path: candidate.split(sep).join("/"), source: read.text },
-    ];
-    for (const name of siblings) {
-      const sibling = readProjectFile(resolvePath(dir, name), onServe);
-      if (sibling !== undefined) {
-        files.push({ path: resolvePath(dir, name).split(sep).join("/"), source: sibling.text });
-      }
-    }
+    const files = directoryModuleFiles(candidate, onServe);
+    if (files === undefined) return null;
     return { entry: candidate.split(sep).join("/"), files };
   };
 }
@@ -654,6 +631,21 @@ function diskResolverFor(
 function importStem(path: string): string {
   const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/**
+ * The module stem a disk file's importers spell: the file's own stem — or,
+ * when the file sits inside a directory module (the entry `mod.rho` or any
+ * of its sibling units), the topmost enclosing module directory's name: the
+ * unit the import names. A split unit's declaring file (`text/case.rho`)
+ * takes its importers' spelling (`std/text`) from the directory, not from
+ * the file's own stem.
+ */
+function importingStemOf(filePath: string): string {
+  const resolved = resolvePath(filePath);
+  const dir = dirname(resolved);
+  if (existsSync(resolvePath(dir, "mod.rho"))) return basename(dir);
+  return importStem(resolved);
 }
 
 /**
@@ -1867,21 +1859,26 @@ export class LspServer {
     moduleName: string,
     itemName: string,
   ): LspLocation | null {
-    const module = this.importedModule(doc, moduleName);
-    if (module === undefined) return null;
+    const modules = this.importedModuleFiles(doc, moduleName);
+    if (modules.length === 0) return null;
     // The merged AST keys the item under the module's internal name; the
-    // written head (an alias included) resolves through the import map.
-    const qualified = `${module.name}.${itemName}`;
-    for (const item of module.ast.items) {
-      if (
-        (item.kind === "FnDecl" ||
-          item.kind === "ConstDecl" ||
-          item.kind === "StructDecl" ||
-          item.kind === "EnumDecl" ||
-          item.kind === "TraitDecl") &&
-        item.name === qualified
-      ) {
-        return this.locationInModule(module, item.nameSpan);
+    // written head (an alias included) resolves through the import map. A
+    // directory module compiles to one entry per file — the item can sit in
+    // any of them, each entry carrying its own file's spans and base.
+    const internalName = modules[0]!.name;
+    const qualified = `${internalName}.${itemName}`;
+    for (const module of modules) {
+      for (const item of module.ast.items) {
+        if (
+          (item.kind === "FnDecl" ||
+            item.kind === "ConstDecl" ||
+            item.kind === "StructDecl" ||
+            item.kind === "EnumDecl" ||
+            item.kind === "TraitDecl") &&
+          item.name === qualified
+        ) {
+          return this.locationInModule(module, item.nameSpan);
+        }
       }
     }
     return null;
@@ -1894,14 +1891,16 @@ export class LspServer {
     itemName: string,
     variantName: string,
   ): LspLocation | null {
-    const module = this.importedModule(doc, moduleName);
-    if (module === undefined) return null;
-    const qualified = `${module.name}.${itemName}`;
-    for (const item of module.ast.items) {
-      if (item.kind === "EnumDecl" && item.name === qualified) {
-        const variant = item.variants.find((v) => v.name === variantName);
-        if (variant !== undefined) {
-          return this.locationInModule(module, variant.nameSpan);
+    const modules = this.importedModuleFiles(doc, moduleName);
+    if (modules.length === 0) return null;
+    const qualified = `${modules[0]!.name}.${itemName}`;
+    for (const module of modules) {
+      for (const item of module.ast.items) {
+        if (item.kind === "EnumDecl" && item.name === qualified) {
+          const variant = item.variants.find((v) => v.name === variantName);
+          if (variant !== undefined) {
+            return this.locationInModule(module, variant.nameSpan);
+          }
         }
       }
     }
@@ -1917,19 +1916,32 @@ export class LspServer {
    * either way.
    */
   private importedModule(doc: DocumentState, name: string): ProjectModuleInfo | undefined {
+    return this.importedModuleFiles(doc, name)[0];
+  }
+
+  /**
+   * Every ProjectModuleInfo entry the document's import of `name` loads,
+   * the entry file first. A directory module compiles to one entry per file
+   — all sharing the module's internal name, each carrying its own file's
+   * items and composite base — so an item lookup must scan them all.
+   * Matched in BOTH spellings a caller can hold: the name the document
+   * writes (the import's alias or stem), and the loaded module's internal
+   * name.
+   */
+  private importedModuleFiles(doc: DocumentState, name: string): ProjectModuleInfo[] {
     const project = doc.project;
-    if (project === undefined) return undefined;
+    if (project === undefined) return [];
     const root = project.modules[0];
-    if (root === undefined) return undefined;
+    if (root === undefined) return [];
     const bound = root.imports.find((imp) => imp.name === name);
-    if (bound !== undefined) {
-      return bound.module === undefined
-        ? undefined
-        : project.modules.find((m) => m.name === bound.module);
-    }
-    return root.imports.some((imp) => imp.module === name)
-      ? project.modules.find((m) => m.name === name)
-      : undefined;
+    const internal =
+      bound !== undefined
+        ? bound.module
+        : root.imports.some((imp) => imp.module === name)
+          ? name
+          : undefined;
+    if (internal === undefined) return [];
+    return project.modules.filter((m) => m.name === internal);
   }
 
   // -------------------------------------------------------------------------
@@ -2032,11 +2044,29 @@ export class LspServer {
           const restSlash = rest.lastIndexOf("/");
           const dirPrefix = restSlash === -1 ? "" : rest.slice(0, restSlash + 1);
           const dir = join(stdRoot, dirPrefix);
-          for (const entry of listRhoFiles(dir)) {
-            const unit = `${dirPrefix}${entry.slice(0, -".rho".length)}`;
-            const cached = cachedFileExports(join(dir, entry));
-            const detail = cached?.exports[0]?.detail;
-            add(`std/${unit}`, detail, CompletionItemKind.Module);
+          // The file units: one completion per `.rho` directly under the
+          // directory. The directory units join them: a subdirectory holding
+          // its own `mod.rho` names its own module — one completion at the
+          // directory's name, its detail the entry's first export's line.
+          let entries: Dirent[];
+          try {
+            entries = readdirSync(dir, { withFileTypes: true });
+          } catch {
+            entries = [];
+          }
+          entries.sort((a, b) => a.name.localeCompare(b.name));
+          for (const item of entries) {
+            if (item.isFile() && item.name.endsWith(".rho")) {
+              const unit = `${dirPrefix}${item.name.slice(0, -".rho".length)}`;
+              const cached = cachedFileExports(join(dir, item.name));
+              const detail = cached?.exports[0]?.detail;
+              add(`std/${unit}`, detail, CompletionItemKind.Module);
+            } else if (item.isDirectory() && existsSync(join(dir, item.name, "mod.rho"))) {
+              const unit = `${dirPrefix}${item.name}`;
+              const cached = cachedFileExports(join(dir, item.name, "mod.rho"));
+              const detail = cached?.exports[0]?.detail;
+              add(`std/${unit}`, detail, CompletionItemKind.Module);
+            }
           }
         }
       }
@@ -2098,26 +2128,35 @@ export class LspServer {
    * when this install ships no std, or `name` is no unit's stem.
    */
   private stdUnitSurface(name: string): CompletionItem[] | undefined {
-    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
-    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
-    const root = this.stdRoot;
-    if (root === null) return undefined;
-    const parsed = cachedFileExports(join(root, `${name}.rho`));
-    if (parsed === undefined) return undefined;
-    return parsed.exports.map((entry) => ({
-      label: entry.name,
-      kind:
-        entry.kind === "fn"
-          ? CompletionItemKind.Function
-          : entry.kind === "const"
-            ? CompletionItemKind.Constant
-            : entry.kind === "struct"
-              ? CompletionItemKind.Struct
-              : entry.kind === "enum"
-                ? CompletionItemKind.Enum
-                : CompletionItemKind.Interface,
-      ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
-    }));
+    const files = this.stdUnitModuleFiles(name);
+    if (files === undefined) return undefined;
+    // The unit's pub surface: every file of the module (a directory unit's
+    // namespace merges across its files), the entry first, names deduped.
+    const items: CompletionItem[] = [];
+    const seen = new Set<string>();
+    for (const file of files) {
+      const parsed = cachedFileExports(file.path);
+      if (parsed === undefined) continue;
+      for (const entry of parsed.exports) {
+        if (seen.has(entry.name)) continue;
+        seen.add(entry.name);
+        items.push({
+          label: entry.name,
+          kind:
+            entry.kind === "fn"
+              ? CompletionItemKind.Function
+              : entry.kind === "const"
+                ? CompletionItemKind.Constant
+                : entry.kind === "struct"
+                  ? CompletionItemKind.Struct
+                  : entry.kind === "enum"
+                    ? CompletionItemKind.Enum
+                    : CompletionItemKind.Interface,
+          ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+        });
+      }
+    }
+    return items.length > 0 ? items : undefined;
   }
 
   /** The toolchain's std root, resolved once per server process (null: none). */
@@ -2925,7 +2964,7 @@ export class LspServer {
     const selfPath = resolvePath(filePath);
     const declaringPath =
       declaringModule !== undefined ? resolvePath(declaringModule.path) : selfPath;
-    const stem = importStem(declaringPath);
+    const stem = importingStemOf(declaringPath);
     const out: Array<{ uri: string; range: LspRange }> = [];
     const candidates =
       target.kind === "traitMethod"
@@ -3778,12 +3817,31 @@ export class LspServer {
     }
   }
 
-  /** Whether the toolchain's std root ships a unit whose stem is `name`. */
+  /** Whether the toolchain's std root ships a unit whose stem is `name` — either module shape. */
   private stdUnitFileExists(name: string): boolean {
     if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
     const root = this.stdRoot;
     if (root === null) return false;
-    return existsSync(join(root, `${name}.rho`));
+    return existsSync(join(root, `${name}.rho`)) || existsSync(join(root, name, "mod.rho"));
+  }
+
+  /**
+   * The std unit `name`'s files, both module shapes: the flat file alone, or
+   * a directory module's whole tree (the entry first, then its siblings —
+   * the namespace the unit's import merges).
+   */
+  private stdUnitModuleFiles(name: string): Array<{ path: string; source: string }> | undefined {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
+    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
+    const root = this.stdRoot;
+    if (root === null) return undefined;
+    const flat = join(root, `${name}.rho`);
+    try {
+      return [{ path: flat.split(sep).join("/"), source: readFileSync(flat, "utf8") }];
+    } catch {
+      // The flat spelling misses: the directory shape answers or nothing does.
+    }
+    return directoryModuleFiles(join(root, name, "mod.rho"));
   }
 
   /**
@@ -3903,7 +3961,16 @@ export class LspServer {
           const parsed = cachedFileExports(resolved);
           if (parsed === undefined) continue;
           const uri = filePathToUri(resolved);
-          const container = importStem(resolved);
+          // The container is the unit the file belongs to, spelled the way
+          // the loaded units' container names read: a directory unit's whole
+          // tree groups under the directory's name (the merged namespace's
+          // module), a plain folder's file modules under the path segment
+          // spelling they import at.
+          const rel = relative(depRoot, resolved).split("\\").join("/");
+          const firstSlash = rel.indexOf("/");
+          const head = firstSlash === -1 ? "" : rel.slice(0, firstSlash);
+          const container =
+            head !== "" && existsSync(join(depRoot, head, "mod.rho")) ? head : rel.slice(0, -".rho".length);
           for (const entry of parsed.exports) {
             if (!symbolQueryMatches(query, entry.name)) continue;
             const key = `dep:${resolved}:${entry.span.start}:${entry.span.end}:${entry.name}`;
@@ -3960,7 +4027,15 @@ export class LspServer {
     const paths = new Set<string>();
     const root = project.modules[0];
     if (root === undefined) return paths;
-    const byName = new Map(project.modules.map((module) => [module.name, module]));
+    // A directory module compiles to one entry per file — all sharing the
+    // module's name — so the name maps to EVERY entry: an import of the
+    // module loads the whole tree, each file covered by name.
+    const byName = new Map<string, ProjectModuleInfo[]>();
+    for (const module of project.modules) {
+      const entries = byName.get(module.name);
+      if (entries === undefined) byName.set(module.name, [module]);
+      else entries.push(module);
+    }
     const queue: string[] = [];
     for (const imported of root.imports) {
       if (imported.module !== undefined) queue.push(imported.module);
@@ -3970,11 +4045,13 @@ export class LspServer {
       const name = queue.pop()!;
       if (visited.has(name)) continue;
       visited.add(name);
-      const module = byName.get(name);
-      if (module === undefined) continue;
-      paths.add(resolvePath(module.path));
-      for (const imported of module.imports) {
-        if (imported.module !== undefined) queue.push(imported.module);
+      const entries = byName.get(name);
+      if (entries === undefined) continue;
+      for (const module of entries) {
+        paths.add(resolvePath(module.path));
+        for (const imported of module.imports) {
+          if (imported.module !== undefined) queue.push(imported.module);
+        }
       }
     }
     return paths;
@@ -4141,6 +4218,56 @@ function listRhoFiles(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * The directory module one entry path names: the entry first, then its
+ * sibling units sorted, then each sub-module's tree (a subdirectory holding
+ * its own `mod.rho` recurses) — the whole merged namespace, the `*.test.rho`
+ * drivers excluded, the enclosing entries above the probe's own directory
+ * left out (a sub-module import answers the enclosing namespace minus the
+ * entries above it). `undefined` when the entry cannot be read. Reads go
+ * through the mtime-keyed project file cache, exactly like the resolver.
+ */
+function directoryModuleFiles(
+  entryPath: string,
+  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
+): Array<{ path: string; source: string }> | undefined {
+  const entry = readProjectFile(entryPath, onServe);
+  if (entry === undefined) return undefined;
+  const files: Array<{ path: string; source: string }> = [
+    { path: entryPath.split(sep).join("/"), source: entry.text },
+  ];
+  const probeDir = dirname(entryPath);
+  let top = probeDir;
+  for (;;) {
+    const parent = dirname(top);
+    if (parent === top || !existsSync(resolvePath(parent, "mod.rho"))) break;
+    top = parent;
+  }
+  const walk = (dir: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of entries) {
+      const child = resolvePath(dir, item.name);
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && (dir === top || child === entryPath)) continue;
+        const sibling = readProjectFile(child, onServe);
+        if (sibling !== undefined) {
+          files.push({ path: child.split(sep).join("/"), source: sibling.text });
+        }
+      } else if (item.isDirectory() && existsSync(resolvePath(child, "mod.rho"))) {
+        walk(child);
+      }
+    }
+  };
+  walk(top);
+  return files;
 }
 
 /** One parsed pub export of a project file, as completions name it. */

@@ -24,6 +24,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { diskResolver as sharedDiskResolver } from "../tools/import-resolver.mjs";
 
 /** The parameter sets that every kernel implementation must accept. */
 export const KERNELS = [
@@ -143,16 +144,9 @@ export function stdCompileOptions() {
   const kernelsDir = fileURLToPath(new URL("./kernels/", import.meta.url));
   return {
     path: `${kernelsDir}compute-kernel.rho`,
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/")
-        ? p
-        : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${p}`;
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The shared disk resolver: both module shapes answer (a directory
+    // module's whole tree), the law every other harness compiles with.
+    resolve: sharedDiskResolver(),
     scopes: [{ dir: kernelsDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
   };
 }

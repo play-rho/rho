@@ -53,7 +53,7 @@ import {
   resolveStructDefByName,
   visibleLocalAt,
 } from "./visibility-index.js";
-import { importedModule } from "./hover.js";
+import { importedModule, importedModuleFiles } from "./hover.js";
 import { paramsOfLabel } from "./signature-help.js";
 
 /**
@@ -1120,22 +1120,25 @@ export function projectModuleCompletions(
 ): CompletionItem[] | undefined {
   const project = doc.project;
   if (project === undefined) return undefined;
-  const module = importedModule(doc, moduleName);
-  if (module === undefined) return undefined;
-  const prefix = `${module.name}.`;
+  // A directory module compiles to one entry per file — the surface scans
+  // every entry the import loads, each carrying its own file's items.
+  const modules = importedModuleFiles(doc, moduleName);
+  if (modules.length === 0) return undefined;
+  const prefix = `${modules[0]!.name}.`;
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  for (const item of module.ast.items) {
-    if (
-      item.kind !== "FnDecl" &&
-      item.kind !== "StructDecl" &&
-      item.kind !== "EnumDecl" &&
-      item.kind !== "ConstDecl" &&
-      item.kind !== "TraitDecl"
-    ) {
-      continue;
-    }
-    if (!item.isPub || item.name === "<error>" || !item.name.startsWith(prefix)) continue;
+  for (const module of modules) {
+    for (const item of module.ast.items) {
+      if (
+        item.kind !== "FnDecl" &&
+        item.kind !== "StructDecl" &&
+        item.kind !== "EnumDecl" &&
+        item.kind !== "ConstDecl" &&
+        item.kind !== "TraitDecl"
+      ) {
+        continue;
+      }
+      if (!item.isPub || item.name === "<error>" || !item.name.startsWith(prefix)) continue;
     const label = item.name.slice(prefix.length);
     if (seen.has(label)) continue;
     seen.add(label);
@@ -1184,14 +1187,15 @@ export function projectModuleCompletions(
         kind: CompletionItemKind.Constant,
         detail: constDeclSignature(item, module.source, module.base),
       };
-    } else {
-      completion = {
-        label,
-        kind: CompletionItemKind.Interface,
-        detail: formatTraitDecl(item),
-      };
+      } else {
+        completion = {
+          label,
+          kind: CompletionItemKind.Interface,
+          detail: formatTraitDecl(item),
+        };
+      }
+      items.push(completion);
     }
-    items.push(completion);
   }
   return items.length > 0 ? items : undefined;
 }

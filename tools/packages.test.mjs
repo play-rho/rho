@@ -119,20 +119,15 @@ describe("the packaged std layout resolves a unit's bare siblings", () => {
       const project = compileProject(root.source, {
         path: root.path,
         scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_PKG, builtin: true }] }],
-        resolve: (candidate, importingFile) =>
-          // The module law's answer: a located source for a file module, the
-          // whole directory module for an entry probe.
-          resolveCandidate(candidate, importingFile) ??
-          // A bare probe from the dir-less synthetic root falls back to the
-          // package root's canonical key, exactly the single-file scope.
-          (() => {
-            const fallback = join(STD_PKG, candidate);
-            try {
-              return { source: readFileSync(fallback, "utf8"), display: fallback };
-            } catch {
-              return null;
-            }
-          })(),
+        // The module law's answer, nothing else: a located source for a file
+        // module, the whole directory module for an entry probe. The probe
+        // root sits inside the package, so every location's probes (the
+        // package root's included) arrive rooted and resolveCandidate reads
+        // exactly the probed path — a fallback that answered a relative
+        // spelling out of the package root would hand the compiler a
+        // different file than the one it asked for, and the import would
+        // read as two modules.
+        resolve: resolveCandidate,
       });
       assert.equal(
         project.result.ok,

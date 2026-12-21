@@ -82,8 +82,10 @@ describe("release metadata", () => {
             ? ["dist", "README.md", "LICENSE"]
             : pkg === "std"
               ? // The std package ships sources at the package root (the npm
-                // layout law), not a build.
-                ["*.rho", "README.md", "LICENSE"]
+                // layout law), not a build: the flat file units by glob, the
+                // directory units (json, iter, regex, text) by name, the
+                // README and the license beside them.
+                ["*.rho", "json", "iter", "regex", "text", "README.md", "LICENSE"]
               : pkg === "core"
                 ? // The core package ships its generated surface record — the
                   // runtime registry the compiler embeds — beside the docs;

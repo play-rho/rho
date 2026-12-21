@@ -132,6 +132,7 @@ import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 
 import childProcess from "node:child_process";
 import zlib from "node:zlib";
 import { join, dirname } from "node:path";
+import { unitComposite } from "./package-catalog.mjs";
 import { fileURLToPath } from "node:url";
 import {
   compile,
@@ -3713,8 +3714,18 @@ function genExternProgram(r) {
 // unit's own source, so a new documented tag needs no list edit here, and
 // an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
 // waved through) is a failure with the failing stream in the dump.
+// The unit's composite (the module law's directory shape): every file's
+// string literals feed the whitelist.
+// The unit's composite: every file's string literals feed the whitelist,
+// so a new documented tag needs no list edit here and an undocumented one
+// (or a trap, or a leak, or a Node-accepted stream rho waved through) is a
+// failure with the failing stream in the dump.
 const INFLATE_MSGS = new Set(
-  [...readFileSync(join(repo, "packages", "rho-libs", "binary", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+  [
+    ...unitComposite(join(repo, "packages", "rho-libs", "binary"), "inflate").matchAll(
+      /"([a-z][a-z0-9 ,/-]{3,60})"/g,
+    ),
+  ].map((m) => m[1]),
 );
 
 // A payload whose compression exercises different deflate shapes: plain
@@ -5224,12 +5235,17 @@ async function fuzzSeed(r, seed, mode, label) {
     // case file sits at "case.rho" and its "../<unit>.rho" spellings, and
     // the units' own sibling imports (inflate -> bytesio/hash, hash ->
     // hex/text), answer the repo's std sources.
-    const units = new Map(
-      ["inflate", "bytesio", "hash", "base64", "hex", "text"].map((u) => [
-        `${u}.rho`,
-        readFileSync(join(repo, "std", `${u}.rho`), "utf8"),
-      ]),
-    );
+    // The unit map carries both key forms the stripped spellings land on
+    // (`<stem>` and `<stem>.rho`) and both module shapes (inflate lives in
+    // @rho-libs/binary as a directory module; the rest are std units).
+    const units = new Map();
+    for (const u of ["inflate", "bytesio", "hash", "base64", "hex", "text"]) {
+      const text = u === "inflate"
+        ? unitComposite(join(repo, "packages", "rho-libs", "binary"), u)
+        : unitComposite(join(repo, "std"), u);
+      units.set(`${u}.rho`, text);
+      units.set(u, text);
+    }
     const pc = compileProject(gen.src, {
       path: "case.rho",
       resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,
