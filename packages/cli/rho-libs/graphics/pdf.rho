@@ -185,6 +185,7 @@ import "color";
 import "font";
 import "geom";
 import "std/fmt";
+import "std/math";
 import "std/text";
 
 // ------------------------------------------------------------- errors --
@@ -236,11 +237,6 @@ pub fn errPos(e: PdfErr) -> i32 {
 
 // ------------------------------------------------------------ numbers --
 
-// True when `v` is a finite double (the graphics/geom spelling).
-fn isFin(v: f64) -> bool {
-  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
-}
-
 // One coordinate as document text: three decimals, the -0 snap dropping
 // a minus whose rounded magnitude rounds to zero (std/fmt's fixed law).
 // THE PAGE STREAM's resolution law: 0.001 pt everywhere.
@@ -291,10 +287,10 @@ pub fn pageCount(doc: Pdf) -> i32 {
 /// pos 0, height at pos 1 — and nothing appends. The page starts with an
 /// EMPTY content stream.
 pub fn addPage(mut doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
-  if !isFin(w) || w <= 0.0 {
+  if !math.isFin(w) || w <= 0.0 {
     return Result.Err(PdfErr.BadPage("page width must be finite and positive", 0));
   }
-  if !isFin(h) || h <= 0.0 {
+  if !math.isFin(h) || h <= 0.0 {
     return Result.Err(PdfErr.BadPage("page height must be finite and positive", 1));
   }
   doc.pageW.push(w);
@@ -336,10 +332,10 @@ fn emit(mut doc: Pdf, page: i32, op: string) {
 /// or y (arg 1) refuses.
 pub fn moveTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
-  if !isFin(x) {
+  if !math.isFin(x) {
     return Result.Err(PdfErr.BadArgs("x must be finite", 0));
   }
-  if !isFin(y) {
+  if !math.isFin(y) {
     return Result.Err(PdfErr.BadArgs("y must be finite", 1));
   }
   emit(doc, p, "${num(x)} ${num(y)} m\n");
@@ -350,10 +346,10 @@ pub fn moveTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
 /// (arg 1) refuses.
 pub fn lineTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
-  if !isFin(x) {
+  if !math.isFin(x) {
     return Result.Err(PdfErr.BadArgs("x must be finite", 0));
   }
-  if !isFin(y) {
+  if !math.isFin(y) {
     return Result.Err(PdfErr.BadArgs("y must be finite", 1));
   }
   emit(doc, p, "${num(x)} ${num(y)} l\n");
@@ -377,7 +373,7 @@ pub fn curveTo(
   let xs: Array[f64] = [c1x, c1y, c2x, c2y, x, y];
   let mut i = 0;
   while i < 6 {
-    if !isFin(xs[i]) {
+    if !math.isFin(xs[i]) {
       return Result.Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
     i += 1;
@@ -402,7 +398,7 @@ pub fn rect(doc: Pdf, page: i32, x: f64, y: f64, w: f64, h: f64) -> Result[i32, 
   let xs: Array[f64] = [x, y, w, h];
   let mut i = 0;
   while i < 4 {
-    if !isFin(xs[i]) {
+    if !math.isFin(xs[i]) {
       return Result.Err(PdfErr.BadArgs("coordinate ${i} must be finite", i));
     }
     i += 1;
@@ -447,7 +443,7 @@ pub fn setFillRgb(doc: Pdf, page: i32, c: color.Color) -> Result[i32, PdfErr] {
 /// refuses (the PDF graphics-state law).
 pub fn setLineWidth(doc: Pdf, page: i32, w: f64) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
-  if !isFin(w) || w < 0.0 {
+  if !math.isFin(w) || w < 0.0 {
     return Result.Err(PdfErr.BadArgs("line width must be finite and non-negative", 0));
   }
   emit(doc, p, "${num(w)} w\n");
@@ -514,13 +510,13 @@ pub fn drawText(
   content: string,
 ) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
-  if !isFin(x) {
+  if !math.isFin(x) {
     return Result.Err(PdfErr.BadArgs("x must be finite", 0));
   }
-  if !isFin(y) {
+  if !math.isFin(y) {
     return Result.Err(PdfErr.BadArgs("y must be finite", 1));
   }
-  if !isFin(size) || size <= 0.0 {
+  if !math.isFin(size) || size <= 0.0 {
     return Result.Err(PdfErr.BadArgs("size must be finite and positive", 2));
   }
   let esc = escText(content)?;
@@ -551,16 +547,16 @@ pub fn drawTextGlyphs(
   content: string,
 ) -> Result[i32, PdfErr] {
   let p = pageOk(doc, page)?;
-  if !isFin(x) {
+  if !math.isFin(x) {
     return Result.Err(PdfErr.BadArgs("x must be finite", 0));
   }
-  if !isFin(y) {
+  if !math.isFin(y) {
     return Result.Err(PdfErr.BadArgs("y must be finite", 1));
   }
-  if !isFin(size) || size <= 0.0 {
+  if !math.isFin(size) || size <= 0.0 {
     return Result.Err(PdfErr.BadArgs("size must be finite and positive", 2));
   }
-  if !isFin(tol) || tol <= 0.0 {
+  if !math.isFin(tol) || tol <= 0.0 {
     return Result.Err(PdfErr.BadArgs("tol must be finite and positive", 3));
   }
   let scale = size / face.unitsPerEm as f64;

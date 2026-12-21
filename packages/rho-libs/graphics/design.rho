@@ -225,11 +225,6 @@ fn roundByte(v: f64) -> i32 {
 
 // True when `v` is finite — NaN and both infinities answer false (the
 // geometry units' THE NUMBERS guard: a NaN comparison is false, so a
-// loop fed one never terminates).
-fn isFin(v: f64) -> bool {
-  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
-}
-
 // ------------------------------------------------------------- blends --
 
 /// The separable blend mode a layer composites through (module header's
@@ -717,7 +712,7 @@ fn checkStops(stops: Array[GradStop]) -> Result[i32, DesignErr] {
   let mut k = 0;
   while k < n {
     let t = stops[k].t;
-    if !isFin(t) {
+    if !math.isFin(t) {
       return Result.Err(DesignErr.BadArgs("stop ${k}'s t is not finite"));
     }
     if t < 0.0 || t > 1.0 {
@@ -751,7 +746,7 @@ pub fn gradLinear(
     },
     Result.Ok(_) => {},
   }
-  if !isFin(p0x) || !isFin(p0y) || !isFin(p1x) || !isFin(p1y) {
+  if !math.isFin(p0x) || !math.isFin(p0y) || !math.isFin(p1x) || !math.isFin(p1y) {
     return Result.Err(DesignErr.BadArgs("the gradient axis carries a non-finite coordinate"));
   }
   let dx = p1x - p0x;
@@ -779,7 +774,7 @@ pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Sh
     },
     Result.Ok(_) => {},
   }
-  if !isFin(cx) || !isFin(cy) || !isFin(r) {
+  if !math.isFin(cx) || !math.isFin(cy) || !math.isFin(r) {
     return Result.Err(DesignErr.BadArgs("the gradient carries a non-finite coordinate"));
   }
   if r <= 0.0 {
@@ -870,7 +865,7 @@ fn paintPoly(
   let mut i = 0;
   let n = poly.xy.len();
   while i < n {
-    if !isFin(poly.xy[i]) {
+    if !math.isFin(poly.xy[i]) {
       return Result.Err(DesignErr.GeomErr("non-finite coordinate"));
     }
     i += 1;
@@ -982,7 +977,7 @@ pub fn maskOntoShader(dst: image.Rgba, mask: image.Mask, x0: i32, y0: i32, sh: S
 /// four-corner ring the fills take. BadArgs on a non-positive or
 /// non-finite side or a non-finite corner.
 pub fn rectPoly(x: f64, y: f64, w: f64, h: f64) -> Result[geom.Poly, DesignErr] {
-  if !isFin(x) || !isFin(y) || !isFin(w) || !isFin(h) {
+  if !math.isFin(x) || !math.isFin(y) || !math.isFin(w) || !math.isFin(h) {
     return Result.Err(DesignErr.BadArgs("the rectangle carries a non-finite coordinate"));
   }
   if w <= 0.0 || h <= 0.0 {
@@ -1006,13 +1001,13 @@ fn kappa() -> f64 {
 /// FLATTENING law through flattenCubic). BadArgs on a non-positive or
 /// non-finite radius or a non-positive or non-finite tolerance.
 pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.Poly, DesignErr] {
-  if !isFin(cx) || !isFin(cy) || !isFin(rx) || !isFin(ry) {
+  if !math.isFin(cx) || !math.isFin(cy) || !math.isFin(rx) || !math.isFin(ry) {
     return Result.Err(DesignErr.BadArgs("the ellipse carries a non-finite coordinate"));
   }
   if rx <= 0.0 || ry <= 0.0 {
     return Result.Err(DesignErr.BadArgs("the ellipse's radii must be positive"));
   }
-  if !(tol > 0.0) || !isFin(tol) {
+  if !(tol > 0.0) || !math.isFin(tol) {
     return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   let kx = kappa() * rx;
@@ -1190,10 +1185,10 @@ pub fn textOnto(
   lay: TextLayout,
   c: color.Rgba,
 ) -> Result[i32, DesignErr] {
-  if !(lay.size > 0.0) || !isFin(lay.size) {
+  if !(lay.size > 0.0) || !math.isFin(lay.size) {
     return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
-  if !(lay.tol > 0.0) || !isFin(lay.tol) {
+  if !(lay.tol > 0.0) || !math.isFin(lay.tol) {
     return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   if dst.w < 1 || dst.h < 1 {
@@ -1259,7 +1254,7 @@ fn glyphPaint(
 /// font.advance's own 0 (its documented law). BadArgs on a
 /// non-positive or non-finite size.
 pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, DesignErr] {
-  if !(size > 0.0) || !isFin(size) {
+  if !(size > 0.0) || !math.isFin(size) {
     return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   let scale = size / face.unitsPerEm as f64;

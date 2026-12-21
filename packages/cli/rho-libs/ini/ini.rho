@@ -129,8 +129,8 @@ fn isSpaceOrTab(c: i32) -> bool {
   c == 0x20 || c == 0x09
 }
 
-// Trim spaces and tabs off both ends of the range [a, b).
-fn trimStart(src: Bytes, a: i32, b: i32) -> i32 {
+// The first offset of the range [a, b) past its leading spaces and tabs.
+fn trimSpaceStart(src: Bytes, a: i32, b: i32) -> i32 {
   let mut i = a;
   while i < b && isSpaceOrTab(src[i]) {
     i += 1;
@@ -138,7 +138,8 @@ fn trimStart(src: Bytes, a: i32, b: i32) -> i32 {
   i
 }
 
-fn trimEnd(src: Bytes, a: i32, b: i32) -> i32 {
+// The last offset of the range [a, b) before its trailing spaces and tabs.
+fn trimSpaceEnd(src: Bytes, a: i32, b: i32) -> i32 {
   let mut i = b;
   while i > a && isSpaceOrTab(src[i - 1]) {
     i -= 1;
@@ -246,7 +247,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
     }
 
     // Classify the line from its first non-space byte.
-    let mut q = trimStart(src, lineStart, lineEnd);
+    let mut q = trimSpaceStart(src, lineStart, lineEnd);
     if q < lineEnd {
       let c = src[q];
       if c == 0x3B || c == 0x23 {
@@ -269,14 +270,14 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
             errLine = line;
             errCol = lineEnd - lineStart + 1;
           } else {
-            let na = trimStart(src, nameStart, close);
-            let nb = trimEnd(src, na, close);
+            let na = trimSpaceStart(src, nameStart, close);
+            let nb = trimSpaceEnd(src, na, close);
             if nb == na {
               err = "empty section name";
               errLine = line;
               errCol = na - lineStart + 1;
             } else {
-              let rest = trimStart(src, close + 1, lineEnd);
+              let rest = trimSpaceStart(src, close + 1, lineEnd);
               if rest < lineEnd {
                 err = "unexpected text after section header";
                 errLine = line;
@@ -313,15 +314,15 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
             errLine = line;
             errCol = lineEnd - lineStart + 1;
           } else {
-            let ka = trimStart(src, keyStart, eq);
-            let kb = trimEnd(src, ka, eq);
+            let ka = trimSpaceStart(src, keyStart, eq);
+            let kb = trimSpaceEnd(src, ka, eq);
             if kb == ka {
               err = "empty key";
               errLine = line;
               errCol = ka - lineStart + 1;
             } else {
               // The value: after the '=', leading spaces consumed.
-              let mut v = trimStart(src, eq + 1, lineEnd);
+              let mut v = trimSpaceStart(src, eq + 1, lineEnd);
               let valOffStart = plan.segs.len();
               let vc = if v < lineEnd {
                 src[v] as i32
@@ -407,7 +408,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                     errLine = openLine;
                     errCol = openCol;
                   } else {
-                    let rest = trimStart(src, v + 1, lineEnd);
+                    let rest = trimSpaceStart(src, v + 1, lineEnd);
                     if rest < lineEnd {
                       err = "unexpected text after value";
                       errLine = line;
@@ -439,7 +440,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                       plan.segs.push(runStart);
                       plan.segs.push(v);
                     }
-                    let rest = trimStart(src, v + 1, lineEnd);
+                    let rest = trimSpaceStart(src, v + 1, lineEnd);
                     if rest < lineEnd {
                       err = "unexpected text after value";
                       errLine = line;
@@ -448,7 +449,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                   }
                 } else {
                   // Raw to end of line, trailing spaces trimmed.
-                  let vb = trimEnd(src, v, lineEnd);
+                  let vb = trimSpaceEnd(src, v, lineEnd);
                   if vb > v {
                     plan.segs.push(v);
                     plan.segs.push(vb);

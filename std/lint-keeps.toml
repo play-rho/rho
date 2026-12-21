@@ -17,13 +17,13 @@
 [keep.fmt-bump-decimal-copy]
 code = "W0210"
 path = "fmt.rho"
-line = 803
+line = 788
 reason = "the counter is read after the loop: bumpDecimal copies head's chars with this walk and restarts the same counter at 1 below, where a for-bound counter would no longer exist"
 
 [keep.json-big-from-digits]
 code = "W0210"
 path = "json.rho"
-line = 1639
+line = 1640
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
 
 [keep.regex-exits-merge]

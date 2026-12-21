@@ -93,6 +93,10 @@ pub struct ParseErr {
   pos: i32,
 }
 
+import "bigint";
+import "hex";
+import "math";
+
 fn failI(msg: string, pos: i32) -> Result[i64, ParseErr] {
   Result.Err(ParseErr { msg, pos })
 }
@@ -103,22 +107,12 @@ fn failScanned(msg: string, pos: i32) -> Result[Scanned, ParseErr] {
 
 // ------------------------------------------------- integer conversion --
 
-// Digit value of `c` in `radix` (2..16), or -1 when `c` is not a digit.
+// Digit value of `c` in `radix` (2..16), or -1 when `c` is not a digit
+// of that radix. The hex table (hex.digitVal) is the one digit-value
+// home; the radix cap is this unit's law on top of it.
 fn digitVal(c: char, radix: i32) -> i32 {
-  let v = c as i32;
-  let mut d = -1;
-  if v >= 0x30 && v <= 0x39 {
-    d = v - 0x30;
-  } else {
-    if v >= 0x41 && v <= 0x46 {
-      d = v - 0x41 + 10;
-    } else {
-      if v >= 0x61 && v <= 0x66 {
-        d = v - 0x61 + 10;
-      }
-    }
-  }
-  if d >= radix {
+  let d = hex.digitVal(c as i32);
+  if d < 0 || d >= radix {
     -1
   } else {
     d
@@ -314,20 +308,6 @@ fn bigIsZero(a: Array[i64]) -> bool {
   a.len() == 0
 }
 
-// Number of significant bits; 0 for zero.
-fn bigBitLen(a: Array[i64]) -> i32 {
-  if a.len() == 0 {
-    return 0;
-  }
-  let mut v = a[a.len() - 1];
-  let mut bits = 0;
-  while v > 0 {
-    v = v >> 1;
-    bits += 1;
-  }
-  (a.len() - 1) * 30 + bits
-}
-
 // Three-way compare: -1 when a < b, 0 when equal, 1 when a > b.
 fn bigCmp(mut a: Array[i64], b: Array[i64]) -> i32 {
   if a.len() != b.len() {
@@ -482,62 +462,6 @@ fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
   bigTrim(a);
 }
 
-// Binary long division: floor(dividend / divisor) and dividend mod divisor
-// as NEW bignums. Simple and exact: one bit per step, compare + subtract on
-// the remainder. Divisor must be nonzero.
-fn bigDivmod(dividend: Array[i64], divisor: Array[i64]) -> (Array[i64], Array[i64]) {
-  let total = bigBitLen(dividend);
-  let quo: Array[i64] = Array.new();
-  let mut rem: Array[i64] = Array.new();
-  let mut bit = total;
-  while bit > 0 {
-    bit -= 1;
-    // rem = rem << 1 | bitOf(dividend, bit)
-    let carryIn = bigBitAt(dividend, bit);
-    rem = bigShl1With(rem, carryIn);
-    if bigCmp(rem, divisor) >= 0 {
-      bigSubInPlace(rem, divisor);
-      bigSetBit(quo, bit);
-    }
-  }
-  bigTrim(quo);
-  bigTrim(rem);
-  (quo, rem)
-}
-
-// Bit `k` (0 = least significant) of `a`.
-fn bigBitAt(mut a: Array[i64], k: i32) -> i64 {
-  let limb = k / 30;
-  if limb >= a.len() {
-    return 0;
-  }
-  let shifted = a[limb] >> k - limb * 30;
-  shifted & 1
-}
-
-// rem = (rem << 1) | bit, in place-ish (returns the grown remainder).
-fn bigShl1With(mut a: Array[i64], bit: i64) -> Array[i64] {
-  let mut carry = bit;
-  for i in 0..a.len() {
-    let cur = a[i] << 1 | carry;
-    a[i] = cur & limbMask();
-    carry = cur >> 30;
-  }
-  if carry > 0 {
-    a.push(carry);
-  }
-  a
-}
-
-// Set bit `k` of `a`, growing it as needed.
-fn bigSetBit(mut a: Array[i64], k: i32) {
-  let limb = k / 30;
-  while a.len() <= limb {
-    a.push(0);
-  }
-  a[limb] |= 1i64 << k - limb * 30;
-}
-
 // The bignum holding the decimal digits `ds` (most significant first),
 // values 0..9.
 fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
@@ -644,22 +568,6 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     k2 += 1;
   }
   Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen })
-}
-
-// 2^k as an exact f64, -1074 <= k <= 1023: every intermediate is a power of
-// two inside the representable range, so every step is exact.
-fn pow2(k: i32) -> f64 {
-  let mut out = 1.0;
-  let mut left = k;
-  while left > 0 {
-    out = out * 2.0;
-    left -= 1;
-  }
-  while left < 0 {
-    out = out / 2.0;
-    left += 1;
-  }
-  out
 }
 
 /// The one-stop float conversion: correctly rounded, ties to even.
@@ -799,7 +707,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
       bigMulSmallAdd(v, pow5Small(left), 0);
     }
     v = bigShl(v, e10);
-    let bits = bigBitLen(v);
+    let bits = bigint.bitLen(v);
     let e2raw = bits - 1;
     // Normal: 53 significant bits, one rounding from the exact integer.
     let s = bits - 53;
@@ -813,18 +721,18 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     if e2 > 1023 {
       return Result.Ok(applySign(neg, 1.0 / 0.0));
     }
-    return Result.Ok(applySign(neg, sig as f64 * pow2(e2 - 52)));
+    return Result.Ok(applySign(neg, sig as f64 * math.pow2(e2 - 52)));
   }
   // e10 < 0: value = D / (5^k * 2^k), a rational. Probe the exponent with
   // a 55-bit quotient, then round ONCE at the final precision.
   let k = -e10;
   let p5 = pow5Bignum(k);
   // Probe: Q = round(D * 2^t0 / P) with Q near 55 bits, to learn e2.
-  let mut t0 = 55 + bigBitLen(p5) - bigBitLen(d);
+  let mut t0 = 55 + bigint.bitLen(p5) - bigint.bitLen(d);
   let mut probe = divmodRound(d, p5, t0, false);
   let mut fixups = 0;
-  while bigBitLen(probe.0) != 55 && fixups < 3 {
-    t0 = t0 + 55 - bigBitLen(probe.0);
+  while bigint.bitLen(probe.0) != 55 && fixups < 3 {
+    t0 = t0 + 55 - bigint.bitLen(probe.0);
     probe = divmodRound(d, p5, t0, false);
     fixups += 1;
   }
@@ -843,13 +751,13 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     if e2f > 1023 {
       return Result.Ok(applySign(neg, 1.0 / 0.0));
     }
-    return Result.Ok(applySign(neg, sig as f64 * pow2(e2f - 52)));
+    return Result.Ok(applySign(neg, sig as f64 * math.pow2(e2f - 52)));
   }
   // Subnormal: sig = round(value * 2^1074) = round(D * 2^(1074 - k) / P).
   let t2 = 1074 - k;
   let rounded2 = divmodRound(d, p5, t2, sticky);
   let sig2 = toI64Small(rounded2.0);
-  return Result.Ok(applySign(neg, sig2 as f64 * pow2(-1074)));
+  return Result.Ok(applySign(neg, sig2 as f64 * math.pow2(-1074)));
 }
 
 // 5^n for 1 <= n <= 12, below the small-multiplier bound.
@@ -968,7 +876,7 @@ fn divmodRound(d: Array[i64], p5: Array[i64], t: i32, sticky: bool) -> (Array[i6
       dd = bigShl(dd, t);
     }
   }
-  let qr = bigDivmod(dd, p5);
+  let qr = bigint.divmodBig(dd, p5);
   let q = qr.0;
   let r = qr.1;
   // Round: r > P/2 rounds up. P = 5^k is odd, so an exact tie (r == P/2)

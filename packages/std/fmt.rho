@@ -150,6 +150,7 @@
 // formatting program pulls none of it in. The string forms cut and pad
 // through std/text's substring, the one substring law the tree carries.
 import "bigint";
+import "math";
 import "text";
 
 // ------------------------------------------------------------- spec --
@@ -490,11 +491,11 @@ fn decompose(ax: f64) -> (i64, i32) {
   let m: i64;
   let e2: i32;
   if e >= -1022 {
-    let scaled = ax / pow2(e - 52);
+    let scaled = ax / math.pow2(e - 52);
     m = scaled as i64;
     e2 = e - 52;
   } else {
-    let scaled = ax / pow2(-1074);
+    let scaled = ax / math.pow2(-1074);
     m = scaled as i64;
     e2 = -1074;
   }
@@ -629,22 +630,6 @@ fn gePow10(m: i64, e2: i32, g: i32) -> bool {
   bigint.compare(lhs, rhs) >= 0
 }
 
-// An exact power of two, -1074 <= k <= 1024: every factor below is a
-// representable power of two, so every step is exact.
-fn pow2(k: i32) -> f64 {
-  let mut out = 1.0;
-  let mut left = k;
-  while left > 0 {
-    out = out * 2.0;
-    left -= 1;
-  }
-  while left < 0 {
-    out = out / 2.0;
-    left += 1;
-  }
-  out
-}
-
 // The binary exponent e of a POSITIVE finite ax with 2^e <= ax < 2^(e+1),
 // by binary search over [-1074, 1024] against exact powers of two.
 fn ilogbAbs(ax: f64) -> i32 {
@@ -652,7 +637,7 @@ fn ilogbAbs(ax: f64) -> i32 {
   let mut hi = 1024;
   while hi - lo > 1 {
     let mid = lo + (hi - lo) / 2;
-    if pow2(mid) <= ax {
+    if math.pow2(mid) <= ax {
       lo = mid;
     } else {
       hi = mid;
@@ -959,7 +944,7 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
       return makeInf(neg); // N >= 1, so the value passes 2^1024
     }
     let prod = bigint.mul(num, bigPow5(exp));
-    let bl = bigBitLen(prod);
+    let bl = bigint.bitLen(prod);
     let exp2 = bl + exp - 1;
     if exp2 >= 1024 {
       return makeInf(neg);
@@ -987,7 +972,7 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
     };
   }
   let bl5 = k * 23219 / 10000 + 1; // an upper bound on bitlen(5^k)
-  let guess = bigBitLen(num) - bl5 - k - 1;
+  let guess = bigint.bitLen(num) - bl5 - k - 1;
   if guess + 1 <= -1076 {
     let zero = 0.0;
     return if neg {
@@ -1074,23 +1059,6 @@ fn bigPow5(k: i32) -> Array[i64] {
 }
 
 // A fresh copy of a bignum (add with zero shares no limbs).
-fn bigCopy(a: Array[i64]) -> Array[i64] {
-  bigint.add(a, bigint.fromI64(0))
-}
-
-// The bit length of a positive bignum (0 for zero), on a copy: the
-// in-place halving must not touch the caller's number.
-fn bigBitLen(a: Array[i64]) -> i32 {
-  let mut x = bigCopy(a);
-  let zero = bigint.fromI64(0);
-  let mut bits = 0;
-  while bigint.compare(x, zero) > 0 {
-    bigint.divmodSmall(x, 2);
-    bits += 1;
-  }
-  bits
-}
-
 // The number as an i64 (the callers only ask when it fits); a miss is 0.
 fn bigToI64(a: Array[i64]) -> i64 {
   bigint.toI64(a).unwrapOr(0)
@@ -1116,7 +1084,7 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
       den = bigint.shl(b, t);
     }
   }
-  let dm = bigDivmod(num, den);
+  let dm = bigint.divmodBig(num, den);
   let twice = bigint.add(dm.1, dm.1);
   let c = bigint.compare(twice, den);
   if c > 0 {
@@ -1134,42 +1102,6 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
 // growing the remainder, taking a quotient bit whenever the remainder
 // passes the divisor. The remainder stays below the divisor, so every
 // step is a shift, a compare and maybe a subtract.
-fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
-  let mut bits: Array[i32] = Array.new();
-  let mut cur = a;
-  let zero = bigint.fromI64(0);
-  while bigint.compare(cur, zero) > 0 {
-    let qr = bigint.divmodSmall(cur, 2);
-    bits.push(qr.1 as i32);
-  }
-  let mut n = bits.len();
-  let mut quo: Array[i64] = Array.new();
-  let mut rem = bigint.fromI64(0);
-  while n > 0 {
-    n -= 1;
-    // quo *= 2 in place (the long division's quotient shift), 30-bit limbs.
-    let mut carry = 0i64;
-    for i in 0..quo.len() {
-      let v = quo[i] * 2 + carry;
-      quo[i] = v & 0x3FFFFFFF;
-      carry = v >> 30;
-    }
-    if carry > 0 {
-      quo.push(carry & 0x3FFFFFFF);
-    }
-    rem = bigint.shl(rem, 1);
-    if bits[n] == 1 {
-      bigint.addOne(rem);
-    }
-    if bigint.compare(rem, b) >= 0 {
-      rem = bigint.sub(rem, b);
-      bigint.addOne(quo);
-    }
-  }
-  let outPair = (quo, rem);
-  outPair
-}
-
 // ----------------------------------------------------------- strings --
 
 /// `v` honoring width, alignment, and truncation to `prec` characters

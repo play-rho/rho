@@ -241,8 +241,8 @@ fn skipSep(cs: Array[char], pos: i32) -> i32 {
   p
 }
 
-// The digit value of `c`, or -1 for anything else.
-fn digitVal(c: i32) -> i32 {
+// The decimal digit value of `c`, or -1 for anything else.
+fn decDigit(c: i32) -> i32 {
   if c >= 48 && c <= 57 {
     c - 48
   } else {
@@ -258,7 +258,7 @@ fn atNumber(cs: Array[char], pos: i32) -> bool {
     return false;
   }
   let c = cs[p] as i32;
-  digitVal(c) >= 0 || c == 43 || c == 45 || c == 46
+  decDigit(c) >= 0 || c == 43 || c == 45 || c == 46
 }
 
 // True when `v` is finite (the same law geom's loops use; NaN and both
@@ -289,7 +289,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
   let mut intPart = 0.0;
   let mut nInt = 0;
   while p < n {
-    let d = digitVal(cs[p] as i32);
+    let d = decDigit(cs[p] as i32);
     if d < 0 {
       break;
     }
@@ -302,10 +302,10 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
   let mut fracPart = 0.0;
   let mut fracScale = 1.0;
   let mut nFrac = 0;
-  if p + 1 < n && cs[p] as i32 == 46 && digitVal(cs[p + 1] as i32) >= 0 {
+  if p + 1 < n && cs[p] as i32 == 46 && decDigit(cs[p + 1] as i32) >= 0 {
     p += 1;
     while p < n {
-      let d = digitVal(cs[p] as i32);
+      let d = decDigit(cs[p] as i32);
       if d < 0 {
         break;
       }
@@ -333,7 +333,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
     let mut exp = 0;
     let mut nExp = 0;
     while q < n {
-      let d = digitVal(cs[q] as i32);
+      let d = decDigit(cs[q] as i32);
       if d < 0 {
         break;
       }

@@ -233,15 +233,10 @@ pub fn errMsg(e: GeomErr) -> string {
 
 // True when `v` is finite — NaN and both infinities answer false. The
 // up-front refusal the coordinate loops share (THE NUMBERS law: a NaN
-// comparison is false, so a loop fed one never terminates).
-fn isFin(v: f64) -> bool {
-  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
-}
-
 // True when every f64 in `xs` is finite (`isFin` over the run).
 fn allFinite(xs: Array[f64]) -> bool {
   for i in 0..xs.len() {
-    if !isFin(xs[i]) {
+    if !math.isFin(xs[i]) {
       return false;
     }
   }
@@ -552,7 +547,7 @@ fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
   if !allFinite(nums) {
     return Result.Err(GeomErr.BadArgs("non-finite control point"));
   }
-  if !(tol > 0.0) || !isFin(tol) {
+  if !(tol > 0.0) || !math.isFin(tol) {
     return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
   }
   Result.Ok(tol)
@@ -964,7 +959,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
   }
   let mut i = 0;
   while i < poly.xy.len() {
-    if !isFin(poly.xy[i]) {
+    if !math.isFin(poly.xy[i]) {
       return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
     }
     i += 1;
@@ -1639,13 +1634,13 @@ pub fn strokeOutline(
   if !allFinite(xy) {
     return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
   }
-  if !(width > 0.0) || !isFin(width) {
+  if !(width > 0.0) || !math.isFin(width) {
     return Result.Err(GeomErr.BadArgs("width must be positive and finite"));
   }
-  if !isFin(miterLimit) || miterLimit < 0.0 {
+  if !math.isFin(miterLimit) || miterLimit < 0.0 {
     return Result.Err(GeomErr.BadArgs("miter limit must be non-negative and finite"));
   }
-  if !(tol > 0.0) || !isFin(tol) {
+  if !(tol > 0.0) || !math.isFin(tol) {
     return Result.Err(GeomErr.BadArgs("tolerance must be positive and finite"));
   }
   let h = width / 2.0;

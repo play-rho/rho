@@ -377,13 +377,14 @@ describe("organize imports", () => {
       const organized = applyEdits(mainFile, action.edit.changes[uri]!);
       assert.equal(organized.split("\n")[0], 'import "std/json";', "the std unit routes the way the build spells it");
       // The edited program compiles against the toolchain's own std unit —
-      // json and the two siblings it imports, served the way the build routes
+      // json and the siblings it imports, served the way the build routes
       // them from the toolchain's std root.
       const root = builtinStdRoot();
       assert.ok(root !== null, "the toolchain's std root exists");
       const stdUnit = (name: string): string => readFileSync(join(root, `${name}.rho`), "utf8");
       const sources: Record<string, string> = {
         "std/json.rho": stdUnit("json"),
+        "bigint.rho": stdUnit("bigint"),
         "bytesio.rho": stdUnit("bytesio"),
         "text.rho": stdUnit("text"),
       };
