@@ -43,12 +43,12 @@ import {
 // ---------------------------------------------------------------------------
 
 const FIXTURE = `
-struct Pair {
+pub struct Pair {
   x: i32,
   name: string,
 }
 
-enum Shape {
+pub enum Shape {
   Corner(i32, i32),
   Labeled(string),
   Bare,
@@ -437,7 +437,7 @@ function parseRhoAbiPayload(wasm, start, end) {
   };
 
   const version = u32();
-  if (version !== 6) fail(`format version ${version}, the spec pins 6`);
+  if (version !== 7) fail(`format version ${version}, the spec pins 7`);
   const compilerVersion = name();
   const featureCount = u32();
   const features = [];
@@ -485,8 +485,14 @@ function parseRhoAbiPayload(wasm, start, end) {
     if (result !== undefined) entry.result = result;
     imports.push(entry);
   }
+  // v7's exported-type table (the #[export] law): one count, then per
+  // annotated type a VALUE record (kind 4 struct / 5 enum) — a module with
+  // no annotation writes the zero count alone, one byte.
+  const typeCount = u32();
+  const types = [];
+  for (let t = 0; t < typeCount; t++) types.push(readValue());
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
-  return { version, compilerVersion, features, capabilities, exports, imports };
+  return { version, compilerVersion, features, capabilities, exports, imports, types };
 }
 
 /** Walk the custom sections; return the `rho_abi` payload's [start, end). */
@@ -701,10 +707,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
   });
 
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
-    // The identity fields (chapter 2's opening law): version 6, the bare
-    // compile records no compiler version, a pure module records no feature
-    // and no capability.
-    assert.equal(FIXTURE_ABI.version, 6);
+    // The identity fields (chapter 2's opening law): version 7 (the
+    // #[export] law's counter), the bare compile records no compiler
+    // version, a pure module records no feature and no capability.
+    assert.equal(FIXTURE_ABI.version, 7);
     assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION, "the spec's version and the compiler's counter agree");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
@@ -766,14 +772,14 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // numbers (chapter 1's consumer law).
     const [start] = findRhoAbiSection(FIXTURE_WASM);
     const foreign = new Uint8Array(FIXTURE_WASM);
-    foreign[start] = 7; // the version u32's first byte: 6 -> 7 (both single-byte LEBs)
-    assert.equal(readRhoAbiVersion(foreign), 7);
+    foreign[start] = 8; // the version u32's first byte: 7 -> 8 (both single-byte LEBs)
+    assert.equal(readRhoAbiVersion(foreign), 8);
     assert.equal(readRhoAbi(foreign), undefined);
     await assert.rejects(
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.equal(error.moduleVersion, 7);
+        assert.equal(error.moduleVersion, 8);
         assert.equal(error.hostVersion, RHO_ABI_VERSION);
         assert.match(error.message, /recompile the module/);
         return true;
