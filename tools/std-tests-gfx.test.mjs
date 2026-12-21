@@ -643,6 +643,7 @@ describe("std/geom", () => {
       "q 0.0,0.0 2.0,2.0 4.0,0.0",
       "c 0.0,0.0 5.0,7.5 10.0,0.0",
       "qbox 0.0,0.0,4.0,4.0",
+      "cbox 0.0,0.0,10.0,10.0",
       "pbox 0.0,0.0,4.0,5.0",
       "u box=0.0,0.0,4.0,9.0 in=true out=false",
       "empty isEmpty=true contains=false",

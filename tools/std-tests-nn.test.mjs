@@ -378,7 +378,10 @@ describe("std/linalg", () => {
       [checksum, `first=${first[0]}`, first[1], first[2], `last=${last[0]}`, last[1], last[2]].join(" "),
       { f32Tokens: [1, 2, 3, 4, 5, 6] },
     );
-    assert.equal(lines[45], "");
+    // The scaling constructor (the doc's own example): the unit
+    // neighborhood scaled exactly.
+    expectLine(lines, 45, "m4scale", "2.0 3.0 4.0");
+    assert.equal(lines[46], "");
   });
 
   it("the 100 000-vertex frame allocates nothing: the IR scan of the transform loop", () => {

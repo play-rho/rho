@@ -185,6 +185,10 @@ fn main() -> i32 {
   println("c ${c0.0},${c0.1} ${c1.0},${c1.1} ${c2.0},${c2.1}");
   let bb = geom.quadBbox((0.0, 0.0), (2.0, 4.0), (4.0, 0.0));
   println("qbox ${bb.minX},${bb.minY},${bb.maxX},${bb.maxY}");
+  // The cubic's control hull box (THE CURVES: contains the whole arc,
+  // tight only when the hull is) — this hull is its own box here.
+  let cb = geom.cubicBbox((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0));
+  println("cbox ${cb.minX},${cb.minY},${cb.maxX},${cb.maxY}");
   let pb = geom.polyBbox([0.0, 0.0, 4.0, 1.0, 2.0, 5.0]);
   println("pbox ${pb.minX},${pb.minY},${pb.maxX},${pb.maxY}");
   let u = geom.bboxUnion(
