@@ -553,6 +553,17 @@ class Parser {
     // capability name: the bare form exports under the item's own rho name,
     // the string form renames the JS-facing export.
     if (word === "export") {
+      // The export mark rides ITEMS: a module has one host surface assembled
+      // from its annotated items, not a mark of its own — the module-level
+      // form is #![requires(name)] alone.
+      if (endTok !== startTok) {
+        this.error(
+          "the export mark rides items, not the module — #[export] marks one pub fn, struct or enum; the module-level form is #![requires(name)]",
+          attrTok.span,
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
       let rename: string | undefined;
       let renameSpan: Span | undefined;
       let endSpan = attrTok.span;

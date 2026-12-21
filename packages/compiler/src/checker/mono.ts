@@ -1168,11 +1168,9 @@ return class extends Base {
   collectExportLaw(module: Module): Map<string, { name: string; nameSpan: Span }> {
     const exportJsNames = new Map<string, { name: string; nameSpan: Span }>();
     for (const item of module.items) {
-      const attr = item.attributes?.find((a) => a.attr === "export");
-      if (attr === undefined) continue;
-      // The misplaced kinds refuse wherever they are declared — an impl or
-      // trait method is a call target inside the module in every module, a
-      // constant has no export slot, an extern imports rather than exports.
+      // The impl block scans FIRST and unconditionally: its methods carry
+      // their own attributes, and an impl itself almost never does — a guard
+      // on the item's attributes here would swallow every method mark.
       if (item.kind === "ImplDecl") {
         for (const method of item.methods) {
           if (exportAttrOf(method) !== undefined) {
@@ -1181,6 +1179,10 @@ return class extends Base {
         }
         continue;
       }
+      const attr = item.attributes?.find((a) => a.attr === "export");
+      if (attr === undefined) continue;
+      // The misplaced kinds refuse wherever they are declared — a
+      // constant has no export slot, an extern imports rather than exports.
       if (item.kind === "TraitDecl") {
         // A trait carries no export slot (its methods are contract
         // requirements, dispatched inside the module — the grammar gives

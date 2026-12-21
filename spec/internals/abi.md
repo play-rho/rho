@@ -26,7 +26,8 @@ in like any other import — nothing std-specific survives into the module.
 `pub` marks an item as its module's surface — visible to importers, listed by
 `rho doc` — in every file, on a function, a struct, an enum, a trait or a
 constant alike. In the root file of a program or library build, `pub fn`
-additionally exports to the host:
+additionally exports to the host — unless the module opts into explicit mode
+with `#[export]`, which replaces that rule for the whole module (below):
 
 - A root `main` becomes two exports: `main` itself, and `_start`, a
   WASI-command wrapper that calls `main` and relays a status-returning `main`'s
@@ -70,13 +71,57 @@ additionally exports to the host:
   reach it through the root's own exported API. The export role rides the root
   file alone — the file a host compiled for is the file whose API a host
   sees — while `pub` itself keeps its one surface meaning everywhere.
+
+### The host boundary's own marker: `#[export]`
+
+`pub` serves three audiences (importers, the wasm export set, the generated
+`.d.ts`), and the host boundary gets its own marker so a module can serve the
+first without serving the rest. The attribute grammar's export form rides an
+item — a `pub fn`, a `pub` struct or a `pub` enum:
+
+- `#[export]` on a `pub fn` exports it under its rho name.
+- `#[export("jsName")]` renames the JS-facing export: the wasm export section,
+  the `rho_abi` rows and the generated declarations carry the JS name verbatim,
+  while the rho-side name stays the module's own call target (the IR and every
+  call site keep it). The rename must spell a legal, unreserved JavaScript
+  identifier.
+- `#[export]` on a `pub` struct or enum exports the TYPE, so JavaScript can
+  construct it: the section's type table carries the shape record (the same
+  record a signature's composite value spells) even when no export's signature
+  mentions the type, and the emitter roots the type's Drop hook so a
+  host-built object releases through `rho_abi_free`.
+
+A module with at least one `#[export]` is in **explicit mode**: only the
+annotated items cross, and the unannotated `pub fn`s keep only their module
+surface. A module with none keeps the default rule above — the root file's
+`pub fn`s — so existing projects change nothing. `#[export]` on a non-pub
+item is E0225 (only a pub item may cross), and two exports resolving to one
+JavaScript name is E0226 naming both.
+
+The **export closure** walks every type an export's signature reaches — a
+parameter, a result, a field, an enum payload, an Option/Result inner, the
+generic arguments, transitively — and exports it automatically: the closure's
+own law, not a second annotation. Two refusals name the path
+(`decode → Image.pixels → Slice[byte]`): a reached type that is not `pub`
+(E0227 — the private-in-public law holds on the whole path, since the ABI
+names and shapes it), and a reached type carrying a member that cannot cross
+the host boundary — a closure or fn value, a trait object, a slice view, a
+`Map`/`Set`, a weak reference, an array over heap values, a nested `Result`,
+an `Option` inside an `Option`, an inline group, or a type reaching itself
+(E0228, each with its shape's own workaround). `.d.ts` and `abi.json`
+generate only after these pass. The language server shows the same
+diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
+"make 'T' pub".
+
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 3
+  engines' crash reports) and rho's `rho_abi` section — format version 7
   (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
   the Option/Result slot offsets — the packed enum variant makes a payload
-  slot's offset width-dependent) —
+  slot's offset width-dependent, v4 the export parameters' trailing defaults,
+  v5 the module's wasm feature set, v6 the capability set, v7 the
+  `#[export]`-annotated types' table) —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
   and variants with absolute offsets, Option/Result their

@@ -8,6 +8,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`#[export]`: the host boundary gets its own marker (todo item 51,
+  phase b)** — `pub` served three audiences (importers, the wasm export set,
+  the generated `.d.ts`); now the boundary's mark is the attribute grammar's
+  export form. `#[export]` on a `pub fn` exports it under its rho name;
+  `#[export("jsName")]` renames the JS-facing export — the wasm export
+  section, the `rho_abi` rows and the generated declarations carry the JS
+  name verbatim while the rho-side name stays the module's own call target —
+  and must spell a legal, unreserved JavaScript identifier; `#[export]` on a
+  `pub` struct or enum exports the type so JavaScript can construct it: the
+  `rho_abi` section (format version 7) gains the exported-type table, one
+  shape record per annotated struct or enum — even a type no export's
+  signature mentions — and the emitter roots the type's Drop hook so a
+  host-built object releases through `rho_abi_free`. A module with at least
+  one `#[export]` is in explicit mode: only annotated items cross, the
+  unannotated `pub fn`s keep only their module surface; a module with none
+  keeps the default rule (the root file's `pub fn`s), so existing projects
+  change nothing. The export closure walks every type an export's signature
+  reaches — parameters, results, fields, enum payloads, Option/Result
+  inners, generic arguments, transitively — and exports it automatically,
+  with two path-named refusals: a reached type that is not `pub` (E0227,
+  the private-in-public law on the whole path) and a reached type carrying
+  a member that cannot cross the boundary — a closure or fn value, a trait
+  object, a slice view, a `Map`/`Set`, a weak reference, an array over heap
+  values, a nested `Result`, an Option inside an Option, an inline group, a
+  type reaching itself (E0228). `#[export]` on a non-pub item, an item kind
+  with no export slot (a trait, a constant, an extern, an impl or trait
+  method), a generic type or an illegal rename is E0225; two exports
+  resolving to one JavaScript name is E0226 naming both. The language
+  server shows the same diagnostics while typing, with the fixes "add
+  `#[export]` to 'T'" and "make 'T' pub". `.d.ts` and `abi.json` generate
+  only after these pass.
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
