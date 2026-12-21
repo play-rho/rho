@@ -79,6 +79,8 @@
 /// }
 /// ```
 
+import "math";
+
 // ---------------------------------------------------------------- types --
 
 /// A length of time, canonical: 0 <= nanos < 1e9, sign in seconds alone.
@@ -132,21 +134,11 @@ pub fn daysInMonth(year: i32, month: i32) -> i32 {
   }
 }
 
-// i64 floor division (rho's `/` truncates toward zero).
-fn divFloor(a: i64, b: i64) -> i64 {
-  let q = a / b;
-  if a - q * b != 0 && a < 0 != b < 0 {
-    q - 1
-  } else {
-    q
-  }
-}
-
 /// Days since 1970-01-01 -> civil Y/M/D (days-from-civil inverse,
 /// Hinnant's era algorithm).
 pub fn civilFromDays(z0: i64) -> (i32, i32, i32) {
   let z = z0 + 719468i64;
-  let era = divFloor(z, 146097);
+  let era = math.divFloor(z, 146097);
   let doe = z - era * 146097i64;
   let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64;
   let y = yoe + era * 400i64;
@@ -173,7 +165,7 @@ pub fn daysFromCivil(y0: i32, m: i32, d: i32) -> i64 {
   } else {
     0i64
   };
-  let era = divFloor(y, 400i64);
+  let era = math.divFloor(y, 400i64);
   let yoe = y - era * 400i64;
   let mp = if m > 2 {
     m - 3
@@ -188,7 +180,7 @@ pub fn daysFromCivil(y0: i32, m: i32, d: i32) -> i64 {
 /// Seconds since the epoch -> (days since the epoch, seconds into the day).
 /// Floor semantics: instants before the epoch belong to the previous day.
 pub fn dayAndWall(seconds: i64) -> (i64, i32) {
-  let days = divFloor(seconds, 86400i64);
+  let days = math.divFloor(seconds, 86400i64);
   (days, (seconds - days * 86400i64) as i32)
 }
 
@@ -235,7 +227,7 @@ pub fn ofSeconds(s: i64) -> Duration {
 
 /// From milliseconds, split canonically.
 pub fn ofMillis(ms: i64) -> Duration {
-  let s = divFloor(ms, 1000i64);
+  let s = math.divFloor(ms, 1000i64);
   mk(s, (ms - s * 1000i64) as i32 * 1000000)
 }
 
@@ -270,7 +262,7 @@ pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   if unit == 0 {
     return (0, d);
   }
-  let total = divFloor(d.seconds, unit);
+  let total = math.divFloor(d.seconds, unit);
   (total, mk(d.seconds - total * unit, d.nanos))
 }
 
@@ -362,7 +354,7 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
   }
   let secK = d.seconds * k;
   let ns = d.nanos * k;
-  let carry = divFloor(ns, 1000000000);
+  let carry = math.divFloor(ns, 1000000000);
   let rest = (ns - carry * 1000000000) as i32;
   if carry > 0 && secK > 9223372036854775807i64 - carry {
     return Option.None;

@@ -67,21 +67,6 @@
 /// }
 /// ```
 
-import "std/text";
-
-// ------------------------------------------------------------- helpers --
-
-// The bytes of `s`: its UTF-8 encoding, character by character (the same
-// private spelling std/hash keeps; text.utf8Push is the law's home).
-fn stringBytes(s: string) -> Bytes {
-  let out: Bytes = Bytes.new(s.chars().len());
-  let cs = s.chars();
-  for i in 0..cs.len() {
-    text.utf8Push(out, cs[i] as i32);
-  }
-  out
-}
-
 // ------------------------------------------------------------ SHA-256 --
 
 // The SHA-256 round constants, K[0..63]: the first 32 bits of the
@@ -305,7 +290,7 @@ pub fn sha256(b: Bytes) -> Bytes {
 
 /// SHA-256 over the UTF-8 bytes of `s`, the string entry point.
 pub fn sha256Str(s: string) -> Bytes {
-  sha256(stringBytes(s))
+  sha256(s.intoBytes())
 }
 
 // ------------------------------------------------------------ SHA-512 --
@@ -560,7 +545,7 @@ pub fn sha512(b: Bytes) -> Bytes {
 
 /// SHA-512 over the UTF-8 bytes of `s`, the string entry point.
 pub fn sha512Str(s: string) -> Bytes {
-  sha512(stringBytes(s))
+  sha512(s.intoBytes())
 }
 
 // --------------------------------------------------------------- HMAC --
@@ -640,7 +625,7 @@ pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
 /// HMAC-SHA-256 over the UTF-8 bytes of both arguments, the string entry
 /// point.
 pub fn hmacSha256Str(key: string, msg: string) -> Bytes {
-  hmacSha256(stringBytes(key), stringBytes(msg))
+  hmacSha256(key.intoBytes(), msg.intoBytes())
 }
 
 /// The HMAC-SHA-512 tag of `msg` under `key`: 64 bytes, the 128-byte block
@@ -677,7 +662,7 @@ pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
 /// HMAC-SHA-512 over the UTF-8 bytes of both arguments, the string entry
 /// point.
 pub fn hmacSha512Str(key: string, msg: string) -> Bytes {
-  hmacSha512(stringBytes(key), stringBytes(msg))
+  hmacSha512(key.intoBytes(), msg.intoBytes())
 }
 
 // ------------------------------------------------- the constant compare --

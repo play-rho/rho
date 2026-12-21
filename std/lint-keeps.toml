@@ -17,7 +17,7 @@
 [keep.fmt-bump-decimal-copy]
 code = "W0210"
 path = "fmt.rho"
-line = 788
+line = 772
 reason = "the counter is read after the loop: bumpDecimal copies head's chars with this walk and restarts the same counter at 1 below, where a for-bound counter would no longer exist"
 
 [keep.json-big-from-digits]

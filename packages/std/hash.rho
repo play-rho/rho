@@ -6,11 +6,10 @@
 /// cross-checks seeded grids against independent JS reference
 /// implementations, and they must match exactly.
 ///
-/// Byte sources: rho strings are opaque byte-wise, so a string digest first
-/// encodes its characters as UTF-8 (the exact byte sequence the string holds
-/// in memory, one code point at a time) and digests those bytes; `Bytes`
-/// inputs digest their raw bytes. Digesting the same text through either
-/// entry point gives the same value.
+/// Byte sources: rho strings are opaque byte-wise, so a string digest rides
+/// `s.intoBytes()` — the string's own UTF-8 bytes, moved into one `Bytes`
+/// buffer — and digests those bytes; `Bytes` inputs digest their raw bytes.
+/// Digesting the same text through either entry point gives the same value.
 ///
 /// Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
 /// modulo 2^32 — exactly the unsigned machine semantics the specifications
@@ -89,7 +88,6 @@
 /// ```
 
 import "hex";
-import "text";
 
 // ------------------------------------------------------------- helpers --
 
@@ -113,16 +111,6 @@ pub fn u64Hex(mut v: i64) -> string {
   hex.encodeI64(v, 16, false)
 }
 
-// The bytes of `s`: its UTF-8 encoding, character by character.
-fn stringBytes(s: string) -> Bytes {
-  let out: Bytes = Bytes.new(s.chars().len());
-  let cs = s.chars();
-  for i in 0..cs.len() {
-    text.utf8Push(out, cs[i] as i32);
-  }
-  out
-}
-
 // ------------------------------------------------------------- FNV-1a --
 
 // The FNV-1a 32-bit offset basis -2128831035, written as the signed value
@@ -144,7 +132,7 @@ fn fnv32Prime() -> i32 {
 ///
 /// Prints `811c9dc5` — the offset basis, empty input absorbing nothing — and `4f9f2cab`.
 pub fn fnv1a32(s: string) -> i32 {
-  let b = stringBytes(s);
+  let b = s.intoBytes();
   let mut hash = fnv32Basis();
   for i in 0..b.len() {
     hash = (hash ^ b[i] as i32) * fnv32Prime();
@@ -176,7 +164,7 @@ fn fnv64Prime() -> i64 {
 /// FNV-1a 64 over the UTF-8 bytes of `s`; i64 multiplication wraps modulo
 /// 2^64, the unsigned semantics of the specification.
 pub fn fnv1a64(s: string) -> i64 {
-  let b = stringBytes(s);
+  let b = s.intoBytes();
   let mut hash = fnv64Basis();
   for i in 0..b.len() {
     hash = (hash ^ b[i] as i64) * fnv64Prime();
@@ -250,7 +238,7 @@ fn crcTable() -> Array[u32] {
 /// Prints `cbf43926` — the standard's published vector — and `00000000`.
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
-  let b = stringBytes(s);
+  let b = s.intoBytes();
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
   let mut crc: u32 = 0xFFFFFFFFu32;
@@ -452,7 +440,7 @@ pub fn xxh64(b: Bytes) -> i64 {
 /// XXH64 with seed 0 over the UTF-8 bytes of `s`, the string entry point
 /// that mirrors fnv1a64/crc32.
 pub fn xxh64Str(s: string) -> i64 {
-  xxh64Seed(stringBytes(s), 0)
+  xxh64Seed(s.intoBytes(), 0)
 }
 
 // ------------------------------------------------------------- CRC-64 --
@@ -509,7 +497,7 @@ pub fn crc64(b: Bytes) -> i64 {
 
 /// CRC-64 over the UTF-8 bytes of `s`, the string entry point.
 pub fn crc64Str(s: string) -> i64 {
-  crc64(stringBytes(s))
+  crc64(s.intoBytes())
 }
 
 // ---------------------------------------------------------- SipHash-2-4 --
@@ -603,5 +591,5 @@ pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
 
 /// SipHash-2-4 over the UTF-8 bytes of `s`, the string entry point.
 pub fn siphash24Str(s: string, k0: i64, k1: i64) -> i64 {
-  siphash24(stringBytes(s), k0, k1)
+  siphash24(s.intoBytes(), k0, k1)
 }
