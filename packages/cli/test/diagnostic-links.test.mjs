@@ -1,9 +1,12 @@
 /**
  * The diagnostic registry's CLI surface: `rho --explain <CODE>` prints a
- * code's registry entry (name, cause, fix, example, reproducer, and the
+ * code's registry entry (name, cause, fix, example, the example's notes when
+ * the code's diagnostics carry secondary labels, the reproducer, and the
  * generated errors page's anchor), and `rho check` closes its pretty report
  * with one note per distinct code naming the same anchor — so every code a
- * user sees leads to its explanation, in the terminal or on the page.
+ * user sees leads to its explanation, in the terminal or on the page. The
+ * pretty report itself prints each diagnostic's own notes and help footer
+ * in the rustc shape, under the main snippet.
  */
 
 import { describe, it } from "node:test";
@@ -40,7 +43,7 @@ async function inScratch(body) {
 }
 
 describe("rho --explain", () => {
-  it("E0200 prints the registry entry: name, cause, fix, example, reproducer and the page anchor", () => {
+  it("E0200 prints the registry entry: name, cause, fix, example, notes, reproducer and the page anchor", () => {
     const entry = registryEntry("E0200");
     const r = rho("--explain", "E0200");
     assert.equal(r.status, 0);
@@ -49,6 +52,14 @@ describe("rho --explain", () => {
     assert.ok(r.stdout.includes("Cause:") && r.stdout.includes(entry.cause));
     assert.ok(r.stdout.includes("Fix:") && r.stdout.includes(entry.fix));
     assert.ok(r.stdout.includes(entry.example));
+    // The notes' examples ride the explanation too: the code's diagnostics
+    // carry secondary labels where the checker knows the cause's second
+    // place, and the entry lists each one under the example message.
+    assert.ok(entry.exampleNotes !== undefined && entry.exampleNotes.length > 0);
+    assert.ok(r.stdout.includes("Example notes:"), r.stdout);
+    for (const note of entry.exampleNotes) {
+      assert.ok(r.stdout.includes(`note: ${note}`), r.stdout);
+    }
     // The reproducer prints as rho source, one line of the registry's snippet.
     assert.ok(r.stdout.includes(entry.repro.source.trim()));
     assert.ok(r.stdout.includes(errorsAnchor("E0200")));
@@ -61,6 +72,15 @@ describe("rho --explain", () => {
       assert.equal(r.status, 0, `rho --explain ${row.code} must exit 0`);
       assert.ok(r.stdout.includes(`${row.code} — ${row.name}`), r.stdout);
       assert.ok(r.stdout.includes(errorsAnchor(row.code)), r.stdout);
+      // A row with example notes lists every one; a row without lists none.
+      if (row.exampleNotes !== undefined) {
+        assert.ok(r.stdout.includes("Example notes:"), r.stdout);
+        for (const note of row.exampleNotes) {
+          assert.ok(r.stdout.includes(`note: ${note}`), r.stdout);
+        }
+      } else {
+        assert.ok(!r.stdout.includes("Example notes:"), r.stdout);
+      }
     }
   });
 
@@ -149,5 +169,26 @@ describe("rho check's code notes", () => {
         `no code-link notes in json mode: ${j.stderr}`,
       );
       assert.match(j.stderr, /note: expected 'i32' because of this annotation/);
+    }));
+
+  it("a diagnostic's help footer prints under the pretty report in the rustc shape", () =>
+    inScratch((dir) => {
+      // The parser's not-yet-language refusal carries the cure as `help`:
+      // the CLI prints it as a `help:` line under the diagnostic's snippet,
+      // never restating the file:line:col header a problem matcher keys on.
+      const file = join(dir, "default-body.rho");
+      writeFileSync(file, "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }\n");
+      const r = rho("check", file);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /error\[E0100\]: a trait method cannot carry a default body yet/);
+      assert.match(r.stderr, /help: declare the requirement bare/);
+      // The footer line never restates the file:line:col header, so a
+      // problem matcher keyed on that shape cannot misread it as a second
+      // diagnostic (the same law the compiler's renderer pins).
+      for (const line of r.stderr.split("\n")) {
+        if (line.startsWith("help:")) {
+          assert.ok(!/^\S+:\d+:\d+:/.test(line), `a help line restated a location: ${line}`);
+        }
+      }
     }));
 });
