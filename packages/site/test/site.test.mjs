@@ -2527,10 +2527,12 @@ describe("built website", () => {
     // gained what the api page's per-item tables dropped (874.60 at 52
     // units); the packages law's cut moved the split-out units to their
     // own packages, so the api page's chunks are @play-rho/std's 31 units
-    // alone — the union measures 442.6 before wasm joined (the library
-    // modules' sources ship in their own per-package chunks beside these).
+    // alone — the union measures 442.6 before wasm joined; with wasm's
+    // chunk, divFloor's docs and the aggregate-constants const literals
+    // riding the units' sources, it measures 470.96 (the library modules'
+    // sources ship in their own per-package chunks beside these).
     assert.ok(
-      unitChunkTotal < 480,
+      unitChunkTotal < 520,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2544,8 +2546,10 @@ describe("built website", () => {
       // header run, growing the rendered body (measures 45.97).
       ["text", 48],
       // unicode: the property/escape tables and the header-run examples of
-      // the lint landing (measures 41.01).
-      ["unicode", 44],
+      // the lint landing; the aggregate-constants landing then re-spelled
+      // the range blob as a const literal in the source itself, and the
+      // chunk carries the full highlighted source (measures 55.57).
+      ["unicode", 62],
       // json: the parser/writer surface with its law docs, serializeText
       // and obj included; the ToJson/FromJson landing added the
       // synthesized-machinery docs, then the byte-cursor restructure grew
@@ -2629,7 +2633,9 @@ describe("built website", () => {
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
     // std/wasm's reader joined as the 31st unit and the helper census's
-    // intoBytes edits ride the sources (measures 556.87).
+    // intoBytes edits ride the sources; the aggregate-constants landing
+    // then re-spelled unicode's range blob and case's tables as const
+    // literals in the sources themselves (measures 563.70).
     assert.ok(gzipKb("std-sources") < 616, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
@@ -2659,8 +2665,10 @@ describe("built website", () => {
     // whole compiler, so a host group's replay engine or a language
     // service joining moves it — that is the drift class this tripwire
     // guards. The webcodecs and webgl host groups' replay engines joined,
-    // then the webgpu binding's replay engine merged — the union measures
-    // 285.56.
+    // then the webgpu binding's replay engine merged; the aggregate-
+    // constants landing added the checker's folder and the pool's lowering
+    // and emit passes, and the leak-fail default added the allow-leaks
+    // capability record to the abi reader — the union measures 290.40.
     assert.ok(gzipKb("compiler") < 295, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
