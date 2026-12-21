@@ -1125,13 +1125,11 @@ fn recordSpans(r0: Reader, end: i32) -> Array[RecordSpan] {
 /// The span of one required record kind, or None (a missing record
 /// refuses).
 fn spanOf(mut spans: Array[RecordSpan], kind: i32) -> Option[(i32, i32)] {
-  let mut i = 0;
-  while i < spans.len() {
+  for i in 0..spans.len() {
     let s = spans[i];
     if s.kind == kind {
       return Option.Some((s.start, s.end));
     }
-    i += 1;
   }
   Option.None
 }
