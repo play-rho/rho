@@ -211,6 +211,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       [
         "memory:memory",
         "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
         "function:main",
         "function:_start",
       ],
@@ -249,6 +250,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.deepEqual(names, [
       "memory:memory",
       "function:__rho_live_objects",
+      "function:__rho_trap_leaked",
       "function:add",
       "function:logIt",
     ]);
@@ -1122,9 +1124,13 @@ function parseRhoAbi(payload) {
     };
     skipValue();
   }
-  // ABI v8: the core version pair, the payload's last field.
+  // ABI v8: the core version pair.
   abi.coreVersion = { major: u32(), minor: u32() };
-  assert.equal(cur.p, b.length, "the payload ends at the core version pair");
+  // ABI v9: the build identity, the payload's last field — the build's
+  // EmitOptions.buildId ("" when the build named none). Recorded opaque
+  // here; the reader's own tests pin the field's round-trip.
+  abi.buildId = str();
+  assert.equal(cur.p, b.length, "the payload ends at the build identity");
   return abi;
 }
 

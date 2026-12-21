@@ -145,6 +145,18 @@ export interface BuildConfig {
    */
   cycleCollector?: boolean;
   /**
+   * Build-time constant overrides, spelled as the `define` table:
+   * `[build.define] NAME = "value"` rows — the manifest's RECORD of the
+   * overrides a rebuild applies, so a rebuild with the same inputs (source
+   * and overrides) is the same bytes. Each value stringifies as the raw
+   * text the compiler parses against the constant's declared type (a
+   * mismatch is the compile error E0233, an unknown name the W0214
+   * warning): a quoted string rides verbatim, an integer or float spells
+   * its decimal form, a boolean `true`/`false`. The command's `--set
+   * NAME=value` spellings override the table per key.
+   */
+  define?: Record<string, string>;
+  /**
    * The whole-heap reset: true exports `rho_abi_reset() -> i32`, which drops
    * every object in the registry (each Drop hook running exactly once, in
    * allocation order), rewinds the allocator — the bump pointer back to the
@@ -846,9 +858,38 @@ function parseBuildTable(
         );
       }
       build.allowLeaks = value;
+    } else if (key === "define") {
+      // The build-time constant overrides: a table of NAME -> value, where a
+      // value may be a quoted string (verbatim), an integer or float (its
+      // decimal form), or a boolean (`true`/`false`) — everything the
+      // compiler's override grammar parses against the constant's declared
+      // type. An empty table means no overrides; a non-table value or an
+      // array is refused here, at the manifest, where the typo sits.
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'define' must be a table of NAME = value rows ([build.define]), found ${typeName(value)}`,
+        );
+      }
+      const table = value as Record<string, TomlValue | undefined>;
+      const define: Record<string, string> = {};
+      for (const name of Object.keys(table)) {
+        const raw = table[name];
+        if (typeof raw === "string") {
+          define[name] = raw;
+        } else if (typeof raw === "boolean") {
+          define[name] = raw ? "true" : "false";
+        } else if (typeof raw === "number" && Number.isFinite(raw)) {
+          define[name] = String(raw);
+        } else {
+          throw new ManifestError(
+            `${disp(filePath)}: '[build.define]' value for '${name}' must be a string, integer, float or boolean, found ${typeName(raw)}`,
+          );
+        }
+      }
+      if (Object.keys(define).length > 0) build.define = define;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
       );
     }
   }

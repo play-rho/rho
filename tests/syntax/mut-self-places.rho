@@ -46,7 +46,7 @@ impl Grid {
 
 // A value struct's mut method: the members ride in as flat locals and the
 // writes ride back out through the place.
-struct Pair {
+value struct Pair {
   x: i32,
   y: i32,
 }
@@ -57,6 +57,11 @@ impl Pair {
     self.y *= k;
   }
 }
+
+// A constant of a value type is read-only: a mut call on the constant itself
+// is refused (the compiler suite pins the diagnostic), and the pointed fix
+// binds the constant into a `let mut` whose place takes the write.
+const PAIR_AT: Pair = Pair { x: 1, y: 2 };
 
 // An enum's mut method may reassign the whole self to a new variant.
 enum Lamp {
@@ -194,6 +199,24 @@ fn main() -> i32 {
   let mut p = Pair { x: 3, y: 5 };
   p.scale(4);
   let s = test.eqI32(s, "a value struct's mut self writes back member-wise", 32, p.x + p.y);
+
+  // The const law's pointed fix: a mut call on a value-typed constant
+  // refuses, so the constant is bound first and the binding's place takes
+  // the write. The constant's own reads stay at its static value.
+  let mut fromConst = PAIR_AT;
+  fromConst.scale(4);
+  let s = test.eqI32(
+    s,
+    "a constant bound into a let mut takes the write",
+    12,
+    fromConst.x + fromConst.y,
+  );
+  let s = test.eqI32(
+    s,
+    "the constant's own reads stay at its static value",
+    3,
+    PAIR_AT.x + PAIR_AT.y,
+  );
 
   // Enum: the whole-variant replace through the borrowed receiver.
   let mut lamp = Lamp.Off;

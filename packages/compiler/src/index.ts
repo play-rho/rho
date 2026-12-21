@@ -32,6 +32,7 @@ import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
@@ -52,6 +53,8 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite, readMemoryLimits } from "./host.js";
+import { sha256Hex } from "./sha256.js";
+import { contentIdentityInput } from "./checker/builddefine.js";
 import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
@@ -111,6 +114,7 @@ export type {
   ResolvedModuleFile,
 };
 export { locateDiagnostic, unitImportHints };
+export { sha256Hex, sha256BytesHex } from "./sha256.js";
 export { moduleAtOffset } from "./project.js";
 // core.builtins' display path: the one synthetic module the loader appends to
 // every compile (todo 52 phase 3). Consumers that turn the loaded-module set
@@ -265,6 +269,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       features,
+      ...(opts?.build?.define !== undefined ? { define: opts.build.define } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -512,7 +517,16 @@ function compileChecked(
     };
   }
 
-  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, opts?.build);
+  // The `content` build-id mode resolves here, where the compile's own
+  // inputs are in hand: the composite source plus the defines (the identity
+  // inputs, contentIdentityInput's framing) digest to the recorded string.
+  // `module-hash` resolves inside the section writer — the only place the
+  // module's pre-section bytes exist. A literal id passes through.
+  let build = opts?.build;
+  if (build?.buildId === "content") {
+    build = { ...build, buildId: sha256Hex(contentIdentityInput(opts?.source ?? "", build.define)) };
+  }
+  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, build);
   return {
     ok: true,
     wasm,
@@ -1241,11 +1255,13 @@ export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, readMemoryLimits, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
-export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, readMemoryLimits, trapState, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
 export { RHO_ENV_NAMESPACE, rhoEnvGroupFor, emptyEnvSnapshot } from "./env.js";
+export { RHO_PROCESS_NAMESPACE, rhoProcessGroupFor, INTERRUPT_REFUSAL_MESSAGE } from "./process.js";
+export type { RhoProcessOptions } from "./process.js";
 export type { RhoEnvSnapshot } from "./env.js";
 export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAMES, RENDER_QUANTUM, OfflineAudio, rhoWebAudioGroupFor, offlineAudioMaker, audioRegionBytes, webaudioWorkletProcessorSource } from "./webaudio.js";
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
@@ -1341,6 +1357,7 @@ export type {
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,

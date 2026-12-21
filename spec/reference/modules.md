@@ -304,11 +304,14 @@ operands are released. When the abort fires — the trap in a default build, the
 hook in a `oom = "hook"` build — no half-mutated collection exists. The abort ends
 the wasm call at that point, and the emitted code traps immediately after the call —
 so even a host shim that returns instead of throwing cannot resume the module. An
-aborted instance keeps no recoverable state: a caught `RhoOOM` means
-the program is gone, not paused, and re-calling its exports just fails again; the
-only response is to instantiate the module fresh (with a larger memory limit if one
-is warranted). Out of memory is not catchable from rho code, and no in-run recovery
-is offered.
+aborted instance keeps no recoverable program state: a caught `RhoOOM` means
+the call is gone, not paused, and its locals' objects stay stranded (the trap
+law's leaked count names them). The heap itself stays valid, so what a host may
+do next is the trap law's call, not this paragraph's: a stateful kernel is
+re-instantiated fresh (with a larger memory limit if one is warranted), and a
+stateless one may continue with calls that fit what remains
+(spec/internals/memory.md). Out of memory is not catchable from rho code, and
+no in-run recovery is offered.
 
 ### Tests
 

@@ -32,7 +32,9 @@ single source of truth — is `spec/internals/diagnostics.md`.
   `400`. The masking is the byte law only while BOTH operands are
   byte: the widening below lifts a byte operand into an `i32`/`i64` expression, whose
   arithmetic runs at the wider width unmasked.
-- Floats: `f32`, `f64`. Each float value carries the method surface the wasm
+- Floats: `f32`, `f64`. A literal's value is the IEEE round-to-nearest (ties to
+  even) of its digits at its type's precision — an `f32` literal answers `f32`'s
+  rounding of the digits, not the `f64` one. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
   `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
@@ -192,8 +194,9 @@ generics section) ride the same machinery: `impl Add for Vec2
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches
   statically to the impl of the concrete type the parameter was instantiated with. A
   bound may name an imported trait qualified, like every imported type: `T: json.ToJson`.
-- Synthesized impls: the compiler writes impls the way it writes the Show printer — no
-  derive, no attribute syntax (item 32's answer). The json tree contracts live beside
+- Synthesized impls: the compiler writes impls the way it writes the Show printer —
+  the synthesis lives in the compiler, never in a source-level expansion (the
+  generics section's operator-traits law). The json tree contracts live beside
   the `Json` type in std/json as ordinary traits: `trait ToJson { fn toJson(self) -> Json; }`,
   and `trait FromJson` whose one method is a conversion like `From`'s — the impl header
   names the type and `fn fromJson(v: Json) -> Result[T, JErr]` takes no `self`. A
@@ -300,7 +303,11 @@ section) —
   `Result` included. A composite key hashes and compares through a member walk the
   compiler synthesizes for the type (strings and `Bytes` by content), and an insert
   stores a deep copy, so mutating the caller's object afterwards leaves the entry
-  reachable only under its old content; iteration yields the stored copies. A type
+  reachable only under its old content; iteration yields the stored copies. That
+  walk and the structural `Eq` the compiler synthesizes for the same type spell
+  the same member sequence, so a composite key's `==` (synthesized, or no impl
+  at all) and its table probe agree by construction — a value that can key a
+  table is a value `==` can compare, under one law. A type
   with a user `impl Eq` is not a key — its equality and the table's field-walk hash
   could disagree, and E0231 says so with the reason — and neither are floats (a
   float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,

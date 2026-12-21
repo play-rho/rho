@@ -40,11 +40,12 @@ const ROOT_LABEL = "main.rho";
  * print true per-file locations.
  */
 function compileRepro(repro) {
-  const build = repro.features !== undefined
+  const gate = repro.features !== undefined
     ? { features: repro.features }
     : repro.simd !== undefined
       ? { simd: repro.simd }
-      : undefined;
+      : {};
+  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     const result = check(repro.source, {

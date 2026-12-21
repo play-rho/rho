@@ -18,8 +18,11 @@
  * graph std/webaudio wraps, the deterministic offline engine here, the
  * engine the recorded pins speak for) and the program environment
  * (`rho_env` — the group std/env wraps, answered with the page's own
- * program: the bare program name, no environment), so a clock-, canvas-,
- * audio- or env-reading program runs on the site the way it runs under
+ * program: the bare program name, no environment) and the process surface
+ * (`rho_process` — the group std/process wraps: exit ends the run's
+ * result, the cancellation poll answers false on a page host, the
+ * interrupt registration refuses by name), so a clock-, canvas-, audio-,
+ * env- or process-reading program runs on the site the way it runs under
  * `rho run`.
  */
 

@@ -147,6 +147,10 @@ export function generateAbiJson(wasm: Uint8Array, opts?: AbiJsonOptions): string
       name: "rho-abi-1",
       formatVersion: abi.version,
       compilerVersion: abi.compilerVersion,
+      // The build's identity field (v9): the `EmitOptions.buildId` the build
+      // spelled — empty when it named none. A consumer keys caches or
+      // reports provenance off it instead of re-digesting the module.
+      buildId: abi.buildId,
     },
     ...(opts?.moduleName !== undefined ? { module: opts.moduleName } : {}),
     link: dynamic !== undefined ? "dynamic" : "static",

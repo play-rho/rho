@@ -66,8 +66,9 @@ const COMMANDS = ["build", "check", "run", "watch", "test", "bench", "fmt", "lin
 
 /**
  * The one-screen budget for a page. Measured from this implementation: the
- * widest page is `rho help build` at 36 lines; 44 leaves headroom for
- * wording, so the pin trips only when a page stops being a page.
+ * widest page is `rho help run` at the full 44 — the env-argv landing and
+ * the build-identity landing (--build-info, --set, --build-id) filled it
+ * together — so the pin trips only when a page stops being a page.
  */
 const PAGE_LINE_CEILING = 44;
 
@@ -93,6 +94,9 @@ const FLAGS = [
   "--oom-hook",
   "--debug",
   "--wasm-opt",
+  "--set",
+  "--build-id",
+  "--build-info",
   "--wasmtime",
   "--extern",
   "--serial-transcripts",

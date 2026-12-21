@@ -159,6 +159,23 @@ through `rho build --web`.
   assembling the same text by hand re-implements the spec as runtime
   string code. A knob the expression's type cannot take is a compile
   error, and interpolation stays infallible at run time.
+- **Hot concatenation rebinds through `+=`, or gathers and joins — never
+  a chained self-rebind.** The runtime appends in place: a sole-owner
+  self-rebind (`out += piece` in a loop) keeps the accumulator's buffer
+  and grows it amortized, so the loop copies each byte a bounded number
+  of times; `text.join(parts, sep)` is the same in-place pass over
+  gathered pieces. The quadratic shape is the chained self-rebind —
+  `out = prefix + out + suffix`, where the accumulator is not the sole
+  owner of its buffer — every step copies the whole string; write the
+  accumulation through `+=`, or build the pieces and join them once (the
+  measured record: `lab/notes/stdalg-census.md`, the string-append
+  amortization law and the census that keeps the chained shape out of
+  std). Where the loop is byte-shaped, work over `Bytes` (`intoBytes`,
+  `push`, `string.fromBytes` once at the end) instead of formatting one
+  character per append — an interpolated per-character append
+  (`out += "${c}"`) pays a format call and a fresh one-value string per
+  character, the cost the std append sites' lever map records
+  (`lab/notes/std-string-append-sites.md`).
 - **Let `Show` print.** `println(v)` and `"${v}"` render any value
   carrying `Show` — write `impl Show for T` once and every print site
   and interpolation inherits it; a bespoke layout belongs in that impl,

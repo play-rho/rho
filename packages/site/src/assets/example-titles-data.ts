@@ -103,4 +103,5 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "84-load-report.rho": { en: "Load report — pages and windows over borrowed views", zh: "负载报告：借用视图上的分页与窗口" },
   "85-route-ledger.rho": { en: "The route ledger — counting reads in one call", zh: "路由台账：一次调用完成的计数读取" },
   "86-greet.rho": { en: "Greeting the command line", zh: "向命令行问好" },
+  "87-eq-cmp.rho": { en: "Synthesized Eq and Cmp", zh: "合成 Eq 与 Cmp" },
 };

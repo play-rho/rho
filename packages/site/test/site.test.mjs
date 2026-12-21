@@ -410,8 +410,10 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
-      // args/env landing's greet example is the newest card.
-      "docs/examples/index.html": 85,
+      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
+      // 86 collided with the greet example env89 landed) is the newest
+      // card.
+      "docs/examples/index.html": 86,
       "docs/interop/index.html": 3,
     };
 
@@ -825,10 +827,12 @@ describe("built website", () => {
     // std unit joins or an example joins the gallery: env, the 32nd unit,
     // joined with the args/env landing (its ?std= arrival, its two
     // module-intro fences and the gallery's greet example are the new
-    // payloads) — 381 unique payloads, 32 ?std= arrivals, 34 multi-file
+    // payloads), and the eqcmp60 merge's renumbered eq-cmp example
+    // (87-eq-cmp.rho) joins the gallery with one more card payload —
+    // 382 unique payloads, 32 ?std= arrivals, 34 multi-file
     // arrivals (2 project cards + the 32 unit arrivals).
-    assert.equal(stdPayloads, 32, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 381, "the unique-payload sweep saw the whole link set");
+    assert.equal(stdPayloads, 33, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 382, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 34, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -1993,13 +1997,13 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (env, the
-    // program environment, is the newest), and the std page's cards,
+    // member — it moves exactly when a std unit joins or leaves (process,
+    // the process surface, is the newest), and the std page's cards,
     // the api switch's counts and the unit chunks read the same generated
     // manifest.
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd",
+      "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
       "sort", "test", "text", "time", "unicode", "wasm",
     ];
     assert.equal(
@@ -3139,7 +3143,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 32, "one card per std unit");
+      assert.equal(cards.length, 33, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3153,7 +3157,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 32, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 33, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3295,7 +3299,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 32 units on
+      // tables. The packages law's cut ships @play-rho/std's 33 units on
       // the api page (wasm the artifact reader and env the program
       // environment are the newest), so 33 sections render with builtins.
       assert.equal(
@@ -3347,10 +3351,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 32 units,
+      // One unit-page link per unit section — @play-rho/std's 33 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 32, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 33, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

@@ -1,8 +1,8 @@
 // The export section's surface assembly: every entry the wasm export
 // section and the `rho_abi` section both record, in one order — memory,
-// the leak counter, the boundary allocators, the gc pair, the core
-// provider's surface, main and its `_start` wrapper, then every `pub fn`
-// export under its entry name. Each entry carries the boundary signature
+// the leak counter and its trap-law twin `__rho_trap_leaked`, the boundary
+// allocators, the gc pair, the core provider's surface, main and its
+// `_start` wrapper, then every `pub fn` export under its entry name. Each entry carries the boundary signature
 // the `rho_abi` section records; a library build — no main — exports only
 // its `pub fns` here, with no `_start` and no WASI imports anywhere in the
 // module. A rich export points at its adapter function, not at the wrapped
@@ -77,6 +77,16 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       name: "__rho_live_objects",
       kind: ExportKind.Func,
       index: funcIndices.get("__rho_live_objects")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+    {
+      // The trap law's leak answer: the trapped call's surviving allocations
+      // (the difference against the entry count the export boundary
+      // recorded). A specification export, in every module — a plain export
+      // entry, no new section record kind.
+      name: "__rho_trap_leaked",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_trap_leaked")!,
       sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
     },
   ];
@@ -159,9 +169,10 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // spec's, not API).
   if (input.coreProvider) {
     const surfaceExport = (name: string, params: number[], results: number[]): void => {
-      // `__rho_live_objects` is already in the standard export list above
-      // (every module exports it); the surface walk skips it.
-      if (name === "__rho_live_objects") return;
+      // `__rho_live_objects` and its trap-law twin `__rho_trap_leaked` are
+      // already in the standard export list above (every module exports
+      // both); the surface walk skips them.
+      if (name === "__rho_live_objects" || name === "__rho_trap_leaked") return;
       exports.push({
         name,
         kind: ExportKind.Func,

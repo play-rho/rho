@@ -1,0 +1,143 @@
+/// process — the program's own end and its host's stop: exit hands a
+/// status to the host, cancelled reads the host's interruption flag, and
+/// onInterrupt is the registration every host refuses by name today.
+/// Written in rho; the three host functions it reads ride the
+/// `rho_process` extern namespace (exit included — a std unit's
+/// extern arrives module-qualified, so the WASI `proc_exit` spelling
+/// itself cannot carry it; every host's `rho_process` binding owns the
+/// per-host meaning instead).
+///
+/// THE PER-HOST TABLE. What each function means, per host:
+///
+/// - `exit(code)`: under `rho run` and `rho test` the run ends at once and
+///   the CLI process exits with `code` (truncated to the low byte, the way
+///   a WASI proc_exit truncates); the hosts' exit-time leak check does not
+///   run — the program ended itself, and its in-flight locals are the abort
+///   mode's law (item 129's `unwind` mode runs the defers when it lands).
+///   Under `rho run --wasmtime` the preloaded bridge forwards the status to
+///   the engine's own `proc_exit` and the wasmtime process exits with it.
+///   Under a Node embedder (the register hook, a library over the generated
+///   glue) and in a browser the call throws `RhoExit(code)` — the shape the
+///   glue's `proc_exit` shim has always thrown — for the caller to catch.
+///   It is NOT a trap: no trap record is written, the instance stays
+///   usable, and the next export call runs.
+/// - `cancelled()`: the host's interruption flag at the moment of the call.
+///   A process host never sets it (its own signals end the process; the
+///   shell's law — `rho run` and wasmtime answer false forever). The
+///   browser and Node hosts own a real flag: the generated glue's module
+///   object carries `setCancelled()` (call it with no argument to set the
+///   flag, `setCancelled(false)` to clear), an embedder over the compiler
+///   passes its own answer through the group's `cancelled` option. This is
+///   the interruption that works in a page: nothing can stop a running
+///   kernel from outside, so the loop's own poll is the stop.
+/// - `onInterrupt(f)`: refused by name on every host today, at the call —
+///   calling a rho handler back needs the core handler slot (the
+///   panic-hook machinery, todo 65/80). The error names the function and
+///   the alternative: poll `cancelled()` and end with `exit(code)`.
+///
+/// THE POLL CADENCE. `cancelled()` is one host call per poll — cheap, not
+/// free, and the only thing that can stop a long loop the host wants
+/// stopped. Poll every iteration of an unbounded loop; a bounded one may
+/// poll every N iterations, but the wider the gap the later the stop. A
+/// host that needs a hard stop regardless of the program's cooperation
+/// terminates the worker (the page's time limit); the flag is the
+/// cooperative path that lets a polling program end cleanly — its objects
+/// dropped, its exit check zero — instead of dying mid-flight.
+///
+/// HOSTS WITHOUT THE GROUP. A host that supplies no `rho_process` group
+/// fails an exit- or poll-reading module at instantiate with the engine's
+/// missing-import error naming the pair — the loud refusal every extern
+/// gives; `--extern rho_process=<module>` replaces the group wholesale. A
+/// module that imports this unit but reaches none of its functions carries
+/// no `rho_process` import at all (dead externs are eliminated like dead
+/// code). Exit never needs the group's absence as an excuse: every host in
+/// the toolchain binds it.
+///
+/// Deterministic behavior: `exit` never returns (the host ends the call);
+/// `cancelled` is a pure read of the host's flag; `onInterrupt` refuses
+/// before anything else can happen. Nothing here allocates on the host's
+/// behalf, and a run that ends by returning from `main` — never through
+/// `exit` — leaves zero live objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/process" as process;
+///
+/// fn bail(status: i32) {
+///   // Ends the run at once: `rho run` exits with `status`, an embedder's
+///   // caller catches RhoExit carrying it. This block has no main, so the
+///   // example runner compiles it without running it — a run that called
+///   // bail would end at the call.
+///   process.exit(status)
+/// }
+/// ```
+///
+/// # Example
+///
+/// ```rho
+/// import "std/process";
+///
+/// fn main() -> i32 {
+///   // The cooperative stop: poll every iteration, stop at the host's
+///   // flag. Under a host that never sets it (rho run, the plain engines)
+///   // the bound below is what ends the loop and cancelled() reads false.
+///   let mut spins = 0;
+///   while !process.cancelled() && spins < 1000 {
+///     spins += 1;
+///   }
+///   println("stopped after ${spins} spins, cancelled=${process.cancelled()}");
+///   0
+/// }
+/// ```
+///
+/// Under a host that never sets the flag prints `stopped after 1000
+/// spins, cancelled=false`; a host that sets the flag before the call (the
+/// glue's `setCancelled()`) stops the loop at its first poll and prints
+/// `cancelled=true`.
+
+// The exit handoff: one status word to the host. Declared by this unit,
+// bound by the host — never implemented in rho; the host's binding states
+// the per-host meaning (the table above).
+extern "rho_process" fn procExitHost(code: i32);
+
+// The host's interruption flag, read one i32 at a time: 1 once the host
+// wants the module to stop, 0 otherwise. Supplied by the host (`rho run`
+// and the plain engines answer 0 forever; the glue answers its own flag —
+// `--extern rho_process=<module>` does).
+extern "rho_process" fn cancelPoll() -> i32;
+
+// The interrupt registration's handshake: a host that could dispatch a
+// handler would arm its listeners here and answer 0; every host today
+// refuses by name instead (the error carries the alternative). Named only
+// inside onInterrupt, so dead-code elimination drops the import entirely
+// from programs that never call it.
+extern "rho_process" fn armInterrupt() -> i32;
+
+/// End the current rho call at once and hand `code` to the host. The
+/// per-host meaning is the table in this unit's header: a process host
+/// exits with the status (truncated to the low byte), an embedder's caller
+/// catches `RhoExit(code)`. This function never returns: code after a call
+/// to it does not run.
+pub fn exit(code: i32) {
+  procExitHost(code)
+}
+
+/// The host's interruption flag, at the moment of the call: true once the
+/// host wants this module to stop. A long loop polls it at the cadence the
+/// unit's header states; a host that never sets it (a process host's own
+/// signals end the process instead) answers false forever.
+pub fn cancelled() -> bool {
+  cancelPoll() != 0
+}
+
+/// Ask the host to call `f` when it interrupts this module — a signal on a
+/// process host, the page's own stop on a browser one. REFUSED BY NAME on
+/// every host today: no host can call a rho handler back yet (the core
+/// handler slot is still to come), so the call raises the host's refusal
+/// naming this function and the alternative — poll `cancelled()`, end with
+/// `exit(code)`. The refusal surfaces as the module call's failure; the
+/// instance stays usable and no trap record is written.
+pub fn onInterrupt(f: () -> ()) {
+  armInterrupt();
+}

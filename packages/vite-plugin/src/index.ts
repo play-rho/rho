@@ -253,6 +253,20 @@ export interface RhoPluginOptions {
    */
   link?: { separate?: string[] };
   /**
+   * Build-time constant overrides, applied to every `.rho` compile in this
+   * build: `rhoPlugin({ define: { GIT_HASH: "abc123", NODE_ENV: mode } })`
+   * — the same seam the manifest's `[build.define]` and the CLI's `--set`
+   * spell, layered OVER the manifest's table per key. Each value is the raw
+   * text the compiler parses against the constant's declared type at
+   * compile time: an int, float or bool constant takes the matching literal
+   * spelling, a string constant takes the text verbatim, a mismatch is a
+   * compile error naming both (E0233), and a key naming no declared
+   * constant is a warning (W0214). The defines are identity inputs: two
+   * builds of one source with the same table are byte-identical, and two
+   * builds with different values differ exactly where the values reach.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors for CI: a release build with debug
    * (or alloc-log, or coverage) on fails the build instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -271,6 +285,7 @@ const KNOWN_KEYS = [
   "features",
   "simd",
   "link",
+  "define",
   "strict",
 ];
 
@@ -490,6 +505,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoPlugin option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
+  }
 
   let root = process.cwd();
   let isBuild = false;
@@ -524,6 +551,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.simd !== undefined ? { simd: options.simd } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
     });
   }
 

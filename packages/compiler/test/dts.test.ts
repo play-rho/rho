@@ -301,6 +301,7 @@ describe("dts: generateDeclarations", () => {
     u32(payload, 0); // ABI v7: the exported-types table, none
     u32(payload, 0); // ABI v8: the core version pair (major, minor)
     u32(payload, 1);
+    name(payload, ""); // ABI v9: the build identity, none
     const section: number[] = [];
     name(section, "rho_abi");
     section.push(...payload);

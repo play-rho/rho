@@ -232,6 +232,19 @@ registry disagree, so the page cannot drift from the probes.
 - `generic/typed-call-args`
 - `generic/typed-args-zero-sample`
 
+## eqcmp
+
+- `eqcmp/struct-memberwise`
+- `eqcmp/enum-tag-then-payload`
+- `eqcmp/tuple-order`
+- `eqcmp/option-result`
+- `eqcmp/value-struct-inline-enum`
+- `eqcmp/user-impl-overrides`
+- `eqcmp/map-key-agrees`
+- `eqcmp/generic-instance`
+- `eqcmp/member-refusal-names-field`
+- `eqcmp/derive-reserved-reject`
+
 ## io
 
 - `io/read-line`
@@ -482,7 +495,8 @@ registry disagree, so the page cannot drift from the probes.
 - `op/cmp-sign-only`
 - `op/cmp-string-no-leak`
 - `op/cmp-generic-bound`
-- `op/tuple-ordering-reject`
+- `op/tuple-ordering`
+- `op/tuple-equality`
 - `op/cmp-primitive-reject`
 - `op/cmp-return-non-i32-reject`
 - `op/compound-add-local`

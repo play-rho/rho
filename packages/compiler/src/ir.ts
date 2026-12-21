@@ -1013,7 +1013,13 @@ export interface IrModule {
  *    3876..3888 shadow-stack state (debug builds only): the trace stack's
  *               heap base address (0 = never reserved), live entry count and
  *               entry capacity (see TRACE_STACK_BASE below)
- *    3888..3892 reserved
+ *    3888..3892 trap-entry live count: the live-object count the most recent
+ *               crossing of an export entry recorded (main and every `pub fn`
+ *               export store `g_live_objects` here in their prologues — see
+ *               TRAP_ENTRY_LIVE in wasm/emit/layout.ts). After a trap,
+ *               `g_live_objects` minus this word is what the trapped call
+ *               allocated and left alive; the specification export
+ *               `__rho_trap_leaked()` answers exactly that difference
  *    3892..3904 alloc-log state: the leak-report side table's base address
  *               (0 = never reserved), entry capacity (a power of two), live
  *               entry count and tombstone count — four u32 words, written
@@ -1244,6 +1250,18 @@ export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
  */
 export const TRAP_SOURCE_NAME = 3904;
 export const TRAP_SOURCE_NAME_CAPACITY = 188;
+/**
+ * The trap law's entry word (the layout's former reserved slot, 3888): the
+ * live-object count the most recent crossing of an export entry recorded.
+ * `main` and every `pub fn` export store `g_live_objects` here in their
+ * prologues — the same instance-entry set that resets the stack budget and
+ * the trace count — so after a trap the difference `g_live_objects` minus
+ * this word is exactly what the trapped call allocated and left alive: the
+ * leak the specification export `__rho_trap_leaked()` answers and
+ * `trapState()` reports. A fresh module's zero-initial memory spells "no
+ * entry crossed yet", which the export answers as the whole live count.
+ */
+export const TRAP_ENTRY_LIVE = 3888;
 
 /**
  * Base of the shadow call stack's state cells (debug builds only — see the
