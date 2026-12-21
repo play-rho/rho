@@ -112,14 +112,14 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects a type parameter that shadows a known type name", () => {
     expectDiag("struct P[i32] {}\nfn main() -> i32 { 0 }", {
       message: "type parameter 'i32' shadows a known type name; choose another name",
-      code: "E0207",
+      code: "E0229",
     });
   });
 
   it("rejects duplicate type parameters", () => {
     expectDiag("struct P[T, T] {}\nfn main() -> i32 { 0 }", {
       message: "duplicate type parameter 'T'",
-      code: "E0207",
+      code: "E0229",
     });
   });
 
@@ -139,7 +139,7 @@ describe("never-fired declaration diagnostics", () => {
     // ...and the generic-arity check inside the same walk must fire.
     expectDiag("struct S[T] { f: Option[T, T] }\nfn main() -> i32 { 0 }", {
       message: "type 'Option' expects 1 type argument(s), found 2",
-      code: "E0207",
+      code: "E0220",
     });
   });
 
@@ -189,7 +189,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("struct A[T] { x: A[A[T]] }\nfn main() -> i32 { let a = A[i32] { x: 1 }; 0 }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation depth limit"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0229");
     assert.ok(
       hit.message.startsWith("generic instantiation depth limit (64) exceeded while instantiating 'A["),
       hit.message.slice(0, 120),
@@ -201,7 +201,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("fn f[T](x: T) -> i32 { f((x, x)) }\nfn main() -> i32 { f(1) }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation is runaway"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0229");
     assert.equal(
       hit.message,
       "generic instantiation is runaway: the instance name of 'f' exceeds 4096 characters, so a generic type or function recurses without converging",

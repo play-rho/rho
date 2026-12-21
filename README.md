@@ -208,6 +208,29 @@ enumerate what another surface owns — `rho lint --list` prints the lint
 registry, and `rho --explain E0200` explains any diagnostic code, whose
 generated index lives at [docs/errors.md](docs/errors.md).
 
+A diagnostic can carry more than its message. Where the checker knows a root
+cause's second place it attaches a NOTE — the written annotation a type
+mismatch came from, the pattern whose dropped bindings a use reads through —
+and the report prints it under the main diagnostic in the rustc shape, its
+own labeled snippet:
+
+```text
+main.rho:1:33: error[E0200]: initializing 'x': expected 'i32', found 'string'
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                                 ^^^
+
+note: expected 'i32' because of this annotation
+  |
+1 | fn main() -> i32 { let x: i32 = "s"; 0 }
+  |                           ^^^
+```
+
+A typo'd name carries a structured suggestion (`help: did you mean 'count'?`),
+and a refusal whose cure is one sentence away carries a `help:` footer. The
+language server maps the notes to related information and the quick fixes
+match on the diagnostic's structured data, never on the message text.
+
 ## Packages
 
 The npm story splits the project in two, on purpose: **`@play-rho/compiler`

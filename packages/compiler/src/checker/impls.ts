@@ -215,7 +215,7 @@ return class extends Base {
         this.error(
           `methods of a generic impl cannot declare their own type parameters`,
           method.nameSpan,
-          "E0207",
+          "E0229",
         );
       }
       if (seen.has(method.name)) {

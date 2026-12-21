@@ -7,7 +7,7 @@ examples and its diagnostic codes. Every `###` heading in this section is
 covered by one runnable index program under `tests/syntax/` (compiled, run
 and leak-checked by `tools/syntax-index.test.mjs`), and everything below is
 compiled and run by the test suite. The section's rules name their
-diagnostic families inline — E0207 (map keys and inference), E0214 (value
+diagnostic families inline — E0207 (type inference), E0214 (value
 placements), E0215 (fixed-array indexing), E0216 (slice laws), E0218 (the
 mutability law), E0223 (inline enums); the registry — one row per code, the
 single source of truth — is `spec/internals/diagnostics.md`.
@@ -290,7 +290,7 @@ section) —
   stores a deep copy, so mutating the caller's object afterwards leaves the entry
   reachable only under its old content; iteration yields the stored copies. A type
   with a user `impl Eq` is not a key — its equality and the table's field-walk hash
-  could disagree, and E0207 says so with the reason — and neither are floats (a
+  could disagree, and E0231 says so with the reason — and neither are floats (a
   float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
   `weak`, `Slice`, `V128` or a shape that reaches itself through its members. A
   `value struct` key rides the table boxed member-wise (the `keys()` snapshot cannot
@@ -789,7 +789,7 @@ refusal, and a temporary owner argument refuses at the call site, whose
 region would die inside the call); as a closure capture or method-value
 receiver (the env object may outlive the owner's scope); a `dyn Trait`
 box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
-E0207, naming the view's own reason); an enum payload
+E0231, naming the view's own reason); an enum payload
 (Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
 box; an `Array`/`Map`/`Set` element or key; an enum payload
 (Option/Result included); a `Weak[T]` inner; a struct or tuple field (a

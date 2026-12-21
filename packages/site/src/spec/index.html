@@ -2298,7 +2298,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0228</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0231</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2306,7 +2306,8 @@ fn main() -&gt; i32 {
               family, E0225 the <code>#[export]</code> attribute's placement
               family, E0226 the export-names family, E0227 the export
               closure's privacy family, E0228 the export closure's boundary
-              family), and
+              family, E0229 the generic-declaration family, E0230 the
+              closure-inference family, E0231 the Map/Set key-type family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2444,8 +2445,8 @@ fn main() -&gt; i32 {
                 <tr>
                   <th scope="row"><code>E0207</code></th>
                   <td>type checker</td>
-                  <td>generics &amp; inference</td>
-                  <td>type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation</td>
+                  <td>type inference</td>
+                  <td>the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's or enum variant's arguments are not derivable, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0208</code></th>
@@ -2521,7 +2522,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0220</code></th>
                   <td>type checker</td>
                   <td>explicit type arguments</td>
-                  <td>a call site's explicit type-argument list (<code>f[T](x)</code>, <code>mod.f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result.Err[T, E](e)</code>) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)</td>
+                  <td>an explicit type-argument list written where it misfits: a call site's list (<code>f[T](x)</code>, <code>mod.f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result.Err[T, E](e)</code>) whose count does not match the callee's type parameters or whose callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling); a type expression whose brackets misfit (<code>Option[i32, i64]</code>, a user-generic type with the wrong count or used bare, a type parameter written with arguments, a struct literal's <code>[...]</code> group, a generic function used as a value without a call); an index written where type arguments were meant; and explicit arguments that conflict with what inference pinned</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0221</code></th>
@@ -2570,6 +2571,24 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the export closure (the boundary)</td>
                   <td>a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group, or a type reaching itself — and the diagnostic names the whole path (<code>decode → Image.pixels → Slice[byte]</code>) with the shape's own workaround</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0229</code></th>
+                  <td>type checker</td>
+                  <td>generic declarations &amp; methods</td>
+                  <td>the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0230</code></th>
+                  <td>type checker</td>
+                  <td>closure inference</td>
+                  <td>a light <code>=&gt;</code> closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form <code>fn(x: T) -&gt; R { ... }</code> is the fix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0231</code></th>
+                  <td>type checker</td>
+                  <td>Map/Set key types</td>
+                  <td>a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user <code>impl Eq</code> (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), <code>dyn</code>, closures, collections, <code>Weak</code>, slices, <code>V128</code> and <code>unit</code></td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

@@ -1316,31 +1316,31 @@ describe("checker: type-constructor arity messages are pinned", () => {
   it("the builtin generics name their exact arity", () => {
     expectCheckerError(
       "fn f(a: Option[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Option' expects 1 type argument(s), found 2", "E0207",
+      "type 'Option' expects 1 type argument(s), found 2", "E0220",
     );
     expectCheckerError(
       "fn f(a: Result[i32]) -> i32 { 0 } fn main() {}",
-      "type 'Result' expects 2 type argument(s), found 1", "E0207",
+      "type 'Result' expects 2 type argument(s), found 1", "E0220",
     );
     expectCheckerError(
       "fn f(a: Array[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Array' expects 1 type argument(s), found 2", "E0207",
+      "type 'Array' expects 1 type argument(s), found 2", "E0220",
     );
     expectCheckerError(
       "fn f(a: Map[i32]) -> i32 { 0 } fn main() {}",
-      "type 'Map' expects 2 type argument(s), found 1", "E0207",
+      "type 'Map' expects 2 type argument(s), found 1", "E0220",
     );
     expectCheckerError(
       "fn f(a: Set[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Set' expects 1 type argument(s), found 2", "E0207",
+      "type 'Set' expects 1 type argument(s), found 2", "E0220",
     );
     expectCheckerError(
       "fn f(a: Weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Weak' expects 1 type argument(s), found 2", "E0207",
+      "type 'Weak' expects 1 type argument(s), found 2", "E0220",
     );
     expectCheckerError(
       "fn f(a: Weak[i32]) -> i32 { 0 } fn main() {}",
-      "Weak[T] requires a heap-allocated type, found 'i32'", "E0207",
+      "Weak[T] requires a heap-allocated type, found 'i32'", "E0220",
     );
   });
 
@@ -1352,7 +1352,7 @@ describe("checker: type-constructor arity messages are pinned", () => {
   it("a user generic type names its parameter count", () => {
     expectCheckerError(
       "struct P[T] { x: T } fn f(p: P[i32, string]) -> i32 { 0 } fn main() {}",
-      "type 'P' expects 1 type argument(s), found 2", "E0207",
+      "type 'P' expects 1 type argument(s), found 2", "E0220",
     );
   });
 
@@ -1406,7 +1406,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a bare reference to a generic function must be a call", () => {
     expectCheckerError(
       "fn id[T](x: T) -> T { x } fn main() { let f = id; }",
-      "function 'id' must be called; its type arguments are inferred at the call site", "E0207",
+      "function 'id' must be called; its type arguments are inferred at the call site", "E0220",
     );
   });
 
@@ -1460,7 +1460,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a builtin generic inside a generic declaration names its arity", () => {
     expectCheckerError(
       "fn f[T](x: Weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Weak' expects 1 type argument(s), found 2", "E0207",
+      "type 'Weak' expects 1 type argument(s), found 2", "E0220",
     );
   });
 
@@ -1502,7 +1502,7 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("struct construction and inference errors name the struct", () => {
     expectCheckerError("fn main() { let s = Missing { x: 1 }; }", "unknown struct 'Missing'");
-    expectCheckerError("struct S { x: i32 } fn main() { let s = S[i32] { x: 1 }; }", "struct 'S' is not generic and takes no type arguments", "E0207");
+    expectCheckerError("struct S { x: i32 } fn main() { let s = S[i32] { x: 1 }; }", "struct 'S' is not generic and takes no type arguments", "E0220");
     expectCheckerError(
       "struct P[T] { x: i32 } fn main() { let p = P { x: 1 }; }",
       "cannot infer the type arguments of generic struct 'P' from its fields; add a type annotation such as 'let p: P[T]' or write 'P[T] { ... }'", "E0207",
@@ -1514,7 +1514,7 @@ describe("checker: expression diagnostics are pinned", () => {
   });
 
   it("type parameters reject type arguments and unprovided methods", () => {
-    expectCheckerError("fn f[T](x: T[T]) -> i32 { 0 } fn main() {}", "type parameter 'T' cannot take type arguments", "E0207");
+    expectCheckerError("fn f[T](x: T[T]) -> i32 { 0 } fn main() {}", "type parameter 'T' cannot take type arguments", "E0220");
     expectCheckerError(
       "trait Draw { fn draw(self) -> i32; } struct S { n: i32 } impl Draw for S { fn draw(self) -> i32 { self.n } } fn f[T](x: T) -> i32 { x.draw() } fn main() { let s = S { n: 1 }; let r = f(s); }",
       "type parameter 'T' has no bound requiring 'draw'; add ': Draw'", "E0206",
@@ -1561,7 +1561,7 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
   it("generic impls and their methods follow the parameterization rules", () => {
     expectCheckerError(
       "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
-      "methods of a generic impl cannot declare their own type parameters", "E0207",
+      "methods of a generic impl cannot declare their own type parameters", "E0229",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[i32] { fn get(self) -> i32 { self.v } } fn main() {}",
@@ -1595,11 +1595,11 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
   it("runaway generic instantiation is stopped by depth and name limits", () => {
     expectCheckerError(
       "struct P[T] { a: T, b: T } fn w[T](x: T) -> i32 { w(P { a: x, b: x }) } fn main() -> i32 { w(1) }",
-      `generic instantiation depth limit (64) exceeded while instantiating 'P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[i32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'; a generic type or function recurses without converging`, "E0207",
+      `generic instantiation depth limit (64) exceeded while instantiating 'P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[i32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'; a generic type or function recurses without converging`, "E0229",
     );
     expectCheckerError(
       "struct P[A, B, C, D] { a: A, b: B, c: C, d: D } fn w[T](x: T) -> i32 { w(P { a: x, b: x, c: x, d: x }) } fn main() -> i32 { w(1) }",
-      "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging", "E0207",
+      "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging", "E0229",
     );
   });
 
@@ -1638,7 +1638,7 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
       hit !== undefined,
       `expected the fn-instance runaway diagnostic, got ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
     );
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0229");
   });
 });
 

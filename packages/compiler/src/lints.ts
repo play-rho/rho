@@ -191,11 +191,18 @@ export function redundantCastLints(
     // operand) keeps the warning but drops the fix, like any other shape
     // the mechanical edit cannot prove.
     if (localStart === undefined) {
-      out.push(makeWarning(message, { start: operandEnd, end }, REDUNDANT_CAST_LINT_CODE));
+      out.push(
+        withData(makeWarning(message, { start: operandEnd, end }, REDUNDANT_CAST_LINT_CODE), {
+          fix: "remove-cast",
+        }),
+      );
       continue;
     }
     const start = localStart + info.base;
-    const diagnostic = makeWarning(message, { start, end }, REDUNDANT_CAST_LINT_CODE);
+    const diagnostic = withData(
+      makeWarning(message, { start, end }, REDUNDANT_CAST_LINT_CODE),
+      { fix: "remove-cast" },
+    );
     // The fix deletes the region only when no comment sits inside it —
     // a comment there would be lost text. A comment between the operand's
     // parens is kept text and does not refuse the fix.
@@ -502,6 +509,12 @@ function warningWithFix(
   return { ...makeWarning(message, span, code), fix: { edits } };
 }
 
+/** Attach the structured quick-fix payload (`data`) to a built diagnostic. */
+function withData(diag: Diagnostic, data: NonNullable<Diagnostic["data"]>): Diagnostic {
+  diag.data = data;
+  return diag;
+}
+
 /** The doc-coverage lints over one module: W0208 per undocumented pub item, W0209 for a std unit. */
 function missingDocLints(input: LintModuleInput): Diagnostic[] {
   const { source, module, base } = input;
@@ -531,11 +544,14 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
     const indent = source.slice(lineStart, itemStart).match(/^[ \t]*/)?.[0] ?? "";
     const editStart = lineStart + base;
     out.push(
-      warningWithFix(
-        `'${name}' carries no doc paragraph — every pub ${kind} carries a /// paragraph directly above it (write one above 'pub ${kind} ${name}'; the LSP's quick fix inserts the skeleton)`,
-        nameSpan,
-        MISSING_DOC_LINT_CODE,
-        [{ start: editStart, end: editStart, text: missingDocSkeleton(kind, name, indent) }],
+      withData(
+        warningWithFix(
+          `'${name}' carries no doc paragraph — every pub ${kind} carries a /// paragraph directly above it (write one above 'pub ${kind} ${name}'; the LSP's quick fix inserts the skeleton)`,
+          nameSpan,
+          MISSING_DOC_LINT_CODE,
+          [{ start: editStart, end: editStart, text: missingDocSkeleton(kind, name, indent) }],
+        ),
+        { fix: "insert-doc", name, kind },
       ),
     );
   }

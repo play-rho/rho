@@ -442,6 +442,83 @@ describe("parser: closures and function types", () => {
   });
 });
 
+describe("parser: not-yet-language shapes answer exactly one diagnostic", () => {
+  // Each fixture is a shape the language does not have (Rust muscle memory:
+  // a trait method's default body, the `ref` borrow pattern, a `where`
+  // clause). The parser recognizes the shape, answers ONCE, and consumes the
+  // whole construct so no cascade of `expected` lines follows it.
+  it("a trait method with a default body answers once and the trait parses on", () => {
+    const src = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
+    const { diagnostics } = check(src);
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
+    assert.equal(diagnostics[0]!.code, "E0100");
+    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
+  });
+
+  it("two trait methods, one with a default body, cascade nothing past the first", () => {
+    const src = "trait T { fn a(self) -> i32 { 1 } fn b(self) -> i32; }\nfn main() -> i32 { 0 }";
+    const { diagnostics } = check(src);
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
+    assert.match(diagnostics[0]!.message, /a trait method cannot carry a default body yet/);
+  });
+
+  it("a `ref mut` pattern answers once; the arm recovers as the binding it names", () => {
+    // The single-arm shape: the recovered binding covers the scrutinee, so
+    // the whole compile carries exactly the one diagnostic.
+    const src = "fn main() -> i32 { let x = 5; let r = match x { ref mut y => y }; r }";
+    const { diagnostics } = check(src);
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
+    assert.equal(diagnostics[0]!.code, "E0100");
+    assert.match(diagnostics[0]!.message, /there is no 'ref' pattern/);
+  });
+
+  it("a plain `ref` pattern answers once too, and later arms stay reachable", () => {
+    // The two-arm shape: recovery is the by-value binding the language
+    // would have written, so the only follow-up is the honest unreachable-arm
+    // warning — never a cascade of E0100s.
+    const src = "fn main() -> i32 { let x = 5; let r = match x { ref y => y, _ => 0 }; r }";
+    const { diagnostics } = check(src);
+    const errors = diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
+    assert.match(errors[0]!.message, /there is no 'ref' pattern/);
+    for (const d of diagnostics) {
+      assert.ok(d.code !== "W0200" || errors[0]!.start < d.start, "a warning may follow, never a second parse error");
+    }
+  });
+
+  it("a `where` clause answers once and the declaration parses on", () => {
+    const src =
+      "trait Draw { fn draw(self) -> i32; }\nfn f[T: Draw](x: T) -> T where T: Draw { return x; }\nfn main() -> i32 { 0 }";
+    const { diagnostics } = check(src);
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics.map((d) => d.message)));
+    assert.equal(diagnostics[0]!.code, "E0100");
+    assert.match(diagnostics[0]!.message, /there are no 'where' clauses yet/);
+  });
+
+  it("the recoveries never lose a later method, arm or function", () => {
+    const src = [
+      "trait T { fn a(self) -> i32 { 1 } fn b(self) -> i32; }",
+      "fn g() -> i32 { let x = 5; let r = match x { ref y => y, _ => 0 }; return r + x; }",
+      "fn h[T: T2](x: T) -> T where T: T2 { return x; }",
+      "trait T2 { fn t(self) -> i32; }",
+      "fn main() -> i32 { 0 }",
+    ].join("\n");
+    const { module, diagnostics } = parse(src);
+    const errors = diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 3, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
+    // The recovered constructs parsed whole: the trait kept both methods,
+    // the function kept its body, the where-clause fn kept its signature.
+    const trait = module.items.find((item) => item.kind === "TraitDecl");
+    assert.ok(trait !== undefined);
+    const fnH = module.items.find(
+      (item): item is Extract<typeof item, { kind: "FnDecl"; params: { name: string }[] }> =>
+        item.kind === "FnDecl" && item.name === "h",
+    );
+    assert.ok(fnH !== undefined, JSON.stringify(module.items.map((i) => (i as { name?: string }).name)));
+    assert.equal(fnH.params.length, 1);
+  });
+});
+
 describe("parser: nesting depth guard", () => {
   // Depths are relative, never pinned to the numeric limit: the over-limit
   // sources sit far above any limit the parser could plausibly have, the

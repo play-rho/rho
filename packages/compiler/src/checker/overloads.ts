@@ -47,7 +47,7 @@ return class extends Base {
    *   argument is a type-less literal form that can re-infer under the
    *   parameter (see `overloadArgAccepts`). A light `=>` closure argument
    *   is one such form: it defers the context-free check (which could only
-   *   fire the E0207 wall) and accepts a member whose fn parameter takes
+   *   fire the closure-inference wall, E0230) and accepts a member whose fn parameter takes
    *   its arity, then checks under the winning member's fn type. Exactly
    *   one accepted candidate wins; none, or more than one, is an error.
    *

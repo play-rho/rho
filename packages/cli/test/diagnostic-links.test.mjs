@@ -106,11 +106,17 @@ describe("rho check's code notes", () => {
       );
       const r = rho("check", file);
       assert.equal(r.status, 1);
-      // One note per distinct code, each pointing at the errors page.
+      // One code-link note per distinct code, each pointing at the errors
+      // page. A diagnostic's own secondary labels print as `note:` lines too
+      // (the annotation this mismatch came from), so the count keys on the
+      // code-link voice, which always names its code first.
       assert.match(r.stderr, new RegExp(`note: E0200 type-error — ${ERRORS_PAGE}#E0200`));
       assert.match(r.stderr, /rho --explain E0200/);
-      const notes = r.stderr.split("\n").filter((l) => l.startsWith("note: "));
+      const notes = r.stderr.split("\n").filter((l) => /^note: [EW]\d{4} /.test(l));
       assert.equal(notes.length, 1, `one distinct code, one note:\n${notes.join("\n")}`);
+      // The mismatch's own note rides the pretty diagnostic: the checker
+      // knows the mismatch's second place and labels it.
+      assert.match(r.stderr, /note: expected 'i32' because of this annotation/);
       // The note sits on stderr with the diagnostics; stdout stays empty.
       assert.equal(r.stdout, "");
     }));
@@ -134,12 +140,14 @@ describe("rho check's code notes", () => {
       assert.equal(j.status, 1);
       const parsed = JSON.parse(j.stdout);
       assert.equal(parsed[0].code, "E0200");
-      // Json mode keeps stdout pure and drops the notes from stderr (the
-      // pretty diagnostics themselves still print there, as always).
+      // Json mode keeps stdout pure and drops the CODE-LINK notes from
+      // stderr (the pretty diagnostics themselves still print there, as
+      // always — the diagnostic's own secondary labels with them).
       assert.equal(
-        j.stderr.split("\n").some((l) => l.startsWith("note: ")),
+        j.stderr.split("\n").some((l) => /^note: [EW]\d{4} /.test(l)),
         false,
-        `no notes in json mode: ${j.stderr}`,
+        `no code-link notes in json mode: ${j.stderr}`,
       );
+      assert.match(j.stderr, /note: expected 'i32' because of this annotation/);
     }));
 });

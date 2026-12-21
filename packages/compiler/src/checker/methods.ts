@@ -124,6 +124,7 @@ return class extends Base {
         `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
         this.typeArgsSpan(expr),
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -1242,6 +1243,12 @@ return class extends Base {
       }; call it qualified with the receiver first: '${first}(${recvSpelling}, ...)'`,
       callee.fieldSpan,
       "E0206",
+      // The singular hint is the quick fix's shape: the rewrite reads the
+      // qualified callee from `data` instead of parsing the message (the
+      // plural hint stays data-free — an ambiguity is not a mechanical edit).
+      candidates.length === 1
+        ? { data: { fix: "qualified-call", callee: first, receiver: recvSpelling, method: methodName } }
+        : undefined,
     );
     for (const a of expr.args) this.checkExpr(a, undefined);
     return { kind: "error" };

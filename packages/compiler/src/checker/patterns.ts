@@ -123,6 +123,7 @@ return class extends Base {
           names: armNames,
           reason: "this arm's pattern failed to resolve",
           binding: "it",
+          span: arm.pattern.span,
         };
       }
 
@@ -439,7 +440,8 @@ return class extends Base {
     const saved = this.loosePatternBindings;
     const names = new Set<string>();
     this.rawPatternNames(arm.pattern, names);
-    if (names.size > 0) this.loosePatternBindings = { names, reason, binding: "this arm's pattern" };
+    if (names.size > 0)
+      this.loosePatternBindings = { names, reason, binding: "this arm's pattern", span: arm.pattern.span };
     if (arm.guard !== undefined) this.checkExpr(arm.guard, undefined);
     this.checkExpr(arm.body, expected);
     this.loosePatternBindings = saved;
@@ -1051,10 +1053,14 @@ return class extends Base {
           // variant rides along for the module row: a pattern that skipped
           // the type level (`vec.Red`) names the enum carrying it when
           // exactly one does.
+          const message = this.notAnEnumName(pattern.enumName, pattern.variantName);
           this.error(
-            this.notAnEnumName(pattern.enumName, pattern.variantName),
+            message,
             headSegmentSpan(pattern.span, pattern.enumName),
             "E0204",
+            message.startsWith("unknown ")
+              ? { data: { fix: "rename", name: pattern.enumName } }
+              : undefined,
           );
           return { kind: "wildcard", recovery: true };
         }

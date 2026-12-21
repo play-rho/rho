@@ -100,7 +100,18 @@ return class extends Base {
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
-      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`, stmt.init);
+      // The written annotation is where the expectation comes from; a
+      // mismatch notes it, so the report shows both places in one look.
+      this.unify(
+        initType,
+        annotated,
+        stmt.init.span,
+        `initializing '${stmt.name}'`,
+        stmt.init,
+        stmt.type !== undefined
+          ? { span: stmt.type.span, message: `expected '${typeName(annotated)}' because of this annotation` }
+          : undefined,
+      );
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
@@ -184,7 +195,7 @@ return class extends Base {
             : annotated !== undefined && annotated.kind === "error"
               ? "the destructuring 'let' annotation failed to resolve"
               : "the destructuring 'let' value is not a tuple";
-        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern" };
+        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern", span: pat.span };
       }
     }
     return this.ctx.unit;

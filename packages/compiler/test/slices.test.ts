@@ -590,11 +590,11 @@ describe("slices: the placement refusals (E0216)", () => {
       sliceSrc("  let holder: Array[Slice[i32]] = Array.new();\n  return 0;\n"),
       "collections cannot hold 'Slice[i32]'",
     );
-    // The key law (E0207) names the view before the collection-element law
+    // The key law (E0231) names the view before the collection-element law
     // reaches it: a slice borrows its owner, so it is no key.
     expectError(
       sliceSrc("  let m: Map[Slice[i32], i32] = Map.new();\n  return 0;\n"),
-      "E0207",
+      "E0231",
       "'Slice[i32]' cannot be hashed — a slice borrows its owner instead of owning its bytes",
     );
     expectE0216(

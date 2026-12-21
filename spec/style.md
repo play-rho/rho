@@ -147,7 +147,7 @@ through `rho build --web`.
   it would say nothing. The annotated block `fn(x: i32) -> i32 { ... }`
   carries its own types and its own statements, so it is the spelling
   where no expectation exists or the body has more than one step — the
-  checker refuses a light form it cannot type (E0207 names the missing
+  checker refuses a light form it cannot type (E0230 names the missing
   expectation).
 - **Pun a field the scope already names.** `Point { x, y: 2 }` spells
   `x: x` once; where no binding of that name exists, spell the

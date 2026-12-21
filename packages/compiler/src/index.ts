@@ -1219,7 +1219,7 @@ export {
   offsetToLineCol,
   formatDiagnostic,
 } from "./span.js";
-export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit } from "./span.js";
+export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit, DiagnosticNote, DiagnosticData, DiagnosticExtra } from "./span.js";
 export {
   MISSING_DOC_LINT_CODE,
   MISSING_MODULE_EXAMPLE_LINT_CODE,

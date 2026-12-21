@@ -1535,6 +1535,15 @@ describe("rho CLI", () => {
           severity: "error",
           code: "E0200",
           message: "initializing 'x': expected 'i32', found 'string'",
+          // The structured fields travel verbatim: this mismatch carries the
+          // annotation it came from as a note, at its own file coordinates.
+          notes: [
+            {
+              line: 2,
+              col: 10,
+              message: "expected 'i32' because of this annotation",
+            },
+          ],
         },
         {
           file,
@@ -1543,6 +1552,13 @@ describe("rho CLI", () => {
           severity: "error",
           code: "E0200",
           message: "initializing 'y': expected 'bool', found 'i32'",
+          notes: [
+            {
+              line: 3,
+              col: 10,
+              message: "expected 'bool' because of this annotation",
+            },
+          ],
         },
       ]);
       // The human diagnostics stay on stderr for the person running the command.
@@ -1605,6 +1621,8 @@ describe("rho CLI", () => {
           severity: "error",
           code: "E0200",
           message: "unknown type 'Evnt'",
+          // The unknown type's rename family travels as data.
+          data: { fix: "rename", name: "Evnt" },
         },
         {
           file: join(dir, "main.rho"),
@@ -1615,6 +1633,14 @@ describe("rho CLI", () => {
           message:
             "undefined variable 'evs'; the match scrutinee failed to check, so this arm's pattern did not bind 'evs' — fix that error first",
           downstream: true,
+          // The root cause's second place: the pattern whose resolution died.
+          notes: [
+            {
+              line: 5,
+              col: 5,
+              message: "this is where 'evs' should have been bound",
+            },
+          ],
         },
       ]);
     }));
@@ -1639,6 +1665,7 @@ describe("rho CLI", () => {
           severity: "error",
           code: "E0200",
           message: "unknown type 'Bogus'",
+          data: { fix: "rename", name: "Bogus" },
         },
         {
           file: join(dir, "main.rho"),
@@ -1649,6 +1676,13 @@ describe("rho CLI", () => {
           message:
             "undefined variable 'a'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'a' — fix that error first",
           downstream: true,
+          notes: [
+            {
+              line: 6,
+              col: 7,
+              message: "this is where 'a' should have been bound",
+            },
+          ],
         },
         {
           file: join(dir, "main.rho"),
@@ -1659,6 +1693,13 @@ describe("rho CLI", () => {
           message:
             "undefined variable 'b'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'b' — fix that error first",
           downstream: true,
+          notes: [
+            {
+              line: 6,
+              col: 7,
+              message: "this is where 'b' should have been bound",
+            },
+          ],
         },
       ]);
     }));
