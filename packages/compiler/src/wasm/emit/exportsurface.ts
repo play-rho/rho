@@ -1,0 +1,255 @@
+// The export section's surface assembly: every entry the wasm export
+// section and the `rho_abi` section both record, in one order — memory,
+// the leak counter, the boundary allocators, the gc pair, the core
+// provider's surface, main and its `_start` wrapper, then every `pub fn`
+// export under its entry name. Each entry carries the boundary signature
+// the `rho_abi` section records; a library build — no main — exports only
+// its `pub fns` here, with no `_start` and no WASI imports anywhere in the
+// module. A rich export points at its adapter function, not at the wrapped
+// body.
+
+import { boundaryAbiValue } from "../../abi.js";
+import { IrFunc } from "../../ir.js";
+import { ByteWriter, ExportKind, ValType } from "../encoder.js";
+import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, isModuleShapedFixed } from "./dynamiccore.js";
+import { AbiExportEntry, ExportSig } from "./abisection.js";
+
+/** A demand-family helper as the registration lists carry it. */
+type HelperDef = {
+  name: string;
+  params: number[];
+  results: number[];
+};
+
+/** Input of `buildExportSurface` — the assembled build's facts and indices. */
+export interface ExportSurfaceInput {
+  /** The name -> absolute function index map, fully populated. */
+  funcIndices: Map<string, number>;
+  /** A rich value crosses some signature: the alloc/free boundary pair exports. */
+  hasRichBoundary: boolean;
+  /** The module annotates types but none carries a rich member: the free alone. */
+  hasAnnotatedTypeFree: boolean;
+  /** A composite crosses (or the exported-type table has rows): alloc_obj exports. */
+  hasObjBoundary: boolean;
+  /** The collector build: `rho_gc_collect` exports. */
+  gcCollectEmit: boolean;
+  /** The heap-reset build: `rho_abi_reset` exports. */
+  heapReset: boolean;
+  /** The core-provider shape: the whole importable surface exports. */
+  coreProvider: boolean;
+  /** A library build: main and `_start` export only in a program. */
+  libraryBuild: boolean;
+  /** The included fixed-runtime ordinals, in the registry's rank order. */
+  usedFixed: number[];
+  /** The registry's definition tuples (name, params, results, hasResult). */
+  runtimeDefs: [string, number[], number[], boolean][];
+  /** The demand families the module carries (wide, borrowed, inline-enum, text). */
+  usedWide: HelperDef[];
+  usedBorrow: HelperDef[];
+  usedInlineEnum: HelperDef[];
+  usedHelpers: HelperDef[];
+  /** All of the module's functions, by name (main's result type reads here). */
+  allFuncs: Map<string, IrFunc>;
+  /** The kept functions in emission order (the pub exports walk them). */
+  keptFuncs: IrFunc[];
+  /** The `_start` wrapper's absolute function index (fidx(startOrd)). */
+  startIdx: number;
+}
+
+/** The wasm-width scalar name a boundary sig spells a valtype byte with. */
+function wasmScalarName(byte: number): string {
+  return byte === ValType.I64 ? "i64" : byte === ValType.F64 ? "f64" : byte === ValType.F32 ? "f32" : "i32";
+}
+
+/**
+ * Every export entry, in the section's fixed order. The same array feeds
+ * the wasm export section and the `rho_abi` section's export table.
+ */
+export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] {
+  const { funcIndices } = input;
+  const exports: AbiExportEntry[] = [
+    {
+      name: "memory",
+      kind: ExportKind.Memory,
+      index: 0,
+    },
+    {
+      name: "__rho_live_objects",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_live_objects")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+  ];
+  // The rich boundary's host-side pair, exported only when some export needs
+  // them: `rho_abi_alloc` hands the host a parameter buffer, `rho_abi_free`
+  // — the runtime's own `rho_drop`, exported under its boundary name —
+  // releases a host-owned result (the ownership contract lives in
+  // wasm/abiwrappers.ts). The section records them like any export, so the
+  // generated glue and declarations know they exist (and never declare
+  // them). `rho_abi_alloc` pulls `rho_alloc` in through RUNTIME_DEPS;
+  // `hasRichBoundary` seeded `rho_drop` for the free side.
+  if (input.hasRichBoundary) {
+    exports.push({
+      name: "rho_abi_alloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_abi_free",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_drop")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
+    });
+  } else if (input.hasAnnotatedTypeFree) {
+    // An annotated type without rich members still ships the boundary free:
+    // the constructed object's release law (the class surface's `free()`).
+    exports.push({
+      name: "rho_abi_free",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_drop")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
+    });
+  }
+  if (input.hasObjBoundary) {
+    exports.push({
+      name: "rho_abi_alloc_obj",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc_obj")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
+  // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
+  // registry, answering the cycles freed) and `rho_abi_reset` (drop
+  // everything, rewind the allocator, answer the objects dropped). The
+  // section records them like any export, so the generated glue and
+  // declarations know they exist (and never declare them as API).
+  if (input.gcCollectEmit) {
+    exports.push({
+      name: "rho_gc_collect",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_gc_collect")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    });
+  }
+  if (input.heapReset) {
+    exports.push({
+      name: "rho_abi_reset",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_reset")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    });
+  }
+  // The core provider's export surface (the spec names, never shortened):
+  // every module-independent fixed helper it carries, under its registry
+  // name — the surface a dynamic module's rho.core imports resolve against —
+  // then the four runtime globals (ABI v8's kind byte 3, in their fixed
+  // index order), then the identity export. The sigs are the plumbing
+  // spell: source-name-less scalars by the wasm widths (I32/I64/F64), the
+  // same convention the boundary pair above records its entries with; the
+  // declaration walk never declares them (the rho_/g_ namespaces are the
+  // spec's, not API).
+  if (input.coreProvider) {
+    const surfaceExport = (name: string, params: number[], results: number[]): void => {
+      // `__rho_live_objects` is already in the standard export list above
+      // (every module exports it); the surface walk skips it.
+      if (name === "__rho_live_objects") return;
+      exports.push({
+        name,
+        kind: ExportKind.Func,
+        index: funcIndices.get(name)!,
+        sig: {
+          params: params.map((b) => ({ kind: "scalar", name: wasmScalarName(b) })),
+          paramNames: params.map(() => ""),
+          ...(results.length > 0 ? { result: { kind: "scalar", name: wasmScalarName(results[0]!) } } : {}),
+        },
+      });
+    };
+    for (const ord of input.usedFixed) {
+      if (isModuleShapedFixed(ord)) continue;
+      const [name, params, results] = input.runtimeDefs[ord]!;
+      surfaceExport(name, params, results);
+    }
+    // The demand families ride the surface too: a dynamic module imports any
+    // text/wide/borrowed/inline-enum helper by its registry name (the seed
+    // above included them all), so the provider exports each one it carries.
+    for (const helper of input.usedWide) surfaceExport(helper.name, helper.params, helper.results);
+    for (const helper of input.usedBorrow) surfaceExport(helper.name, helper.params, helper.results);
+    for (const helper of input.usedInlineEnum) surfaceExport(helper.name, helper.params, helper.results);
+    for (const helper of input.usedHelpers) surfaceExport(helper.name, helper.params, helper.results);
+    CORE_GLOBAL_NAMES.forEach((name, idx) => {
+      exports.push({ name, kind: ExportKind.Global, index: idx });
+    });
+    exports.push({
+      name: CORE_VERSION_EXPORT,
+      kind: ExportKind.Func,
+      index: funcIndices.get(CORE_VERSION_EXPORT)!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    });
+  }
+  // main and its `_start` wrapper export only in a program build. A library
+  // build never reaches here with main reachable unless a pub export's body
+  // calls `main()` itself — the guard keeps even that corner a library.
+  const mainIdx = input.libraryBuild ? undefined : funcIndices.get("main");
+  if (mainIdx !== undefined) {
+    const mainIr = input.allFuncs.get("main")!;
+    // main is checker-restricted to i32, i64 and unit results, so its
+    // boundary value is always a scalar (and unit leaves the result off).
+    const mainResult =
+      mainIr.retType.kind === "prim" && mainIr.retType.name !== "unit"
+        ? boundaryAbiValue(mainIr.retType)
+        : undefined;
+    exports.push({
+      name: "main",
+      kind: ExportKind.Func,
+      index: mainIdx,
+      sig: { params: [], paramNames: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
+    });
+    exports.push({ name: "_start", kind: ExportKind.Func, index: input.startIdx, sig: { params: [], paramNames: [] } });
+  }
+  for (const fn of input.keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    const idx = funcIndices.get(fn.name);
+    if (idx === undefined) {
+      throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
+    }
+    // The ABI records the boundary values as written (a `byte` or `bool`
+    // value rides a wasm i32 but reads back by its own name; a string or a
+    // byte buffer reads back by its kind — every export passed the checker's
+    // boundary set, so the classifier never misses here). The source
+    // parameter names ride along verbatim (ABI v2): an exported `pub fn`'s
+    // parameters are user declarations, so each carries its identifier. A
+    // trailing default rides its folded constant value (ABI v4): the
+    // generated glue fills an omitted JS argument with it.
+    const sig: ExportSig = {
+      params: fn.params.map((p) => boundaryAbiValue(p.type)!),
+      paramNames: fn.params.map((p) => p.name ?? ""),
+      ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
+    };
+    if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
+    // The entry-export naming law: an `#[export("jsName")]` rename names the
+    // wasm export (the name the ABI section, the declarations and the glue
+    // carry); the bare `#[export]` and the default mode's `pub fn` exports
+    // keep the rho name verbatim.
+    exports.push({ name: fn.exportName ?? fn.name, kind: ExportKind.Func, index: idx, sig });
+  }
+  return exports;
+}
+
+/** The export section's payload, serialized from the surface. */
+export function serializeExportSection(exports: AbiExportEntry[]): Uint8Array {
+  const payload = new ByteWriter();
+  payload.u32(exports.length);
+  for (const exp of exports) {
+    payload.name(exp.name).byte(exp.kind).u32(exp.index);
+  }
+  return payload.bytes;
+}

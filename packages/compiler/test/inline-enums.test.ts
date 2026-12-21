@@ -212,9 +212,10 @@ describe("inline enums: the two-layout law", () => {
     // The boxed-layout byte law: this program compiles to exactly the bytes
     // the pre-inline compiler emits — the recorded length is the current
     // master's own pre-inline output for the same source (4021), +1 for
-    // ABI v6's empty capability list (this program is pure), and any real
+    // ABI v6's empty capability list (this program is pure), +2 for ABI
+    // v8's core version pair (two u32s, one LEB byte each), and any real
     // change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4431);
+    assert.equal(result.wasm!.length, 4433);
     await runMain(src, 4);
   });
 

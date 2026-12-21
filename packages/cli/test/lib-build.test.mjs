@@ -1,14 +1,19 @@
 /**
- * Black-box tests of `rho build --lib` — the library-packaging build that
- * writes the publishable artifact set (module + glue loader + declarations
- * + package.json skeleton) into one directory, and of the ABI version the
- * set carries (v2: the current ABI — the constant a consumer pins
- * against, so a stale pin cannot hide behind the symbol).
+ * Black-box tests of `rho build --lib` — the dynamic library shape: the
+ * artifact set (module + glue loader + declarations + abi.json + package.json
+ * skeleton) into one directory, the module compiled to import the shared
+ * `rho.core` surface instead of embedding it, the loader instantiating
+ * against a PROVIDED core instance, and the ABI version the set carries (the
+ * constant a consumer pins against, so a stale pin cannot hide behind the
+ * symbol).
  *
  * Each run starts the built CLI as a new process, exactly the way a user
  * does, and consumes the artifact set the way a user's Node app does: an
  * import of the generated glue's default loader and real calls across the
- * boundary. The example project `examples/projects/library` builds here too — its
+ * boundary — against a core instance built by the compiler's provider mode
+ * (the static build of a trivial core-provider program; the spec's
+ * conformance legs (b) and (c) ride tools/abi-conformance.test.mjs). The
+ * example project `examples/projects/library` builds here too — its
  * vendored library is the documented miniature of the whole story.
  */
 
@@ -19,7 +24,7 @@ import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readRhoAbi, RHO_ABI_VERSION } from "@play-rho/compiler";
+import { compile, readRhoAbi, RHO_ABI_VERSION, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -39,6 +44,32 @@ async function inScratch(body) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * A core instance for the dynamic shape: the static build of a trivial
+ * core-provider program, compiled in-process (the provider mode is the
+ * compiler API's — the reference core ships with the toolchain),
+ * instantiated against the streams shims its surface carries.
+ */
+async function makeCore() {
+  const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+  assert.equal(provider.ok, true, "the core provider compile failed");
+  const wasi = { fd_write: () => {}, fd_read: () => new Uint8Array(0), proc_exit: () => {} };
+  const { instance } = await WebAssembly.instantiate(provider.wasm, { wasi_snapshot_preview1: wasi });
+  return instance.exports;
+}
+
+/** A foreign core: the real functions, another identity — the mismatch test's offered pair. */
+function foreignCore(core, major, minor) {
+  return { ...core, __rho_core_version: () => (BigInt(major) << 32n) | BigInt(minor) };
+}
+
+/** The core provider's wasm bytes, for an app that instantiates its own core. */
+function makeCoreWasm() {
+  const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+  assert.equal(provider.ok, true, "the core provider compile failed");
+  return Buffer.from(provider.wasm);
 }
 
 /** A library project: no `main` in the library source, a dead helper, a dead main,
@@ -91,7 +122,7 @@ describe("rho build --lib", () => {
       const project = makeLibProject(dir);
       const run = rhoIn(project, "build", "--lib", "--out", "dist");
       assert.equal(run.status, 0, `--lib build failed:\n${run.stderr}`);
-      for (const file of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "package.json"]) {
+      for (const file of ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json", "package.json"]) {
         assert.ok(
           readFileSync(join(project, "dist", file)).length > 0,
           `dist/${file} must exist and be non-empty`,
@@ -105,12 +136,17 @@ describe("rho build --lib", () => {
         ".": { types: "./geomlib.d.ts", default: "./geomlib.js" },
       });
       assert.equal(manifest.types, "./geomlib.d.ts");
-      assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts"]);
+      assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
       assert.equal(manifest.sideEffects, false);
-      // The tooling marker: the module the package ships, and the ABI it
-      // was built against.
-      assert.deepEqual(manifest.rho, { abi: RHO_ABI_VERSION, module: "./geomlib.wasm" });
-      assert.equal(RHO_ABI_VERSION, 7, "ABI v7 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table)");
+      // The tooling marker: the module the package ships, the ABI it was
+      // built against, and the core version pair the section records.
+      const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
+      assert.deepEqual(manifest.rho, {
+        abi: RHO_ABI_VERSION,
+        module: "./geomlib.wasm",
+        core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
+      });
+      assert.equal(RHO_ABI_VERSION, 8, "ABI v8 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind)");
     });
   });
 
@@ -135,11 +171,56 @@ describe("rho build --lib", () => {
       // `area` export's rho_abi signature.
       assert.ok(!exportNames.includes("Rect"), "a pub struct is not a wasm export");
       assert.ok(!exportNames.includes("LABEL"), "a pub const is not a wasm export");
-      const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
-      assert.deepEqual(imports, [], "a non-printing library imports nothing");
-      // The section the glue and declarations derive from: version 2.
+      // The dynamic shape's import surface (spec/abi.md chapter 6): one
+      // `rho.core` key carrying the runtime helpers the inclusion set
+      // reached, the four runtime globals, and the shared memory — and
+      // NOTHING else (a non-printing, extern-free library names no WASI and
+      // no host namespace).
+      const imports = WebAssembly.Module.imports(mod);
+      const coreFields = imports.filter((i) => i.module === "rho.core").map((i) => i.name);
+      assert.deepEqual(
+        imports.map((i) => i.module),
+        imports.map(() => "rho.core"),
+        "every import rides the rho.core key",
+      );
+      // The inclusion set rides the module's own shape (interpolation
+      // compiles the per-arity concat in-library), so the assertions are
+      // membership over the guaranteed members, not a deep-equal list.
+      for (const fn of ["rho_alloc", "__rho_live_objects", "__rho_trap", "__rho_class_size", "__rho_class_index", "__rho_drop_push", "rho_abi_alloc", "rho_abi_alloc_obj"]) {
+        assert.ok(coreFields.includes(fn), `the module imports ${fn} from rho.core`);
+      }
+      // The boundary free is NOT a rho.core import: `rho_drop` (whose
+      // disposal walk dispatches this module's own types) stays embedded,
+      // and `rho_abi_free` is its boundary-name export.
+      assert.ok(exportNames.includes("rho_abi_free"), "the boundary free exports the embedded disposal walk");
+      const memoryImports = imports.filter((i) => i.module === "rho.core" && i.kind === "memory");
+      assert.equal(memoryImports.length, 1, "the shared linear memory imports from rho.core");
+      for (const g of ["g_heap_ptr", "g_live_objects", "g_trap_offset", "g_stack"]) {
+        assert.ok(coreFields.includes(g), `the module imports the runtime global ${g}`);
+      }
       const abi = readRhoAbi(wasm);
       assert.equal(abi.version, RHO_ABI_VERSION, "rho_abi format version");
+      // The identity chain: the section carries the toolchain's core
+      // version pair, abi.json repeats it, and the memory law names the
+      // dynamic base and the heap start the loader patches.
+      assert.deepEqual(abi.coreVersion, { major: 0, minor: 1 }, "the section records the toolchain's own pair");
+      const abiJson = JSON.parse(readFileSync(join(project, "dist", "geomlib.abi.json"), "utf8"));
+      assert.deepEqual(abiJson.core, { major: abi.coreVersion.major, minor: abi.coreVersion.minor, importKey: "rho.core" }, "abi.json carries the section's core pair and the import key");
+      assert.equal(abiJson.link, "dynamic");
+      assert.equal(abiJson.memory.staticDataBase, DYNAMIC_POOL_BASE, "the dynamic static-data base");
+      assert.ok(abiJson.memory.heapStart > DYNAMIC_POOL_BASE, "the shared heap begins above the relocated pool");
+      // The release artifact law: no name section by default, and besides
+      // the specification names and the pub-export entry names the export
+      // surface carries only $-prefixed link exports — none today (no
+      // cross-module link exists yet).
+      const sections = WebAssembly.Module.customSections(mod, "name");
+      assert.equal(sections.length, 0, "a dynamic library ships no name section by default");
+      const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+      const residual = exportNames.filter((name) => !specNames.has(name) && !["twice", "describe", "area"].includes(name));
+      assert.ok(
+        residual.every((name) => name.startsWith("$")),
+        `every non-spec, non-entry export is a $ link export (found: ${JSON.stringify(residual)})`,
+      );
     });
   });
 
@@ -151,7 +232,7 @@ describe("rho build --lib", () => {
       const dts = readFileSync(join(project, "dist", "geomlib.d.ts"), "utf8");
       assert.match(dts, /export interface GeomlibRhoModule \{/);
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
-      assert.match(dts, /export declare function loadGeomlib\(source: BufferSource/);
+      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| GeomlibLoadOptions \| null/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
       assert.match(dts, new RegExp(`rho ABI version ${RHO_ABI_VERSION}\\.`), "the declarations pin the compiler's ABI version");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
@@ -161,20 +242,150 @@ describe("rho build --lib", () => {
     });
   });
 
-  it("consumes from Node through the package shape: the default loader instantiates the sibling wasm", async () => {
+  it("consumes from Node through the package shape: the default loader instantiates against a provided core instance", async () => {
     await inScratch(async (dir) => {
       const project = makeLibProject(dir);
       const run = rhoIn(project, "build", "--lib", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const mod = await import(pathToFileURL(join(project, "dist", "geomlib.js")).href);
       assert.equal(typeof mod.default, "function", "the default export is the loader");
-      const lib = await mod.default();
+      const core = await makeCore();
+      const lib = await mod.default({ core });
       assert.equal(lib.twice(21), 42);
       assert.equal(lib.describe("geom"), "lib:geom");
       // The root file's pub struct crosses inside the pub fn export's
-      // rho_abi signature: a plain object in, a plain i32 back.
+      // rho_abi signature: a plain object in, a plain i32 back — built in
+      // the SHARED heap through the core instance's allocator.
       assert.equal(lib.area({ w: 5, h: 6 }), 30);
       assert.equal(lib.liveObjects(), 0, "clean calls leave the heap empty");
+      // The version law (conformance leg (c), read backwards): a core
+      // whose major differs, or whose minor is below the module's
+      // requirement, is refused with a TypeError naming both sides; a
+      // newer minor is the additive case and loads.
+      const { major, minor } = readRhoAbi(readFileSync(join(project, "dist", "geomlib.wasm"))).coreVersion;
+      await assert.rejects(
+        () => mod.default({ core: foreignCore(core, major + 1, minor) }),
+        (err) => {
+          assert.ok(err instanceof TypeError, "the refusal is a TypeError");
+          assert.match(err.message, /core major mismatch/);
+          assert.match(err.message, new RegExp(`major ${major}\\b`), "the module's required major is named");
+          assert.match(err.message, new RegExp(`major ${major + 1}\\b`), "the offered core's major is named");
+          return true;
+        },
+      );
+      await assert.rejects(
+        () => mod.default({ core: foreignCore(core, major, minor - 1) }),
+        (err) => {
+          assert.ok(err instanceof TypeError, "the refusal is a TypeError");
+          assert.match(err.message, /core minor not met/);
+          assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the module's required minor is named");
+          assert.match(err.message, new RegExp(`minor ${minor - 1}\\b`), "the offered core's minor is named");
+          return true;
+        },
+      );
+      const newer = await mod.default({ core: foreignCore(core, major, minor + 1) });
+      assert.equal(newer.twice(21), 42, "a newer minor core serves the module");
+      // An object answering no identity export is not a core instance.
+      await assert.rejects(
+        () => mod.default({ core: { ...core, __rho_core_version: undefined } }),
+        (err) => {
+          assert.ok(err instanceof TypeError);
+          assert.match(err.message, /__rho_core_version/);
+          return true;
+        },
+      );
+      // Nothing refused or loaded leaked: the refusals fired before any
+      // instantiation, and the loads above ran clean calls.
+      assert.equal(lib.liveObjects(), 0);
+    });
+  });
+
+  it("the exported-type class surface: every #[export] type constructs through Type.new and passes by pointer", async () => {
+    await inScratch(async (dir) => {
+      const project = join(dir, "shapes");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "shapes"\nversion = "0.1.0"\n');
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "#[export]",
+          "pub struct Rect {",
+          "  w: i32,",
+          "  h: i32,",
+          "}",
+          "",
+          "#[export]",
+          "pub enum Fill {",
+          "  Solid(string),",
+          "  None,",
+          "}",
+          "",
+          "#[export]",
+          "pub fn area(r: Rect) -> i32 {",
+          "  r.w * r.h",
+          "}",
+          "",
+          "#[export]",
+          "pub fn cost(r: Rect, f: Fill) -> i32 {",
+          "  match f {",
+          "    Fill.Solid(label) => area(r) * (label.len() as i32),",
+          "    Fill.None => area(r),",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      // The d.ts law: every exported type's class surface on the module
+      // object — the struct a constructor plus instance interface, the enum
+      // a validated builder namespace — and no rho_* identifiers anywhere.
+      const dts = readFileSync(join(project, "dist", "shapes.d.ts"), "utf8");
+      assert.match(dts, /Rect: ShapesRectCtor;/, "the module object carries the struct's constructor");
+      assert.match(dts, /export interface ShapesRectObj \{/);
+      assert.match(dts, /free\(\): void;/);
+      assert.match(dts, /new: \(fields: ShapesRect\) => ShapesRectObj;/);
+      assert.match(dts, /Fill: ShapesFillCtor;/, "the module object carries the enum's constructor");
+      assert.match(dts, /new: \(value: ShapesFill\) => ShapesFill;/);
+      assert.match(dts, /Solid: \(f0: string\) => ShapesFill;/, "the enum's variant builder is declared");
+      // The wire protocol (the rho_* accessors) never appears; the
+      // CoreExports interface's identity members (__rho_core_version,
+      // g_heap_ptr) are the loader's documented inputs, not protocol noise.
+      assert.ok(
+        !/\brho_(alloc|drop|dup|raw_alloc|abi_[a-z_]+|str_[a-z_]+|map_[a-z_]+|set_[a-z_]+|bytes_[a-z_]+|array_[a-z_]+|weak_[a-z_]+|print[a-z_]*|read_line|fmt_[a-z_]+|hash|ht_[a-z_]+|class_[a-z_]+|gc_[a-z_]+)\b/.test(dts),
+        "no rho_* wire-protocol identifiers in the declarations",
+      );
+      // The runtime law: construction lands in the shared heap, an instance
+      // passes by pointer (ownership transfers — a call consumes the
+      // instance, so every call constructs a fresh one), free() releases a
+      // value the host kept — and the enum constructs through the same
+      // class law, both spellings.
+      const mod = await import(pathToFileURL(join(project, "dist", "shapes.js")).href);
+      const m = await mod.default({ core: await makeCore() });
+      const r = m.Rect.new({ w: 5, h: 6 });
+      assert.equal(r.w, 5);
+      assert.equal(r.h, 6);
+      assert.equal(m.area(r), 30, "the instance crosses by pointer (ownership transfers)");
+      assert.equal(m.cost(m.Rect.new({ w: 5, h: 6 }), m.Fill.Solid("ab")), 60, "the enum constructs through new");
+      assert.equal(m.cost(m.Rect.new({ w: 5, h: 6 }), m.Fill.None()), 30, "the payload-less variant builds");
+      assert.equal(m.cost({ w: 5, h: 6 }, { tag: "Solid", f0: "abc" }), 90, "the plain tagged shapes pass unchanged");
+      const kept = m.Rect.new({ w: 2, h: 3 });
+      kept.w = 10;
+      assert.equal(m.area({ w: kept.w, h: kept.h }), 30, "the field accessors read the shared memory");
+      assert.equal(m.liveObjects(), 1, "the kept instance is the host's until free()");
+      kept.free();
+      assert.equal(m.liveObjects(), 0, "free() releases the constructed value");
+      // A violating construction is refused by name before anything crosses.
+      assert.throws(
+        () => m.Rect.new({ w: "no", h: 6 }),
+        (err) => {
+          assert.ok(err instanceof TypeError);
+          assert.match(err.message, /Rect\.new/);
+          assert.match(err.message, /w/);
+          return true;
+        },
+        "a bad field is refused naming the constructor and the field",
+      );
     });
   });
 
@@ -210,7 +421,7 @@ describe("rho build --lib", () => {
       assert.match(dts, /ramp\(n: number\): Int32Array;/, "the exact class, view or copy");
       assert.match(dts, /release\(view: Int32Array\): void;/, "the release union spells this module's one view class");
       const mod = await import(pathToFileURL(join(project, "dist", "kernellib.js")).href);
-      const lib = await mod.default();
+      const lib = await mod.default({ core: await makeCore() });
       const v = lib.ramp(4);
       assert.ok(v instanceof Int32Array);
       assert.deepEqual([...v], [0, 1, 2, 3]);
@@ -231,6 +442,27 @@ describe("rho build --lib", () => {
       }
       const manifest = JSON.parse(readFileSync(join(dir, "out", "package.json"), "utf8"));
       assert.equal(manifest.name, "textlib", "the file stem names the package");
+    });
+  });
+
+  it("the release artifact law: --names keeps the name section a --lib build strips", async () => {
+    await inScratch(async (dir) => {
+      const project = makeLibProject(dir);
+      const stripped = rhoIn(project, "build", "--lib", "--out", "dist-plain");
+      assert.equal(stripped.status, 0, stripped.stderr);
+      const plain = new WebAssembly.Module(readFileSync(join(project, "dist-plain", "geomlib.wasm")));
+      assert.equal(
+        WebAssembly.Module.customSections(plain, "name").length,
+        0,
+        "a dynamic library ships no name section by default",
+      );
+      const kept = rhoIn(project, "build", "--lib", "--out", "dist-names", "--names");
+      assert.equal(kept.status, 0, kept.stderr);
+      const named = new WebAssembly.Module(readFileSync(join(project, "dist-names", "geomlib.wasm")));
+      assert.ok(
+        WebAssembly.Module.customSections(named, "name").length > 0,
+        "--names keeps the name section for profilers",
+      );
     });
   });
 
@@ -268,7 +500,7 @@ describe("rho build --lib", () => {
       const run = rhoIn(copy, "build", "--lib", "--out", "dist");
       assert.equal(run.status, 0, run.stderr);
       const mod = await import(pathToFileURL(join(copy, "dist", "geomlib.js")).href);
-      const lib = await mod.default();
+      const lib = await mod.default({ core: await makeCore() });
       assert.equal(lib.area(5, 6), 30);
       assert.equal(lib.describe(5, 6), "rect 5x6 area 30");
       assert.equal(lib.liveObjects(), 0);
@@ -382,11 +614,16 @@ describe("rho build --lib", () => {
         join(dir, "app.mts"),
         [
           "// Consumes TWO rho library artifact sets in one strict TS app.",
-          'import loadGpio, { type GpioRhoModule } from "./gpio-dist/gpio.js";',
-          'import loadPack, { type SensorpackRhoModule } from "./sensorpack-dist/sensorpack.js";',
+          'import loadGpio, { type GpioRhoModule, type GpioCoreExports } from "./gpio-dist/gpio.js";',
+          'import loadPack, { type SensorpackRhoModule, type SensorpackCoreExports } from "./sensorpack-dist/sensorpack.js";',
           "",
-          "const gpio: GpioRhoModule = await loadGpio();",
-          "const pack: SensorpackRhoModule = await loadPack();",
+          "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
+          "const bytes = await (await import(\"node:fs/promises\")).readFile(\"./core-provider.wasm\");",
+          "const coreModule = new WebAssembly.Module(bytes);",
+          "const a = new WebAssembly.Instance(coreModule, wasi).exports as GpioCoreExports;",
+          "const b = new WebAssembly.Instance(coreModule, wasi).exports as SensorpackCoreExports;",
+          "const gpio: GpioRhoModule = await loadGpio({ core: a });",
+          "const pack: SensorpackRhoModule = await loadPack({ core: b });",
           "const pin: number = gpio.setPin(5, true);",
           "const echo: bigint = gpio.pulse(21n);",
           "const ch: number = pack.readChannel(41);",
@@ -404,6 +641,11 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
+      // Each dynamic library loads against its own core instance: ONE
+      // provider artifact (the compiler's provider mode, written beside the
+      // app), instantiated twice — two shared heaps, no interference.
+      
+      writeFileSync(join(dir, "core-provider.wasm"), makeCoreWasm());
       const typesRoots = join(ROOT, "node_modules", "@types");
       writeFileSync(
         join(dir, "tsconfig.json"),
@@ -483,6 +725,9 @@ describe("rho build --lib", () => {
       );
       const build = rhoIn(dir, "build", "--lib", "wide.rho", "--out", "wide-dist");
       assert.equal(build.status, 0, build.stderr);
+      // The core instance: one provider, instantiated in the app itself.
+      
+      writeFileSync(join(dir, "core-provider.wasm"), makeCoreWasm());
       // The declarations spell bigint for every i64 cell — scalar, array
       // element, and the extern both directions — never number.
       const dts = readFileSync(join(dir, "wide-dist", "wide.d.ts"), "utf8");
@@ -503,16 +748,20 @@ describe("rho build --lib", () => {
         [
           "// Consumes one rho library: i64 parameters take bigint or a safe",
           "// integer number; every i64 result types as bigint.",
-          'import loadWide, { type WideRhoModule, type WideRhoImports } from "./wide-dist/wide.js";',
+          'import loadWide, { type WideRhoModule, type WideRhoImports, type WideCoreExports } from "./wide-dist/wide.js";',
           "",
+          "const wasi = { wasi_snapshot_preview1: { fd_write() {}, fd_read() { return new Uint8Array(0); }, proc_exit() {} } };",
+          "const bytes = await (await import(\"node:fs/promises\")).readFile(\"./core-provider.wasm\");",
+          "const core = new WebAssembly.Instance(new WebAssembly.Module(bytes), wasi).exports as WideCoreExports;",
           "const imports: WideRhoImports = {",
           "  host: {",
           "    // The extern's i64s are bigints: the host receives one and returns one.",
           "    tick: (t) => t + 1n,",
           "  },",
           "};",
-          "// The default export reads the sibling wasm; options carry the host imports.",
-          "const m: WideRhoModule = await loadWide({ imports });",
+          "// The core instance rides the options beside the host imports: the",
+          "// extern namespace is still this module's own import.",
+          "const m: WideRhoModule = await loadWide({ core, imports });",
           "",
           "// Scalars: a bigint goes in, a bigint comes back — at the extremes",
           "// too. A plain safe integer number crosses the same way (the glue",
@@ -551,6 +800,11 @@ describe("rho build --lib", () => {
           "",
         ].join("\n"),
       );
+      // Each dynamic library loads against its own core instance: ONE
+      // provider artifact (the compiler's provider mode, written beside the
+      // app), instantiated twice — two shared heaps, no interference.
+      
+      writeFileSync(join(dir, "core-provider.wasm"), makeCoreWasm());
       const typesRoots = join(ROOT, "node_modules", "@types");
       writeFileSync(
         join(dir, "tsconfig.json"),
@@ -600,7 +854,8 @@ describe("rho build --lib", () => {
         join(dir, "bad.mts"),
         [
           "// Every call below must be a tsc error: the i64 parameter union is",
-          "// exactly bigint | number, and the i64 result row stays bigint.",
+          "// exactly bigint | number, the i64 result row stays bigint, and the",
+          "// core instance is required (a dynamic library loads against one).",
           'import loadWide, { type WideRhoImports } from "./wide-dist/wide.js";',
           "",
           "const m = await loadWide();",

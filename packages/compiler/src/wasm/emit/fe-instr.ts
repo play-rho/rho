@@ -7,7 +7,8 @@ import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, F
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
-import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
+import { poolBaseEmit } from "./state.js";
+import { IrInstr, NarrowLaw, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
 import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
@@ -268,7 +269,7 @@ return class extends Base {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
         // A plain pointer to the immortal pool object: no call, no allocation.
-        w.byte(OP_I32_CONST).s32(STRING_POOL_BASE + instr.dataOffset);
+        w.byte(OP_I32_CONST).s32(poolBaseEmit + instr.dataOffset);
         this.endDst(instr, dst);
         return;
       }

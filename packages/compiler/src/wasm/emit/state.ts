@@ -261,6 +261,16 @@ export let sharedRegionEmit = -1;
  */
 export let closurePoolEmit: Map<IrInstr, number> | undefined;
 
+/**
+ * The static data's base address of the module currently being emitted
+ * (`EmitOptions.poolBase` — STRING_POOL_BASE in every build but the dynamic
+ * shape's relocated pool): where the lowering baked its literal addresses,
+ * so the emitter's own constant sites (an interpolation piece's data
+ * pointer) and the data segment land on the same numbers. `emitWasm` sets it
+ * before any body emits; it runs to completion before another emit starts.
+ */
+export let poolBaseEmit: number = 4096;
+
 // The state writers. Only emitWasm reassigns these variables (the state
 // cells, import indices and build flags above); ESM imports are read-only,
 // so each reassignment goes through one setter in the variable's own module.
@@ -292,3 +302,4 @@ export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
 export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
 export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
 export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }
+export function setPoolBaseEmit(v: number): void { poolBaseEmit = v; }

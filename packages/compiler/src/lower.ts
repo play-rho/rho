@@ -112,7 +112,7 @@ function externStub(sig: FnSignature): IrFunc {
  */
 export function lowerModule(
   check: CheckResult,
-  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string },
+  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string; poolBase?: number },
 ): IrModule {
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
@@ -125,6 +125,10 @@ export function lowerModule(
       : undefined,
     debugFull,
     covOn,
+    // The static data's base: the plain 4096, or the dynamic-core shape's
+    // relocated pool (EmitOptions.poolBase, threaded from the same build
+    // options the emitter reads — one value, two sides).
+    opts?.poolBase,
   );
   const funcs: IrFunc[] = [];
 
@@ -163,7 +167,7 @@ export function lowerModule(
       // +20 skips the pool string object's header (strong_rc, weak_rc, type
       // tag, len, capacity — the layout addString lays out) to the UTF-8
       // bytes the trace entry names.
-      traceNames.set(fn.name, { ptr: STRING_POOL_BASE + entry.offset + 20, len: entry.len });
+      traceNames.set(fn.name, { ptr: lowerer.poolBase + entry.offset + 20, len: entry.len });
     }
   }
 
@@ -253,7 +257,7 @@ export function lowerModule(
         ]),
       ),
     },
-    heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
+    heapStart: align16(lowerer.poolBase + lowerer.poolBytes.length),
     ...(traceNames !== undefined ? { traceNames } : {}),
     ...(debugInfo !== undefined ? { debugInfo } : {}),
     ...(coverage !== undefined ? { coverage } : {}),

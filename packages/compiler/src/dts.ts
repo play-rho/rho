@@ -77,6 +77,8 @@ export interface RhoTsNames {
   loadOptions: string;
   /** The load function (`load` + the prefix; bare `load` when unnamed). */
   load: string;
+  /** The core-instance exports interface (the dynamic shape's glue flavor). */
+  coreExports: string;
 }
 
 /**
@@ -112,6 +114,7 @@ export function rhoTsNames(moduleName?: string): RhoTsNames {
     imports: `${prefix}RhoImports`,
     loadOptions: `${prefix}LoadOptions`,
     load: `load${prefix}`,
+    coreExports: `${prefix}CoreExports`,
   };
 }
 

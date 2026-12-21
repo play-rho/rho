@@ -70,7 +70,7 @@ import {
   unitImportHints,
 } from "./project.js";
 
-export const VERSION = "0.1.0";
+export { VERSION } from "./version.js";
 
 export interface CompileResult {
   ok: boolean;
@@ -378,6 +378,11 @@ function compileChecked(
   const ir = lowerModule(checked, {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
+    // The static data's base: the dynamic-core shape's relocated pool rides
+    // the same build options the emitter reads — one value, two sides (the
+    // lowering bakes every literal address with it; the emitter segments and
+    // lays out the heap with the same number).
+    ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -1201,6 +1206,9 @@ export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
+export { generateAbiJson } from "./abijson.js";
+export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
+export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {
