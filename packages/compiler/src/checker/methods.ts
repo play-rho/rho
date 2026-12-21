@@ -1528,9 +1528,10 @@ return class extends Base {
    * fixed array of them), field steps over group bindings, literal-index
    * steps over fixed arrays, and — once the chain's head is a heap object —
    * any field path over that object's inline words. Everything else refuses
-   * with the same voices the pointer-ABI law uses (the root laws identical,
-   * the immutable-`let` declaration span with them; a step whose carrier
-   * hands back a fresh value names the bind-first fix).
+   * with the same voices the pointer-ABI law uses (the root laws identical —
+   * the immutable-`let` refusal with its declaration span and the constant
+   * root's no-place refusal with them; a step whose carrier hands back a
+   * fresh value names the bind-first fix).
    */
   mutValueReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined {
     const tempMessage = (what: string): string =>
@@ -1564,7 +1565,17 @@ return class extends Base {
     if (object.kind === "IdentExpr") {
       const name = (object as IdentExpr).name;
       const local = this.lookupLocal(name);
-      if (local === undefined) return undefined; // a type sugar or an already-reported name
+      if (local === undefined) {
+        // A constant receiver rides the pointer-ABI law's root voice: the
+        // read answers the constant's static value, and the write-back has
+        // no place to land in — the const law refuses the write.
+        if (this.consts.has(name)) {
+          return {
+            message: `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`,
+          };
+        }
+        return undefined; // a type sugar or an already-reported name
+      }
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {
