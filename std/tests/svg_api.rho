@@ -114,6 +114,20 @@ fn shapeLine(r: Result[geom.Poly, svg.SvgErr]) -> string {
   }
 }
 
+// The stroke walk's shape: ring count, the run's point count, the last
+// point, and the subpath's Z state.
+fn strokeLine(r: Result[svg.Subpaths, svg.SvgErr]) -> string {
+  match r {
+    Result.Ok(sp) => {
+      let end = sp.ends[sp.ends.len() - 1];
+      "rings=${sp.ends.len()} pts=${sp.xy.len() / 2} last=${sp.xy[end * 2 - 2]},${sp.xy[end * 2 - 1]} closed=${sp.closed[0]}"
+    },
+    Result.Err(e) => {
+      "err ${svg.errMsg(e)}@${svg.errPos(e)}"
+    },
+  }
+}
+
 // A parsed path's whole point run (the JS twin compares vertex for
 // vertex — bit-exactly where no trig sits, within std/math's 1-ulp
 // where it does).
@@ -150,6 +164,18 @@ fn main() -> i32 {
   // The implicit separators: "M1-2L3.5.5 4 4Z" reads M(1,-2), L(3.5,0.5),
   // L(4,4) — pinned as the parsed ring shape and as a fill.
   println("grammar ${shapeLine(svg.pathPoly("M1-2L3.5.5 4 4Z", geom.matIdentity(), 0.25))}");
+  // The stroke walk (pathPoly's open-ring twin): the same subset, grammar
+  // and walk, rings kept OPEN, each subpath's Z recorded — the Z-closed
+  // path answers the same three points with closed=true, its open
+  // sibling the same points with closed=false, and the argument-level
+  // tol refusal rides at pos 0.
+  println(
+    "strokeZ ${strokeLine(svg.pathStrokes("M 1 1 L 4 1 L 4 4 Z", geom.matIdentity(), 0.25))}",
+  );
+  println(
+    "strokeOpen ${strokeLine(svg.pathStrokes("M 1 1 L 4 1 L 4 4", geom.matIdentity(), 0.25))}",
+  );
+  println("strokeTol ${strokeLine(svg.pathStrokes("M 1 1", geom.matIdentity(), 0.0))}");
   let imgG = image.newImage(8, 8);
   fillCase(imgG, "M1-2L3.5.5 4 4Z", penI(), "grammarFill");
   // The S continuation: the smooth half reflects the first half's control

@@ -950,6 +950,12 @@ describe("std/audio", () => {
       "adsrrel head=0.0 pre=0.5 tail=0.0",
       "effects sc=0.24491866 -0.7615942 len=9 taps=1.0 0.5 0.25 0.125 0.0625 rest=true zero=params",
       "bridge wav rate=8000 ch=1 worst=3.0517578125e-5 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
+      // The i32 lane twin, direct: the scale rides the f32 grid (2^31-1
+      // rounds to 2^31 in f32) and the truncation saturates at the i32
+      // bounds — +1.0 answers i32 MAX, -1.0 i32 MIN (the asymmetric PCM
+      // lane), 0.5 the f32-grid midpoint, the clamps past ±1 the same
+      // bounds; the empty clip is an EmptyBuffer.
+      "lane-run lane=2147483647,1073741824,-2147483648,2147483647,-2147483648 empty=empty",
       "errors empty rates params params params params params params empty params params params",
       "",
     ]);
