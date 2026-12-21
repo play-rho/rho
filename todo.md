@@ -666,39 +666,6 @@ LSP tests pin `relatedInformation` and a quick fix matched through `data`;
 the VS Code extension's regular expression is deleted; the README's
 diagnostics section shows a note.
 
-### 72. The ergonomics batch
-
-**Why.** Eight small walls a user hits in the first week: `Array.new()`,
-`[]`, `Map.new()` and `{}` without type information default silently to
-`i32` (the decisions table); a tuple's elements cannot be written even
-under `let mut` ("tuple destructuring binds immutable names; drop `mut`"
-— the kept-list decision this item revisits); `byte` and `u16` values do
-not widen into `Array[i32]` or an `i32` generic argument, so building
-numbers from `Bytes` is a chain of `as i32`; `getOr(k, expensive())`
-always evaluates the fallback (verified: it prints "evaluated!" on a
-hit); `Map.set` of an existing key during iteration traps (kind 11); and
-a `let mut` on an immutable read is E0218 with the fix at the call, not
-the declaration.
-
-**Change.** (1) Collections without any type information are an error
-naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an
-annotation, `Map.new[K, V]()`) with an LSP quick fix; nothing defaults to
-`i32`. (2) A tuple bound with `let mut` has writable elements (the tuple
-is still a value; the binding is the mutability). (3) `byte`, `u16`, `i8`
-and `i16` widen implicitly to `i32` (and `u32`/`i32` to `i64`) in generic
-argument positions, collection element positions and `push` — the
-widening the language already applies at call boundaries. (4) `getOrInit`
-(or a lazy `getOr` through the new `fn` form) takes a closure evaluated
-only on a miss. (5) `Map.set` of an existing key during iteration is
-allowed (it replaces in place; the iteration order law is unchanged);
-insertion during iteration stays a trap. (6) The E0218 fix points at the
-declaration.
-
-**Acceptance.** Each of the six has its fixture and its refusal; the
-`Array.new()` error carries the fix and the quick fix applies and
-compiles; a `Bytes` → `Array[i32]` build reads without `as`; `getOrInit`
-prints nothing on a hit; the existing E0218 pins move.
-
 ### 73. Variadics
 
 **Why.** `println("a", 1, 2.5)` is E0205: "println takes at most 1
@@ -2124,11 +2091,10 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
-  (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
-  (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
-  guard (loadguard)
+  55 (c) the splits (split55c) · 89 args/env (env89) · 59 the
+  borrowed-receiver surface (recv59) · 92 OOM site (oomsrc92) · 111 the
+  LSP floor (lspfloor111) · 78 the runtime package (runtime78) · 86
+  --set and --build-id (setbuild86) · the wall-pin load guard (loadguard)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·

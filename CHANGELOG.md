@@ -8,6 +8,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the ergonomics batch** — the eight small walls a user hit in the first
+  week come down. Collections built without any type information refuse
+  with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
+  an annotation on the binding; `Map.new[K, V]()`, a keyed or annotated
+  `{}`/`Map.new()`), the LSP offers a quick fix that annotates the binding
+  with the diagnostic's own example and the edited program compiles, and
+  nothing defaults silently to `i32`. A tuple bound through `let mut`
+  destructuring (`let mut (a, b) = …`) declares writable names — the
+  binding is the mutability, the tuple is still a value, and the
+  formatter's printers keep the binding's `mut` (both had dropped it,
+  silently changing the AST). `byte`, `u16`, `i8` and `i16` widen into
+  generic argument positions, collection element positions and `push`
+  (`u32`/`i32` into `i64`), the lossless widening call boundaries already
+  apply, so a `Bytes` → `Array[i32]` build reads without an `as` chain.
+  `Map.getOrInit(key, build)` takes a zero-parameter closure evaluated
+  only on a miss — on a hit nothing runs and nothing prints — and stores
+  its answer under the key. `Map.set` of an existing key during iteration
+  replaces in place (the iteration order law is unchanged) while
+  new-key insertion during a walk still traps. The immutable-binding
+  refusals point at the declaration — the `E0218` mutator, index-write and
+  field-write spans name the `let` the fix edits, where the diagnostic's
+  own "change its declaration" note lives.
+
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
@@ -1065,6 +1088,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`webgpu/round-trip-law`, `webgpu/lifetime-law`).
 
 ### Changed
+
+- **the extract function action keeps writes** — a selection that rebinds
+  an outer binding (`x = v`, `x += v`) offers an extraction whose new fn
+  returns the written binding and whose call site rebinds it, so the edit
+  compiles and runs to the program's own answer (before, the write rode a
+  parameter copy and was silently lost, or the offered edit did not
+  compile at all); a write through a place (`xs[i] = v`) extracts with a
+  `mut` parameter riding the shared object, and several escapes still
+  refuse naming the count.
 
 - **std/json's member sort keeps its worst case linearithmic** — a closed
   object's member list was sorted by a stable insertion sort, O(m²) shifts
