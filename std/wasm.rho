@@ -5,21 +5,26 @@
 /// named `rho_abi` — the self-describing metadata block: the format version,
 /// the compiler version, the module's wasm feature tiers, its capability set,
 /// one entry per export with its boundary signature in rho's own terms, one
-/// entry per reachable `extern` declaration, and the `#[export]`-annotated
-/// types' shape records. This unit reads that record from a module's bytes,
-/// by the grammar's own law, so a rho program — the self-hosting toolchain
-/// first among them — can introspect an artifact without a host runtime.
+/// entry per reachable `extern` declaration, the `#[export]`-annotated
+/// types' shape records, and the core version pair the dynamic shape's
+/// loader checks (the payload's last field, v8). This unit reads that record
+/// from a module's bytes, by the grammar's own law, so a rho program — the
+/// self-hosting toolchain first among them — can introspect an artifact
+/// without a host runtime.
 ///
 /// THE READING LAW. The reader is the grammar's conformance reader: a module
 /// without the section, with a truncated or otherwise malformed one, an
 /// unknown kind byte, a bad export-kind byte, a bool byte that is not 0 or
 /// 1, a type-table row that is not one of the two composite kinds, trailing
-/// bytes after the last type row, or a format version other than
+/// bytes after the core version pair, or a format version other than
 /// `RHO_ABI_VERSION` reads as NO SECTION — the full reader answers `None`,
 /// never a guess. The version-only fast path (`abiVersion`) reports whatever
-/// version it finds, so a caller can name a mismatch it meets. Where several
-/// custom sections name themselves `rho_abi`, the first decides. Names
-/// decode as strict UTF-8; an invalid sequence is malformation.
+/// version it finds, so a caller can name a mismatch it meets — a v7
+/// artifact, the previous grammar's shape, is exactly such a mismatch: its
+/// payload ends before the core version pair, so this reader refuses it
+/// whole. Where several custom sections name themselves `rho_abi`, the
+/// first decides. Names decode as strict UTF-8; an invalid sequence is
+/// malformation.
 ///
 /// THE FLAT POOL. The grammar's VALUE records are recursive (a struct's
 /// fields embed values that embed values), and a rho type cannot mirror a
@@ -50,17 +55,21 @@
 /// import "std/wasm";
 ///
 /// /// A module whose whole `rho_abi` section is the empty module's:
-/// /// version 7, no features, no capabilities, no exports, no imports,
-/// /// no types. The wrapper is the wasm container's fixed law: the eight
-/// /// header bytes, then the custom section (id 0), its size, its name,
-/// /// the payload.
+/// /// version 8, no features, no capabilities, no exports, no imports,
+/// /// no types, and the core version pair 0.1 (the payload's last
+/// /// field, major then minor). The wrapper is the wasm container's
+/// /// fixed law: the eight header bytes, then the custom section
+/// /// (id 0), its size, its name, the payload.
 /// fn emptyAbiModule() -> Bytes {
 ///   let mut payload = Bytes.new();
-///   payload.push(7);
+///   payload.push(8);
 ///   payload.push(0);
 ///   for i in 0..5 {
 ///     payload.push(0);
 ///   }
+///   payload.push(0);
+///   payload.push(0);
+///   payload.push(1);
 ///   let mut body = Bytes.new();
 ///   body.push(7);
 ///   for b in "rho_abi".intoBytes() {
@@ -89,7 +98,7 @@
 /// fn main() -> i32 {
 ///   match wasm.readAbi(emptyAbiModule()) {
 ///     Option.Some(abi) => {
-///       println("version ${abi.version}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
+///       println("version ${abi.version}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
 ///     },
 ///     Option.None => {
 ///       println("refused");
@@ -101,7 +110,7 @@
 
 /// The module format version this unit reads: the leading u32 of the
 /// section. A section naming any other version is refused whole.
-pub const RHO_ABI_VERSION: u32 = 7;
+pub const RHO_ABI_VERSION: u32 = 8;
 
 // ----------------------------------------------------------------------
 // The record shapes
@@ -135,10 +144,12 @@ pub enum ValueKind {
   ArrayChar,
 }
 
-/// One export-kind byte: a function export or the module's linear memory.
+/// One export-kind byte: a function export, the module's linear memory,
+/// or (v8's widened byte) a global export.
 pub enum ExportKind {
   Fn,
   Memory,
+  Global,
 }
 
 /// One VALUE record of the section, flattened into the pool. The composite
@@ -252,6 +263,12 @@ pub struct Abi {
   /// The `#[export]`-annotated types' pool indices, in the deterministic
   /// definition order (structs, then enums).
   types: Array[i32],
+  /// The core version pair (v8, the payload's last field): the toolchain
+  /// major.minor identity the module's runtime carries, major first. A
+  /// dynamic module's loader refuses a core instance whose major differs
+  /// or whose minor does not meet the module's.
+  coreMajor: u32,
+  coreMinor: u32,
   /// The flat pool: every VALUE record of the section, in decode order
   /// (a record lands after its own nested records).
   values: Array[AbiValue],
@@ -867,8 +884,8 @@ fn readParam(mut r: Reader, mut pool: Array[AbiValue], allowDefaults: bool) -> O
 /// Decode the whole `rho_abi` section of one module, or answer None under
 /// the reading law: no readable section, any overrun or bad byte in one,
 /// an unknown kind byte, a bad export-kind or bool byte, a type-table row
-/// outside the two composite kinds, trailing bytes after the last type
-/// row, or a format version this reader does not implement.
+/// outside the two composite kinds, trailing bytes after the core version
+/// pair, or a format version this reader does not implement.
 pub fn readAbi(module: Bytes) -> Option[Abi] {
   match findAbiSection(module) {
     Option.Some((start, end)) => {
@@ -925,6 +942,9 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
         }
         if kindByte == 2 {
           kind = Option.Some(ExportKind.Memory);
+        }
+        if kindByte == 3 {
+          kind = Option.Some(ExportKind.Global);
         }
         match kind {
           Option.Some(k) => {
@@ -1046,7 +1066,13 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
         }
         i += 1;
       }
-      // The payload ends at the last type row; trailing bytes mean the
+      // The core version pair (v8), the payload's last field: the
+      // toolchain major.minor identity, major first. The payload ends at
+      // the minor; trailing bytes mean the section is not the one this
+      // grammar defines.
+      let coreMajor = r.u32();
+      let coreMinor = r.u32();
+      // The payload ends at the core version pair; trailing bytes mean the
       // section is not the one this grammar defines.
       if r.failed || r.pos != end {
         return Option.None;
@@ -1060,6 +1086,8 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
           exports: exports,
           imports: imports,
           types: types,
+          coreMajor: coreMajor,
+          coreMinor: coreMinor,
           values: pool,
         },
       )

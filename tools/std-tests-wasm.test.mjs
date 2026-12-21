@@ -89,14 +89,15 @@ function countValues(value) {
   return n;
 }
 
-/** The wasm kind byte a TS export kind answers (fn 0, memory 2). */
+/** The wasm kind byte a TS export kind answers (fn 1, memory 2, global 3 —
+ * the driver's own check words, not the section's bytes). */
 function kindWord(kind) {
-  return kind === "memory" ? 2 : 1;
+  return kind === "memory" ? 2 : kind === "global" ? 3 : 1;
 }
 
 // ---------------------------------------------------------------- replay --
 
-/** The replay fixture: `#[export]` types (the v7 table), a defaulted
+/** The replay fixture: `#[export]` types (the v8 table), a defaulted
  * parameter (v4), an Option result and a Result result (the composite
  * pool), and a called extern (the import table and its capability). */
 const FIXTURE = `
@@ -167,7 +168,7 @@ function replayDriver(hex, abi, poolSize) {
   for (let i = 0; i < abi.exports.length; i++) {
     const e = abi.exports[i];
     add(`    s.eqStr("replay: export ${i} name", ${rhoString(e.name)}, abi.exports[${i}].name);`);
-    add(`    s.eqI32("replay: export ${i} kind", ${kindWord(e.kind)}, match abi.exports[${i}].kind { wasm.ExportKind.Memory => 2, _ => 1 });`);
+    add(`    s.eqI32("replay: export ${i} kind", ${kindWord(e.kind)}, match abi.exports[${i}].kind { wasm.ExportKind.Memory => 2, wasm.ExportKind.Global => 3, _ => 1 });`);
     add(`    s.eqI32("replay: export ${i} params", ${e.params.length}, abi.exports[${i}].params.len());`);
     for (let j = 0; j < e.params.length; j++) {
       add(`      s.eqStr("replay: export ${i} param ${j} name", ${rhoString(e.paramNames[j])}, abi.exports[${i}].params[${j}].name);`);
@@ -234,6 +235,8 @@ function replayDriver(hex, abi, poolSize) {
       }
     }
   }
+  add(`    s.eqI32("replay: core major", ${abi.coreVersion.major}, abi.coreMajor as i32);`);
+  add(`    s.eqI32("replay: core minor", ${abi.coreVersion.minor}, abi.coreMinor as i32);`);
   add(`    s.eqI32("replay: types", ${abi.types.length}, abi.types.len());`);
   for (let i = 0; i < abi.types.length; i++) {
     const t = abi.types[i];
