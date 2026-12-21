@@ -647,6 +647,22 @@ export function submodulesOf(dir: string): Array<{ name: string; summary: string
 }
 
 /**
+ * One module tree's whole source: the module's own files (the entry first,
+ * then the siblings) and, recursively, each sub-module's — the capability
+ * row's maximal source reading, so a directory module's row unions its
+ * whole tree exactly as the capability page's composite walk does.
+ */
+export function moduleTreeSource(dir: string): string {
+  const parts: string[] = [];
+  const walk = (d: string) => {
+    for (const file of moduleFiles(d) ?? []) parts.push(file.source);
+    for (const sub of submodulesOf(d)) walk(join(d, sub.name));
+  };
+  walk(dir);
+  return parts.join("\n");
+}
+
+/**
  * The modules a package-like directory holds, sorted: the file modules (the
  * `.rho` stems) and the directory modules (the `x/` folders holding
  * `mod.rho` — their entry's summary rides along). A directory without

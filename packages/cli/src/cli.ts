@@ -117,6 +117,7 @@ import {
   moduleFiles,
   modulesUnder,
   moduleSummaryOf,
+  moduleTreeSource,
   renderApiMarkdown,
   renderBuiltinsMarkdown,
   renderCapabilitiesMarkdown,
@@ -4198,14 +4199,25 @@ async function runCommand(): Promise<void> {
         })();
       if (inputIsDir && (basename(input) === "rho.toml" || existsSync(join(input, "rho.toml")))) {
         const manifest = manifestFromInput(cmd, input);
-        listDir = join(manifest.dir, dirname(manifest.entry));
+        const src = join(manifest.dir, dirname(manifest.entry));
+        // A program project lists its `src/`; a library package (rho.toml at
+        // the package root, the sources beside it, no entry file) lists the
+        // package root — the npm law's layout — so `--capabilities` answers
+        // for the package's modules instead of refusing a missing `src/`.
+        listDir = existsSync(src) ? src : manifest.dir;
       } else if (inputIsDir) {
         listDir = input;
       }
-      if (listDir !== undefined) {
+      if (listDir !== undefined && inputIsDir && existsSync(join(listDir, "mod.rho"))) {
+        // A module directory is ONE module: one row named after it, its
+        // capability set the maximal source reading — the union over its
+        // whole tree (the entry, the siblings, the sub-modules), exactly
+        // the capability page's composite walk.
+        units.push({ name: basename(listDir), source: moduleTreeSource(listDir) });
+      } else if (listDir !== undefined) {
         // One row per MODULE, either shape: the file modules (the `.rho`
         // stems) and the directory modules (the `x/` folders holding an
-        // entry, their set the union over their files). A directory without
+        // entry, their set the union over their tree). A directory without
         // `mod.rho` is a plain folder of file modules — its files carry
         // their own rows under the path segments they live at.
         const mods = modulesUnder(listDir);
@@ -4216,7 +4228,10 @@ async function runCommand(): Promise<void> {
         for (const mod of mods) {
           units.push({
             name: mod.name,
-            source: mod.files.map((f) => f.source).join("\n"),
+            source:
+              existsSync(join(mod.path, "mod.rho"))
+                ? moduleTreeSource(mod.path)
+                : mod.files.map((f) => f.source).join("\n"),
           });
         }
       } else {
@@ -4258,10 +4273,17 @@ async function runCommand(): Promise<void> {
           }
         })();
       const dirModuleFiles = inputIsDir2 ? moduleFiles(input) : undefined;
+      // A manifest makes the directory a project — unless the manifest is a
+      // library package's (the npm law's layout: rho.toml at the package
+      // root, the sources beside it, no entry file), which documents as the
+      // package tree the same way the capability page lists it.
+      const dirManifest =
+        inputIsDir2 && dirModuleFiles === undefined
+          ? findManifest(resolve(process.cwd(), input))
+          : null;
       const dirIsProject =
-        inputIsDir2 &&
-        dirModuleFiles === undefined &&
-        findManifest(resolve(process.cwd(), input)) !== null;
+        dirManifest !== null &&
+        existsSync(join(dirname(dirManifest), manifestFromInput(cmd, input).entry));
       if (inputIsDir2 && dirModuleFiles !== undefined) {
         const files = dirModuleFiles;
         const module = generateApiDoc("", {

@@ -68,6 +68,50 @@ describe("the packages law: every unit in exactly one package", () => {
     assert.deepEqual(packaged, onDisk, "packages/std must carry the repo's unit set");
   });
 
+  it("the split units' files stay under the ~800-line reading bound", () => {
+    // The split law (todo 51): the units the lane split — std's json,
+    // text, regex and iter, the libraries' inflate, geom, image (its
+    // sub-modules included), linalg (its sub-modules included), svg and
+    // nn — read piecewise, every file of their trees under about 800
+    // lines. A file that drifts past the bound again is a split that
+    // silently re-merged.
+    const BOUND = 800;
+    const splitTrees = [
+      join(STD_ROOT, "json"),
+      join(STD_ROOT, "text"),
+      join(STD_ROOT, "regex"),
+      join(STD_ROOT, "iter"),
+      join(STD_PKG, "json"),
+      join(STD_PKG, "text"),
+      join(STD_PKG, "regex"),
+      join(STD_PKG, "iter"),
+      libRoot("binary") + "/inflate",
+      libRoot("graphics") + "/geom",
+      libRoot("graphics") + "/image",
+      libRoot("graphics") + "/linalg",
+      libRoot("graphics") + "/svg",
+      libRoot("nn") + "/nn",
+    ];
+    const walk = (dir) => {
+      const files = [];
+      for (const item of readdirSync(dir, { withFileTypes: true })) {
+        if (item.isDirectory()) files.push(...walk(join(dir, item.name)));
+        else if (item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) files.push(join(dir, item.name));
+      }
+      return files;
+    };
+    for (const tree of splitTrees) {
+      assert.ok(existsSync(tree), `the split unit's directory is missing: ${tree}`);
+      for (const file of walk(tree)) {
+        const lines = readFileSync(file, "utf8").split("\n").length;
+        assert.ok(
+          lines <= BOUND,
+          `${file} carries ${lines} lines — past the ~${BOUND}-line bound the split law states`,
+        );
+      }
+    }
+  });
+
   it("every package's rho.toml routes exactly its catalog dependencies", () => {
     for (const lib of LIBRARIES) {
       const manifest = readFileSync(join(libRoot(lib.pkg), "rho.toml"), "utf8");

@@ -1,6 +1,14 @@
 /// resample — the geometry and filtering half of image: grayscale,
 /// bilinear and bicubic resizing, cropping, the flips and the 3x3
 /// convolution, with the blur and the morphology beside it.
+///
+/// THE KERNELS' SHAPE LAWS. The 1.2.0 kernels carry them over — the box
+/// blur, the 3x3 morphology and its composites and the bicubic resampler
+/// here, the fixed-bin histograms and the BT.601 full-range conversion in
+/// their own files beside the module: every window reads edge-clamped,
+/// every answer is a fresh buffer, nothing allocates per pixel, and the
+/// byte-rounding rule is the unit's own round-half-up — clampByte in
+/// floats, `(2 * sum + count) / (2 * count)` in integers.
 
 import "std/math";
 

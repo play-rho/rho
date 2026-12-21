@@ -5,6 +5,10 @@
 import "binary/inflate";
 import "std/hash";
 
+// The unit's one capability, selected: under a build whose features list
+// omits `simd` the import never loads (the unit compiles pure — see
+// copyRow16's baseline arm below), and under the default it binds std/simd
+// for the accelerated arm. Identical results under both arms are pinned in
 // tools/capabilities.test.mjs, which decodes one PNG under both builds.
 #[cfg(simd)]
 import "std/simd";
