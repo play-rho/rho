@@ -1415,7 +1415,7 @@ describe("code actions: implement the missing trait methods", () => {
     assert.ok(areaAt < nameAt && nameAt < drawAt, "trait order, ahead of the existing method");
   });
 
-  it("the implement fix sorts first when the range also covers other fixable diagnostics", () => {
+  it("the implement fix sorts first when the range also covers other fixable diagnostics", async () => {
     const h = createHarness();
     // One impl missing `area`, and a typed call a non-generic fn cannot take
     // inside a body the range spans too: two independent quick fixes answer
@@ -1464,12 +1464,23 @@ describe("code actions: implement the missing trait methods", () => {
       actions.slice(1).some((action) => action.title.startsWith("Remove explicit type arguments")),
       JSON.stringify(actions.map((a) => a.title)),
     );
-    // The listed order is applied-safe: every edit applies to the source.
+    // The listed order is applied-safe: every edit applies to the source, and
+    // the actions applied together repair the whole file — the fixture's two
+    // errors are independent, so only the union compiles clean (either fix
+    // alone leaves the other diagnostic standing).
     for (const action of actions) {
       for (const edit of action.edit.changes[uri] ?? []) {
         applyEditAt(source, edit);
       }
     }
+    const { check } = await import("@play-rho/compiler");
+    const unionEdits = actions.flatMap((action) => action.edit?.changes[uri] ?? []);
+    const repaired = applyEdits(source, unionEdits);
+    assert.deepEqual(
+      check(repaired).diagnostics.filter((d) => d.severity === "error").map((d) => d.message),
+      [],
+      `the mixed-range actions applied together compile: ${JSON.stringify(repaired)}`,
+    );
   });
 
   it("the inserted stubs are already in the formatter's shape and compile", async () => {
