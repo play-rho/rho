@@ -1,0 +1,286 @@
+/**
+ * The packages law's own proof (todo 55): every shipped unit lives in
+ * exactly one package of the catalog (tools/package-catalog.mjs), the
+ * manifests agree with the table (a package's rho.toml routes its own
+ * imports' dependencies; package.json declares the same npm packages, so
+ * `npm install @rho-libs/graphics` pulls std and binary and nothing else),
+ * and the layout laws hold where a program can see them:
+ *
+ * 1. the std package's directory resolves a unit's bare sibling imports
+ *    (`import "text";` beside std/json.rho) — the packaged spelling of
+ *    every module directory the package carries;
+ * 2. a manifest project that depends on nothing but std compiles and runs
+ *    arrays, a map, clock and log — the default, implicit set;
+ * 3. @rho-libs/graphics' dependency metadata names std and binary alone —
+ *    the install footprint the acceptance pins.
+ *
+ * The compile legs run the real pipeline (multi-file projects through the
+ * catalog's dependency table, wasm instantiate, the leak gate) exactly as
+ * the std tests do.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  compileProject,
+  instantiateRho,
+  rhoClockGroupFor,
+} from "../packages/compiler/dist/src/index.js";
+import { resolverTarget } from "./import-resolver.mjs";
+import { LIBRARIES, STD_ROOT, libRoot, repoDependencyTable } from "./package-catalog.mjs";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const STD_PKG = join(ROOT, "packages", "std");
+
+describe("the packages law: every unit in exactly one package", () => {
+  it("the disk answers the catalog, set-equal both ways", () => {
+    // The std tree: every unit stem the catalog's std side must carry. The
+    // catalog spells the std set as the repo's std/ tree (the toolchain
+    // bundles it), so this leg pins the tree's own shape: units at the top
+    // level, the drivers under tests/ never counted.
+    const onDisk = readdirSync(STD_ROOT).filter((f) => f.endsWith(".rho")).sort();
+    assert.ok(onDisk.length >= 29, `expected the std tree's units, found ${onDisk.length}`);
+    // A unit moved out of std must not leave a copy behind: every .rho
+    // under packages/rho-libs lives in exactly one package directory, and
+    // no package's module set repeats another's.
+    const seen = new Map();
+    for (const lib of LIBRARIES) {
+      const dir = libRoot(lib.pkg);
+      const modules = readdirSync(dir).filter((f) => f.endsWith(".rho")).sort();
+      assert.deepEqual(
+        modules.map((m) => m.replace(/\.rho$/, "")).sort(),
+        [...lib.modules].sort(),
+        `@rho-libs/${lib.pkg}: the disk must answer the catalog's module set`,
+      );
+      for (const mod of modules) {
+        assert.ok(!seen.has(`${lib.pkg}/${mod}`), `duplicate module ${lib.pkg}/${mod}`);
+        seen.set(`${lib.pkg}/${mod}`, lib.pkg);
+      }
+    }
+    // The std package's npm copy carries exactly the repo's units (the
+    // build's freshness is pack.test's law; here the count is the law the
+    // README states).
+    const packaged = readdirSync(STD_PKG).filter((f) => f.endsWith(".rho")).sort();
+    assert.deepEqual(packaged, onDisk, "packages/std must carry the repo's unit set");
+  });
+
+  it("every package's rho.toml routes exactly its catalog dependencies", () => {
+    for (const lib of LIBRARIES) {
+      const manifest = readFileSync(join(libRoot(lib.pkg), "rho.toml"), "utf8");
+      // The std dependency every package names, npm-spelled; graphics adds
+      // binary (inflate). No other dependency may appear — the catalog is
+      // the whole graph.
+      const expected = ['"@play-rho/std" = { npm = "^0.1.0" }'];
+      if (lib.pkg === "graphics") expected.push('"@rho-libs/binary" = { npm = "^0.1.0" }');
+      const depsBlock = /\[dependencies\]\n([\s\S]*)$/.exec(manifest)?.[1] ?? "";
+      const lines = depsBlock.split("\n").filter((l) => l.trim() !== "");
+      assert.deepEqual(
+        lines,
+        expected,
+        `@rho-libs/${lib.pkg}: the rho.toml dependency table must be the catalog's`,
+      );
+    }
+  });
+
+  it("the npm metadata installs std and binary and nothing else for graphics", () => {
+    // The acceptance's install-footprint law: `npm install
+    // @rho-libs/graphics` resolves through package.json's dependencies —
+    // exactly @play-rho/std and @rho-libs/binary for graphics, exactly
+    // @play-rho/std for every other package.
+    for (const lib of LIBRARIES) {
+      const manifest = JSON.parse(readFileSync(join(libRoot(lib.pkg), "package.json"), "utf8"));
+      const expected = { "@play-rho/std": "workspace:^" };
+      if (lib.pkg === "graphics") expected["@rho-libs/binary"] = "workspace:^";
+      assert.deepEqual(
+        manifest.dependencies,
+        expected,
+        `@rho-libs/${lib.pkg}: the npm dependency metadata must be the catalog's`,
+      );
+    }
+  });
+});
+
+describe("the packaged std layout resolves a unit's bare siblings", () => {
+  it("import \"text\" resolves from the package's module directory", () => {
+    // Every std unit compiles as the module it ships as, from the PACKAGED
+    // tree: the synthetic root imports the unit, the unit's own bare
+    // sibling imports (`import "text";` beside std/json.rho) resolve under
+    // the package root — the npm layout law, one module directory per
+    // package (the units sit flat), every unit's closure inside it.
+    const units = readdirSync(STD_PKG).filter((f) => f.endsWith(".rho")).sort();
+    assert.ok(units.length >= 29, "the packaged units must be present (run the build)");
+    for (const unit of units) {
+      const stem = unit.replace(/\.rho$/, "");
+      const root = { path: join(STD_PKG, ".rho-probe.rho"), source: `import "${stem}";` };
+      const project = compileProject(root.source, {
+        path: root.path,
+        scopes: [{ dir: STD_PKG, dependencies: [{ name: "std", root: STD_PKG, builtin: true }] }],
+        resolve: (candidate, importingFile) => {
+          const text = (() => {
+            try {
+              return readFileSync(resolverTarget(candidate, importingFile), "utf8");
+            } catch {
+              return null;
+            }
+          })();
+          if (text !== null) return { source: text, display: resolverTarget(candidate, importingFile) };
+          // A bare probe from the dir-less synthetic root falls back to the
+          // package root's canonical key, exactly the single-file scope.
+          const fallback = join(STD_PKG, candidate);
+          try {
+            return { source: readFileSync(fallback, "utf8"), display: fallback };
+          } catch {
+            return null;
+          }
+        },
+      });
+      assert.equal(
+        project.result.ok,
+        true,
+        `std/${stem} does not compile from the packaged tree:\n${project.result.diagnostics
+          .map((d) => `${d.severity}: ${d.message}`)
+          .join("\n")}`,
+      );
+    }
+  });
+});
+
+describe("the acceptance projects", () => {
+  it("a project depending on nothing but std runs arrays, a map, clock and log", async () => {
+    // The manifest names the std dependency alone (npm-spelled — the
+    // scoped spelling); the program touches the four surfaces the
+    // acceptance names: arrays (construction and mapping), the builtin
+    // Map (a key walk), the clock (the host group) and log (the sink).
+    const scratch = mkdtempSync(join(tmpdir(), "rho-pkg-std-only-"));
+    try {
+      writeFileSync(
+        join(scratch, "rho.toml"),
+        [
+          "[package]",
+          'name = "std-only"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          '"@play-rho/std" = { npm = "^0.1.0" }',
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(scratch, "main.rho"),
+        [
+          'import "std/arrays";',
+          'import "std/clock";',
+          'import "std/iter";',
+          'import "std/log";',
+          "",
+          "fn main() -> i32 {",
+          "  let xs = arrays.range(0, 5, 1);",
+          '  let mut prices: Map[string, i64] = Map.new();',
+          '  prices.set("sku-1", 250i64);',
+          '  prices.set("sku-2", 140i64);',
+          "  let total = iter.sumI64(prices.values()) + iter.sum(xs) as i64;",
+          "  if total != 400i64 {",
+          "    return 1;",
+          "  }",
+          "  // The log surface with a rho-sink logger: the line lands in the",
+          "  // caller's sink, no host group needed — the default set runs on",
+          "  // any host, the clock's group the only host-facing one here.",
+          '  let mut seen = "";',
+          "  let mut logger = log.newLogger();",
+          "  logger.setSink(fn(level: i32, msg: string) -> unit {",
+          '    seen += "[${level}] ${msg};";',
+          "  });",
+          '  logger.info("total: ${total} at ${clock.epochMs()}");',
+          "  println(seen);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const source = readFileSync(join(scratch, "main.rho"), "utf8");
+      const entry = join(scratch, "main.rho");
+      const project = compileProject(source, {
+        path: entry,
+        scopes: [{ dir: scratch, dependencies: repoDependencyTable() }],
+        resolve: (p, importingFile) => {
+          try {
+            return readFileSync(resolverTarget(p, importingFile), "utf8");
+          } catch {
+            return null;
+          }
+        },
+      });
+      assert.equal(
+        project.result.ok,
+        true,
+        `the std-only project must compile:\n${project.result.diagnostics
+          .map((d) => `${d.severity}: ${d.message}`)
+          .join("\n")}`,
+      );
+      // The clock group binds when the manifest's build declares nothing
+      // and the module reads rho_clock — the same host merge a run does.
+      const opts = rhoClockGroupFor(project.result.wasm);
+      const out = { text: "" };
+      const errOut = { text: "" };
+      const instance = await instantiateRho(
+        project.result.wasm.slice(),
+        (chunk, fd) => {
+          if (fd === 1) out.text += chunk;
+          if (fd === 2) errOut.text += chunk;
+        },
+        undefined,
+        opts ? { imports: opts } : undefined,
+      );
+      assert.equal(instance.exports.main(), 0, "the program must answer 0");
+      assert.match(out.text, /\[2\] total: 400 at \d+;/, "the log line must carry the rank, the sum and the clock");
+      assert.equal(instance.exports.__rho_live_objects(), 0, "leak-free");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("a graphics program compiles through std and binary alone", async () => {
+    // The acceptance's footprint law, compiled: a program that imports
+    // graphics/image rides the graphics scope (whose own table routes its
+    // std and binary imports — the manifest law the rho.toml pins
+    // above), and the dependency set the compile actually walks is std +
+    // binary + graphics, nothing else.
+    const source = readFileSync(join(ROOT, "showcase", "imgkit", "tests", "golden_png.rho"), "utf8");
+    const entry = join(ROOT, "showcase", "imgkit", "tests", "golden_png.rho");
+    const project = compileProject(source, {
+      path: entry,
+      scopes: [{ dir: ROOT, dependencies: repoDependencyTable() }],
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(resolverTarget(p, importingFile), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `the graphics driver must compile through the catalog's graph:\n${project.result.diagnostics
+        .map((d) => `${d.severity}: ${d.message}`)
+        .join("\n")}`,
+    );
+    // The modules the compile loaded: their display paths name their
+    // packages — std's tree, graphics' and binary's, no other package.
+    const loaded = new Set(
+      project.modules
+        .map((m) => m.path)
+        .filter((p) => p.includes("/packages/rho-libs/"))
+        .map((p) => p.split("/packages/rho-libs/")[1].split("/")[0]),
+    );
+    assert.deepEqual(
+      [...loaded].sort(),
+      ["binary", "graphics"],
+      `a graphics program must load graphics and binary only, loaded: ${[...loaded].join(", ")}`,
+    );
+  });
+});
