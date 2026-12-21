@@ -24,7 +24,7 @@ import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, readRhoAbi, RHO_ABI_VERSION, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
+import { compile, readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, RHO_CORE_MAJOR, RHO_CORE_MINOR, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -142,11 +142,13 @@ describe("rho build --lib", () => {
       // built against, and the core version pair the section records.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       assert.deepEqual(manifest.rho, {
-        abi: RHO_ABI_VERSION,
+        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
         module: "./geomlib.wasm",
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
-      assert.equal(RHO_ABI_VERSION, 8, "ABI v8 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind)");
+      assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
+      assert.equal(RHO_ABI_MINOR, 0, "abiMinor 0: the first grammar revision");
+      assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });
 
@@ -199,11 +201,11 @@ describe("rho build --lib", () => {
         assert.ok(coreFields.includes(g), `the module imports the runtime global ${g}`);
       }
       const abi = readRhoAbi(wasm);
-      assert.equal(abi.version, RHO_ABI_VERSION, "rho_abi format version");
-      // The identity chain: the section carries the toolchain's core
-      // version pair, abi.json repeats it, and the memory law names the
-      // dynamic base and the heap start the loader patches.
-      assert.deepEqual(abi.coreVersion, { major: 0, minor: 1 }, "the section records the toolchain's own pair");
+      assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, "the prologue's identity pair");
+      // The identity chain: the section carries the core counter's pair,
+      // abi.json repeats it, and the memory law names the dynamic base and
+      // the heap start the loader patches.
+      assert.deepEqual(abi.coreVersion, { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR }, "the section records the core counter's own pair");
       const abiJson = JSON.parse(readFileSync(join(project, "dist", "geomlib.abi.json"), "utf8"));
       assert.deepEqual(abiJson.core, { major: abi.coreVersion.major, minor: abi.coreVersion.minor, importKey: "rho.core" }, "abi.json carries the section's core pair and the import key");
       assert.equal(abiJson.link, "dynamic");
@@ -234,7 +236,7 @@ describe("rho build --lib", () => {
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
       assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| GeomlibLoadOptions \| null/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
-      assert.match(dts, new RegExp(`rho ABI version ${RHO_ABI_VERSION}\\.`), "the declarations pin the compiler's ABI version");
+      assert.match(dts, new RegExp(`rho ABI ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}\\.`), "the declarations pin the compiler's ABI version");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
       assert.match(js, /export async function loadGeomlib\(/);
       assert.match(js, /export default async function loadGeomlibFromUrl\(/);
@@ -273,16 +275,34 @@ describe("rho build --lib", () => {
           return true;
         },
       );
+      // An older minor: the core counter sits at minor 0 (the grammar
+      // restart), so a lower report would underflow the packed pair — the
+      // not-met case rides a HIGHER requirement instead: the loader's
+      // baked check rises by one and the honest core (minor 0) misses it.
+      const loaderPath = join(project, "dist", "geomlib.js");
+      const loaderText = readFileSync(loaderPath, "utf8");
+      const raisedText = loaderText
+        .replace(new RegExp(`__coreMinor < ${minor}`), `__coreMinor < ${minor + 1}`)
+        .replace(
+          new RegExp(`\\+ ${minor} \\+ ", the core instance provides minor "`),
+          `+ ${minor + 1} + ", the core instance provides minor "`,
+        );
+      assert.notEqual(raisedText, loaderText, "the generated loader bakes the required minor");
+      writeFileSync(loaderPath, raisedText);
+      const raised = await import(
+        pathToFileURL(join(project, "dist", "geomlib.js")).href + `?raised=${Date.now()}`
+      );
       await assert.rejects(
-        () => mod.default({ core: foreignCore(core, major, minor - 1) }),
+        () => raised.default({ core: foreignCore(core, major, minor) }),
         (err) => {
           assert.ok(err instanceof TypeError, "the refusal is a TypeError");
           assert.match(err.message, /core minor not met/);
-          assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the module's required minor is named");
-          assert.match(err.message, new RegExp(`minor ${minor - 1}\\b`), "the offered core's minor is named");
+          assert.match(err.message, new RegExp(`minor ${minor + 1}\\b`), "the module's required minor is named");
+          assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the offered core's minor is named");
           return true;
         },
       );
+      writeFileSync(loaderPath, loaderText);
       const newer = await mod.default({ core: foreignCore(core, major, minor + 1) });
       assert.equal(newer.twice(21), 42, "a newer minor core serves the module");
       // An object answering no identity export is not a core instance.

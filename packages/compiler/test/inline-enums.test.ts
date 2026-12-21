@@ -221,7 +221,9 @@ describe("inline enums: the two-layout law", () => {
     // becomes universal — one more i32.const at every call site, and the
     // push/get/new/eq bodies this module pulls carry the extra constant) —
     // and any real change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4646);
+    // +42 on the rho_abi record grammar's reshaping (item 125 slice 1),
+    // riding the OOM-site landing the comment above names.
+    assert.equal(result.wasm!.length, 4688);
     await runMain(src, 4);
   });
 

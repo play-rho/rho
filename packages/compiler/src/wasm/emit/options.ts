@@ -97,10 +97,17 @@ export interface EmitOptions {
    */
   moduleName?: string;
   /**
-   * The compiler's version, written into the `rho_abi` custom section next
-   * to the ABI version and the export signatures.
+   * The compiler's version, written into the `rho_abi` custom section's
+   * identity record next to the ABI version and the export signatures.
    */
   compilerVersion?: string;
+  /**
+   * The build id, written into the identity record beside the compiler
+   * version (item 86's slot): the content hash that ties this artifact to
+   * its build inputs, empty when the build recorded none. Recorded, never
+   * interpreted here.
+   */
+  buildId?: string;
   /**
    * The stack-byte budget the emitted check enforces, or `false` to emit no
    * check at all. Default 524288 (512 KiB) — the smallest native wasm stack

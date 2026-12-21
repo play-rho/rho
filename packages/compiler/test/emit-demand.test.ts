@@ -86,7 +86,10 @@ describe("emit: demand-driven runtime", () => {
     // hash grew its eight-byte rounds and the disposal walk gained the
     // control-array push (5755 measured; 4906 before that).
     assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 6000, `map module is ${wasm.length} bytes`);
+    // The ceiling rides the record grammar's +42 (item 125 slice 1's
+    // rho_abi reshaping) on top of the shape the pin has held since the
+    // demand-driven runtime landed.
+    assert.ok(wasm.length < 6100, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

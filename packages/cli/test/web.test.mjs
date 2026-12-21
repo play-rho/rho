@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { RHO_ABI_VERSION, readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -168,7 +168,12 @@ function buildHostileWasiModule(field, probeBody, data = []) {
     ...section(10, code),
   ];
   if (data.length > 0) parts.push(...section(11, dataSec));
-  parts.push(...section(0, [...name("rho_abi"), ...hostileLebs(RHO_ABI_VERSION)]));
+  // The rho_abi payload under the record grammar: the 8-byte prologue
+  // (abi 1.0 / core 1.0), then the identity record alone — enough for the
+  // glue's prologue check to see a legal pair.
+  const prologue = [1, 0, 0, 0, 1, 0, 0, 0];
+  const identity = [0x81, 4, 0, 0, 0, 0, 0]; // kind byte, fixed u32 length 2, two empty names
+  parts.push(...section(0, [...name("rho_abi"), ...prologue, ...identity]));
   return new Uint8Array(parts);
 }
 
@@ -1743,8 +1748,8 @@ describe("web glue: the borrow law's live bytes", () => {
 // ---------------------------------------------------------------------------
 
 describe("web glue: the module-glue pair law (the ABI version guard)", () => {
-  /** Byte-patch the rho_abi section's format version (its first payload byte). */
-  function patchAbiVersion(wasm, version) {
+  /** Byte-patch the rho_abi prologue's abiMajor (its first payload byte). */
+  function patchAbiMajor(wasm, major) {
     const b = Buffer.from(wasm);
     let off = 8;
     while (off < b.length) {
@@ -1761,8 +1766,8 @@ describe("web glue: the module-glue pair law (the ABI version guard)", () => {
       if (id === 0) {
         const nameLen = b[off++];
         if (b.toString("ascii", off, off + nameLen) === "rho_abi") {
-          assert.ok(version < 128, "test versions must fit one LEB byte");
-          b[off + nameLen] = version;
+          assert.ok(major < 256, "test majors must fit one byte");
+          b[off + nameLen] = major;
           return new Uint8Array(b);
         }
       }
@@ -1806,17 +1811,17 @@ describe("web glue: the module-glue pair law (the ABI version guard)", () => {
       const m = await loadGlue(dir, "mod");
       assert.equal(m.add(2, 3), 5, "the module's own pair loads and computes");
       const glue = await import(pathToFileURL(join(dir, "mod.js")));
-      const patched = patchAbiVersion(readFileSync(join(dir, "mod.wasm")), RHO_ABI_VERSION + 1);
+      const patched = patchAbiMajor(readFileSync(join(dir, "mod.wasm")), RHO_ABI_MAJOR + 1);
       // The engine would happily instantiate these bytes (only the metadata
       // differs) — the guard, not the engine, is what refuses the pair.
       await assert.rejects(
         () => glue.loadMod(patched),
         (err) => {
           assert.equal(err.name, "RhoAbiMismatch");
-          assert.equal(err.moduleVersion, RHO_ABI_VERSION + 1);
-          assert.equal(err.hostVersion, RHO_ABI_VERSION);
-          assert.match(err.message, new RegExp(`version ${RHO_ABI_VERSION + 1}`));
-          assert.match(err.message, new RegExp(`implements ${RHO_ABI_VERSION}`));
+          assert.equal(err.moduleVersion, `${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}`);
+          assert.equal(err.hostVersion, `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`);
+          assert.match(err.message, new RegExp(`rho ABI ${RHO_ABI_MAJOR + 1}\\.`));
+          assert.match(err.message, new RegExp(`implements ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`));
           return true;
         },
         "a module the glue was not generated from must be refused at load",
@@ -1834,7 +1839,7 @@ describe("web glue: the module-glue pair law (the ABI version guard)", () => {
         (err) => {
           assert.equal(err.name, "RhoAbiMismatch");
           assert.equal(err.moduleVersion, "none");
-          assert.equal(err.hostVersion, RHO_ABI_VERSION);
+          assert.equal(err.hostVersion, `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`);
           return true;
         },
         "a section-less module must be refused: the glue has no layout contract with it",

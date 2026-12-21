@@ -10,7 +10,6 @@ import { FuncEmitter } from "./funcemitter.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
 import { OP_END, OP_I32_CONST, OP_I64_CONST, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
-import { RHO_ABI_VERSION } from "../../host.js";
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";

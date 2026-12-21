@@ -337,7 +337,8 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // and the new/push helper bodies this module pulls carry one more
     // i32.const apiece): a regression that re-materializes the round-trips
     // grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 4255);
+    // +42 on the rho_abi record grammar's reshaping (item 125 slice 1).
+    assert.equal(wasm.length, 4297);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
+  the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
+  and its trailing-bytes versioning are gone. The section now opens with an
+  8-byte fixed prologue, `[u16 abiMajor][u16 abiMinor][u16 coreMajor]
+  [u16 coreMinor]`, no LEB — a host that only wants the identity compares
+  two u16s and parses nothing — and continues as length-prefixed records
+  (`[u8 kind | bit7 must-understand][u32 byte length][payload]`) in a
+  fixed order: identity (the compiler version with the build id beside it,
+  the slot item 86 fills), the wasm feature set, the capability set, the
+  type pool, the exported-type list, and the export and import tables.
+  The reading law: an unknown record whose must-understand bit is clear
+  skips through its byte length, one whose bit is set refuses naming the
+  record number, a duplicate or missing required record refuses, and every
+  payload is consumed exactly; canonical LEB128 everywhere else, overlong
+  encodings refused. The numbering restarts at abi 1.0 / core 1.0 — an
+  addition now bumps a minor and never refuses at run time (the old counter
+  moved on every append because an old reader's law refused trailing
+  bytes); a major break refuses naming both pairs. The section's concrete
+  types live in a length-framed TYPE POOL — node id = index, by-value
+  edges reference only smaller ids so a by-value cycle refuses in O(1),
+  one node per monomorphization keyed by the structural hash of the node's
+  canonical encoding (never a compiler mangled name), signatures carry
+  composites as `type-ref` leaves, and an unknown pool node kind makes the
+  exports that reach it uncallable, never the module. The old fields ride
+  the new grammar unchanged: the same identity, features, capabilities,
+  exported types and boundary signatures are recorded, only the shape
+  moved (the byte counts moved +42 with it — the byte-count and sha256
+  pins re-recorded naming the grammar as the mover, and the
+  vite/esbuild fixture declarations re-stamp `rho ABI 1.0`). ONE READER:
+  `readRhoAbi` is rewritten once in the compiler's abi.ts and names its
+  refusals through an optional callback the host loader and the CLI gate
+  speak through; `readRhoAbiVersion` and `readRhoAbiFeatures` are deleted
+  (their callers read the one reader), the generated glue's load-time
+  guard reads the prologue's two u16s and nothing else, and
+  tools/reliability.test.mjs's hand parser is deleted — the one duplicate
+  the law allows is tools/abi-conformance.test.mjs's parser, rewritten
+  from spec/abi.md chapter 2 alone. `RhoAbiMismatch` carries both pairs
+  (`moduleVersion`/`hostVersion` as `{major, minor}`); the installed
+  package marker's `abi` field carries the `"1.0"` string; records 8
+  (layouts), 9 (link) and 10 (core) are assigned numbers whose writers
+  land with the later slices. *In flight, named in item 125:* std/wasm —
+  the rho-side reader — has its grammar walk rewritten, and its
+  hand-built fixture suite (`std/tests/wasm_api.rho`) still spells the
+  positional grammar until it is rebuilt on the records (those legs run
+  red until then); the spec's remaining chapters restate against the new
+  grammar with the editorial pass.
+
 ### Added
 
 - **the ergonomics batch** — the eight small walls a user hit in the first

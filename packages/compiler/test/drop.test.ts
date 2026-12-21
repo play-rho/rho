@@ -511,8 +511,12 @@ describe("drop hooks: the byte-identity law", () => {
   // module is the one that sets an existing key, so rho_map_set's
   // modification-counter bump sequence leaves it; the other pins never
   // overwrite and hold.
+  // The bytes and hashes re-recorded under item 125 slice 1: the rho_abi
+  // section's record grammar (seven length-framed records plus the 8-byte
+  // prologue) reshaped the metadata, +42 bytes on every module, codegen
+  // untouched.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 500, sha256: "3fc38ca63d26914c9c752525fed0563b988e69ce73da2b498f6d6a6510dd917d" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -532,8 +536,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5347,
-      sha256: "2091ba3d68e3b2b1cdff580b27185ad95308e65e6ef3540788fb961cccdbb821",
+      bytes: 5389,
+      sha256: "03d8d76f5b313e7e78c7f47fa66c7d31643d74386082a716943cfdfa300bab3c",
     },
     {
       name: "weak",
@@ -547,8 +551,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3933,
-      sha256: "6c4532ad9f4fc913cd6520b782645828f82bc072f176ef8acd7e8c1e78fa7849",
+      bytes: 3975,
+      sha256: "a20519443621c2b81021ee075c276b7147a484b58f3c48b2f19913112accff95",
     },
     {
       name: "strings",
@@ -578,8 +582,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7510,
-      sha256: "ade1099cf27fb0388697fe51b985c1271f4293422f9d56939cbba4a8ea520f67",
+      bytes: 7552,
+      sha256: "ba69573dfe96d51965ae1594d1864685e400e756250735c8512be5108022d13d",
     },
   ];
 

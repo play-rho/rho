@@ -5,7 +5,6 @@
 // needs them, and the core version pair — the identity the loader refuses a
 // mismatched pair on (spec/abi.md chapter 1).
 
-import { toolchainCoreVersion } from "../../version.js";
 
 /** The import object key a dynamic module's core surface rides (spec/abi.md chapter 6). */
 export const RHO_CORE_MODULE = "rho.core";
@@ -69,18 +68,24 @@ export function isModuleShapedFixed(ord: number): boolean {
 }
 
 /**
- * The core identity: the toolchain's own major.minor pair. Major is
- * incompatible and tracks the compiler's major; minor is additive (the
- * spec's versioning chapter). Two builds of one toolchain carry one pair —
- * the check never fires between them — a core whose major differs cannot
- * serve the module (the runtime's contract moved under it), and a core
- * whose minor is lower than the module's required one lacks surface the
- * module imports. The loader refuses both with a TypeError naming both
- * sides. `coreVersionExports` spells the packed i64 the identity export
- * answers: major in the high half, minor in the low.
+ * The core identity: the core layer's own major.minor pair — its own
+ * counter, not the toolchain's. The numbering restarted at 1.0 when the
+ * section gained its record grammar (item 125 slice 1); a core change
+ * bumps the minor while the surface stays additive and the major when the
+ * core's contract breaks (with abiMajor rising beside it). Two builds of
+ * one toolchain carry one pair — the check never fires between them — a
+ * core whose major differs cannot serve the module (the runtime's contract
+ * moved under it), and a core whose minor is lower than the module's
+ * required one lacks surface the module imports. The loader refuses both
+ * with a TypeError naming both sides. `coreVersionExports` spells the
+ * packed i64 the identity export answers: major in the high half, minor in
+ * the low.
  */
+export const RHO_CORE_MAJOR = 1;
+export const RHO_CORE_MINOR = 0;
+
 export function coreVersionPair(): { major: number; minor: number } {
-  return toolchainCoreVersion();
+  return { major: RHO_CORE_MAJOR, minor: RHO_CORE_MINOR };
 }
 
 /**

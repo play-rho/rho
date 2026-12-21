@@ -230,7 +230,9 @@ describe("const-at-use: the measured size pin", () => {
     // probe's note carries: the universal site argument rides every
     // rho_alloc call, and the push/get bodies this module pulls carry the
     // extra constant.
-    assert.equal(wasm.length, 4651);
+    // +42 on the record grammar's reshaping (item 125 slice 1); the
+    // OOM-site comment above names the pin's earlier movers.
+    assert.equal(wasm.length, 4693);
   });
 });
 
@@ -508,7 +510,8 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4322);
+    // +42 on the record grammar's reshaping (item 125 slice 1).
+    assert.equal(wasm.length, 4364);
   });
 });
 

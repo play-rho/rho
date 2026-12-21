@@ -13,47 +13,50 @@ delta in a short *in flight* note.
 
 ## 1 · Versioning and identity {#versioning}
 
-**The two counters.** The ABI has a module-format counter and a document
-edition, and they are not the same number.
+**Three pairs, each with its own counter.** The ABI versions with two
+number pairs — the module format's `abiMajor.abiMinor` and the core's
+`coreMajor.coreMinor` — and the document has its own edition. None of
+them is the package version.
 
-- The **module format version** is the leading `u32` of the `rho_abi`
-  section (`RHO_ABI_VERSION` in the compiler, `8` today). It is a separate
-  counter from the package version, governed by spec/versions.md: it bumps
-  when the section's layout or the meaning of anything in it changes
-  incompatibly — a VALUE encoding, an export-kind semantic, a field's offset
-  rule, the section grammar; an additive extension an old reader can step
-  over may ride a package's minor. The layout was numbered 1..5 while the
-  language was in development, renumbered to 1 as the first published ABI,
-  and grew in place: v2 added the parameters' source names, v3 recorded the
-  Option/Result slot offsets, v4 added the export parameters' trailing
-  defaults, v5 added the module's wasm feature set, v6 added the module's
-  capability set, v7 appended the exported-type table after the import
-  table (the `#[export]` law's shape records, chapter 7), and v8 appended
-  the core version pair after the type table (the dynamic shape's identity,
-  below and in chapter 9) and widened the export-kind byte with 3 (global —
-  a core provider's runtime globals ride its export table). Each of those
-  moves was additive — every existing field kept its place and meaning —
-  yet each still moved the counter, because the append moves the payload's
-  end and the reading law (chapter 2) has an old reader refuse rather than
-  step over: a v7 reader meeting a v8 section reads trailing bytes, which
-  its own law calls malformation. The honest move is the renumber, never a
-  skip; the counter only stays put when the extension is one an old reader
-  genuinely passes over — a new name riding a count-driven list (the
-  capability list, the feature set), a new entry the table's own count
-  already carries.
-- The **document edition** is this document, `rho-abi-1`. Its major tracks
-  the compiler's major: the ABI contract is part of the compiler's published
-  contract (spec/versions.md names "a change to the emitted module's
-  contract — the memory model, the runtime export surface, the ABI" a
-  compiler-major change), so an incompatible ABI move lands in a document
-  whose major carries the compiler's, and a consumer that pins `rho-abi-1`
-  is refused at load — never approximated — when the module's section names
-  a format version it does not implement. Minor moves of this document are
-  additive: new boundary kinds, new record fields, new chapters' detail.
+- **The module format pair** rides the section's 8-byte prologue: two
+  little-endian u16s, major first, with no LEB anywhere in them — a host
+  that only wants the identity compares two u16s and parses nothing. The
+  numbering restarted at **1.0** when the section gained its record
+  grammar (this grammar); the pre-grammar counter's 1..8 are history and
+  the tree carries no constant for them.
+- **The core pair** versions the core layer (chapter 3): the allocator,
+  the RC header, the container layouts, the trap record, the shadow
+  stack, the type-id registry. It starts at **1.0** beside the ABI's
+  restart and rides the prologue's trailing u16s. A core change is
+  additive within a major (`coreMinor` rises) and breaking across it
+  (`coreMajor` rises, and `abiMajor` rises with it — a new core contract
+  is a new module format).
+- **The document edition** is this document, `rho-abi-1`. Its major
+  tracks the compiler's major: the ABI contract is part of the compiler's
+  published contract (spec/versions.md names "a change to the emitted
+  module's contract — the memory model, the runtime export surface, the
+  ABI" a compiler-major change).
+
+**The versioning law.** `abiMinor` rises once per allocated number and
+never refuses at run time: an addition to the section — a new record
+kind, a new pool node kind — bumps the minor, and an older reader skips
+what it does not know (the reading law, chapter 2). `abiMajor` rises only
+when the prologue, the record header, the meaning of a known kind or a
+core calling-convention rule changes — and a reader of a different major
+refuses at load, naming both numbers and the fix ("recompile the
+module"). `coreMajor`/`coreMinor` rise only for the core, with
+`coreMajor↑ ⇒ abiMajor↑`; a dynamic module's loader additionally refuses
+an offered core whose major differs or whose minor is below the module's
+recorded requirement, naming both sides (chapters 6 and 9). After a
+release: a reader of major N+1 also reads N for one compiler-major
+window, then refuses with "rebuild with rho ≥ x.y"; no migration shim is
+ever written. *In flight:* the post-release reading rules are law text
+awaiting the first release — no code implements them, because no release
+exists to be forward- or backward-read across.
 
 **The toolchain's version is one number.** Every `@play-rho/*` package
-carries the compiler's `VERSION` (spec/versions.md's one-version law). The
-runtime package this ABI's core layer documents (`@play-rho/core`,
+carries the compiler's `VERSION` (spec/versions.md's one-version law).
+The runtime package this ABI's core layer documents (`@play-rho/core`,
 `packages/core`) exists at the toolchain's version: the package's law is
 the placement law — what the compiler emits calls to is core, and the
 environment provides nothing there — and its generated surface record
@@ -63,14 +66,15 @@ so the surface cannot drift from what the compiler ships. The extraction
 is organizational: the bodies still ride every module built in the static
 shape (chapter 3), and the bytes are unchanged.
 
-**The core identity is the toolchain's major.minor pair.** Major is
-incompatible and tracks the compiler's major; minor is additive. Every
-compiled module records the pair in its section (the two trailing u32s of
-chapter 2), every build report names it, and `abi.json` repeats it — the
-identity a consumer reads without parsing wasm. The **dynamic shape**
-(chapters 6 and 9) turns the pair into the load check: the core instance a
-dynamic module loads against exports `__rho_core_version() -> i64` — the
-pair packed major in the high half, minor in the low — and the generated
+**The identity a module records.** The section's identity record carries
+the compiler version string and the build id — the content hash that
+ties the artifact to its build inputs (item 86), empty when the build
+recorded none. Every compiled module also names its core pair in the
+prologue, and `abi.json` repeats all of it so a consumer reads the
+identity without parsing wasm. The **dynamic shape** (chapters 6 and 9)
+turns the core pair into the load check: the core instance a dynamic
+module loads against exports `__rho_core_version() -> i64` — the pair
+packed major in the high half, minor in the low — and the generated
 loader refuses an offered core whose major differs, or whose minor is
 below the module's recorded requirement, with a `TypeError` naming both
 sides. A newer minor is the additive case: the same major serves the
@@ -82,117 +86,167 @@ from another (chapter 6's in-flight note).
 
 **The section.** Every compiled module carries one wasm custom section
 (section id 0) named `rho_abi` — the metadata block a host reads first.
-Where several custom sections name themselves `rho_abi`, the first decides.
-The section is self-describing: a host that reads nothing else can spell
-every export's and every declared extern's boundary signature (chapter 5),
-probe the wasm feature tiers the code needs (chapter 8's feature law), and
-answer "what does this module need" from the capability list (chapter 8).
+Where several custom sections name themselves `rho_abi`, the first
+decides. The section is self-describing: a host that reads nothing else
+can spell every export's and every declared extern's boundary signature
+(chapter 5), probe the wasm feature tiers the code needs (chapter 8's
+feature law), and answer "what does this module need" from the capability
+list (chapter 8).
 
 ## 2 · The `rho_abi` section grammar {#section}
 
-The payload is a fixed field sequence, little-endian throughout. Primitive
-encodings: a **u32** is an unsigned LEB128; an **s32**/**s64** is a signed
-LEB128 (sign-extended); an **f32**/**f64** is four/eight IEEE-754 bytes; a
-**name** is a u32 byte length followed by that many UTF-8 bytes; a **byte**
-is one byte; a **bool** is one byte, 0 or 1.
+The section is an 8-byte fixed prologue followed by a sequence of
+length-prefixed records. The prologue has no LEB anywhere in it:
+`[u16 abiMajor][u16 abiMinor][u16 coreMajor][u16 coreMinor]`,
+little-endian — a host that only wants the identity compares two u16s
+and parses nothing. The payload-internal integers are canonical LEB128
+(an overlong encoding — one a shorter encoding spells — is refused);
+the frames' lengths (a record's, a pool node's body's) are fixed-width
+little-endian u32s; a **name** is a u32 LEB byte length followed by that
+many UTF-8 bytes; an **f32**/**f64** is four/eight IEEE-754 bytes; a
+**bool byte** is one byte, 0 or 1. The records ride in a fixed order,
+so two builds of one source produce byte-identical sections.
 
 ```text
-section    = version compilerVersion features capabilities exports imports types coreVersion
-version    = u32                        ; the module format version (8)
-compilerVersion = name                  ; "" when the producer recorded none
-features   = u32:n name^n               ; the wasm feature tiers, canonical order
-capabilities = u32:n name^n             ; tiers first, then host groups,
-                                        ; then the build-policy names
-exports    = u32:n export^n
-export     = name kindByte paramCount param^n hasResultByte result?
-kindByte   = 0 (fn) | 2 (memory) | 3 (global)
-param      = VALUE name hasDefaultByte default?   ; default: exports only
-default    = defaultRow                 ; see below
-import     = name name paramCount param^n hasResultByte result?
-             ; the two names are the (module, field) pair the wasm
-             ; import section carries — no defaults on an import
-types      = u32:n typeValue^n          ; the #[export]-annotated types (v7)
-typeValue  = structVALUE | enumVALUE    ; only the two composite kinds
-coreVersion = u32:major u32:minor       ; the core identity pair (v8)
+section    = prologue record*
+prologue   = u16 abiMajor u16 abiMinor u16 coreMajor u16 coreMinor
+record     = kindByte u32:byteLength payload          ; the length is
+           ; fixed-width LE, covering the payload only; byteLength must
+           ; fit the section, and every payload must be consumed exactly
+kindByte   = (1..10 | reserved) | 0x80 must-understand bit
 ```
 
-The export list mirrors the wasm export section's order; the import list is
-the module's reachable `extern` declarations in declaration order — the
-compiler's own plumbing imports (the WASI shims, `rho.oom`) are never
-recorded: they are the runtime's, not the source program's surface.
+The assigned record kinds, in the fixed order:
 
+| # | Record | Required | Payload |
+| --- | --- | --- | --- |
+| 1 | identity | yes | `compilerVersion:name`, `buildId:name` (empty when the build recorded none — item 86's slot) |
+| 2 | features | yes | `u32:n name^n` — the wasm feature tiers, canonical order |
+| 3 | capabilities | yes | `u32:n name^n` — tiers first, then host groups, then the build-policy names |
+| 4 | types | yes | the type pool (below) |
+| 5 | exported-types | yes | `u32:n node-id^n` — the `#[export]`-annotated types' pool ids |
+| 6 | exports | yes | `u32:n export^n` |
+| 7 | imports | yes | `u32:n import^n` |
+| 8 | layouts | *in flight* | assigned; its writer lands with the layout slices |
+| 9 | link | *in flight* | assigned (under `--lib`); the `$name` doors land with the link slices |
+| 10 | core | *in flight* | assigned (under `--lib`); the core negotiation lands with the link slices |
 
-**The exported-type table** (v7) closes the payload: one u32 count, then
-that many VALUE records — each kind 4 (struct) or 5 (enum), the same record
-payload a signature's composite value spells, with the same recorded
-offsets. The rows are the module's `#[export]`-annotated types in the
-deterministic definition order — the structs in declaration order, then the
-enums in declaration order — so a host constructs an annotated type through
-`rho_abi_alloc_obj` even when no export's signature mentions it (chapter 7's
-law). A type the closure law refused never reaches the table, so only the
-two composite kinds can appear and a reader that meets any other kind there
-refuses the section. A module that annotates no type writes the zero count
-alone — one byte.
+Kind 0 is not a record and refuses. The required kinds 1..7 must appear
+exactly once, in the fixed order — a duplicate, an out-of-order record or
+a missing one refuses, naming the record number. Every record the emitter
+of this grammar writes carries the must-understand bit; a reader meeting
+a record kind it does not know skips the record through its byte length
+when the bit is clear (the forward-compatibility law: an addition rides a
+minor and an older reader passes over it) and refuses naming the record
+number when the bit is set. A record whose payload the reader does not
+consume exactly refuses. The payload ends at the last record; trailing
+bytes refuse.
 
-The capability list's third group carries the **build-policy names** the
-build states about itself (never needs, never source-stateable — no `cfg`
-or `requires` spelling): `allow-leaks` records the manifest's
-`[build] allow-leaks = true`, the exit-check opt-out — a conforming host
-reads the name and skips the exit-time live-objects check it would
-otherwise fail the module with (chapter 9's leak-freedom law). The name
-rides the count-driven list, so it moved no format version.
+**The export and import rows** keep the boundary table's shape:
+`export = name kindByte paramCount param^n hasResultByte result?`, the
+kind byte 0 fn / 2 memory / 3 global; `param = EDGE name hasDefaultByte
+default?` on the export side, `param = EDGE name` on the import side (an
+extern refuses defaults); `import = name name paramCount param^n
+hasResultByte result?` — the two names are the (module, field) pair the
+wasm import section carries. The compiler's own plumbing imports (the
+WASI shims, `rho.oom`) are never recorded: they are the runtime's, not
+the source program's surface.
 
-**The core version pair** (v8) closes the payload: two u32s, major then
-minor — the toolchain identity pair of chapter 1 that the dynamic shape's
-loader checks the offered core instance against. The payload ends at the
-minor; trailing bytes mean the section is not the one this grammar
-defines, and a conforming reader refuses it. A global export row (v8's
-widened kind byte 3) spells like a plumbing fn row — a u32 0 param count
-and a 0 has-result byte — so the export walk reads it unchanged.
+**The type pool** (record 4) is the module's *concrete* types — no type
+parameter crosses a binary interface:
 
-**A VALUE** is one kind byte plus the kind's own payload. The kind byte is
-the same number chapter 7's allocator takes as its `kind` argument.
+```text
+pool      = u32:nodeCount node^
+node      = u64 structuralHash u32:bodyLength kindByte body
+kindByte  = 4 struct | 5 enum | 6 option | 7 result
+```
 
-| Code | Kind | Payload after the byte |
+The 8-byte hash sits before the length, and the length before the kind
+byte, so a reader that does not know a node kind skips the node through
+its frame and keeps walking — an unknown node kind never refuses the
+module; every export whose signature reaches it is simply uncallable,
+naming the kind (chapter 5's law). One node per instantiated type: the
+producer interns each monomorphization once, keyed by its **structural
+content hash** — FNV-1a over the bytes of the node's canonical encoding
+(the shape with every edge spelled out), never by a compiler's mangled
+name, so two separately compiled modules that name the same struct
+compute the same hash and the registry (chapter 6) matches them.
+
+An **EDGE** is one inline leaf or one pool reference:
+
+| Code | Spelling | Payload after the byte |
 | --- | --- | --- |
 | 0 | scalar | `name`: the rho prim name (`"i32"`, `"byte"`, ...) |
 | 1 | string | nothing |
 | 2 | bytes | nothing |
 | 3 | array-byte | nothing |
-| 4 | struct | `name`, `size:u32`, `tag:u32`, `u32:n`, then per field: `name`, `offset:u32`, VALUE |
-| 5 | enum | `name`, `size:u32`, `tag:u32`, `u32:n`, then per variant: `name`, `u32:p`, then per payload slot: `offset:u32`, VALUE |
-| 6 | option | `size:u32`, `tag:u32`, `offset:u32`, inner VALUE |
-| 7 | result | `size:u32`, `tag:u32`, `okOffset:u32`, `errOffset:u32`, ok VALUE, err VALUE |
 | 8..13 | array-i32, array-i64, array-f32, array-f64, array-bool, array-char | nothing — the element type IS the kind |
+| 14 | type-ref | `u32 node id` — the referenced pool node's shape |
 
-The composite kinds spell their own shape so a host builds and reads the
-module's heap objects without re-implementing the layout rules: the
-`size` and `tag` are the arguments chapter 7's `rho_abi_alloc_obj` takes,
-the field and slot offsets are absolute from the object start and recorded,
-never recomputed (v3's law — the packed enum variant makes a payload slot's
-offset width-dependent). Struct fields begin at +12; enum payload slots
-begin at +12 with the variant riding the type-tag word's high half
-(chapter 4). A nested VALUE recurses with the same grammar; a conforming
-producer's shapes are finite by construction (fields embed by value, and a
-recursive type is refused at the checker).
+The composite kinds (4 struct / 5 enum / 6 option / 7 result) are the
+POOL NODES' kinds; their bodies spell `name`, `size:u32`, `tag:u32`,
+then the fields or variants with their recorded absolute offsets, every
+composite child riding an EDGE. A signature's composite value is a
+type-ref into the pool — the shape is recorded once, referenced by id.
+The VALUE-kind alphabet is frozen at this ABI major: 0..15 assigned
+(today 0..14), 16..127 reserved, 128..255 refused; a reader meeting a
+reserved or refused code in edge position refuses naming the number,
+because an unframed edge cannot be skipped.
 
-**A default record** (v4, export parameters only — an extern refuses
-defaults) is a row byte: 0 scalar (the prim name, then the value in its own
-width — `bool` as a byte, `i64` as s64, `f32`/`f64` as IEEE bytes, `u32` as
-its s32 bit pattern read back unsigned, every other 32-bit scalar as s32),
-1 string (a length-prefixed UTF-8 name). It is the folded constant the
-parameter fills at call sites that omit it, and the value the generated
-glue fills an omitted JS argument with.
+**The DAG law.** Node id = index in the pool. A by-value edge — a struct
+field, an enum payload slot, an option's inner, a result's ok or err —
+references only SMALLER ids, so a by-value cycle is detected in O(1) and
+refuses, naming both node ids. A cycle in a shape goes through a
+type-ref leaf at a HANDLE position — the `by: value|handle` attribute's
+spelling — which may reference any id; *in flight:* the handle attribute
+lands with the canonical-boundary slices, and until it does today's
+producer never writes a back-reference (the checker refuses recursive
+shapes at the boundary outright).
 
-**The reading law.** A conforming reader walks the custom sections
-bounds-checked and never guesses: a module without the section, with a
-truncated or otherwise malformed one, an unknown kind byte, or a format
-version other than the one it implements reads as *no section* (the full
-reader answers undefined; the version-only fast path answers nothing to
-act on) — and a host that instantiates refuses a present-but-mismatched
-version loudly, naming both numbers, instead of reading a future module's
-memory wrong. The version guards the whole binary contract: trap-record
-layout, heap header shape, export signatures.
+**The exported-type table** (record 5) carries the `#[export]`-annotated
+types' pool ids in the deterministic definition order — the structs in
+declaration order, then the enums — so a host constructs an annotated
+type through `rho_abi_alloc_obj` even when no export's signature
+mentions it (chapter 7's law). A module that annotates no type writes
+the zero count. A row naming an unknown node refuses.
+
+The capability list's third group carries the **build-policy names**
+the build states about itself (never needs, never source-stateable — no
+`cfg` or `requires` spelling): `allow-leaks` records the manifest's
+`[build] allow-leaks = true`, the exit-check opt-out — a conforming host
+reads the name and skips the exit-time live-objects check it would
+otherwise fail the module with (chapter 9's leak-freedom law).
+
+**A default record** (export parameters only) is a row byte: 0 scalar
+(the prim name, then the value in its own width — `bool` as a byte,
+`i64` as s64, `f32`/`f64` as IEEE bytes, `u32` as its s32 bit pattern
+read back unsigned, every other 32-bit scalar as s32), 1 string (a
+length-prefixed UTF-8 name). It is the folded constant the parameter
+fills at call sites that omit it, and the value the generated glue fills
+an omitted JS argument with.
+
+**The reading law.** `readRhoAbi` — written once, in the compiler's
+abi.ts, item 125's one-reader law — walks the custom sections
+bounds-checked and never guesses. A module without the section reads as
+*no section* (undefined). A module whose prologue names an abiMajor the
+reader does not implement refuses loudly, naming both pairs and the fix
+("recompile the module"); a higher abiMinor loads — its unknown
+clear-bit records skip and its known records parse. Every other
+malformation — a truncated record, a payload not consumed exactly, a
+duplicate or missing required record, a must-understand unknown, a
+reserved or refused VALUE code in edge position, a by-value cycle, an
+overlong LEB — refuses with its reason named. The conformance test's
+parser (`tools/abi-conformance.test.mjs`), written from this chapter
+alone, is the one duplicate the law allows; a grep test holds the tree
+to one walker.
+
+**One reader.** Every consumer that walks a section — the host loader,
+the feature probes, the declarations, the glue, the vite plugin, the
+CLI gate, `abi.json`, a consuming compiler — imports `readRhoAbi` and
+reports its refusals through it; the generated glue's load-time guard
+reads the prologue's two leading u16s and nothing else. The reader's
+decoded surface materializes pool references back into shape trees, so
+a consumer reads the same shapes the inline grammar always spelled.
 
 ## 3 · Memory and heap {#memory}
 

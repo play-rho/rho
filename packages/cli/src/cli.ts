@@ -41,7 +41,8 @@ import {
   offsetToLineCol,
   RhoAbiMismatch,
   RhoOOM,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
@@ -75,7 +76,6 @@ import {
   type SerialTranscript,
   type WebglTranscript,
   type WebgpuTranscript,
-  readRhoAbiVersion,
   readMemoryLimits,
   readSharedMemoryImport,
   rhoTsNames,
@@ -467,15 +467,22 @@ function readModuleBytes(input: string): Uint8Array<ArrayBuffer> {
  * throws a host that skips this gate.
  */
 function gatePrebuiltModule(input: string, wasm: Uint8Array<ArrayBuffer>): void {
-  const abi = readRhoAbiVersion(wasm);
+  let refusal: string | undefined;
+  let modulePair: { major: number; minor: number } | undefined;
+  const abi = readRhoAbi(wasm, {
+    refuse: (reason) => (refusal = reason),
+    onPrologue: (pair) => (modulePair = pair),
+  });
   if (abi === undefined) {
+    if (refusal !== undefined && refusal.startsWith("module needs rho ABI")) {
+      // A rho module from another ABI generation: the loader's own voice,
+      // naming both pairs and the fix.
+      console.error(`error: ${new RhoAbiMismatch(modulePair!, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }).message}`);
+      process.exit(1);
+    }
     console.error(
-      `error: '${displayPath(input)}' is not a rho module (its bytes carry no rho_abi section) — 'rho run' runs rho sources and modules the rho compiler built; compile one with 'rho build', or run this file with its own toolchain`,
+      `error: '${displayPath(input)}' is not a rho module${refusal !== undefined ? ` (${refusal})` : " (its bytes carry no rho_abi section)"} — 'rho run' runs rho sources and modules the rho compiler built; compile one with 'rho build', or run this file with its own toolchain`,
     );
-    process.exit(1);
-  }
-  if (abi !== RHO_ABI_VERSION) {
-    console.error(`error: ${new RhoAbiMismatch(abi, RHO_ABI_VERSION).message}`);
     process.exit(1);
   }
   // The dynamic shape (a `--lib` module) is a library, not a program: its
@@ -1460,7 +1467,7 @@ function writeLibPackage(
       sideEffects: false,
       license: "MIT",
       rho: {
-        abi: RHO_ABI_VERSION,
+        abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
         module: `./${wasmName}`,
         core: { major: report.coreVersion.major, minor: report.coreVersion.minor },
       },
