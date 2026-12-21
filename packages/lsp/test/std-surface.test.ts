@@ -286,6 +286,48 @@ describe("module-surface completions for builtin std units", () => {
     }
   });
 
+  it("an `env.` position offers the program environment's surface", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-env-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = ['import "std/env";', "", "fn main() -> i32 {", "  env.", "}", ""].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "env."),
+      }) as CompletionItem[];
+
+      const labels = items.map((item) => item.label);
+      // std/env's whole surface: the four functions the unit documents, the
+      // host externs staying private to the unit.
+      for (const name of ["args", "env", "has", "envAll"]) {
+        assert.ok(labels.includes(name), `${name} surfaces: ${labels.join(", ")}`);
+        assert.ok(!labels.includes(`${name}Host`), `the extern spelling stays private (${name})`);
+      }
+      assert.ok(!labels.includes("envArgCount"), "the externs are not the unit's surface");
+      const args = items.find((item) => item.label === "args")!;
+      assert.equal(args.kind, 3 /* Function */);
+      // The unit is imported, so the checker's project tables answer: the
+      // signature spells the module-qualified name, the same convention an
+      // imported project module's dot completion keeps.
+      assert.match(
+        args.detail ?? "",
+        /fn env\.args\(\) -> Array\[string\]/,
+        `the signature is the unit's own: ${args.detail}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the prose guard holds for the std path: a request inside a comment answers nothing", () => {
     if (builtinStdRoot() === null) {
       console.log("skipped: this CLI install ships no std directory");

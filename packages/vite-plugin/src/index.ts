@@ -846,7 +846,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
-        const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+        // glue answers the built-in program environment itself (the process argv and
+        // environment on Node, the playground answers in a browser), so a module whose
+        // externs are std/env's alone needs no externs module.
+        const externPairs = declaredImports.filter(
+          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+        );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
           throw new RhoCompileError(
@@ -948,7 +954,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+      // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+      // glue answers the built-in program environment itself (the process argv and
+      // environment on Node, the playground answers in a browser), so a module whose
+      // externs are std/env's alone needs no externs module.
+      const externPairs = declaredImports.filter(
+        (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+      );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;
         throw new RhoCompileError(

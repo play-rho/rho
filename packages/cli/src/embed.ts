@@ -626,7 +626,14 @@ export function rhoModuleSurface(
     throw new RhoEmbedError(`the compiled module '${file}' carries no rho_abi section`);
   }
   const declaredImports: ModuleImport[] = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice()));
-  const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+  // The `rho_env` namespace joins the WASI shims in the exemption: the
+  // generated glue answers the built-in program environment itself (the
+  // process's argv and environment on Node, the playground's own answers in
+  // a browser), so a module whose externs are std/env's alone needs no
+  // externs configuration. Any other namespace is the caller's to provide.
+  const externPairs = declaredImports.filter(
+    (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+  );
   if (externPairs.length > 0 && !externsConfigured) {
     const first = externPairs[0]!;
     const remedy = opts?.remedy ?? "rhoRegister({ externs: ... }) / rhoEsbuildPlugin({ externs: ... })";

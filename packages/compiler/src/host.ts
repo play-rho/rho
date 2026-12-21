@@ -73,7 +73,7 @@ import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./fea
  * feature list — a u32 count and that many names: the feature list's wasm
  * tiers plus the built-in host groups (`rho_clock`, `rho_canvas`,
  * `rho_webaudio`, `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`,
- * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_debug`)
+ * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_env`, `rho_debug`)
  * among the import table's namespaces, in canonical order — the one
  * self-describing "what does this module need" list the capability page and
  * `rho doc --capabilities` read (see capabilities.ts). The import table

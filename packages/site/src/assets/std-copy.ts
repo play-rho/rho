@@ -75,6 +75,8 @@ export const STD_COPY: Copy = {
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of audio/wav and audio/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
+    "std.unit.env":
+      "the program's arguments and environment, read through externs: the argv a command line carries, the name/value pairs the host's environment supplies, and the lookups a twelve-factor program builds on them.",
     "std.unit.color":
       "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
@@ -202,6 +204,8 @@ export const STD_COPY: Copy = {
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
     "std.unit.clock":
       "经 extern 读取的宿主时钟：测量时长的单调即时点、标记时刻的墙上纪元，以及“现在”的 RFC 3339 戳记——恰以 std/time 头注预言的方式插到它上面，用 rho 写成。",
+    "std.unit.env":
+      "经 extern 读取的程序参数与环境：宿主 argv 以程序自身名打头，环境名值对按宿主给出的顺序排列，外加命令行工具赖以构建的查找函数。",
     "std.unit.color":
       "RGB8 颜色：具名构造器与 CSS 命名色集、带精确定点拒绝声部的十六进制解析与写出、整数 HSL、定点混色、WCAG 对比度与终端色板，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",

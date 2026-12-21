@@ -142,8 +142,8 @@ const COMMAND_MANUALS: CommandManual[] = [
     summary: "Compile and run main() — a source, a project, or a prebuilt module",
     options: [
       {
-        flag: "[<file.rho>|<dir>|<module.wasm>]",
-        text: "nothing means the enclosing project; a .wasm runs as it stands — no compile, its rho_abi checked first",
+        flag: "[<file.rho>|<dir>|<module.wasm>] [args...]",
+        text: "nothing means the enclosing project; a .wasm runs as it stands — no compile, its rho_abi checked first; the arguments after it become the program's argv (std/env's args(), the input name leading)",
       },
       {
         flag: "--extern [<ns>=]<mod.mjs>",
@@ -183,7 +183,8 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
-      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, and rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays.",
+      "The program's argv: the input's name as spelled is args()[0] (std/env's law — the program's own name first), every argument after it follows; under --wasmtime the same snapshot rides wasmtime's WASI argv, with the environment inherited either way.",
+      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap, and rho_env the program environment std/env wraps — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
       "run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
@@ -192,6 +193,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run", comment: "build and run the enclosing project" },
       { line: "rho run examples/app", comment: "run a project from anywhere" },
       { line: "rho run app.wasm", comment: "run a prebuilt module" },
+      { line: "rho run greet.rho Ada", comment: "pass the program its argv (std/env's args())" },
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
       { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],

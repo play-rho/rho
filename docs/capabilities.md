@@ -15,38 +15,39 @@ Regenerate with `node tools/capabilities-page.mjs` after changing a std
 unit — `tools/capabilities.test.mjs` fails when this file and the
 tree disagree, so the page cannot drift from the sources.
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bigint` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bits` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `bytesio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `case` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `checked` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `clock` | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · |
-| `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `io` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
-| `iter` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · |
-| `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `props` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `random` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `regex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `securerandom` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · |
-| `simd` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `sort` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `test` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bigint` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bits` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `bytesio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `case` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `checked` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `clock` | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · | · |
+| `env` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
+| `fmt` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hash` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `io` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · |
+| `iter` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · |
+| `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `props` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `random` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `regex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `securerandom` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · |
+| `simd` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `sort` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `test` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The @rho-libs packages
 
@@ -61,92 +62,92 @@ declaring the package.
 
 ### @rho-libs/collections
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `bitset` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `deque` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `lru` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `omap` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pqueue` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/binary
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `codec` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `inflate` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `io` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/crypto
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `crypto` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/decimal
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `decimal` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/csv
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `csv` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/ini
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ini` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/xml
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `xml` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/graphics
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `color` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `design` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `font` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `geom` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `hyphen` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `image` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `linalg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `pdf` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `svg` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `tex` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/audio
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `video` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
-| `wav` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `dsp` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `video` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `wav` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ### @rho-libs/web
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · |
-| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · |
-| `webaudio` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
-| `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
-| `webgl` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · |
-| `webgpu` | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `canvas` | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · | · |
+| `serial` | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · |
+| `webaudio` | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · | · | · |
+| `webcodecs` | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · | · |
+| `webgl` | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · | · |
+| `webgpu` | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · | · |
 
 ### @rho-libs/nn
 
-| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | debug |
-| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | serial | webcodecs | webgl | webgpu | crypto | console | stream | env | debug |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `nn` | · | **yes** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The columns
 

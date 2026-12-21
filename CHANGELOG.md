@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/env — the program's arguments and environment** — a command-line
+  tool's first inputs land: the unit reads the host's argv and environment
+  through the `rho_env` extern group (eight scalar, total,
+  allocation-free reads — length-then-bytes, every out-of-range index
+  answering -1, so even an engine with no custom-import support serves the
+  group through a fixed forwarding module) and answers `args() ->
+  Array[string]` (the program's own name first), `env(name) ->
+  Option[string]` (the last pair's value, the effective one a shell
+  answers), `has(name) -> bool` and `envAll() -> Array[(string, string)]`
+  (the host's order, duplicates kept). Every supported host binds the
+  group: `rho run` passes its own argv through — the arguments after the
+  input file become the program's argv, the input name leading — with
+  `process.env` behind it, and `rho test` binds the same shape (the
+  suite's path as argv[0]); wasmtime carries the same snapshot through the
+  WASI argv and environ it serves, via a generated bridge module the run
+  preloads (`rho run --wasmtime prog.rho a b` runs an env-reading program
+  exactly as the in-process engine does); the browser hosts answer the
+  playground's own program (the bare program name, no environment) — the
+  site's run paths, the debug worker and every glue the tooling generates
+  (Node's register hook and the esbuild/vite/webpack loads read the real
+  process argv and environment there). `--extern rho_env=<shim>` replaces
+  the group wholesale on every host, the namespace-level replace law the
+  clock keeps. A malformed-UTF-8 value decodes lossily (one U+FFFD per
+  maximal subpart, the WHATWG rule) rather than trapping, a host without
+  the group refuses at instantiate naming the import, and a module that
+  reads neither argv nor environment carries no `rho_env` import at all.
+  The unit is a std system service: declared, never implicit — its
+  capability row rides `rho doc --capabilities` and the capability page's
+  `env` column.
+
 - **core.builtins in rho, `std = false` proven (todo 52, phase 3)** — the
   builtin method surface begins its move into rho source:
   `packages/core/builtins/mod.rho` carries the families a rho program can

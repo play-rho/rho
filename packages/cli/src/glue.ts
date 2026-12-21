@@ -1626,6 +1626,37 @@ export function generateGlue(
   }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
+  // The built-in program environment (std/env's `rho_env` group), emitted
+  // only when the module declares it: the process's argv — the module's own
+  // name first — and its environment under Node, the playground's own
+  // answers (the bare program name, no environment) in a browser. All-scalar
+  // and total, exactly the length-then-bytes law the unit reads; a host
+  // table for the namespace replaces the group wholesale (the law every
+  // built-in group keeps), and a name neither the table nor the default
+  // carries is the loud refusal any unbound extern gets.
+  const hasEnvImports = importPairs.some(([m]) => m === "rho_env");
+  if (hasEnvImports) {
+    const envArgv0 = JSON.stringify(opts?.moduleName ?? "program.rho");
+    emit("  const ENC_ENV = new TextEncoder();");
+    emit("  const ON_NODE = typeof process !== \"undefined\" && process.versions?.node !== undefined;");
+    emit(`  const ENV_ARGS = (ON_NODE ? [${envArgv0}, ...process.argv.slice(2)] : ["program.rho"]).map((s) => ENC_ENV.encode(s));`);
+    emit("  const ENV_PAIRS = (ON_NODE ? Object.entries(process.env) : []).map(([k, v]) => [ENC_ENV.encode(k), ENC_ENV.encode(v)]);");
+    emit("  const ENV_KEYS = ENV_PAIRS.map((p) => p[0]);");
+    emit("  const ENV_VALS = ENV_PAIRS.map((p) => p[1]);");
+    emit("  const ENV_BYTE = (entry, j) => (Number.isInteger(j) && j >= 0 && j < entry.length ? entry[j] : -1);");
+    emit("  const ENV_LEN = (list, i) => (Number.isInteger(i) && i >= 0 && i < list.length ? list[i].length : -1);");
+    emit("  const ENV_FNS = {");
+    emit("    envArgCount: () => ENV_ARGS.length,");
+    emit("    envArgLen: (i) => ENV_LEN(ENV_ARGS, i),");
+    emit("    envArgByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_ARGS.length ? ENV_BYTE(ENV_ARGS[i], j) : -1),");
+    emit("    envPairCount: () => ENV_PAIRS.length,");
+    emit("    envKeyLen: (i) => ENV_LEN(ENV_KEYS, i),");
+    emit("    envValLen: (i) => ENV_LEN(ENV_VALS, i),");
+    emit("    envKeyByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_KEYS.length ? ENV_BYTE(ENV_KEYS[i], j) : -1),");
+    emit("    envValByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_VALS.length ? ENV_BYTE(ENV_VALS[i], j) : -1),");
+    emit("  };");
+    emit("");
+  }
   emit("  for (const [module, field] of IMPORTS) {");
   emit("    if (module === \"wasi_snapshot_preview1\" && (field === \"fd_write\" || field === \"fd_read\" || field === \"proc_exit\")) {");
   emit("      imports[module] = imports[module] ?? {};");
@@ -1743,6 +1774,32 @@ export function generateGlue(
   emit("        constructor() { super(\"out of memory\"); this.name = \"RhoOOM\"; }");
   emit("      }");
   emit("      imports.rho = { oom: () => { throw new RhoOOM(); } };");
+  if (hasEnvImports) {
+    emit("    } else if (module === \"rho_env\") {");
+    emit("      imports.rho_env = imports.rho_env ?? {};");
+    emit("      const providedGroup = external?.rho_env;");
+    emit("      const wrap = WRAP[\"rho_env.\" + field];");
+    emit("      if (providedGroup !== undefined) {");
+    emit("        // The host's table replaces the built-in group wholesale: a field");
+    emit("        // it does not carry is the loud refusal, the shape an unbound");
+    emit("        // extern gets anywhere else.");
+    emit("        if (typeof providedGroup[field] !== \"function\") {");
+    emit("          throw new TypeError(`load: this module imports \"rho_env.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_env[field] = wrap !== undefined ? wrap(providedGroup[field]) : providedGroup[field];");
+    emit("      } else {");
+    emit("        // The after-dot law the other hosts apply to a std unit's qualified");
+    emit("        // extern: `env.envArgCount` binds the group's `envArgCount`. The");
+    emit("        // hasOwn guard keeps a field like `constructor` from answering an");
+    emit("        // inherited member instead of the loud refusal.");
+    emit("        const plain = field.includes(\".\") ? field.slice(field.lastIndexOf(\".\") + 1) : field;");
+    emit("        const fallback = Object.hasOwn(ENV_FNS, plain) ? ENV_FNS[plain] : undefined;");
+    emit("        if (fallback === undefined) {");
+    emit("          throw new TypeError(`load: this module imports \"rho_env.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_env[field] = fallback;");
+    emit("      }");
+  }
   emit("    } else {");
   emit("      const provided = external?.[module]?.[field];");
   emit("      if (typeof provided !== \"function\") {");

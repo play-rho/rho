@@ -1,0 +1,68 @@
+// std/env test driver: the program-environment laws over the group a host
+// binds, one printed line per case and the whole run deterministic — the
+// snapshot the test harness supplies is fixed, never this process's own
+// argv. Pinned here: the argv law (the program's own name first, the user's
+// arguments in order, an empty string and Unicode carried through), the
+// lookup law (a present Unicode value, an absent name, the empty value has
+// tells from a missing one, a duplicated name answering its LAST value),
+// envAll's order law (the host's order kept, duplicates included, the bulk
+// tail counted), the text law (the host's malformed bytes decoding to one
+// U+FFFD per maximal subpart, well-formed bytes untouched) and a deep
+// lookup in a large environment. tools/std-tests-core.test.mjs binds the
+// snapshot, asserts these lines, and pins the group's own out-of-range and
+// refusal laws from the host side.
+
+import "../env";
+
+// The argv snapshot as one line: the count, then every entry in brackets.
+fn showArgs() -> string {
+  let all = env.args();
+  let mut out = "${all.len()}";
+  for i in 0..all.len() {
+    out += " [${all[i]}]";
+  }
+  out
+}
+
+fn main() -> i32 {
+  // law1 — the argv snapshot: the program's own name leads, the user's
+  // arguments follow in order, an empty string and Unicode among them.
+  println("args=${showArgs()}");
+  // law2 — the lookups: a Unicode value read back, a duplicated name
+  // answering its last pair, the empty value has tells from a missing one.
+  match env.env("HOME") {
+    Option.Some(v) => println("home=${v}"),
+    Option.None => println("home=none"),
+  }
+  match env.env("DUP") {
+    Option.Some(v) => println("dup=${v}"),
+    Option.None => println("dup=none"),
+  }
+  match env.env("EMPTY") {
+    Option.Some(v) => println("empty: has=${env.has("EMPTY")} len=${v.len()}"),
+    Option.None => println("empty: has=${env.has("EMPTY")} none"),
+  }
+  match env.env("___RHO_NO_SUCH_VAR___") {
+    Option.Some(_) => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} some"),
+    Option.None => println("missing: has=${env.has("___RHO_NO_SUCH_VAR___")} none"),
+  }
+  // law3 — envAll: the host's order, duplicates kept, the bulk tail there.
+  let pairs = env.envAll();
+  println("pairs=${pairs.len()}");
+  println(
+    "order=${pairs[0].0}=${pairs[0].1} ${pairs[1].0}=<${pairs[1].1}> ${pairs[2].0}/${pairs[3].0}",
+  );
+  println("bulk first=${pairs[5].0} last=${pairs[pairs.len() - 1].0}");
+  // law4 — the text law: the malformed bytes one U+FFFD per maximal
+  // subpart, the well-formed bytes after them untouched.
+  match env.env("BAD") {
+    Option.Some(v) => println("lossy=${v} len=${v.len()}"),
+    Option.None => println("lossy=none"),
+  }
+  // law5 — the deep lookup in the large environment.
+  match env.env("bulk-299") {
+    Option.Some(v) => println("deep=${v}"),
+    Option.None => println("deep=none"),
+  }
+  0
+}

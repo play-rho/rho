@@ -10,6 +10,7 @@ import {
   format,
   instantiateRho,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import {
   entryPath,
@@ -46,12 +47,25 @@ const FILE_EXTERNS = new Map([["62-extern-clock.rho", ["rho_clock"]]]);
 /**
  * The harness plays the host: the built-in clock group binds exactly when a
  * program's wasm declares `rho_clock` (the pair std/clock wraps), the
- * per-file registry adds those groups from the tables above, and every
- * other program instantiates exactly as before.
+ * per-file registry adds those groups from the tables above, and the
+ * built-in program environment binds exactly when a program's wasm declares
+ * `rho_env` (std/env's group, answered from the fixed snapshot below — the
+ * example's own name leading, one argument and one variable behind it, so
+ * an env-reading example runs deterministically exactly the way
+ * `rho run examples/86-greet.rho Ada` would). Every other program
+ * instantiates exactly as before.
  */
-async function instantiate(wasm, externs = undefined) {
+const ENV_SNAPSHOT_VARS = [["GREETING_NAME", "Grace"]];
+
+async function instantiate(wasm, externs = undefined, file = undefined) {
   const stdout = { text: "" };
-  const groups = { ...(rhoClockGroupFor(wasm) ?? {}) };
+  const groups = {
+    ...(rhoClockGroupFor(wasm) ?? {}),
+    ...(rhoEnvGroupFor(wasm, {
+      args: [file ?? "program.rho", "Ada"],
+      vars: ENV_SNAPSHOT_VARS,
+    }) ?? {}),
+  };
   for (const ns of externs ?? []) {
     const table = HOST_EXTERN_TABLES[ns];
     assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
@@ -109,7 +123,7 @@ async function run(text, file) {
     `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
-  return { ...(await instantiate(compiled.wasm, FILE_EXTERNS.get(file))), wasmBytes: compiled.wasm.length };
+  return { ...(await instantiate(compiled.wasm, FILE_EXTERNS.get(file), file)), wasmBytes: compiled.wasm.length };
 }
 
 describe("showcased examples (examples/)", () => {

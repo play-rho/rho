@@ -52,11 +52,14 @@ function fixture(name) {
     /**
      * Run `node --import <preloaded> app.mjs` in the fixture dir: the
      * documented command, with the entry and any wrapper spelled out.
+     * `args` ride after the entry (the program's argv), `extraEnv` extends
+     * this process's environment.
      */
-    run(app, preloaded = "@play-rho/register") {
-      return spawnSync(process.execPath, ["--import", preloaded, app], {
+    run(app, preloaded = "@play-rho/register", args = [], extraEnv = undefined) {
+      return spawnSync(process.execPath, ["--import", preloaded, app, ...args], {
         cwd: dir,
         encoding: "utf8",
+        ...(extraEnv !== undefined ? { env: { ...process.env, ...extraEnv } } : {}),
       });
     },
     clean() {
@@ -203,6 +206,54 @@ describe("@play-rho/register", () => {
     }
   });
 
+  it("the built-in program environment answers std/env with no externs config: the process argv and environment", () => {
+    const f = fixture("env");
+    try {
+      f.write(
+        "greet.rho",
+        [
+          `import "std/env";`,
+          ``,
+          `pub fn who() -> string {`,
+          `  let all = env.args();`,
+          `  if all.len() > 1 { all[1] } else { "nobody" }`,
+          `}`,
+          ``,
+          `pub fn marker() -> string {`,
+          `  match env.env("RHO_REGISTER_ENV_MARKER") {`,
+          `    Option.Some(v) => v,`,
+          `    Option.None => "unset",`,
+          `  }`,
+          `}`,
+          ``,
+          `pub fn pairs() -> i32 { env.envAll().len() }`,
+          ``,
+          `fn main() -> i32 { 0 }`,
+        ].join("\n"),
+      );
+      f.write(
+        "app.mjs",
+        [
+          `import greet from "./greet.rho";`,
+          `// argv: node, app.mjs, then the user's words — the module's own name`,
+          `// first, the convention every host keeps.`,
+          `if (greet.who() !== process.argv[2]) process.exit(2);`,
+          `if (greet.marker() !== "set") process.exit(3);`,
+          `if (greet.pairs() <= 0) process.exit(4);`,
+          `console.log("who=" + greet.who() + " pairs=" + greet.pairs());`,
+          ``,
+        ].join("\n"),
+      );
+      const run = f.run("app.mjs", "@play-rho/register", ["Ada"], {
+        RHO_REGISTER_ENV_MARKER: "set",
+      });
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /who=Ada pairs=\d+/);
+    } finally {
+      f.clean();
+    }
+  });
+
   it("a broken .rho file refuses the import with a diagnostic, never a crash", () => {
     const f = fixture("broken");
     try {
@@ -229,8 +280,7 @@ describe("@play-rho/register", () => {
     }
   });
 
-  it("externs without a configured host module refuse the import, naming the pair", () => {
-    const f = fixture("externs-missing");
+  it("externs without a configured host module refuse the import, naming the pair", () => {    const f = fixture("externs-missing");
     try {
       f.write("host.rho", `extern "env" fn scale(n: i32) -> i32;\n\npub fn twice(n: i32) -> i32 { scale(n) * 2 }\n\nfn main() -> i32 { 0 }\n`);
       f.write("app.mjs", [`import { twice } from "./host.rho";`, `twice(1);`, ``].join("\n"));

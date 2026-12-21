@@ -1166,6 +1166,8 @@ export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUn
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
+export { RHO_ENV_NAMESPACE, rhoEnvGroupFor, emptyEnvSnapshot } from "./env.js";
+export type { RhoEnvSnapshot } from "./env.js";
 export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAMES, RENDER_QUANTUM, OfflineAudio, rhoWebAudioGroupFor, offlineAudioMaker, audioRegionBytes, webaudioWorkletProcessorSource } from "./webaudio.js";
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
 export { RHO_SERIAL_NAMESPACE, SERIAL_MIN_BAUD, PARITY_NONE, PARITY_EVEN, PARITY_ODD, FLOW_NONE, FLOW_HARDWARE, SERIAL_ENOENT, SERIAL_EBUSY, SERIAL_EBADF, SERIAL_EINVAL, SERIAL_EIO, SERIAL_EWOULDBLOCK, SerialReplay, rhoSerialGroupFor, replayDeviceMaker, emptyDeviceMaker, parseSerialTranscript, legalOpenRequest } from "./serial.js";

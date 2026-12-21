@@ -165,6 +165,7 @@ source declares otherwise:
 | `fd_read` | a reachable function reads (`readLine()`) |
 | `rho.oom` | **only** built `oom = "hook"` with allocation reachable — a non-standard, opt-in import |
 | `rho_clock.*` | **only** a reachable clock extern — std/clock's pair (`monotonicMs`/`wallEpochMs`, spelled `clock.`-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it, the loud refusal every extern gives |
+| `rho_env.*` | **only** a reachable program-environment extern — std/env's eight scalar reads (spelled `env.`-qualified when declared in an imported unit); hosts provide the group or refuse the module naming it, the loud refusal every extern gives |
 | `(module, field)` per reachable `extern` | the source declared `extern "env" fn ...;` **and** a call reaches it — a dead extern contributes nothing; never WASI |
 
 The same walk answers the edge cases, and the probe's parity leg pins each
