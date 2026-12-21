@@ -66,7 +66,7 @@ fn main() -> i32 {
 `;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
+const PUBLIC = ["compiler", "runtime", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
 
 /** packages that must never ship to the npm registry. */
 const PRIVATE = ["site", "vscode", "realhw"];
@@ -89,7 +89,7 @@ describe("publish gate", () => {
   it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "register", "std", "vite-plugin", "webpack-plugin"],
+      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "register", "runtime", "std", "vite-plugin", "webpack-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -175,7 +175,7 @@ describe("publish gate", () => {
         // builtin dependencies resolve to; a library package ships its
         // modules at its root.
         const distRoot =
-          pkg === "cli" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin"
+          pkg === "cli" || pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin"
             ? "package/dist/"
             : pkg === "std" || pkg.startsWith("rho-libs/")
               ? "package/"
@@ -295,19 +295,25 @@ describe("publish gate", () => {
         it("installs into an isolated prefix and serves the shipped std", () => {
           // The compiler tarball joins the install: the CLI's dependency must
           // resolve locally, since nothing is published yet.
-          const compilerPacked = spawnSync("pnpm", ["pack", "--pack-destination", work], {
-            cwd: join(ROOT, "packages", "compiler"),
-            encoding: "utf8",
-          });
-          assert.equal(
-            compilerPacked.status, 0,
-            `pnpm pack failed for packages/compiler:\n${compilerPacked.stderr || compilerPacked.stdout}`,
-          );
+          // The compiler and runtime tarballs join the install: the CLI's
+          // dependencies must resolve locally, since nothing is published
+          // yet — and the generated glue imports @play-rho/runtime, so a
+          // consumer install has to carry it too.
+          for (const dep of ["compiler", "runtime"]) {
+            const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
+              cwd: join(ROOT, "packages", dep),
+              encoding: "utf8",
+            });
+            assert.equal(
+              packed.status, 0,
+              `pnpm pack failed for packages/${dep}:\n${packed.stderr || packed.stdout}`,
+            );
+          }
           const prefix = join(work, "prefix");
           const tarballs = readdirSync(work)
             .filter((f) => f.endsWith(".tgz"))
             .map((f) => join(work, f));
-          assert.equal(tarballs.length, 2, "expected the compiler and cli tarballs");
+          assert.equal(tarballs.length, 3, "expected the compiler, runtime and cli tarballs");
           const installed = spawnSync(
             "npm",
             [

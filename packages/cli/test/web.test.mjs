@@ -268,7 +268,7 @@ describe("web glue: the boundary mappings through load()", () => {
       const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
       assert.ok(
         dts.includes(
-          "export declare function loadMod(source?: BufferSource | ModLoadOptions | null, options?: ModLoadOptions): Promise<ModRhoModule>;",
+          "export declare function loadMod(source?: BufferSource | WebAssembly.Module | ModLoadOptions | null, options?: ModLoadOptions): Promise<ModRhoModule>;",
         ),
         "the optional-source load declaration",
       );
@@ -451,7 +451,7 @@ describe("web glue: the boundary mappings through load()", () => {
         "typed",
       );
       const text = readFileSync(join(dir, "typed.d.ts"), "utf8");
-      assert.ok(text.includes("export declare function loadTyped(source?: BufferSource | TypedLoadOptions | null, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
+      assert.ok(text.includes("export declare function loadTyped(source?: BufferSource | WebAssembly.Module | TypedLoadOptions | null, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
       assert.ok(text.includes("export interface TypedRhoModule {"), "the module interface's name carries the module's prefix");
       assert.ok(text.includes("  echo(s: string): string;"), "string mapping");
       assert.ok(text.includes("  take(b: Uint8Array): number;"), "Bytes mapping");
@@ -487,8 +487,8 @@ describe("web glue: the boundary mappings through load()", () => {
       buildWeb(dir, source, "b");
       const aDts = readFileSync(join(dir, "a.d.ts"), "utf8");
       const bDts = readFileSync(join(dir, "b.d.ts"), "utf8");
-      assert.ok(aDts.includes("export declare function loadA(source?: BufferSource | ALoadOptions | null, options?: ALoadOptions): Promise<ARhoModule>;"), "the a-prefixed load");
-      assert.ok(bDts.includes("export declare function loadB(source?: BufferSource | BLoadOptions | null, options?: BLoadOptions): Promise<BRhoModule>;"), "the b-prefixed load");
+      assert.ok(aDts.includes("export declare function loadA(source?: BufferSource | WebAssembly.Module | ALoadOptions | null, options?: ALoadOptions): Promise<ARhoModule>;"), "the a-prefixed load");
+      assert.ok(bDts.includes("export declare function loadB(source?: BufferSource | WebAssembly.Module | BLoadOptions | null, options?: BLoadOptions): Promise<BRhoModule>;"), "the b-prefixed load");
       assert.notEqual(aDts, bDts, "the prefix law namespaces the declarations");
     });
   });
@@ -829,7 +829,10 @@ describe("web glue: zero-copy view mode", () => {
       const text = readFileSync(join(dir, "out.js"), "utf8");
       assert.ok(text.includes("const out = new Uint8Array(MEM.buffer, data, len);"), "the Array[byte] view shape");
       assert.ok(text.includes("new Uint8Array(MEM.buffer, data, len)"), "the Bytes view shape");
-      assert.ok(text.includes("b.byteLength !== bufLen"), "growth is detected by buffer identity AND byte length");
+      // The view cache is the runtime's (item 78): the growth law
+      // (identity AND byte length) is pinned in the runtime package's own
+      // suite, and the glue binds it once per instance.
+      assert.ok(text.includes("const V = makeViews(MEM);"), "the glue binds the runtime's view cache");
       assert.ok(text.includes(`> ${2147483647}`), "the Array[byte] element bound rides the byte-packed law");
     });
   });

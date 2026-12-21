@@ -12,15 +12,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
 import { rhoEsbuildPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /** A fresh output dir per build, removed by the caller. */
 function outDir(name) {
-  return mkdtempSync(join(tmpdir(), `rho-esbuild-mode-${name}-`));
+  return mkdtempSync(join(SCRATCH_ROOT, `rho-esbuild-mode-${name}-`));
 }
 
 /**
@@ -86,7 +86,7 @@ async function buildApp(entry, pluginOptions, env) {
 
 describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", () => {
   it("NODE_ENV=development over [profiles.dev] debug = true compiles the debug build: the bundle traps with the rendered trace", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-esbuild-devprof-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-devprof-"));
     try {
       const entry = makeApp(src, "[profiles.dev]\ndebug = true\n");
       const { out, stderr } = await buildApp(entry, {}, "development");
@@ -107,8 +107,8 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("NODE_ENV unset builds release; [build] debug = true warns on the first compile only; strict refuses", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-esbuild-prod-"));
-    const second = mkdtempSync(join(tmpdir(), "rho-esbuild-prod2-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-prod-"));
+    const second = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-prod2-"));
     try {
       const entry = makeApp(src, "[build]\ndebug = true\n");
       const { stderr } = await buildApp(entry, {}, undefined);
@@ -139,7 +139,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("an explicit debug option beats the manifest; mode: dev turns the dev profile on under NODE_ENV=production", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-esbuild-explicit-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-explicit-"));
     try {
       const entry = makeApp(src, "[profiles.dev]\ndebug = true\n");
       // NODE_ENV=production maps release (no [profiles.release]); debug: true
@@ -159,7 +159,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("std: false refuses a std import naming the setting; the default compiles it", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-esbuild-nostd-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-nostd-"));
     try {
       mkdirSync(join(src, "src"), { recursive: true });
       writeFileSync(join(src, "rho.toml"), '[package]\nname = "app"\n');
@@ -207,7 +207,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug (item 53)", ()
       () => rhoEsbuildPlugin({ stdRoot: "/tmp/vendor" }),
       /stdRoot.*removed.*rhoEsbuildPlugin\(\{ std: false \}\)/,
     );
-    const src = mkdtempSync(join(tmpdir(), "rho-esbuild-dts-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-esbuild-dts-"));
     try {
       const entry = makeApp(src);
       const out = outDir("dts");

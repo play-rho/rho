@@ -33,7 +33,6 @@ import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -47,6 +46,7 @@ import {
   RHO_ABI_VERSION,
   RhoAbiMismatch,
 } from "../packages/compiler/dist/src/index.js";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 
 // ---------------------------------------------------------------------------
 // The fixture: one program that exercises the whole static surface — a
@@ -866,7 +866,7 @@ function scaffoldFixture(root) {
 }
 
 describe("abi conformance: the application build (rho build)", () => {
-  const work = mkdtempSync(join(tmpdir(), "rho-abi-conformance-"));
+  const work = mkdtempSync(join(SCRATCH_ROOT, "rho-abi-conformance-"));
   after(() => rmSync(work, { recursive: true, force: true }));
 
   /** The wasm of a fresh `rho build` of the fixture project under `root`. */
@@ -941,7 +941,7 @@ pub fn sum(p: Pair) -> i32 {
 `;
 
 describe("abi conformance: the dynamic library (rho build --lib)", () => {
-  const work = mkdtempSync(join(tmpdir(), "rho-abi-dynamic-"));
+  const work = mkdtempSync(join(SCRATCH_ROOT, "rho-abi-dynamic-"));
   after(() => rmSync(work, { recursive: true, force: true }));
 
   /** Scaffold and build the dynamic fixture under `root`; return its dist dir. */

@@ -1352,7 +1352,7 @@ export function generateGlueDeclarations(
   }
   lines.push("/**");
   lines.push(" * Compiles the module once — the expensive step — into a WebAssembly.Module");
-  lines.push(` * that ${names.load} instantiates many times over (every instance its own`);
+  lines.push(` * that ${names.load} instantiates over and over (every instance its own`);
   lines.push(" * linear memory, heap and leak counter). A module whose rho_abi section");
   lines.push(" * names another ABI version — or none — is refused here, by class.");
   lines.push(" */");

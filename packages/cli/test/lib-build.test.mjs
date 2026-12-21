@@ -233,7 +233,7 @@ describe("rho build --lib", () => {
       const dts = readFileSync(join(project, "dist", "geomlib.d.ts"), "utf8");
       assert.match(dts, /export interface GeomlibRhoModule \{/);
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
-      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| GeomlibLoadOptions \| null/);
+      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| WebAssembly.Module \| GeomlibLoadOptions \| null/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
       assert.match(dts, new RegExp(`rho ABI version ${RHO_ABI_VERSION}\\.`), "the declarations pin the compiler's ABI version");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");

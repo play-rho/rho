@@ -14,11 +14,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import webpack from "webpack";
 import { rhoWebpackPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
@@ -34,7 +34,7 @@ const SIMD_RHO = [
 const SIMD_APP = 'import { main } from "./vec.rho";\nif (main() !== 0) process.exit(2);\nconsole.log("simd ok");\n';
 
 function outDir(name) {
-  return mkdtempSync(join(tmpdir(), `rho-webpack-feat-${name}-`));
+  return mkdtempSync(join(SCRATCH_ROOT, `rho-webpack-feat-${name}-`));
 }
 
 /** Same build shape as plugin.test.mjs; the context is the app dir — the root the browserslist walk starts from. */

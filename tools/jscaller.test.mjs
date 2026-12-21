@@ -58,7 +58,7 @@ describe("js-caller demo", () => {
     // typed error).
     const dts = readFileSync(join(demoDir, "build", "app.d.ts"), "utf8");
     for (const line of [
-      "export declare function loadApp(source?: BufferSource | AppLoadOptions | null, options?: AppLoadOptions): Promise<AppRhoModule>;",
+      "export declare function loadApp(source?: BufferSource | WebAssembly.Module | AppLoadOptions | null, options?: AppLoadOptions): Promise<AppRhoModule>;",
       "distance(ax: number, ay: number, bx: number, by: number): number;",
       "areaReport(r: number, digits: number): string;",
       "pad(text: string, width: number): string;",

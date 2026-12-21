@@ -22,12 +22,13 @@ export type ScalarValue = number | bigint | boolean;
  * The module's own surface — plumbing every compiled module exports, never
  * API. Mirrors `generateDeclarations`' `INTERNAL_EXPORTS` in
  * `@play-rho/compiler`: `main` runs through the page's Run button, not here,
- * and the v2 boundary's alloc/free helpers serve the glue's string and
- * buffer parameters and results, not a panel row.
+ * and the v2 boundary's alloc/free/alloc_obj helpers serve the glue's
+ * string, buffer and composite parameters and results, not a panel row
+ * (item 78: the list names every specification export).
  * A plain array, not a `Set` at module scope, so importing this module has
  * no side effects and bundlers can tree-shake it freely.
  */
-const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start", "rho_abi_alloc", "rho_abi_free"];
+const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj"];
 
 /** True when an ABI entry is a `pub fn` a JavaScript caller can invoke. */
 export function isCallableExport(exp: RhoAbiExport): boolean {

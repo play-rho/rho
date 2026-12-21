@@ -419,6 +419,9 @@ function embedGlue(
     );
   }
   let js = glue.js.replace(loadExport, `async function ${loadName}(`);
+  // The compile() entry joins the load entry on the un-export list (the
+  // embedded module instantiates once at import; nothing compiles again).
+  js = js.replace(`export function ${rhoTsNames(moduleName).compile}(source)`, `function ${rhoTsNames(moduleName).compile}(source)`);
   if (hasMain) {
     if (!js.includes(GLUE_RETURN_ANCHOR)) {
       throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");

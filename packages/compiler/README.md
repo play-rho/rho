@@ -40,6 +40,7 @@ pnpm --filter @play-rho/compiler --filter @play-rho/cli --filter @play-rho/vite-
     pack --pack-destination /tmp/rho-packs
 mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
 npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
+            /tmp/rho-packs/play-rho-runtime-<version>.tgz \
             /tmp/rho-packs/play-rho-cli-<version>.tgz \
             /tmp/rho-packs/play-rho-vite-plugin-<version>.tgz \
             /tmp/rho-packs/play-rho-register-<version>.tgz \
@@ -49,7 +50,7 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-std-<version>.tgz
 ```
 
-Every workspace package declares the compiler's version, so the eight
+Every workspace package declares the compiler's version, so the nine
 tarballs share one `<version>` (`node packages/cli/dist/cli.js version`
 prints it from a built checkout). The third-party dependencies — vite and
 esbuild for the bundler plugins, the CodeMirror packages for the playground

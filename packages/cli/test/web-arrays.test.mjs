@@ -1035,7 +1035,10 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       assert.ok(js.includes("new Int32Array(MEM.buffer, data, len)"), "the Array[i32] view shape");
       assert.ok(js.includes("new BigInt64Array(MEM.buffer, data, len)"), "the wide-slot view shape");
       assert.ok(js.includes("new Uint32Array(MEM.buffer, data, len)"), "the code-point view shape");
-      assert.ok(js.includes("b.byteLength !== bufLen"), "growth is detected by buffer identity AND byte length");
+      // The view cache is the runtime's (item 78): the glue binds it once
+      // per instance, and the growth law (identity AND byte length) is
+      // pinned in the runtime package's own suite.
+      assert.ok(js.includes("const V = makeViews(MEM);"), "the glue binds the runtime's view cache");
     });
   });
 
