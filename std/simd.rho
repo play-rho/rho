@@ -54,6 +54,14 @@
 /// bit-identical to its scalar twin, and code that needs the exact scalar
 /// order keeps the scalar loop.
 ///
+/// A second determinism note, measured in lab/notes/relaxsimd.md: the
+/// relaxed-SIMD proposal's spec change made a NaN operand and the +0/-0
+/// pair implementation-defined for the underlying min/max instructions, so
+/// those two corners are the engines' choice by spec, not a spec
+/// guarantee. Every engine probed (V8, wasmtime 40) resolves them exactly
+/// as documented here — NaN propagates from either side, min(+0, -0) is
+/// -0 — and the probe re-runs the corners to keep the claim honest.
+///
 /// Deterministic behavior: every function is a pure function of its input;
 /// no function traps except where the bounds law says a window does not fit;
 /// every run is leak-free (a V128 is not a heap object, so leak checks see

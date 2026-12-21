@@ -28,8 +28,26 @@ Determinism law: a tier that can change results across engines is opt-in
 and gives up bit-identity by declaration. `relaxed-simd` is the standing
 example — its relaxed multiply-add and truncation instructions let the
 engine pick the instruction shape, so results are engine-defined; when its
-codegen lands, its docs will say exactly that path gives up bit-identity,
-and nothing else in the tier table touches results.
+codegen lands, its docs will say exactly that path gives up bit-identity.
+Two measured caveats, recorded by the tier probe
+(`lab/relaxsimd-probe.mjs`, record `lab/results/relaxsimd.json`, note
+`lab/notes/relaxsimd.md`): first, the proposal's spec change also
+re-defined the CORE `f32x4/f64x2` `min`/`max` — a NaN operand or a
++0/-0 pair now returns an implementation-defined choice — so the default
+SIMD tier's `f32x4Min`/`f32x4Max`/`f64x2Min`/`f64x2Max` wrappers stand on
+measured engine behavior for that corner, not on a spec guarantee
+(std/simd's documented law holds on both engines probed); second, the
+proposal's madd family answered the FUSED shape on both probed engines
+(V8, wasmtime 40) on this FMA-capable CPU while the spec permits either
+shape per environment — a non-FMA CPU flips the answer without any
+engine change. The probe itself: every one of the nineteen shipped
+relaxed opcodes validates and runs default-on on both engines, and all
+110 relaxed corner cases plus 95 core-twin corners answered bit-identically
+across them; the tier still stays reserved — implementation-defined
+answers are a fact of the spec, not of these two engines, and no std
+kernel exists whose calls could move to a relaxed op (the capabilities
+page's cfg(simd) pairs are unlanded stage-8 units). Nothing else in the
+tier table touches results.
 
 ## The engines
 
