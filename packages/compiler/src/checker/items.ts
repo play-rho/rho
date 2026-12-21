@@ -430,14 +430,14 @@ return class extends Base {
     const seen = new Set<string>();
     for (const param of typeParams) {
       if (seen.has(param)) {
-        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0207");
+        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0229");
         return false;
       }
       if (Checker.RESERVED_TYPE_NAMES.has(param)) {
         this.error(
           `type parameter '${param}' shadows a known type name; choose another name`,
           nameSpan,
-          "E0207",
+          "E0229",
         );
         return false;
       }
@@ -467,7 +467,7 @@ return class extends Base {
     if (te.name === "Self" && this.currentSelfType !== undefined) return;
     if (params.includes(te.name)) {
       if (te.typeArgs.length > 0) {
-        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0207");
+        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0220");
       }
       return;
     }
@@ -487,7 +487,7 @@ return class extends Base {
           this.error(
             `type '${te.name}' expects ${decl.typeParams!.length} type argument(s), found ${te.typeArgs.length}`,
             te.span,
-            "E0207",
+            "E0220",
           );
         }
       } else if (arity === undefined) {
@@ -496,7 +496,7 @@ return class extends Base {
         this.error(
           `type '${te.name}' expects ${arity} type argument(s), found ${te.typeArgs.length}`,
           te.span,
-          "E0207",
+          "E0220",
         );
       }
       for (const arg of te.typeArgs) {
@@ -505,7 +505,12 @@ return class extends Base {
       return;
     }
     if (this.typeNameTaken(te.name) || this.ctx.primNames().has(te.name)) return;
-    this.error(notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()), te.span);
+    this.error(
+      notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()),
+      te.span,
+      "E0200",
+      { data: { fix: "rename", name: te.name } },
+    );
   }
 
   /**
@@ -743,7 +748,7 @@ return class extends Base {
     if (typeExpr.typeArgs.length > 0) {
       if (typeExpr.name === "Option") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -760,7 +765,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Result") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -779,7 +784,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Weak") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -790,7 +795,7 @@ return class extends Base {
           return { kind: "error" };
         }
         if (!isHeap(inner)) {
-          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
+          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         return { kind: "weak", inner };
@@ -805,13 +810,13 @@ return class extends Base {
         this.error(
           `unknown type 'weak' — the weak-reference type is spelled 'Weak[T]'; write 'Weak[${innerName}]'`,
           typeExpr.span,
-          "E0207",
+          "E0220",
         );
         return { kind: "error" };
       }
       if (typeExpr.name === "Array") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -828,7 +833,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Map") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -852,7 +857,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Set") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -867,7 +872,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Slice") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -894,7 +899,7 @@ return class extends Base {
           this.error(
             `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${typeExpr.typeArgs.length}`,
             typeExpr.span,
-            "E0207",
+            "E0220",
           );
           return { kind: "error" };
         }
@@ -911,13 +916,21 @@ return class extends Base {
       this.error(
         `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
         typeExpr.span,
-        "E0207",
+        "E0220",
       );
       return { kind: "error" };
     }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {
-      this.error(this.notATypeNameRow(typeExpr.name), typeExpr.span);
+      const message = this.notATypeNameRow(typeExpr.name);
+    this.error(
+      message,
+      typeExpr.span,
+      "E0200",
+      message.startsWith("unknown type ")
+        ? { data: { fix: "rename", name: typeExpr.name } }
+        : undefined,
+    );
       return { kind: "error" };
     }
     return found;
@@ -1048,7 +1061,7 @@ return class extends Base {
       this.ensureKeyHelpers(t);
       return true;
     }
-    this.error(`${what}: ${why}`, span, "E0207");
+    this.error(`${what}: ${why}`, span, "E0231");
     return false;
   }
 
@@ -1151,7 +1164,7 @@ return class extends Base {
       this.error(
         `${what} cannot hold V128: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
         span,
-        "E0207",
+        "E0214",
       );
       return false;
     }

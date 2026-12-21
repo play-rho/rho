@@ -512,6 +512,60 @@ describe("code actions", () => {
     );
   });
 
+  it("the rename fix matches on the diagnostic's data, never on the message text", () => {
+    // A clean document (its own analysis produces no diagnostics), so every
+    // fix below comes from the fabricated context diagnostic alone.
+    const h = createHarness();
+    const uri = "file:///workspace/data-match.rho";
+    const source = [
+      "fn main() -> i32 {",
+      "  let valu = 1;",
+      "  let used = 2;",
+      "  let total = valu + used;",
+      "  return total;",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+
+    // A fabricated diagnostic that CARRIES the data the compiler attaches:
+    // the fix fires, matched through `data` alone.
+    const withData: LspDiagnostic = {
+      range: { start: { line: 3, character: 14 }, end: { line: 3, character: 18 } },
+      severity: 1,
+      message: "some other voice entirely",
+      data: { fix: "rename", name: "valu", suggested: "used" },
+    };
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: withData.range,
+      context: { diagnostics: [withData] },
+    }) as CodeAction[];
+    const fix = actions.find((action) => action.title === "Did you mean 'used'?");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+
+    // The did-you-mean message text WITHOUT the data: no fix. The shape
+    // lives in the structured field, so a message that merely smells like
+    // the refusal (an older echo, another producer) never earns a
+    // mechanical edit.
+    const messageOnly: LspDiagnostic = {
+      range: { start: { line: 3, character: 14 }, end: { line: 3, character: 18 } },
+      severity: 1,
+      message: "undefined variable 'valu' — did you mean 'used'?",
+    };
+    const bare = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: messageOnly.range,
+      context: { diagnostics: [messageOnly] },
+    }) as CodeAction[];
+    assert.deepEqual(
+      bare.filter((action) => action.title.startsWith("Did you mean")),
+      [],
+      "no rename fix without the structured data",
+    );
+  });
+
   it("an unknown name with exactly one close candidate renames to it", () => {
     const h = createHarness();
     const uri = "file:///workspace/typo.rho";

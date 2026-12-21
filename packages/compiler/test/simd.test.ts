@@ -90,27 +90,27 @@ describe("V128 type", () => {
   });
 
   it("refuses heap containers loudly: Array, Map, Set, struct field, enum payload, tuple", () => {
-    // Every placement refusal carries the same family code (E0207, the
+    // Every placement refusal carries the same family code (E0214, the
     // type-placement family the raise site passes explicitly) — the exact
     // code/text pairs are load-bearing for tooling that matches on either.
     const cases: [string, RegExp, string][] = [
-      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/, "E0207"],
-      ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/, "E0207"],
-      ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/, "E0207"],
-      ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/, "E0207"],
-      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/, "E0207"],
-      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/, "E0207"],
-      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/, "E0207"],
+      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/, "E0214"],
+      ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/, "E0214"],
+      ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/, "E0214"],
+      ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/, "E0214"],
+      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/, "E0214"],
+      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/, "E0214"],
+      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/, "E0214"],
       // Array and Map literals build the same containers from values.
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
         /array literal of 'V128' elements/,
-        "E0207",
+        "E0214",
       ],
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let m = {0: v}; return 0; }",
         /map literal 'V128' value/,
-        "E0207",
+        "E0214",
       ],
     ];
     for (const [src, pattern, code] of cases) {
@@ -127,9 +127,9 @@ describe("V128 type", () => {
     );
     assert.equal(value.ok, false);
     assert.match(value.diagnostics[0]!.message, /cannot capture 'v' in a closure/);
-    // The V128-capture refusal takes the placement family (E0207), not the
+    // The V128-capture refusal takes the placement family (E0214), not the
     // closure family (E0208): the raise site names the code explicitly.
-    assert.equal(value.diagnostics[0]!.code, "E0207");
+    assert.equal(value.diagnostics[0]!.code, "E0214");
   });
 
   it("refuses the host boundary: extern parameters, extern results, pub exports", () => {

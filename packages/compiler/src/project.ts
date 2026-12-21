@@ -112,7 +112,7 @@ import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
-import { Diagnostic, Span, makeError, makeWarning } from "./span.js";
+import { Diagnostic, DiagnosticExtra, Span, makeError, makeWarning } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
 export interface ProjectOptions {
@@ -451,8 +451,16 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
 
-function errorAt(diags: Diagnostic[], message: string, span: Span, code = "E0210"): void {
-  diags.push(makeError(message, span, code));
+function errorAt(
+  diags: Diagnostic[],
+  message: string,
+  span: Span,
+  code = "E0210",
+  extra?: DiagnosticExtra,
+): void {
+  const diag = makeError(message, span, code);
+  if (extra?.data !== undefined) diag.data = extra.data;
+  diags.push(diag);
 }
 
 function warnAt(diags: Diagnostic[], message: string, span: Span, code?: string): void {
@@ -1119,6 +1127,7 @@ function loadModuleFile(
         )}': ${where}`,
         decl.span,
         "E0211",
+        { data: { fix: "unresolved-import", path: decl.path } },
       );
       fileScope.failedImports.add(localName);
       continue;

@@ -111,7 +111,7 @@ return class extends Base {
       this.error(
         `generic instantiation is runaway: the type name '${key.slice(0, 80)}...' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         span,
-        "E0207",
+        "E0229",
       );
       return { kind: "error" };
     }
@@ -123,7 +123,7 @@ return class extends Base {
       this.error(
         `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${key}'; a generic type or function recurses without converging`,
         span,
-        "E0207",
+        "E0229",
       );
       return { kind: "error" };
     }
@@ -500,7 +500,7 @@ return class extends Base {
       this.error(
         `generic instantiation is runaway: the instance name of '${decl.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         decl.nameSpan,
-        "E0207",
+        "E0229",
       );
       // Reuse (or fabricate) an instance so checking can continue without it.
       const fallback = this.functions.get(`${decl.name}__<runaway>`);
@@ -574,7 +574,7 @@ return class extends Base {
         this.error(
           `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
           instance.decl.nameSpan,
-          "E0207",
+          "E0229",
         );
         continue;
       }
@@ -704,7 +704,7 @@ return class extends Base {
         // Deferred even when the parameters are not resolvable yet: a later
         // non-closure argument may still bind what this closure needs (the
         // array may follow the closure), and phase two answers honestly
-        // (E0207) when nothing ever binds it.
+        // (E0207, the inference wall) when nothing ever binds it.
         deferred.push(i);
         continue;
       }
@@ -1212,7 +1212,9 @@ return class extends Base {
       this.exportMode = "explicit";
       if (item.kind === "FnDecl") {
         if (!item.isPub) {
-          this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225");
+          this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225", {
+            data: { fix: "make-pub", name: item.name, kind: "function" },
+          });
         }
         continue;
       }
@@ -1229,7 +1231,9 @@ return class extends Base {
       }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {
-          this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225");
+          this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225", {
+            data: { fix: "make-pub", name: item.name, kind: "type" },
+          });
         } else if (this.isGenericDecl(item.typeParams)) {
           this.error(
             `'${item.name}' carries #[export] but is generic — an export carries one concrete shape the host ABI records, and a generic type has none until its call sites instantiate it: export a concrete struct or enum instead`,

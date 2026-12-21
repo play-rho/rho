@@ -8,7 +8,7 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * parameter types and return type from that expectation; the body is a
  * single expression. Without a known expectation the wall is pointed —
  * "annotate the parameter's fn type (no inference for untyped closures yet)"
- * — and never a guess (E0207, the inference family). The shape errors (a
+ * — and never a guess (E0230, the closure-inference family). The shape errors (a
  * wrong arity against the expectation, a block body after `=>`, a written
  * parameter annotation) carry their own pointed voices. The expectation's
  * further reach — generic call sites and the builtin enum methods, where
@@ -209,7 +209,7 @@ describe("light closures: the accepted forms", () => {
 });
 
 describe("light closures: the honest walls", () => {
-  it("no expected fn type: the pointed inference wall fires, E0207", () => {
+  it("no expected fn type: the pointed closure-inference wall fires, E0230", () => {
     expectExactError(
       `
       fn main() -> i32 {
@@ -218,11 +218,11 @@ describe("light closures: the honest walls", () => {
       }
     `,
       "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
-      "E0207",
+      "E0230",
     );
   });
 
-  it("a non-fn expectation refuses with the found type spelled, E0207", () => {
+  it("a non-fn expectation refuses with the found type spelled, E0230", () => {
     expectExactError(
       `
       fn take(v: i32) -> i32 {
@@ -234,7 +234,7 @@ describe("light closures: the honest walls", () => {
       }
     `,
       "expected 'i32', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)",
-      "E0207",
+      "E0230",
     );
   });
 

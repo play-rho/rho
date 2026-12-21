@@ -595,7 +595,7 @@ describe("value structs: the E0214 refusal set", () => {
   it("keeps the V128 field refusal with its own code", () => {
     const errs = errorsOf("value struct P { v: V128 }\nfn main() -> i32 { 0 }");
     assert.ok(
-      errs.some((e) => e.code === "E0207" && e.message.includes("field 'v' of value struct 'P' cannot hold V128")),
+      errs.some((e) => e.code === "E0214" && e.message.includes("field 'v' of value struct 'P' cannot hold V128")),
       JSON.stringify(errs),
     );
   });

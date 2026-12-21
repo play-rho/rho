@@ -382,7 +382,7 @@ return class extends Base {
       this.error(
         `function '${expr.name}' must be called; its type arguments are inferred at the call site`,
         expr.span,
-        "E0207",
+        "E0220",
       );
       return { kind: "error" };
     }
@@ -404,16 +404,32 @@ return class extends Base {
         `undefined variable '${expr.name}'; ${loose.reason}, so ${loose.binding} did not bind '${expr.name}' — fix that error first`,
         expr.span,
       );
-      if (diag !== undefined) diag.downstream = true;
+      if (diag !== undefined) {
+        diag.downstream = true;
+        // The root cause's second place: the pattern whose resolution died,
+        // so the report shows both the use and the lost binding in one look.
+        if (loose.span !== undefined) {
+          this.noteOn(diag, loose.span, `this is where '${expr.name}' should have been bound`);
+        }
+      }
       return { kind: "error" };
     }
     // A typo one edit from a name this scope holds earns the did-you-mean
-    // clause; a name nothing sits close to keeps the plain message.
-    // A typo one edit from a name this scope holds earns the did-you-mean
     // clause; a name nothing sits close to keeps the plain message. A name
     // the build cfg'd out names its variant instead — the ordinary
-    // undefined-variable shape with the selection named.
-    this.error(`undefined variable '${expr.name}'${this.cfgClause(expr.name)}${this.suggestClause(expr.name)}`, expr.span);
+    // undefined-variable shape with the selection named. The suggestion and
+    // the rename fix travel as fields beside the text, so a quick-fix layer
+    // never parses the message.
+    const suggestion = this.suggestIdentifiers(expr.name);
+    const cfgClause = this.cfgClause(expr.name);
+    this.error(
+      `undefined variable '${expr.name}'${cfgClause}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
+      expr.span,
+      "E0200",
+      suggestion !== undefined
+        ? { suggestion, data: { fix: "rename", name: expr.name } }
+        : { data: { fix: "rename", name: expr.name } },
+    );
     return { kind: "error" };
   }
 
@@ -550,6 +566,8 @@ return class extends Base {
       this.error(
         `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
         headSegmentSpan(span, head),
+        "E0200",
+        { data: { fix: "rename", name: head } },
       );
       return;
     }
@@ -1026,7 +1044,13 @@ return class extends Base {
       // path — the variant the diagnostic never blamed stays out of it. The
       // variant rides along for the module row: a path that skipped the type
       // level (`vec.Red`) names the enum carrying it when exactly one does.
-      this.error(this.notAnEnumName(enumName, variantName), headSegmentSpan(span, enumName));
+      const message = this.notAnEnumName(enumName, variantName);
+      this.error(
+        message,
+        headSegmentSpan(span, enumName),
+        "E0200",
+        message.startsWith("unknown ") ? { data: { fix: "rename", name: enumName } } : undefined,
+      );
       return undefined;
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);

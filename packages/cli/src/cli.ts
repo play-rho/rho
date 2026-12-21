@@ -304,13 +304,17 @@ function printCheckCodeNotes(diagnostics: Diagnostic[]): void {
  * `--diagnostics json`: one object per diagnostic, in the compiler's order,
  * carrying the same fields the pretty printer shows — the file label, the
  * true per-file line and column (1-based), the severity, the code (null when
- * the diagnostic has none) and the message. One additive extension: a
- * diagnostic the compiler marked as downstream of an earlier error also
- * carries `"downstream": true` (absent on every other entry, so ordinary
- * output keeps its exact shape). The schema is stable: tools may parse
- * `rho build --diagnostics json` and `rho check --diagnostics json` output
- * without re-checking the compiler version, and the list is never filtered —
- * downstream diagnostics stay in it so counts stay honest.
+ * the diagnostic has none) and the message. Two additive extensions, each
+ * present only when the diagnostic carries it so ordinary output keeps its
+ * exact shape: a diagnostic the compiler marked as downstream of an earlier
+ * error carries `"downstream": true`, and the structured fields travel
+ * verbatim — `notes` (each with its own file-true line and col), `help`,
+ * `suggestion` and `data` — so a tool reads the structured did-you-mean and
+ * the quick-fix payload without parsing message text. The schema is stable:
+ * tools may parse `rho build --diagnostics json` and
+ * `rho check --diagnostics json` output without re-checking the compiler
+ * version, and the list is never filtered — downstream diagnostics stay in
+ * it so counts stay honest.
  */
 function projectDiagnosticsJson(
   diagnostics: Diagnostic[],
@@ -322,6 +326,14 @@ function projectDiagnosticsJson(
     const { module, local } = locateDiagnostic(d, modules);
     const label = module.base === 0 ? rootLabel : displayPath(module.path);
     const loc = offsetToLineCol(module.source, local.start);
+    const notes = d.notes?.map((note) => {
+      const noteLoc = offsetToLineCol(module.source, note.start);
+      return {
+        line: noteLoc.line,
+        col: noteLoc.col,
+        message: note.message,
+      };
+    });
     list.push({
       file: label,
       line: loc.line,
@@ -330,6 +342,10 @@ function projectDiagnosticsJson(
       code: d.code ?? null,
       message: d.message,
       ...(d.downstream === true ? { downstream: true } : {}),
+      ...(notes !== undefined && notes.length > 0 ? { notes } : {}),
+      ...(d.help !== undefined ? { help: d.help } : {}),
+      ...(d.suggestion !== undefined ? { suggestion: d.suggestion } : {}),
+      ...(d.data !== undefined ? { data: d.data } : {}),
     });
   }
   return JSON.stringify(list, null, 2);
@@ -3791,6 +3807,13 @@ async function runCommand(): Promise<void> {
     console.log("Example message:");
     console.log(`  ${entry.example}`);
     console.log("");
+    if (entry.exampleNotes !== undefined && entry.exampleNotes.length > 0) {
+      console.log("Example notes:");
+      for (const note of entry.exampleNotes) {
+        console.log(`  note: ${note}`);
+      }
+      console.log("");
+    }
     if (entry.repro !== undefined) {
       console.log("Reproducer:");
       for (const line of entry.repro.source.split("\n")) {

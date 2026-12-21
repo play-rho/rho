@@ -144,7 +144,7 @@ fn main() -> i32 {
     }
   });
 
-  it("the generic-use path keeps its registry codes: unknown type E0200, builtin arity E0207", () => {
+  it("the generic-use path keeps its registry codes: unknown type E0200, builtin arity E0220", () => {
     // A generic-shaped use of a proto name is an unknown type — never a
     // garbled arity message interpolating an inherited function.
     const unknown = compile("fn main() { let x: toString[i32] = 0; }");
@@ -160,6 +160,6 @@ fn main() -> i32 {
     // The real builtin's arity diagnostic is untouched.
     const arity = compile("fn main() { let x: Option[i32, i32] = 0; }");
     assert.equal(arity.ok, false);
-    assert.ok(arity.diagnostics.some((d) => d.code === "E0207"), JSON.stringify(arity.diagnostics));
+    assert.ok(arity.diagnostics.some((d) => d.code === "E0220"), JSON.stringify(arity.diagnostics));
   });
 });

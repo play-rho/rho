@@ -491,6 +491,7 @@ return class extends Base {
         `'${name}' is not generic and takes no explicit type arguments; write the call as '${name}(...)'`,
         this.typeArgsSpan(expr),
         "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };

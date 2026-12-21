@@ -7,8 +7,10 @@ Trait` dynamic dispatch. Every `###` heading here is covered by one runnable
 index program under `tests/syntax/` (compiled, run and leak-checked by
 `tools/syntax-index.test.mjs`). The section's rules name their diagnostic
 families inline — E0205 (calls and overloads), E0206 (traits, impls and
-methods), E0207 (generics and inference), E0219 (From conversion impls),
-E0220 (explicit type arguments), E0222 (trait impl membership); the registry
+methods), E0207 (type inference), E0219 (From conversion impls),
+E0220 (explicit type arguments, call sites and type expressions alike),
+E0222 (trait impl membership), E0229 (generic declarations & methods),
+E0230 (closure inference), E0231 (the Map/Set key-type law); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 

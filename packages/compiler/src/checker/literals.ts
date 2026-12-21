@@ -328,7 +328,7 @@ return class extends Base {
         this.error(
           `struct '${expr.name}' is not generic and takes no type arguments`,
           expr.nameSpan,
-          "E0207",
+          "E0220",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
@@ -338,7 +338,7 @@ return class extends Base {
         this.error(
           `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${expr.typeArgs.length}`,
           expr.nameSpan,
-          "E0207",
+          "E0220",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);

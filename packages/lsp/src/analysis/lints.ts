@@ -312,14 +312,19 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
     seen.add(binding.nameSpan.start);
     const what = binding.kind === "function" ? "functions and methods" : "locals";
     const suggestion = camelCaseSpelling(bare);
-    const write =
-      validateRenameName(suggestion) === undefined ? ` (write '${suggestion}')` : "";
+    const renameable = validateRenameName(suggestion) === undefined;
+    const write = renameable ? ` (write '${suggestion}')` : "";
     diagnostics.push({
       severity: "warning",
       message: `'${bare}' is not camelCase — ${what} are camelCase per spec/style.md's naming laws${write}`,
       start: binding.nameSpan.start,
       end: binding.nameSpan.end,
       code: CAMELCASE_LINT_CODE,
+      // The rename-to-the-suggested-spelling quick fix reads this instead of
+      // parsing the `(write '...')` clause out of the message.
+      ...(renameable && suggestion !== bare
+        ? { data: { fix: "rename-style", name: bare, suggested: suggestion } }
+        : {}),
     });
   }
   diagnostics.sort((a, b) => a.start - b.start);
