@@ -47,14 +47,19 @@ import {
   RHO_DEBUG_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
+  RHO_WEBGL_NAMESPACE,
   parseSerialTranscript,
+  parseWebglTranscript,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
+  rhoWebglGroupFor,
   replayDeviceMaker,
+  replayContextMaker,
   type SerialTranscript,
+  type WebglTranscript,
   readRhoAbiVersion,
   readSharedMemoryImport,
   rhoTsNames,
@@ -1364,8 +1369,9 @@ function refuseWasmtimeOomHook(): never {
  * functions (the pair std/clock wraps, or a sibling extern a program
  * declared in the same namespace), `rho_canvas` functions (the surface
  * std/canvas wraps), `rho_webaudio` functions (the graph std/webaudio
- * wraps), `rho_serial` functions (the replay ports std/serial wraps), or
- * the `rho_debug.step` hook (the instrumented
+ * wraps), `rho_serial` functions (the replay ports std/serial wraps),
+ * `rho_webgl` functions (the replay contexts std/webgl wraps), or the
+ * `rho_debug.step` hook (the instrumented
  * `debug = "full"` build's debugger leg), and wasmtime is a plain WASI
  * engine that links no host functions. The refused pairs are named, and so
  * is the way out — the in-process engine carries the built-in groups by
@@ -1386,6 +1392,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_CANVAS_NAMESPACE ||
           imp.module === RHO_WEBAUDIO_NAMESPACE ||
           imp.module === RHO_SERIAL_NAMESPACE ||
+          imp.module === RHO_WEBGL_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -1394,6 +1401,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
   const stepWanted = wanted.some((name) => name.startsWith(`${RHO_DEBUG_NAMESPACE}.`));
   const serialWanted = wanted.some((name) => name.startsWith(`${RHO_SERIAL_NAMESPACE}.`));
+  const webglWanted = wanted.some((name) => name.startsWith(`${RHO_WEBGL_NAMESPACE}.`));
   const group = clockWanted
     ? "clock"
     : audioWanted
@@ -1402,7 +1410,9 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
         ? "step hook"
         : serialWanted
           ? "serial ports"
-          : "canvas";
+          : webglWanted
+            ? "replay contexts"
+            : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -2046,9 +2056,11 @@ function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
  * wants. Its `readLine()` input comes from `read`. `oomHook` binds the
  * `rho.oom` import for a module built with `oom: "hook"`. `serial`
  * carries the recorded serial transcripts `rho test --serial-transcripts`
- * loaded — the replay devices the rho_serial group answers opens with
- * (an absent set is the empty recorded farm: every open refuses with the
- * no-such-device condition).
+ * loaded — the replay devices the rho_serial group answers opens with —
+ * and `webgl` the recorded WebGL transcripts `--webgl-transcripts` loaded,
+ * the replay contexts the rho_webgl group answers creates with (an absent
+ * set is the empty recorded farm: every open and create refuses with the
+ * no-such condition).
  */
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
@@ -2056,6 +2068,7 @@ async function runMainText(
   read: WasiRead,
   oomHook: boolean,
   serial?: SerialTranscript[],
+  webgl?: WebglTranscript[],
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
@@ -2067,10 +2080,11 @@ async function runMainText(
   // engine std/serial wraps over `serial`'s recorded devices — each bound
   // under every spelling the wasm declares (a std extern arrives
   // qualified — `clock.monotonicMs`, `canvas.canvasCreateHost`,
-  // `webaudio.audioContextCreateHost`, `serial.serialOpenHost` — and the
+  // `webaudio.audioContextCreateHost`, `serial.serialOpenHost`,
+  // `webgl.webglCreateHost` — and the
   // plain spelling is a program's own declaration), so a clock-, canvas-,
-  // audio- or serial-reading suite runs with no flag. Anything past the
-  // covered names still refuses with the missing-import line.
+  // audio-, serial- or webgl-reading suite runs with no flag. Anything
+  // past the covered names still refuses with the missing-import line.
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm);
   // The step hook binds as a no-op here too: a suite compiled with
@@ -2078,12 +2092,14 @@ async function runMainText(
   const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
   const audio = rhoWebAudioGroupFor(wasm);
   const serialGroup = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
+  const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
     canvas !== undefined ||
     audio !== undefined ||
     serialGroup !== undefined ||
+    webglGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
@@ -2091,6 +2107,7 @@ async function runMainText(
             ...(canvas?.imports ?? {}),
             ...(audio?.imports ?? {}),
             ...(serialGroup?.imports ?? {}),
+            ...(webglGroup?.imports ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -2106,14 +2123,16 @@ async function runMainText(
       read,
       host,
     );
-    // The canvas, audio and serial groups' attach hands their functions
-    // the instance's memory views (the clock needs no instance; the canvas
-    // reads and writes module memory during each pixel call, the audio
-    // engine writes each capture's f32 frames there, the serial ports
-    // read and write it during each exchange call).
+    // The canvas, audio, serial and webgl groups' attach hands their
+    // functions the instance's memory views (the clock needs no instance;
+    // the canvas reads and writes module memory during each pixel call,
+    // the audio engine writes each capture's f32 frames there, the serial
+    // ports read and write it during each exchange call, the webgl
+    // contexts during each upload and read).
     canvas?.attach(instance);
     audio?.attach(instance);
     serialGroup?.attach(instance);
+    webglGroup?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2132,14 +2151,15 @@ async function runMainText(
  * `externs` carries the extern shim functions, one group per wasm import
  * namespace, merged beside the host's own namespaces — the built-in
  * `rho_clock` clock under every plain run (merged by the caller), the
- * built-in `rho_canvas` canvas, `rho_webaudio` audio graph and `rho_serial`
- * replay ports bound HERE for exactly the modules that declare them (their
- * surfaces and engines are per-run state the binding attaches to the
- * instance; `serial` carries the recorded transcripts
- * `--serial-transcripts` loaded, the empty recorded farm without it), plus
- * one group per `--extern` spec (see `externShims`); a caller-provided
- * namespace replaces the built-in group wholesale, the same law the clock
- * keeps. `externed` says whether the user named any
+ * built-in `rho_canvas` canvas, `rho_webaudio` audio graph, `rho_serial`
+ * replay ports and `rho_webgl` replay contexts bound HERE for exactly the
+ * modules that declare them (their surfaces and engines are per-run state
+ * the binding attaches to the instance; `serial` and `webgl` carry the
+ * recorded transcripts `--serial-transcripts` / `--webgl-transcripts`
+ * loaded, the empty recorded farm without either), plus one group per
+ * `--extern` spec (see `externShims`); a caller-provided namespace
+ * replaces the built-in group wholesale, the same law the clock keeps.
+ * `externed` says whether the user named any
  * `--extern` module, so the shortfall message can blame the right absence.
  */
 async function runMainBytes(
@@ -2151,13 +2171,14 @@ async function runMainBytes(
   externed = false,
   afterMain?: (instance: WebAssembly.Instance) => void,
   serial?: SerialTranscript[],
+  webgl?: WebglTranscript[],
   workers = 0,
 ): Promise<MainRun> {
-  // The built-in canvas, audio and serial groups bind for exactly the
-  // modules that declare them; a caller's own rho_canvas, rho_webaudio or
-  // rho_serial table (--extern, or an import object an embedder path
-  // assembled) replaces it wholesale, the namespace-level replace law the
-  // clock keeps.
+  // The built-in canvas, audio, serial and webgl groups bind for exactly
+  // the modules that declare them; a caller's own rho_canvas, rho_webaudio,
+  // rho_serial or rho_webgl table (--extern, or an import object an
+  // embedder path assembled) replaces it wholesale, the namespace-level
+  // replace law the clock keeps.
   const canvasBinding = rhoCanvasGroupFor(wasm);
   const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
   const canvasAttach =
@@ -2179,14 +2200,22 @@ async function runMainBytes(
   const userProvidesSerial = externs?.[RHO_SERIAL_NAMESPACE] !== undefined;
   const serialAttach =
     serialBinding !== undefined && !userProvidesSerial ? serialBinding.attach : undefined;
+  const webglBinding = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
+  const userProvidesWebgl = externs?.[RHO_WEBGL_NAMESPACE] !== undefined;
+  const webglAttach =
+    webglBinding !== undefined && !userProvidesWebgl ? webglBinding.attach : undefined;
   const builtInHost =
-    canvasAttach === undefined && audioAttach === undefined && serialAttach === undefined
+    canvasAttach === undefined &&
+    audioAttach === undefined &&
+    serialAttach === undefined &&
+    webglAttach === undefined
       ? undefined
       : {
           imports: {
             ...(canvasAttach !== undefined ? canvasBinding!.imports : {}),
             ...(audioAttach !== undefined ? audioBinding!.imports : {}),
             ...(serialAttach !== undefined ? serialBinding!.imports : {}),
+            ...(webglAttach !== undefined ? webglBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -2244,13 +2273,14 @@ async function runMainBytes(
     throw err;
   }
   host.attach(instance);
-  // The canvas, audio and serial groups' functions read and write module
-  // memory during each pixel/capture/exchange call, so they need the
-  // instance's memory views — handed over here, after instantiate
-  // succeeded and before any module code runs.
+  // The canvas, audio, serial and webgl groups' functions read and write
+  // module memory during each pixel/capture/exchange/upload call, so they
+  // need the instance's memory views — handed over here, after
+  // instantiate succeeded and before any module code runs.
   canvasAttach?.(instance);
   audioAttach?.(instance);
   serialAttach?.(instance);
+  webglAttach?.(instance);
   // The threads tier's worker pool (the host glue — never rho source):
   // N worker threads, each instantiating the SAME module against the SAME
   // shared memory and running the designated `workerMain(workerId: i32)`
@@ -2527,7 +2557,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webgl replay contexts and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -2554,6 +2584,37 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     const file = join(dir, entry.name);
     const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(1);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
+}
+
+/**
+ * Load the recorded WebGL transcripts `--webgl-transcripts <dir>` names:
+ * every `.json` file directly in the directory, parsed through the
+ * compiler's `parseWebglTranscript` (the format the rho_webgl group's
+ * header spells). Any unreadable file or parse failure is a clean exit-1
+ * error naming the file and the reason; an empty directory loads nothing
+ * (the group answers every create with the no-such-context condition), and
+ * a path that is not a directory is the same clean error.
+ */
+function loadWebglTranscripts(dir: string): WebglTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --webgl-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const transcripts: WebglTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseWebglTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
       process.exit(1);
@@ -2843,9 +2904,11 @@ export async function runOneTest(
     hooks?: TestRunHooks;
     /** The recorded serial transcripts `--serial-transcripts` loaded. */
     serialTranscripts?: SerialTranscript[];
+    /** The recorded WebGL transcripts `--webgl-transcripts` loaded. */
+    webglTranscripts?: WebglTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webglTranscripts } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -2960,6 +3023,7 @@ export async function runOneTest(
       () => null,
       build.oom === "hook",
       serialTranscripts,
+      webglTranscripts,
     );
   } catch (err) {
     // A trapped run is a failed test carrying the trap's message.
@@ -3106,6 +3170,8 @@ interface TestTask {
   timeoutSec: number;
   /** The recorded serial transcripts `--serial-transcripts` loaded, shared by every task. */
   serialTranscripts?: SerialTranscript[];
+  /** The recorded WebGL transcripts `--webgl-transcripts` loaded, shared by every task. */
+  webglTranscripts?: WebglTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -3200,6 +3266,7 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
         scopes: task.scopes,
         timeoutSec: task.timeoutSec,
         serialTranscripts: task.serialTranscripts,
+        webglTranscripts: task.webglTranscripts,
       },
     });
   });
@@ -3862,9 +3929,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--serial-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webgl-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webgl-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--webgl-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -3922,6 +3989,19 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
+    // The recorded WebGL contexts the rho_webgl group replays — the same
+    // law the serial ports keep: a directory of JSON transcripts, loaded
+    // up front so a bad fixture is a clean error before any build; without
+    // the flag the group replays the empty recorded farm, and a webgl
+    // module still runs.
+    const webglFlag = values.get("--webgl-transcripts");
+    if (useWasmtime && webglFlag !== undefined) {
+      console.error(
+        "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
@@ -4142,6 +4222,7 @@ async function runCommand(): Promise<void> {
       externSpecs.length > 0,
       afterMain,
       serialTranscripts,
+      webglTranscripts,
       workers,
     );
     if (!run.ok) {
@@ -4263,9 +4344,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webgl-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webgl-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webgl-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -4316,6 +4397,19 @@ async function runCommand(): Promise<void> {
     }
     const serialFlag = values.get("--serial-transcripts");
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
+    // The recorded WebGL contexts the rho_webgl group replays — the same
+    // law `rho run --webgl-transcripts` keeps, loaded once for the whole
+    // run and shared by every task (a bad fixture is a clean error before
+    // any file compiles). Without the flag the group replays the empty
+    // recorded farm: every create answers the no-such-context condition.
+    if (useWasmtime && values.get("--webgl-transcripts") !== undefined) {
+      console.error(
+        "error: --webgl-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const webglFlag = values.get("--webgl-transcripts");
+    const webglTranscripts = webglFlag !== undefined ? loadWebglTranscripts(webglFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
 
     // 'rho test' stays a source command: a compiled module named as a path is
@@ -4483,6 +4577,7 @@ async function runCommand(): Promise<void> {
           ...(scopes !== undefined ? { scopes } : {}),
           timeoutSec,
           ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
+          ...(webglTranscripts !== undefined ? { webglTranscripts } : {}),
         });
       }
     }

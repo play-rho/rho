@@ -1,4 +1,4 @@
-// title: std docs: graphics — color, font, geom, pdf, tex
+// title: std docs: graphics — color, font, geom, pdf, tex, webgl
 //
 // The std doc-comment examples' real checks for the graphics units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
@@ -16,6 +16,7 @@ import "std/pdf";
 import "std/test";
 import "std/tex";
 import "std/text";
+import "std/webgl";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
@@ -163,6 +164,143 @@ fn exPdfContent() -> string {
   out
 }
 
+// ---- webgl: the recorded-context fences ----
+
+// The module header's round-trip fence: the pipeline built, the draw made,
+// the pinned frame and state reads back — the exact code the fence shows,
+// rebuilding its stdout against the recorded fixtures.
+fn exWebglRoundtrip() -> string {
+  let ctx = match webgl.new(webgl.settings("webgl.replay-tri", 8, 8)) {
+    Result.Err(e) => {
+      return "create refused: ${webgl.errMsg(e)}\n";
+    },
+    Result.Ok(c) => c,
+  };
+  let v = match ctx.createShader(webgl.ShaderKind.Vertex) {
+    Result.Err(_) => {
+      return "shader refused\n";
+    },
+    Result.Ok(s) => s,
+  };
+  let _ = ctx.shaderSource(
+    v,
+    "attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }",
+  );
+  let _ = ctx.compileShader(v);
+  let vs = match ctx.shaderStatus(v) {
+    Result.Err(_) => false,
+    Result.Ok(ok) => ok,
+  };
+  let f = match ctx.createShader(webgl.ShaderKind.Fragment) {
+    Result.Err(_) => {
+      return "fragment refused\n";
+    },
+    Result.Ok(s) => s,
+  };
+  let _ = ctx.shaderSource(f, "precision mediump float; uniform float u_tint; void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, u_tint); }");
+  let _ = ctx.compileShader(f);
+  let _ = ctx.shaderStatus(f);
+  let p = match ctx.createProgram() {
+    Result.Err(_) => {
+      return "program refused\n";
+    },
+    Result.Ok(prog) => prog,
+  };
+  let _ = ctx.attachShader(p, v);
+  let _ = ctx.attachShader(p, f);
+  let _ = ctx.linkProgram(p);
+  let _ = ctx.programStatus(p);
+  let _ = ctx.useProgram(p);
+  let loc = match ctx.attribLocation(p, "a_pos") {
+    Result.Err(_) => 0 - 1,
+    Result.Ok(l) => l,
+  };
+  let uTint = match ctx.uniformLocation(p, "u_tint") {
+    Result.Err(_) => 0 - 1,
+    Result.Ok(l) => l,
+  };
+  let b = match ctx.createBuffer() {
+    Result.Err(_) => {
+      return "buffer refused\n";
+    },
+    Result.Ok(buf) => buf,
+  };
+  let _ = ctx.bindBuffer(webgl.ARRAY_BUFFER, b);
+  let up = match ctx.bufferData(
+    webgl.ARRAY_BUFFER,
+    webgl.f32Bytes([0.0, 1.0, -1.0, -1.0, 1.0, -1.0]),
+  ) {
+    Result.Err(_) => 0 - 1,
+    Result.Ok(n) => n,
+  };
+  let _ = ctx.enable(webgl.DEPTH_TEST);
+  let _ = ctx.vertexAttribPointer(loc, 2, webgl.FLOAT, false, 0, 0);
+  let _ = ctx.uniform1f(uTint, 1.0);
+  let _ = ctx.viewport(0, 0, 8, 8);
+  let _ = ctx.clearColor(0.0, 0.0, 0.0, 1.0);
+  let _ = ctx.clear(webgl.COLOR_BUFFER_BIT);
+  let _ = ctx.drawArrays(webgl.TRIANGLES, 0, 3);
+  let mut frame = Bytes.new(webgl.pixelsLen(8, 8), 0);
+  let read = match ctx.readPixels(0, 0, 8, 8, frame) {
+    Result.Err(_) => 0 - 1,
+    Result.Ok(n) => n,
+  };
+  let mut red = 0;
+  let mut i = 0;
+  while i < 64 {
+    if webgl.pixelR(frame, i) == 255 {
+      red += 1;
+    }
+    i += 1;
+  }
+  let clearA: f32 = match ctx.getFloats(webgl.COLOR_CLEAR_VALUE, 4) {
+    Result.Err(_) => 0.0,
+    Result.Ok(a) => a[3],
+  };
+  let vpW = match ctx.getInts(webgl.VIEWPORT, 4) {
+    Result.Err(_) => 0 - 1,
+    Result.Ok(xs) => xs[2],
+  };
+  "vs ${vs} loc ${loc} u ${uTint} up ${up} read ${read} red ${red} clear-a ${clearA} vp-w ${vpW}\n"
+}
+
+// The refused-create fence: a name no recorded farm carries, the condition
+// named at position 0.
+fn exWebglAbsent() -> string {
+  let mut out = "";
+  match webgl.new(webgl.settings("webgl.absent", 8, 8)) {
+    Result.Err(e) => {
+      out += "refused: ${webgl.errMsg(e)} at ${webgl.errPos(e)}\n";
+    },
+    Result.Ok(_) => {
+      out += "created\n";
+    },
+  }
+  out
+}
+
+// The settings helper's fence.
+fn exWebglSettings() -> string {
+  let s = webgl.settings("webgl.replay-tri", 8, 8);
+  "${s.name} ${s.width}x${s.height}\n"
+}
+
+// The create fence: the recorded context opens, the drawing buffer's byte
+// size rides the layout law.
+fn exWebglNew() -> string {
+  let mut out = "";
+  let s = webgl.settings("webgl.replay-tri", 8, 8);
+  match webgl.new(s) {
+    Result.Err(e) => {
+      out += "refused: ${webgl.errMsg(e)}\n";
+    },
+    Result.Ok(c) => {
+      out += "created ${c.isLive()} ${webgl.pixelsLen(s.width, s.height)} bytes\n";
+    },
+  }
+  out
+}
+
 fn exTexBadness() -> string {
   let mut out = "";
   out += "badness(65536, 65536) = ${tex.badness(65536, 65536)}\n";
@@ -213,6 +351,15 @@ fn main() -> i32 {
   let s = check(s, "geom.matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
   let s = check(s, "geom.flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
   let s = check(s, "pdf.pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());
+  let s = check(
+    s,
+    "webgl.roundtrip",
+    "vs true loc 0 u 0 up 24 read 256 red 36 clear-a 1.0 vp-w 8\n",
+    exWebglRoundtrip(),
+  );
+  let s = check(s, "webgl.absent", "refused: no such context at 0\n", exWebglAbsent());
+  let s = check(s, "webgl.settings", "webgl.replay-tri 8x8\n", exWebglSettings());
+  let s = check(s, "webgl.new", "created true 256 bytes\n", exWebglNew());
   let s = check(
     s,
     "tex.badness/breakPara",

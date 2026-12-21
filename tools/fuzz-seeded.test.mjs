@@ -20,8 +20,14 @@ function fuzz(...args) {
   return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
 }
 
-/** Strip the elapsed-time figures the run legitimately varies in. */
-const detime = (s) => s.replace(/\(\d+ s\)/g, "(T s)").replace(/, \d+s$/, ", Ts").replace(/ (\d+)s$/, " Ts");
+/**
+ * Strip the elapsed-time figures the run legitimately varies in. The
+ * summary's trailing ", Ns" rides the whole run's wall time, so the strip
+ * must anchor past the summary line's own newline — a plain `$` never
+ * matches before it, and two back-to-back runs that straddle a second
+ * boundary would compare unequal on the one figure the law says to aside.
+ */
+const detime = (s) => s.replace(/\(\d+ s\)/g, "(T s)").replace(/, \d+s(?=\n|$)/, ", Ts");
 
 describe("the fuzz harness's seeded reproducibility", () => {
   it("the same seeds twice print the same findings summary and exit 0", () => {

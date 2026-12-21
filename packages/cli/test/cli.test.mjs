@@ -1673,7 +1673,7 @@ describe("rho run: extern declarations", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.add\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
+        /needs host imports \(env\.add\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webgl replay contexts and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
       );
       assert.equal(result.stdout, "");
     }));

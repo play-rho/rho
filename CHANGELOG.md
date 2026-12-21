@@ -78,6 +78,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   serial.test.mjs`), the doc fences compiled and pinned in
   `tests/std-docs/codec.test.rho`, and two claimcheck probes
   (`serial/round-trip-law`, `serial/lifetime-law`).
+- **std/webgl — the host's WebGL contexts, the second recorded-transcript
+  host binding (todo 35)** — the GL pipeline over the serial binding's
+  recorded-data pattern: thirty-nine externs under the new `rho_webgl`
+  group (create with the recorded drawing-buffer size, close, the
+  positioned error's call counter, liveness; the shader/program pipeline —
+  create, source, compile, status, attach, link, use, the location
+  queries; create/bind/bufferData over `Array[f32]`/`Array[i32]`/`Bytes`
+  through the unit's own little-endian encoders; the fixed-function state
+  (enable, vertexAttribPointer, viewport, clearColor, clear); the two
+  draws; the four uniform*f uploads; create/bind/texImage2D with the
+  stated RGBA8 level-0 whole-image layout, the stride exactly `w*4`;
+  readPixels into the caller's `Bytes` with no silent clip; the pinned
+  state reads) wrapped by a pure-rho unit whose error surface names the
+  condition — `no such context`, `context exists already`, `handle not
+  live`, `invalid argument`, `replay mismatch` — each positioned at the
+  context's call counter (tombstoned at close, so a call after an explicit
+  close is still positioned). The `Ctx` and each resource carry the
+  FramePool-shaped ownership law: copies share the one value, the drop
+  hooks release the host side (a dropped context releases its whole
+  resource pool mid-draw), an explicit `delete`/`close` answers once and
+  every later call refuses named — and a RELEASE is a registry event, not
+  a stream command, so a mid-draw drop never desyncs the recording. The
+  built-in group is the deterministic replay engine over recorded command
+  streams — JSON fixtures (name, drawing-buffer size, the closed command
+  vocabulary in strict order; the format spelled in the group's header and
+  the unit's doc), parsed by the compiler's `parseWebglTranscript`
+  (argument schemas, resource-reference and answer validation), replayed
+  timing-independently: the next call must equal the recording's next
+  command — same name, same arguments (floats by their f32 bits), same
+  bytes — and a match answers the recorded result; a mismatch is the
+  `replay mismatch` refusal that moves nothing (the cursor, the counter
+  and the registries stay, so the recorded call made next matches; the
+  reads' no-clip law refuses a small ask the same way). The recorded
+  context answers only its own recorded size. `rho run` and `rho test`
+  bind the group on every run — the empty recorded farm by default (every
+  create refuses with `no such context`, the module still instantiates),
+  `--webgl-transcripts <dir>` names the fixture directory (the
+  repository's live under `std/tests/fixtures/webgl`, the bytes generated
+  through the unit's own encoders and std/bytesio's 16-bit writer),
+  `--extern rho_webgl=<shim>` replaces wholesale, `--wasmtime` refuses a
+  webgl module by name, and the capability page lists the unit under the
+  new `webgl` column (the playground's badge picks it up as unbound
+  there). The tests: the std/tests driver's law table plus the host-side
+  lifetime count — five contexts built and closed, fifteen resources
+  created and released, the size-mismatched create's context released the
+  same instant (`tools/std-tests-webgl.test.mjs`), the CLI legs
+  (`packages/cli/test/webgl.test.mjs`), the doc fences compiled and pinned
+  in `tests/std-docs/graphics.test.rho`, and two claimcheck probes
+  (`webgl/round-trip-law`, `webgl/lifetime-law`).
 
 ### Changed
 

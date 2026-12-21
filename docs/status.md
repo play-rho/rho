@@ -1185,3 +1185,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `serial/round-trip-law`
 - `serial/lifetime-law`
+
+## webgl
+
+- `webgl/round-trip-law`
+- `webgl/lifetime-law`
