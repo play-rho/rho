@@ -298,6 +298,7 @@ describe("dts: generateDeclarations", () => {
     exp("rich", 0x00, [[STRING]], undefined); // a rich kind maps through the rich row
     exp("memory", 0x02, [], undefined); // the memory kind: never declared, never skipped
     u32(payload, 0); // the import table: none
+    u32(payload, 0); // ABI v7: the exported-types table, none
     const section: number[] = [];
     name(section, "rho_abi");
     section.push(...payload);

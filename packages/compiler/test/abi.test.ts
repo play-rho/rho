@@ -133,7 +133,7 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** An ABI v6 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v7 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
@@ -141,6 +141,8 @@ function abiPayload(parts: {
   capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
   imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
+  /** The v7 type table's composite records; the hand-built sections default to none. */
+  types?: RhoAbiValueType[];
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -197,6 +199,11 @@ function abiPayload(parts: {
     name(imp.name);
     sig(imp.params, imp.paramNames, imp.result);
   }
+  // ABI v7: the exported types' shape records (a count, then that many
+  // composite values); the hand-built sections default to none.
+  const types = parts.types ?? [];
+  u32(types.length);
+  for (const t of types) out.push(...valueBytes(t));
   return out;
 }
 
@@ -444,7 +451,26 @@ describe("abi: absent and synthetic sections", () => {
         },
       ],
       imports: [],
+      types: [],
     });
+  });
+
+  it("parses the type table: one composite record per #[export]-annotated type", () => {
+    const point: RhoAbiValueType = {
+      kind: "struct",
+      name: "Point",
+      size: 40,
+      tag: 16,
+      fields: [
+        { name: "x", offset: 12, value: S("f64") },
+        { name: "label", offset: 20, value: { kind: "string" } },
+      ],
+    };
+    const wasm = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      types: [point],
+    })));
+    assert.deepEqual(readRhoAbi(wasm)!.types, [point]);
   });
 
   it("parses the import table: one entry per extern, keyed by the pair", () => {

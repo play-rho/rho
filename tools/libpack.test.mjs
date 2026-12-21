@@ -37,8 +37,9 @@ const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 const npmEnv = (dir) => ({ ...process.env, npm_config_cache: join(dir, "npm-cache") });
 
 const GEOMLIB = [
-  "// The geometry library of the pair: no main, three pub exports.",
-  "struct Vec2 {",
+  "// The geometry library of the pair: no main, three pub exports over a",
+  "// pub boundary type (the export closure's privacy law).",
+  "pub struct Vec2 {",
   "  x: f64,",
   "  y: f64,",
   "}",

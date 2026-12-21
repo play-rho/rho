@@ -403,6 +403,71 @@ describe("LSP hover: the merged project tables", () => {
     }
   });
 
+  it("the import line hovers the module: the module doc above the binding", () => {
+    const h = createHarness();
+    const dir = mkdtempSync(join(tmpdir(), "rho-hover-"));
+    try {
+      // The entry's leading /// run, ended by the first blank line: the
+      // module doc. The documented first item keeps its own doc.
+      writeFileSync(
+        join(dir, "vec.rho"),
+        [
+          "/// Vec3 and friends: the little geometry unit.",
+          "///",
+          "/// The second paragraph rides the same doc.",
+          "",
+          "/// Doubles as the module's first item.",
+          "pub fn make(x: i32, y: i32) -> i32 {",
+          "  return x + y;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const MAIN = [
+        'import "vec";',
+        "",
+        "fn main() -> i32 {",
+        "  let n = vec.make(1, 2);",
+        "  n",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "main.rho"), MAIN + "\n");
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+      h.open(uri, MAIN);
+      assert.deepEqual(h.diagnostics(uri), [], "fixture must compile clean");
+
+      // Hover the path string: the module, its doc above the binding.
+      const pathHover = h.hover(uri, positionOf(MAIN, '"vec";'))!;
+      assert.ok(pathHover !== null, "the import path hovers");
+      assert.match(pathHover.contents.value, /\(module\) vec/);
+      assert.match(pathHover.contents.value, /imported from "vec"/);
+      assert.match(pathHover.contents.value, /Vec3 and friends/);
+      assert.match(pathHover.contents.value, /The second paragraph rides the same doc\./);
+      assert.ok(!pathHover.contents.value.includes("Doubles as the module's first item"), "the first item's doc is not the module's");
+
+      // The aliased form: hovering the alias hovers the module under the
+      // binding the document writes.
+      const ALIAS = [
+        'import "vec" as v;',
+        "",
+        "fn main() -> i32 {",
+        "  let n = v.make(1, 2);",
+        "  n",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "alias.rho"), ALIAS + "\n");
+      const aliasUri = pathToFileURL(join(dir, "alias.rho")).href;
+      h.open(aliasUri, ALIAS);
+      assert.deepEqual(h.diagnostics(aliasUri), [], "alias fixture must compile clean");
+      const aliasHover = h.hover(aliasUri, positionOf(ALIAS, "v;"))!;
+      assert.ok(aliasHover !== null, "the alias hovers");
+      assert.match(aliasHover.contents.value, /\(module\) v/);
+      assert.match(aliasHover.contents.value, /Vec3 and friends/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("a qualified name the project does not export hovers null", () => {
     const h = createHarness();
     const dir = mkdtempSync(join(tmpdir(), "rho-hover-"));

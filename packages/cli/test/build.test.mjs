@@ -601,6 +601,45 @@ describe("rho build options", () => {
       );
     }));
 
+  it("explicit mode: --dts reads back only the #[export]-annotated surface, the rename included", () =>
+    inScratch((dir) => {
+      const file = join(dir, "expl.rho");
+      writeFileSync(
+        file,
+        [
+          '#[export("zoom")]',
+          "pub fn scale(x: i32) -> i32 {",
+          "  x * 2",
+          "}",
+          "",
+          "#[export]",
+          "pub fn keep() -> i32 {",
+          "  1",
+          "}",
+          "",
+          "pub fn hidden() -> i32 {",
+          "  7",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const out = join(dir, "expl.wasm");
+      const result = rho("build", file, "-o", out, "--dts");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const dts = readFileSync(join(dir, "expl.d.ts"), "utf8");
+      assert.ok(
+        dts.includes("export declare function zoom(x: number): number;"),
+        `the rename spells the declaration: ${dts}`,
+      );
+      assert.ok(dts.includes("export declare function keep(): number;"), dts);
+      assert.ok(!dts.includes("hidden"), "explicit mode keeps the unannotated pub fn off the boundary");
+      assert.ok(!dts.includes("scale"), "the rho name does not surface under the rename");
+    }));
+
   it("a module with nothing to declare says so, writes nothing, and package ships the d.ts when dts = true", () =>
     inScratch((dir) => {
       // main-only: every export the ABI records is the module's own surface.

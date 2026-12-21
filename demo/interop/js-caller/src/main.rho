@@ -32,14 +32,14 @@ pub fn pad(text: string, width: i32) -> string {
 
 // The struct cell of the value-mapping table: a rho struct crosses as a
 // plain JS object, field by field, and comes back the same way.
-struct Vec2 {
+pub struct Vec2 {
   dx: f64,
   dy: f64,
 }
 
 // The enum cell: one payload-less variant (its name string in JS) and one
 // payload variant (a tagged object, { tag: "Named", f0: ... }).
-enum Hue {
+pub enum Hue {
   Named(string),
   Plain,
 }

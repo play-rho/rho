@@ -547,9 +547,12 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
       header !== undefined &&
       docExampleBlocks(header.join("\n")).some((block) => isRhoDocBlock(block));
     if (!hasExample) {
+      // The message names the UNIT: a directory module's entry spells
+      // `mod.rho`, and the unit's name is the segment above it.
+      const unitStem = stemOf(input.path) === "mod" ? input.path.split(/[\\/]/).slice(-2, -1)[0] ?? "mod" : stemOf(input.path);
       out.push(
         makeWarning(
-          `std unit '${stemOf(input.path)}' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a \`\`\`rho block; the tested-examples law compiles and runs it)`,
+          `std unit '${unitStem}' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a \`\`\`rho block; the tested-examples law compiles and runs it)`,
           { start: base, end: base },
           MISSING_MODULE_EXAMPLE_LINT_CODE,
         ),

@@ -2183,6 +2183,12 @@ export function isUnderAny(path: string, roots: readonly string[]): boolean {
   return roots.some((root) => root.length > 0 && (path === root || path.startsWith(`${root}/`)));
 }
 
+/** The display path's directory segment directly above the file (`std/linalg/mod.rho` -> `linalg`). */
+function dirSegmentAbove(path: string): string {
+  const parts = path.split("/");
+  return parts.length >= 2 ? parts[parts.length - 2]! : path;
+}
+
 /** A display path's file stem without directories (`std/hex.rho` -> `hex`). */
 function stemOfPath(path: string): string {
   const stripped = path.split(/[\\/]/).pop() ?? path;
@@ -2304,8 +2310,21 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       const info = state.order[i]!;
       const isDependency = isUnderAny(info.path, depRoots);
       const isStdUnit = isUnderAny(info.path, stdRoots);
+      // A top-level std unit is the FILE module `std/<unit>.rho` — or the
+      // DIRECTORY module `std/<unit>/` through its entry: the entry's own
+      // header run is the module doc the W0209 law reads (the module doc's
+      // law puts the doc on the entry, so the law follows it). A sibling
+      // unit's file never carries the unit's example law, and a nested
+      // directory (`std/tests/...`) stays outside: the segment above the
+      // entry names the unit, exactly one below the root.
       const isTopLevelStdUnit =
-        isStdUnit && stdRoots.some((root) => info.path === `${root}/${stemOfPath(info.path)}.rho`);
+        isStdUnit &&
+        stdRoots.some(
+          (root) =>
+            info.path === `${root}/${stemOfPath(info.path)}.rho` ||
+            (info.isModuleEntry === true &&
+              info.path === `${root}/${dirSegmentAbove(info.path)}/mod.rho`),
+        );
       const voice = lintVoiceFor(
         options.lints,
         { path: info.path, isRoot: i === 0, isDependency },

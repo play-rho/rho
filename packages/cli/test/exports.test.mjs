@@ -126,6 +126,33 @@ describe("cli: the exports map", () => {
 });
 
 describe("cli: generateGlueDeclarations", () => {
+  it("declares the #[export]-annotated types' shapes even when no signature mentions them", () => {
+    // ABI v7's type table: an annotated struct the module's exports never
+    // name still declares its interface — JavaScript constructs it through
+    // the same records a signature composite uses. A type both annotated and
+    // signature-reached declares once (interned through the same table).
+    const wasm = compileOk(
+      [
+        "#[export]",
+        "pub struct Config {",
+        "  name: string,",
+        "  n: i32,",
+        "}",
+        "#[export]",
+        "pub fn touch() -> i32 { 0 }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+    );
+    const walked = walkDeclarableMethods(wasm, []);
+    assert.equal(walked.types.length, 1, "the type table rides the walked surface");
+    assert.equal(walked.types[0].name, "Config");
+    const dts = generateGlueDeclarations(walked);
+    assert.ok(dts.text.includes("export interface Config {"), `the annotated type declares: ${dts.text}`);
+    assert.ok(dts.text.includes("name: string;"), "the field's JS row spells");
+    assert.ok(dts.text.includes("n: number;"), "the scalar field's row spells");
+  });
+
   it("spells the import side with the glue-import flavor: a rich result carries | null", () => {
     // Externs reachable through the exported fn, so the import table is
     // populated; a library module (no main) keeps the program entry off.

@@ -115,10 +115,15 @@ return class extends Base {
     const stated = statedRequires(decl.attributes);
     if (stated.length > 0) fn.requires = stated;
     this.resultMain = undefined;
-    // `pub fn` on a root-module top-level function: the emitter exports it
+    // A root-module export (the default mode's `pub fn`s, or the
+    // `#[export]`-annotated ones in explicit mode): the emitter exports it
     // and roots the dead-code walk at it. The checker validated the shape.
     if (sig.isExport === true) {
       fn.exported = true;
+      // A `#[export("jsName")]` rename rides the IR: the export section and
+      // the `rho_abi` section record the JS-facing name, while the rho-side
+      // function name (the IR key, every call site) never changes.
+      if (sig.exportName !== undefined) fn.exportName = sig.exportName;
       // The export's folded trailing defaults ride the IR so the emitter
       // records them in the rho_abi section (the generated glue fills an
       // omitted JS argument with the spelled constant).

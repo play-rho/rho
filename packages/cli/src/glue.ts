@@ -1058,9 +1058,18 @@ export function generateGlueDeclarations(
     return [...docs, `  ${method.name}(${paramsDeclared.join(", ")}): ${result};`];
   });
 
+  // The `#[export]`-annotated types (ABI v7's type table): a type the module
+  // exports by annotation declares its shape even when no export's signature
+  // mentions it — JavaScript constructs it through the same `rho_abi_alloc_obj`
+  // records the signature composites use. Interned through the same table, so
+  // a type both annotated and signature-reached declares once.
+  for (const value of walked.types) {
+    types.type(value);
+  }
   if (types.decls.length > 0 || types.hasResult) {
     lines.push("");
-    lines.push("// The composite boundary values this module's signatures name (rho_abi v1):");
+    lines.push("// The composite boundary values this module's signatures name (rho_abi v1),");
+    lines.push("// plus the #[export]-annotated types (ABI v7's type table):");
     lines.push("// a struct as an interface, an enum as a discriminated union (payload-less");
     lines.push("// variants are their name strings), Option as `T | null`, and a Result's Err");
     lines.push(`// arm as the ${names.error} class below.`);

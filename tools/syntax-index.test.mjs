@@ -145,10 +145,43 @@ function listIndexFiles() {
  * resolved against the importing file's directory; null when unread. The
  * module fixtures under tests/syntax/modules/ answer this way, and the
  * builtin `std` dependency answers `import "std/…";` for every file.
+ * A directory-entry probe — the candidate whose FILE NAME is `mod.rho`,
+ * exact — answers the whole directory module (the entry plus its sibling
+ * units, sorted, `*.test.rho` drivers excluded): the string answer would
+ * hide the siblings from the namespace merge.
  */
 function resolveImport(path, importingFile) {
+  const candidate = resolve(resolve(importingFile, ".."), path);
+  if (candidate.split("/").pop() !== "mod.rho") {
+    try {
+      return readFileSync(candidate, "utf8");
+    } catch {
+      return null;
+    }
+  }
+  const entry = readOrNull(candidate);
+  if (entry === null) return null;
+  const dir = resolve(candidate, "..");
+  const files = [{ path: candidate, source: entry }];
+  let siblings = [];
   try {
-    return readFileSync(resolve(resolve(importingFile, ".."), path), "utf8");
+    siblings = readdirSync(dir)
+      .filter((name) => name.endsWith(".rho") && name !== "mod.rho" && !name.endsWith(".test.rho"))
+      .sort();
+  } catch {
+    siblings = [];
+  }
+  for (const name of siblings) {
+    const source = readOrNull(join(dir, name));
+    if (source !== null) files.push({ path: join(dir, name), source });
+  }
+  return { entry: candidate, files };
+}
+
+/** The file's text, or null when it cannot be read. */
+function readOrNull(file) {
+  try {
+    return readFileSync(file, "utf8");
   } catch {
     return null;
   }
@@ -302,4 +335,64 @@ describe("syntax index (tests/syntax/*.rho)", () => {
       }
     });
   }
+});
+
+describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
+  const DIR_UNIT = join(SYNTAX_DIR, "dirunit");
+  const ENTRY = join(DIR_UNIT, "mod.rho");
+
+  it("has the three files of the one module", () => {
+    const names = readdirSync(DIR_UNIT).sort();
+    assert.deepEqual(names, ["helpers.rho", "mod.rho", "parts.rho"]);
+  });
+
+  it("compiles, runs and leak-checks as one module: the files share one namespace", async () => {
+    // The driver imports the directory unit the way any root file does; the
+    // resolver answers the entry probe with the whole module (the entry plus
+    // its sibling units), and the namespace merge is proven by the compile
+    // itself: the entry's main calls its siblings' names with no import.
+    const driver = [
+      'import "dirunit";',
+      "",
+      "fn main() -> i32 {",
+      '  let p = dirunit.Part { id: 4 };',
+      "  if dirunit.label(p) != \"part-4\" {",
+      "    return 1;",
+      "  }",
+      "  if dirunit.run(p) != 40 {",
+      "    return 2;",
+      "  }",
+      "  // The namespace merge, from the outside: the entry's own fn calls its",
+      "  // siblings' names with no import inside the module.",
+      "  if dirunit.all(p) != 40 + 6 {",
+      "    return 3;",
+      "  }",
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    const driverPath = join(SYNTAX_DIR, "dirunit-driver.rho");
+    const compiled = compileProject(driver, {
+      path: driverPath,
+      resolve: resolveImport,
+      scopes: [{ dir: SYNTAX_DIR.replace(/[/\\]+$/, ""), dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }] }],
+    });
+    assert.equal(
+      compiled.result.ok,
+      true,
+      `compile failed:\n${compiled.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    const clock = rhoClockGroupFor(compiled.result.wasm);
+    const opts = clock === undefined ? undefined : { imports: clock };
+    const instance = await instantiateRho(compiled.result.wasm.slice(), () => {}, () => null, opts);
+    const result = instance.exports.main();
+    assert.equal(result, 0, "the fixture's main must answer 0 — a namespace check failed");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the run must leak nothing");
+
+    // The three files stay in canonical format.
+    for (const name of ["mod.rho", "parts.rho", "helpers.rho"]) {
+      const source = readFileSync(join(DIR_UNIT, name), "utf8");
+      assert.equal(format(source), source, `${name}: the fixture must be formatter-clean`);
+    }
+  });
 });

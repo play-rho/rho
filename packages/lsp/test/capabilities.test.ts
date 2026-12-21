@@ -1500,3 +1500,121 @@ describe("code actions: implement the missing trait methods", () => {
     assert.deepEqual(check(fixed).diagnostics.map((d) => d.message), [], "the stub compiles");
   });
 });
+
+describe("the export closure's diagnostics and their quick fixes", () => {
+  /** The published diagnostics whose code is `code`. */
+  function diagnosticsOf(h: Harness, uri: string, code: string): LspDiagnostic[] {
+    const published = h.lastDiagnostics(uri);
+    return (published?.diagnostics ?? []).filter((d) => d.code === code);
+  }
+
+  it("E0227 (a reached type that is not pub) publishes with both fixes, each applied", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/export-closure-pub.rho";
+    const source = [
+      "pub fn decode(i: Image) -> i32 {",
+      "  i.w",
+      "}",
+      "",
+      "struct Image {",
+      "  w: i32,",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    const hits = diagnosticsOf(h, uri, "E0227");
+    assert.equal(hits.length, 1, JSON.stringify(hits));
+    assert.ok(
+      hits[0]!.message.includes("whose export closure reaches 'Image', which is not pub"),
+      hits[0]!.message,
+    );
+
+    const line = hits[0]!.range.start.line;
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: 200 } },
+      context: { diagnostics: hits },
+    }) as CodeAction[];
+    const makePub = actions.find((a) => a.title === "Make 'Image' pub");
+    assert.ok(makePub !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const addExport = actions.find((a) => a.title === "Add #[export] to 'Image'");
+    assert.ok(addExport !== undefined, JSON.stringify(actions.map((a) => a.title)));
+
+    const pubFixed = applyEdits(source, makePub!.edit.changes[uri]!);
+    assert.ok(pubFixed.includes("pub struct Image {"), `the type joins the surface: ${pubFixed}`);
+    assert.deepEqual(check(pubFixed).diagnostics.map((d) => d.message), [], "the pub fix compiles");
+
+    const exportFixed = applyEdits(source, addExport!.edit.changes[uri]!);
+    assert.ok(
+      exportFixed.includes("#[export] pub struct Image {"),
+      `the attribute lands before the keyword run: ${exportFixed}`,
+    );
+    assert.deepEqual(check(exportFixed).diagnostics.map((d) => d.message), [], "the export fix compiles");
+  });
+
+  it("E0225's non-pub shape publishes with the make-pub fix", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/export-nonpub.rho";
+    const source = [
+      "#[export]",
+      "fn helper() -> i32 {",
+      "  0",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    const hits = diagnosticsOf(h, uri, "E0225");
+    assert.equal(hits.length, 1, JSON.stringify(hits));
+    assert.ok(hits[0]!.message.includes("'helper' carries #[export] but is not pub"), hits[0]!.message);
+
+    const line = hits[0]!.range.start.line;
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: 200 } },
+      context: { diagnostics: hits },
+    }) as CodeAction[];
+    const makePub = actions.find((a) => a.title === "Make 'helper' pub");
+    assert.ok(makePub !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const fixed = applyEdits(source, makePub!.edit.changes[uri]!);
+    assert.ok(fixed.includes("#[export]\npub fn helper()"), `pub lands before the keyword: ${fixed}`);
+    assert.deepEqual(check(fixed).diagnostics.map((d) => d.message), [], "the fix compiles");
+  });
+
+  it("a type declared in another unit gets the E0227 diagnostic but no fix here", () => {
+    const h = createHarness();
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-export-"));
+    try {
+      writeFileSync(join(dir, "lib.rho"), "struct Lib { n: i32 }\n");
+      const uri = pathToFileURL(join(dir, "app.rho")).href;
+      const source = [
+        'import "lib";',
+        "pub fn use(i: lib.Lib) -> i32 {",
+        "  i.n",
+        "}",
+        "",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      h.open(uri, source);
+      const hits = diagnosticsOf(h, uri, "E0227");
+      assert.equal(hits.length, 1, JSON.stringify(hits));
+      const line = hits[0]!.range.start.line;
+      const actions = h.request("textDocument/codeAction", {
+        textDocument: { uri },
+        range: { start: { line, character: 0 }, end: { line, character: 200 } },
+        context: { diagnostics: hits },
+      }) as CodeAction[];
+      assert.deepEqual(
+        actions.filter((a) => a.title.includes("'Lib'")),
+        [],
+        "the declaration is not in this document — no edit here",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

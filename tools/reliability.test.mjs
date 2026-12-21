@@ -1081,7 +1081,40 @@ function parseRhoAbi(payload) {
     const impName = str();
     abi.imports.push({ module: impModule, name: impName, ...importSig() });
   }
-  assert.equal(cur.p, b.length, "the payload ends at the last import");
+  // ABI v7: the exported types' shape records (a u32 count, then that many
+  // composite values) end the payload. This reader walks past them — the
+  // compiler's own abi.ts reader decodes the records — and still pins that
+  // the payload ends exactly there.
+  const typeCount = u32();
+  for (let t = 0; t < typeCount; t++) {
+    const kindByte = b[cur.p++];
+    // The composite payloads are recursive; a shape walk mirrors
+    // value()'s kind dispatch for the two kinds the table carries.
+    const skipValue = () => {
+      const kind = b[cur.p++];
+      if (kind === 0) { str(); return; } // scalar: the prim name
+      if (kind === 1 || kind === 2 || kind === 3 || (kind >= 8 && kind <= 13)) return;
+      if (kind === 4) {
+        // struct: name, size, tag, fields
+        str(); u32(); u32();
+        const fields = u32();
+        for (let i = 0; i < fields; i++) { str(); u32(); skipValue(); }
+        return;
+      }
+      if (kind === 5) {
+        // enum: name, size, tag, variants
+        str(); u32(); u32();
+        const variants = u32();
+        for (let i = 0; i < variants; i++) { str(); const payloads = u32(); for (let j = 0; j < payloads; j++) { u32(); skipValue(); } }
+        return;
+      }
+      if (kind === 6) { u32(); u32(); u32(); skipValue(); return; } // option
+      if (kind === 7) { u32(); u32(); u32(); u32(); skipValue(); skipValue(); return; } // result
+      throw new Error(`unexpected kind byte ${kind} in the type table`);
+    };
+    skipValue();
+  }
+  assert.equal(cur.p, b.length, "the payload ends at the type table");
   return abi;
 }
 

@@ -481,7 +481,7 @@ describe("drop hooks: the byte-identity law", () => {
   // itself falls out of demand); the weak pin stays byte-exact: its `s`
   // escapes into `Weak.new` and the refusal leaves no trace in the module.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 455, sha256: "8ceb35857a7910b0baa7f2acd5b0eb01c4585ad053de99d07772c88e5fe3796c" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 456, sha256: "2835353566e5bc0adbbd706cf132224ddb47ac0420641f41f9989a07ee9227a8" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -516,8 +516,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3734,
-      sha256: "5089cb95efda2dd38ee9f34555b45dd58d41f7a1e95c3c770f6bfbcdb5945f62",
+      bytes: 3735,
+      sha256: "3eccb0d2a2825d2d160e841cd477c436fff059fad63717ae674040fd3bb9b82c",
     },
     {
       name: "strings",
@@ -543,8 +543,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7292,
-      sha256: "f86da582974f87d2c893340ac989285ac11b81e3fe19234ad61e203d10a55988",
+      bytes: 7293,
+      sha256: "97c9f03e7cc1efa36b0af98f3bc5fcc9bbbaead7b43324cc5c0206d60951a88f",
     },
   ];
 

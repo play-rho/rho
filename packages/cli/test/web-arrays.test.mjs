@@ -378,7 +378,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       // typed arrays ride the composite parameter's build path), and the
       // refusals name the field path AND the element index.
       const source = [
-        "struct Store {",
+        "pub struct Store {",
         "  words: Array[i32],",
         "  bigs: Array[i64],",
         "  shorts: Array[f32],",
@@ -466,11 +466,11 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
   it("typed arrays ride a struct-in-struct composite: exact classes at depth two, pointed refusals, the d.ts nests (hole: the boundary's depth-2 walk, one level deeper than the one-struct pins; class a)", async () => {
     await inScratch(async (dir) => {
       const source = [
-        "struct Inner {",
+        "pub struct Inner {",
         "  words: Array[i32],",
         "  points: Array[char]",
         "}",
-        "struct Outer {",
+        "pub struct Outer {",
         "  inner: Inner,",
         "  bigs: Array[i64],",
         "  bits: Array[bool]",

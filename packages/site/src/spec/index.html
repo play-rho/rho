@@ -2298,11 +2298,14 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0224</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0228</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
               inline-enum placements family, E0224 the import file spellings
+              family, E0225 the <code>#[export]</code> attribute's placement
+              family, E0226 the export-names family, E0227 the export
+              closure's privacy family, E0228 the export closure's boundary
               family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
@@ -2545,6 +2548,30 @@ fn main() -&gt; i32 {
                   <td>an import path spelled with the <code>.rho</code> extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window); the fix names the module spelling (<code>import 'json';</code>, not <code>import 'json.rho';</code>)</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0225</code></th>
+                  <td>type checker</td>
+                  <td>the #[export] attribute</td>
+                  <td>a <code>#[export]</code> attribute is misplaced — the item it marks is not <code>pub</code>, the item kind has no export slot (a trait, a constant, an extern, an impl or trait method), the marked type is generic (no concrete shape exists to record), or the JS-facing rename is not a legal, unreserved JavaScript identifier; the fix makes the marked item pub or moves the attribute onto a pub fn, struct or enum of the root module</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0226</code></th>
+                  <td>type checker</td>
+                  <td>export names</td>
+                  <td>two of the compiled module's exports resolve to one JavaScript name — a <code>#[export("rename")]</code> spelled over an existing export's name, or two renames spelled alike; the wasm export section, the generated .d.ts and the glue each carry one entry per name, so one of the two renames</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0227</code></th>
+                  <td>type checker</td>
+                  <td>the export closure (privacy)</td>
+                  <td>a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not <code>pub</code>: every type the export closure crosses the host ABI with is named and shaped there, so the private-in-public law holds on the whole path; the diagnostic spells the path that reaches it</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0228</code></th>
+                  <td>type checker</td>
+                  <td>the export closure (the boundary)</td>
+                  <td>a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group, or a type reaching itself — and the diagnostic names the whole path (<code>decode → Image.pixels → Slice[byte]</code>) with the shape's own workaround</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>E0900</code></th>
                   <td>emit</td>
                   <td>RC balance tripwire</td>
@@ -2773,11 +2800,49 @@ fn main() -&gt; i32 {
           </p>
           <p>
             A <code>pub fn</code> in an imported file or a dependency stays internal —
-            <code>pub</code> marks exports from the root file only. Custom sections: a standard
-            <code>name</code> section and rho's <code>rho_abi</code> section (format version 3 —
-            the Option/Result descriptors record their payload slot offsets, and a composite
+            <code>pub</code> marks exports from the root file only.
+          </p>
+
+          <h3 id="modules-export">The host boundary's own marker: <code>#[export]</code></h3>
+          <p>
+            <code>pub</code> serves three audiences (importers, the wasm export set, the
+            generated <code>.d.ts</code>), and the host boundary gets its own marker so a module
+            can serve the first without serving the rest. <code>#[export]</code> on a
+            <code>pub fn</code> exports it under its rho name; <code>#[export("jsName")]</code>
+            renames the JS-facing export (the wasm export section, the <code>rho_abi</code> rows
+            and the generated declarations carry the JS name verbatim, while the rho-side name
+            stays the module's own call target); <code>#[export]</code> on a <code>pub</code>
+            struct or enum exports the TYPE, so JavaScript can construct it — the section's type
+            table carries its shape record even when no export's signature mentions the type.
+          </p>
+          <p>
+            A module with at least one <code>#[export]</code> is in <strong>explicit
+            mode</strong>: only the annotated items cross, and the unannotated <code>pub
+            fn</code>s keep only their module surface. A module with none keeps the default rule
+            above — the root file's <code>pub fn</code>s — so existing projects change nothing.
+            <code>#[export]</code> on a non-pub item is E0225, and two exports resolving to one
+            JavaScript name is E0226 naming both.
+          </p>
+          <p>
+            The <strong>export closure</strong> walks every type an export's signature reaches —
+            a parameter, a result, a field, an enum payload, an Option/Result inner, the generic
+            arguments, transitively — and exports it automatically. Two refusals name the path
+            (<code>decode → Image.pixels → Slice[byte]</code>): a reached type that is not
+            <code>pub</code> (E0227, the private-in-public law on the whole path), and a reached
+            type carrying a member that cannot cross the host boundary — a closure or fn value,
+            a trait object, a slice view, a <code>Map</code>/<code>Set</code>, a weak reference,
+            an array over heap values, a nested <code>Result</code>, an Option inside an Option,
+            an inline group, or a type reaching itself (E0228, each with its shape's own
+            workaround). The language server shows the same diagnostics while typing, with the
+            fixes &quot;add <code>#[export]</code> to 'T'&quot; and &quot;make 'T'
+            pub&quot;.
+          </p>
+          <p>
+            Custom sections: a standard
+            <code>name</code> section and rho's <code>rho_abi</code> section (format version 7 —
+            the Option/Result descriptors record their payload slot offsets, a composite
             whose fields cycle is refused at the boundary: a cyclic type has no finite inline
-            spelling),
+            spelling, and v7 added the <code>#[export]</code>-annotated types' table),
             carrying the compiler version, every export's boundary signature with the composite
             kinds' shape records, and the import surface — the section the generated declarations
             and glue are derived from, and what lets a host reject a mismatched module

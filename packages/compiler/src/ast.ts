@@ -28,25 +28,43 @@ export interface Module {
 }
 
 /**
- * An attribute: the conditional-compilation grammar's scoped forms, the only
- * attribute spellings the language carries. `#[cfg(simd)]` /
- * `#[cfg(not(simd))]` mark an item as one variant of its name (the project
- * driver compiles exactly the variants the build's features select);
- * `#[requires(simd)]` states a function's own requirement — the loud
- * contract a bare cfg hides; `#![requires(threads)]` at the top of a file
- * states the module-level contract the code cannot show. The name inside
- * the parentheses is one of the build's wasm feature names; an unknown
- * attribute or name is a pointed parse error naming the supported set.
+ * An attribute: the conditional-compilation grammar's scoped forms plus the
+ * host-boundary mark — the attribute spellings the language carries.
+ * `#[cfg(simd)]` / `#[cfg(not(simd))]` mark an item as one variant of its
+ * name (the project driver compiles exactly the variants the build's
+ * features select); `#[requires(simd)]` states a function's own requirement
+ * — the loud contract a bare cfg hides; `#![requires(threads)]` at the top
+ * of a file states the module-level contract the code cannot show;
+ * `#[export]` marks the item as the compiled module's host surface (a `pub
+ * fn` exported under its rho name, or a `pub` struct/enum JavaScript can
+ * construct), and `#[export("jsName")]` renames the JS-facing export. The
+ * name inside cfg/requires' parentheses is one of the build's wasm feature
+ * names; an unknown attribute or name is a pointed parse error naming the
+ * supported set.
  */
 export interface Attribute {
   kind: "Attribute";
-  /** The attribute's word: `cfg` selects a variant, `requires` states a contract. */
-  attr: "cfg" | "requires";
+  /**
+   * The attribute's word: `cfg` selects a variant, `requires` states a
+   * contract, `export` marks the host boundary.
+   */
+  attr: "cfg" | "requires" | "export";
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
-  /** The feature name the form carries, as written between the parentheses. */
+  /**
+   * The feature name cfg/requires carry, as written between the parentheses.
+   * An `#[export]` carries no feature name — the field stays empty (the
+   * rename rides `rename`).
+   */
   name: string;
   nameSpan: Span;
+  /**
+   * The JS-facing export name `#[export("jsName")]` spells — the unescaped
+   * string value and the literal's span. Present only on the parenthesized
+   * export form; the bare `#[export]` keeps the item's own rho name.
+   */
+  rename?: string;
+  renameSpan?: Span;
   span: Span;
 }
 

@@ -26,7 +26,7 @@ const TSC = join(rootDir, "node_modules", ".bin", "tsc");
 /** The two modules: same composite names, different shapes. */
 const GEOM_SOURCE = [
   "// Two modules, one name: geom's Point and Color.",
-  "struct Point {",
+  "pub struct Point {",
   "  x: f64,",
   "  y: f64,",
   "}",
@@ -34,7 +34,7 @@ const GEOM_SOURCE = [
   "// The string variant keeps Color on the boxed layout: an all-scalar",
   "// enum is inline, and an inline enum refuses the export boundary",
   "// (E0223 - the host ABI carries single values and heap pointers).",
-  "enum Color {",
+  "pub enum Color {",
   "  Red,",
   "  Green,",
   "  Named(string),",
@@ -68,12 +68,12 @@ const GEOM_SOURCE = [
 
 const GFX_SOURCE = [
   "// The twin: same composite names, different shapes.",
-  "struct Point {",
+  "pub struct Point {",
   "  name: string,",
   "  x: i32,",
   "}",
   "",
-  "enum Color {",
+  "pub enum Color {",
   "  Mixed(string),",
   "  Matte,",
   "}",
@@ -105,7 +105,7 @@ const GFX_SOURCE = [
 
 /** The third module: a composite named exactly like a derived name. */
 const THING_SOURCE = [
-  "struct RhoModule {",
+  "pub struct RhoModule {",
   "  n: i32,",
   "}",
   "",

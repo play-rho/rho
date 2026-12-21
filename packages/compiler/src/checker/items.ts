@@ -41,6 +41,7 @@ import { typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
+import { exportClosureWalk, exportedTypeClosureVoice } from "./signatures.js";
 import {
   OPERATOR_TRAIT_NAMES,
   OPERATOR_TRAIT_SPECS,
@@ -179,9 +180,14 @@ return class extends Base {
     // TypeContext, generic templates in the checker — so member validation and
     // instantiation work regardless of declaration order, and a self-
     // referential use (`struct Node[T] { next: Node[T] }`) finds its template.
+    // Every declaration also lands in `typeDecls` (the export-closure walk's
+    // privacy table), and a `#[export]`-annotated root `pub` concrete one is
+    // marked on its def — the emitter's host-surface law reads the flag.
     for (const item of module.items) {
       if (item.kind === "StructDecl") {
         this.lintName(item.name, item.nameSpan, "type");
+        this.typeDecls.set(item.name, { isPub: item.isPub, kind: "struct" });
+        const exportMarked = this.exportMarkedType(item);
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericStructs.set(item.name, item);
@@ -193,8 +199,11 @@ return class extends Base {
         }
         const registered = this.ctx.defineStruct(item.name, item.nameSpan, []);
         if (item.isValue === true) registered.def.value = true;
+        if (exportMarked) registered.def.exported = true;
       } else if (item.kind === "EnumDecl") {
         this.lintName(item.name, item.nameSpan, "type");
+        this.typeDecls.set(item.name, { isPub: item.isPub, kind: "enum" });
+        const exportMarked = this.exportMarkedType(item);
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericEnums.set(item.name, item);
@@ -204,7 +213,8 @@ return class extends Base {
           this.error(`type '${item.name}' is already defined`, item.nameSpan);
           continue;
         }
-        this.ctx.defineEnum(item.name, item.nameSpan, []);
+        const registered = this.ctx.defineEnum(item.name, item.nameSpan, []);
+        if (exportMarked) registered.def.exported = true;
       }
     }
 
@@ -1656,6 +1666,51 @@ return class extends Base {
     if (seen.has(typeName(type))) return false;
     seen.add(typeName(type));
     return type.def.fields.some((f) => this.valueStructReaches(f.type, name, seen));
+  }
+
+  /**
+   * Whether a struct/enum declaration is a valid `#[export]` mark the def
+   * records: a root-module, `pub`, concrete type. The refusals for the
+   * invalid shapes (non-pub, generic, the rename form) live in
+   * `collectExportLaw` — this predicate only decides the marking, so an
+   * invalid annotation never puts a def on the host surface.
+   */
+  exportMarkedType(item: StructDecl | EnumDecl): boolean {
+    if (!item.isPub) return false;
+    if (moduleOfName(item.name) !== "") return false;
+    if (this.isGenericDecl(item.typeParams)) return false;
+    return item.attributes?.some((a) => a.attr === "export") === true;
+  }
+
+  /**
+   * The `#[export]`-annotated types' own closure law, run after the type
+   * bodies resolve: an annotated struct or enum is itself a host-surface
+   * export (JavaScript constructs it), so its every field and payload walks
+   * the same boundary the exported signatures walk — the privacy law
+   * (E0227) and the member law (E0228/E0214), with the path rooted at the
+   * type (`Image.pixels → Slice[byte]`). Runs for every validly annotated
+   * root type, default mode included: the mark exports the type in both.
+   */
+  checkExportedTypeClosures(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
+      if (!this.exportMarkedType(item)) continue;
+      const registered = this.ctx.lookup(item.name);
+      if (registered === undefined) continue;
+      if (item.kind === "StructDecl" && registered.kind === "struct") {
+        exportClosureWalk(
+          this,
+          exportedTypeClosureVoice(this, item.name, item.nameSpan),
+          registered,
+        );
+      } else if (item.kind === "EnumDecl" && registered.kind === "enum") {
+        exportClosureWalk(
+          this,
+          exportedTypeClosureVoice(this, item.name, item.nameSpan),
+          registered,
+        );
+      }
+    }
   }
 
   collectTypeBodies(module: Module): void {

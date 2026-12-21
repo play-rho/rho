@@ -16,15 +16,20 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile } from "../src/index.js";
 
-/** Assert `source` produces exactly `message` with code E0201, spanning [start, end). */
-function expectExportError(source: string, message: string, start: number, end: number): void {
+/**
+ * Assert `source` produces exactly `message` with `code`, spanning
+ * [start, end). The export boundary keeps E0201 for the signature's own
+ * flat shapes; the closure walk's composites answer E0228 (E0214 keeps its
+ * family for inline groups).
+ */
+function expectExportError(source: string, message: string, start: number, end: number, code = "E0201"): void {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === message);
   assert.ok(
     hit !== undefined,
     `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
   );
-  assert.equal(hit.code, "E0201", `unexpected code for '${message}'`);
+  assert.equal(hit.code, code, `unexpected code for '${message}'`);
   assert.equal(hit.start, start, `span start for '${message}'`);
   assert.equal(hit.end, end, `span end for '${message}'`);
 }
@@ -107,11 +112,12 @@ describe("export restrictions (E0201)", () => {
     // interop-values suite and the generated glue's web-values suite.
     const result = compile(
       [
-        "struct P {",
+        // The closure law: every type an export reaches is pub (E0227).
+        "pub struct P {",
         "  x: f64,",
         "  label: string,",
         "}",
-        "enum E {",
+        "pub enum E {",
         // A heap payload keeps the enum boxed: an INLINE enum cannot cross
         // the host boundary (E0223 — the host ABI carries single values and
         // heap pointers, and the composite record spells heap objects).
@@ -152,11 +158,15 @@ describe("export restrictions (E0201)", () => {
       9,
       11,
     );
+    // A composite parameter walks the export closure (the privacy and member
+    // laws, E0227/E0228, pinned in their own suite below); the flat
+    // non-composite shapes keep the boundary set's E0201.
     expectExportError(
-      "struct S { items: Array[string] }\npub fn h(s: S) -> i32 { s.items.len() }",
-      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      43,
-      44,
+      "pub struct S { items: Array[string] }\npub fn h(s: S) -> i32 { s.items.len() }",
+      "exported function 'h' takes a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[string] — the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module",
+      47,
+      48,
+      "E0228",
     );
     expectExportError(
       "pub fn m(m0: Map[string, i32]) -> i32 { 0 }",
@@ -164,20 +174,23 @@ describe("export restrictions (E0201)", () => {
       9,
       11,
     );
+    // A fully BOXED nested Option still refuses — the JS arms would collide —
+    // and a nested Result has no throw to ride; both refuse through the
+    // closure walk's own voice now (the fully-INLINE spelling keeps refusing
+    // first with the inline-enum law (E0223), pinned right below).
     expectExportError(
-      // A fully BOXED nested Option still refuses on the boundary set (the
-      // JS arms would collide); the fully-INLINE spelling now refuses first
-      // with the inline-enum law (E0223) — pinned right below.
       "pub fn o(o0: Option[Option[string]]) -> i32 { 0 }",
-      "exported function 'o' takes a 'Option[Option[string]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      "exported function 'o' takes a 'Option[Option[string]]' whose export closure carries a member that cannot cross the host boundary: Option[Option[string]] — an Option nested inside an Option collapses — both None and Some(None) read as null in JavaScript and the arms would collide; wrap the inner in a plain struct, or flatten the shape",
       9,
       11,
+      "E0228",
     );
     expectExportError(
       "pub fn r(r0: Option[Result[i32, string]]) -> i32 { 0 }",
-      "exported function 'r' takes a 'Option[Result[i32, string]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      "exported function 'r' takes a 'Option[Result[i32, string]]' whose export closure carries a member that cannot cross the host boundary: Option[Result[i32, string]].Some → Result[i32, string] — a Result nested inside a composite has no throw to ride — the error-throwing mapping only works at a signature's top level; move the Result to the export's own result type, or carry the arms in a plain struct",
       9,
       11,
+      "E0228",
     );
   });
 
@@ -189,10 +202,11 @@ describe("export restrictions (E0201)", () => {
       8,
     );
     expectExportError(
-      "struct S { items: Array[string] }\npub fn h() -> S { S { items: Array.new() } }",
-      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      41,
-      42,
+      "pub struct S { items: Array[string] }\npub fn h() -> S { S { items: Array.new() } }",
+      "exported function 'h' returns a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[string] — the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module",
+      45,
+      46,
+      "E0228",
     );
   });
 
@@ -219,33 +233,39 @@ describe("export restrictions (E0201)", () => {
     // path set, these recursions overflowed `boundaryAbiValue` with a bare
     // RangeError — including through the self-referential struct a parser
     // recovery can build out of malformed source (`struct V{r V\npub fn,b V`).
-    // A direct heap cycle through Option (the linked-list shape).
+    // A direct heap cycle through Option (the linked-list shape). The walk
+    // carries the path-set law boundaryAbiValue walks, so the recursion
+    // refuses with the path named, never a stack overflow.
     expectExportError(
-      "struct Node { next: Option[Node] }\npub fn f(n: Node) -> i32 { 0 }",
-      "exported function 'f' takes a 'Node' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      44,
-      45,
+      "pub struct Node { next: Option[Node] }\npub fn f(n: Node) -> i32 { 0 }",
+      "exported function 'f' takes a 'Node' whose export closure carries a member that cannot cross the host boundary: Node.next → Option[Node].Some → Node — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
+      48,
+      49,
+      "E0228",
     );
     // A direct self-payload enum cycle.
     expectExportError(
-      "enum Tree { Leaf, Node(Tree, Tree) }\npub fn f(t: Tree) -> i32 { 0 }",
-      "exported function 'f' takes a 'Tree' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      46,
-      47,
+      "pub enum Tree { Leaf, Node(Tree, Tree) }\npub fn f(t: Tree) -> i32 { 0 }",
+      "exported function 'f' takes a 'Tree' whose export closure carries a member that cannot cross the host boundary: Tree.Node → Tree — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
+      50,
+      51,
+      "E0228",
     );
     // A mutual cycle: the walk must refuse the pair, not loop between them.
     expectExportError(
-      "struct A { b: B }\nstruct B { a: Option[A] }\npub fn f(a: A) -> i32 { 0 }",
-      "exported function 'f' takes a 'A' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      53,
-      54,
+      "pub struct A { b: B }\npub struct B { a: Option[A] }\npub fn f(a: A) -> i32 { 0 }",
+      "exported function 'f' takes a 'A' whose export closure carries a member that cannot cross the host boundary: A.b → B.a → Option[A].Some → A — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
+      61,
+      62,
+      "E0228",
     );
     // A cycle in result position names the function, like every result refusal.
     expectExportError(
-      "struct N { next: Option[N] }\npub fn g() -> N { N { next: None } }",
-      "exported function 'g' returns 'N' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      36,
-      37,
+      "pub struct N { next: Option[N] }\npub fn g() -> N { N { next: None } }",
+      "exported function 'g' returns a 'N' whose export closure carries a member that cannot cross the host boundary: N.next → Option[N].Some → N — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
+      40,
+      41,
+      "E0228",
     );
     // The extern boundary holds to the same law with its own wording.
     const externResult = check('struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');

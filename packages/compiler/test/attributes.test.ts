@@ -40,6 +40,33 @@ describe("parser: attributes", () => {
     assert.equal(mod.module.attributes![0]!.name, "threads");
   });
 
+  it("parses the export forms: the bare mark and the quoted rename", () => {
+    // #[export] — the bare host-boundary mark; the feature-name field stays
+    // empty and no rename rides.
+    const bare = firstAttr("#[export]\npub fn go() -> i32 { 1 }\n");
+    assert.equal(bare.diagnostics, 0);
+    assert.equal(bare.attr.attr, "export");
+    assert.equal(bare.attr.negated, false);
+    assert.equal(bare.attr.name, "");
+    assert.equal(bare.attr.rename, undefined);
+
+    // #[export("jsName")] — the quoted rename, unescaped, its span carried.
+    const src = '#[export("runFast")]\npub fn go() -> i32 { 1 }\n';
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const attr = fn.attributes![0]!;
+    assert.equal(attr.attr, "export");
+    assert.equal(attr.rename, "runFast");
+    assert.equal(attr.renameSpan?.start, src.indexOf('"runFast"'));
+    assert.equal(attr.renameSpan?.end, src.indexOf('"runFast"') + '"runFast"'.length);
+
+    // The module-level form never takes the export word.
+    const { diagnostics: bang } = parse("#![export]\nfn main() {}\n");
+    assert.equal(bang.length, 1);
+    assert.equal(bang[0]!.code, "E0100");
+  });
+
   it("parses a hyphenated capability name as one name", () => {
     const { attr, diagnostics } = firstAttr("#[cfg(relaxed-simd)]\nfn r() -> i32 { 1 }\n");
     assert.equal(diagnostics, 0);
@@ -141,6 +168,19 @@ import "a";
     const out = formatResult(src);
     assert.equal(out.unplacedComments, 0);
     assert.equal(out.text, src);
+  });
+
+  it("prints the export forms back: bare and quoted rename, idempotently", () => {
+    const src = '#[export("runFast")] pub fn go() -> i32 { 1 }\n\n#[export] pub struct S { n: i32 }\n';
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(out.diagnostics.length, 0);
+    assert.equal(
+      out.text,
+      '#[export("runFast")]\npub fn go() -> i32 {\n  1\n}\n\n#[export]\npub struct S {\n  n: i32,\n}\n',
+    );
+    const again = formatResult(out.text);
+    assert.equal(again.text, out.text, "format is idempotent");
   });
 
   it("formats a scrambled attribute spelling back onto one line", () => {

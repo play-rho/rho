@@ -1,55 +1,299 @@
 // Export and extern signature diagnostics plus the value-struct carrier types — moved verbatim from checker.ts.
 
-import { boundaryAbiValue, isArrayValue, isObjectValue } from "../abi.js";
+import { ARRAY_ELEMENT_KINDS, boundaryAbiValue, isArrayValue, isObjectValue } from "../abi.js";
+import { RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
-import { RhoType, isV128, typeName } from "../types.js";
+import { RhoType, isSlice, isV128, typeName } from "../types.js";
 import { Checker } from "./core.js";
 import { RESERVED_EXPORT_NAMES, exportRestriction, externRestriction } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 
 /**
- * The checks every root-module `pub fn` must pass before it becomes a wasm
- * export: the signature stays inside the boundary value set (scalars plus,
- * this milestone, `string`, `Bytes` and `Array[byte]` — pointer/length pairs
- * over the `rho_abi_alloc`/`rho_abi_free` ownership contract — and the
- * composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
- * cross as the heap objects they already are, shaped by the section's v1
- * records over `rho_abi_alloc_obj`/`rho_abi_free`; see `boundaryAbiValue`
- * and wasm/emit.ts) and the name does not collide with the module's own
- * exports. Only the type errors and the name collision are reported here;
- * the caller has already rejected the generic form.
+ * The checks every root-module export must pass before it becomes a wasm
+ * export: the name does not collide with the module's own exports; the
+ * signature stays inside the boundary value set (scalars plus `string`,
+ * `Bytes` and `Array[byte]` — pointer/length pairs over the
+ * `rho_abi_alloc`/`rho_abi_free` ownership contract — and the composite
+ * kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which cross as the
+ * heap objects they already are, shaped by the section's v1 records over
+ * `rho_abi_alloc_obj`/`rho_abi_free`; see `boundaryAbiValue` and
+ * wasm/emit.ts); and — the export closure — every TYPE the signature reaches
+ * through its composites is `pub` (E0227) and carries no member outside the
+ * boundary set (E0228, the path spelled `fn → Type.field → Member`). Only
+ * the type errors and the name collision are reported here; the caller has
+ * already rejected the generic form.
  */
 /**
- * The first value struct — or INLINE enum — a boundary type reaches, through
- * heap composites (struct fields, enum payloads, Option/Result inners, weak
- * inners) — the carrier an E0214/E0223 boundary diagnostic names when the
- * offending group is not the parameter itself but a field inside it.
- * Collections are not walked: their element types are refused at the type
- * position, and the boundary set has no collection-composite kind to begin
- * with.
+ * The boundary element set an `Array[T]` crosses with: `byte` (the
+ * byte-packed kind) plus the typed scalar arrays the ABI carries — the same
+ * set abi.ts's `ARRAY_ELEMENT_KINDS` spells. An array over anything else —
+ * strings, heap composites — has no section kind and refuses at the
+ * boundary (E0228's array clause names it).
  */
-export function valueStructInsideBoundary(type: RhoType, depth: number): RhoType | undefined {
-  if (depth > 8) return undefined;
-  if (type.kind === "struct") {
-    if (type.def.value === true) return type;
-    for (const field of type.def.fields) {
-      const hit = valueStructInsideBoundary(field.type, depth + 1);
-      if (hit !== undefined) return hit;
-    }
-    return undefined;
+function isBoundaryArrayElem(name: string): boolean {
+  return name === "byte" || name in ARRAY_ELEMENT_KINDS;
+}
+
+/**
+ * The clause naming WHY one member of a reached type cannot cross the host
+ * boundary — the per-kind voice E0228 spells after the path. The member is
+ * spelled by `typeName` in the message itself.
+ */
+function boundaryMemberClause(member: RhoType): string {
+  if (member.kind === "fn") {
+    return "a closure or fn value is a heap object the host ABI cannot pass — keep the member inside the module's own (non-exported) types, or spell the operation as an export the host calls";
   }
-  if (type.kind === "enum") {
-    if (type.def.inline === true) return type;
-    for (const variant of type.def.variants) {
-      for (const slot of variant.slots) {
-        const hit = valueStructInsideBoundary(slot.type, depth + 1);
-        if (hit !== undefined) return hit;
+  if (member.kind === "dyn") {
+    return "a trait object dispatches through a vtable the host ABI cannot carry — keep the member inside the module, or export a plain struct with the data the host needs";
+  }
+  if (isSlice(member)) {
+    return "a slice view is a borrowing three-i32 group with no host ABI kind — export the owning array, or flatten the bounds into scalar parameters";
+  }
+  if (member.kind === "map" || member.kind === "set") {
+    return "a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters";
+  }
+  if (member.kind === "weak") {
+    return "a weak reference is a borrow the host cannot own — export the strong value, or drop the member from the exported shape";
+  }
+  if (member.kind === "array") {
+    return "the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module";
+  }
+  if (member.kind === "enum" && member.def.genericBase === "Result") {
+    return "a Result nested inside a composite has no throw to ride — the error-throwing mapping only works at a signature's top level; move the Result to the export's own result type, or carry the arms in a plain struct";
+  }
+  if (member.kind === "enum" && member.def.genericBase === "Option") {
+    return "an Option nested inside an Option collapses — both None and Some(None) read as null in JavaScript and the arms would collide; wrap the inner in a plain struct, or flatten the shape";
+  }
+  // The recursion clause: the caller reports it when a composite re-enters
+  // itself on one path.
+  return "the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type";
+}
+
+/**
+ * The export-closure walk: one signature side's composites (heap structs,
+ * boxed enums, Option, Result), checked member by member against the host
+ * boundary. Each type the walk ENTERS must be `pub` (E0227 — the
+ * private-in-public law: a type the module's ABI names and shapes cannot be
+ * private), and each member it carries must stay inside the boundary value
+ * set (E0228 for closures, trait objects, slice views, maps, sets, weak
+ * references, heap-element arrays, nested Results and Option-in-Option;
+ * E0214 keeps the value-struct family's own voice for inline-group members).
+ * The message spells the PATH — `decode → Image.pixels → Slice[byte]` — one
+ * segment per container crossing, the offending member's type last. The
+ * walk reports the FIRST refusal it reaches (depth-first in declaration
+ * order) and stops; the caller then skips the boundary-set check for that
+ * signature side (the member law already said why).
+ *
+ * Returns true when a diagnostic was reported.
+ */
+/**
+ * The two voices the walk reports through: a signature side's (`exported
+ * function 'decode' takes a 'Image' parameter whose export closure ...`) and
+ * an annotated type's own (`exported type 'Image' carries a member ...`).
+ */
+interface ClosureVoice {
+  member(path: string[], member: RhoType, code: "E0214" | "E0228", clause: string): void;
+  privacy(path: string[], type: RhoType): void;
+}
+
+export function signatureClosureVoice(
+  checker: Checker,
+  fnName: string,
+  what: "takes" | "returns",
+  root: RhoType,
+  span: Span,
+): ClosureVoice {
+  return {
+    member(path, member, code, clause) {
+      const pathText = [...path, typeName(member)].join(" → ");
+      checker.error(
+        exportRestriction(
+          fnName,
+          `${what} a '${typeName(root)}' whose export closure carries a member that cannot cross the host boundary: ${pathText} — ${clause}`,
+        ),
+        span,
+        code,
+      );
+    },
+    privacy(path, type) {
+      const name = typeName(type);
+      const pathText = [...path, name].join(" → ");
+      checker.error(
+        exportRestriction(
+          fnName,
+          `${what} a '${typeName(root)}' whose export closure reaches '${name}', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub, or #[export] a pub type instead`,
+        ),
+        span,
+        "E0227",
+      );
+    },
+  };
+}
+
+export function exportedTypeClosureVoice(checker: Checker, typeNameText: string, span: Span): ClosureVoice {
+  return {
+    member(path, member, code, clause) {
+      const pathText = [...path, typeName(member)].join(" → ");
+      checker.error(
+        `exported type '${typeNameText}' carries a member that cannot cross the host boundary: ${pathText} — ${clause}`,
+        span,
+        code,
+      );
+    },
+    privacy(path, type) {
+      const name = typeName(type);
+      const pathText = [...path, name].join(" → ");
+      checker.error(
+        `exported type '${typeNameText}' reaches '${name}', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub, or #[export] a pub type instead`,
+        span,
+        "E0227",
+      );
+    },
+  };
+}
+
+export function exportClosureWalk(
+  checker: Checker,
+  voice: ClosureVoice,
+  root: RhoType,
+): boolean {
+  if (root.kind === "error") return false;
+
+  /**
+   * One branch of the walk. `path` carries the segments spelled so far (the
+   * function's or type's head, then one `Container.member` segment per
+   * crossing); the refused member's own spelling joins as the last segment
+   * at the report sites. `active` holds the composite defs on THIS branch —
+   * copied per descent like boundaryAbiValue's set, so a diamond walks its
+   * two arms independently and only a re-entry on one path is a recursive
+   * shape. `nested` mirrors boundaryAbiValue's depth law: false only at the
+   * signature's own type (a top-level Result walks its arms — the
+   * error-throwing mapping lives exactly there), true for every member
+   * position (a nested Result has no throw to ride; an Option inside an
+   * Option collapses at any depth, both reading as null).
+   */
+  const visit = (type: RhoType, path: string[], active: Set<object>, nested: boolean): boolean => {
+    if (type.kind === "error") return false;
+    // Composites are the only kinds the walk ENTERS; everything else is one
+    // leaf judgement (in the set, or refused with its kind's clause).
+    if (type.kind === "struct") {
+      if (type.def.value === true) {
+        voice.member(
+          path,
+          type,
+          "E0214",
+          `${inlineGroupNoun(type)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either — export a plain struct instead`,
+        );
+        return true;
       }
+      if (active.has(type.def)) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      // The privacy law first: a reached type that is not pub refuses before
+      // its members are judged (the fix is at the declaration, not the
+      // members).
+      const bare = type.def.genericBase ?? type.def.name;
+      const entry = checker.typeDecls.get(bare);
+      if (entry !== undefined && !entry.isPub) {
+        voice.privacy(path, type);
+        return true;
+      }
+      const branch = new Set(active);
+      branch.add(type.def);
+      for (const field of type.def.fields) {
+        if (visit(field.type, [...path, `${typeName(type)}.${field.name}`], branch, true)) return true;
+      }
+      return false;
     }
-    return undefined;
-  }
-  if (type.kind === "weak") return valueStructInsideBoundary(type.inner, depth + 1);
-  return undefined;
+    if (type.kind === "enum") {
+      if (type.def.inline === true) {
+        voice.member(
+          path,
+          type,
+          "E0214",
+          `${inlineGroupNoun(type)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either — export a plain struct instead`,
+        );
+        return true;
+      }
+      if (active.has(type.def)) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      const bare = type.def.genericBase ?? type.def.name;
+      const entry = checker.typeDecls.get(bare);
+      if (entry !== undefined && !entry.isPub) {
+        voice.privacy(path, type);
+        return true;
+      }
+      // The nested-composite rules the boundary table carries (the same
+      // depth law boundaryAbiValue walks): a Result has no mapping layer
+      // inside a composite — the error-throwing mapping lives exactly at a
+      // signature's top level — and an Option inside an Option collapses at
+      // any depth (both None and Some(None) read as null in JavaScript).
+      if (type.def.genericBase === "Result") {
+        if (nested) {
+          voice.member(path, type, "E0228", boundaryMemberClause(type));
+          return true;
+        }
+        const branch = new Set(active);
+        branch.add(type.def);
+        const okType = type.def.typeArgs?.[0];
+        const errType = type.def.typeArgs?.[1];
+        if (okType !== undefined) {
+          if (visit(okType, [...path, `${typeName(type)}.Ok`], branch, true)) return true;
+        }
+        if (errType !== undefined) {
+          if (visit(errType, [...path, `${typeName(type)}.Err`], branch, true)) return true;
+        }
+        return false;
+      }
+      if (type.def.genericBase === "Option") {
+        const inner = type.def.typeArgs?.[0];
+        if (inner === undefined || (inner.kind === "enum" && inner.def.genericBase === "Option")) {
+          voice.member(path, type, "E0228", boundaryMemberClause(type));
+          return true;
+        }
+        const branch = new Set(active);
+        branch.add(type.def);
+        return visit(inner, [...path, `${typeName(type)}.Some`], branch, true);
+      }
+      const branch = new Set(active);
+      branch.add(type.def);
+      for (const variant of type.def.variants) {
+        for (const slot of variant.slots) {
+          if (visit(slot.type, [...path, `${typeName(type)}.${variant.name}`], branch, true)) return true;
+        }
+      }
+      return false;
+    }
+    // Leaf kinds: the boundary set's own crossings pass; everything else
+    // refuses with its kind's clause.
+    if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
+    if (type.kind === "bytes") return false;
+    if (type.kind === "array") {
+      const elem = type.elem;
+      if (elem.kind === "prim" && isBoundaryArrayElem(elem.name)) return false;
+      voice.member(path, type, "E0228", boundaryMemberClause(type));
+      return true;
+    }
+    voice.member(path, type, "E0228", boundaryMemberClause(type));
+    return true;
+  };
+
+  return visit(root, [], new Set(), false);
+}
+
+/**
+ * Whether a type is a COMPOSITE the export closure walks into: a heap
+ * struct (the direct value-struct/slice/inline-enum placements refuse
+ * before this runs), a boxed enum, or the Option/Result generics over them.
+ * Every other kind is one leaf judgement the boundary set settles.
+ */
+function isClosureComposite(type: RhoType): boolean {
+  if (type.kind === "struct") return type.def.value !== true;
+  if (type.kind === "enum") return type.def.inline !== true;
+  return false;
 }
 
 export function exportSignatureDiagnostics(
@@ -59,6 +303,10 @@ export function exportSignatureDiagnostics(
   params: { type: RhoType; nameSpan: Span }[],
   returnType: RhoType,
 ): void {
+  // The parser's recovery placeholder never speaks: a function whose name
+  // the parser could not read already reports that spot, so its export law
+  // stays silent (no user-facing message ever quotes the placeholder).
+  if (name === RECOVERY_NAME) return;
   if (RESERVED_EXPORT_NAMES.has(name)) {
     checker.error(
       exportRestriction(name, "collides with a name the compiled module exports; pick another"),
@@ -68,24 +316,24 @@ export function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    // A value struct never crosses the host boundary (E0214): it is an
-    // inline group of wasm locals, and the ABI carries single values and
-    // heap pointers — directly, or nested inside a composite parameter
-    // (the section cannot record an inline group, so the whole composite
-    // refuses with it). Checked first so the diagnostic names the
-    // value-type law; the refused site skips the boundary set's message.
+    // A value struct, a slice view and an inline enum never cross the host
+    // boundary (E0214/E0216/E0223): inline groups and borrowing views, and
+    // the ABI carries single values and heap pointers. Checked first so the
+    // diagnostic names the group laws; the refused site skips the closure
+    // walk and the boundary set's message.
     if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "export boundary")) {
       continue;
     }
-    const inside = valueStructInsideBoundary(param.type, 0);
-    if (inside !== undefined) {
-      checker.error(
-        exportRestriction(
-          name,
-          `takes a '${typeName(param.type)}' parameter that contains '${typeName(inside)}' — ${inlineGroupNoun(inside)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
-        ),
-        param.nameSpan,
-        "E0214",
+    // The export closure: a composite parameter walks member by member —
+    // the privacy law (E0227) and the boundary member law (E0228/E0214,
+    // the path spelled out). A composite the walk judged — refused OR clean
+    // — skips the boundary-set check below: a clean composite is inside the
+    // set by construction, and a refused one already named the path.
+    if (isClosureComposite(param.type)) {
+      exportClosureWalk(
+        checker,
+        signatureClosureVoice(checker, name, "takes", param.type, param.nameSpan),
+        param.type,
       );
       continue;
     }
@@ -106,20 +354,16 @@ export function exportSignatureDiagnostics(
   if (returnType.kind !== "error") {
     // A result may be any boundary value, or unit (nothing comes back — the
     // section simply omits it, which `boundaryAbiValue` does not cover).
-    // A value struct refuses first with its own E0214 wording, directly or
-    // nested inside a composite result.
+    // The direct placements refuse first with their own wording, then the
+    // closure walk takes composites (the same law the parameters run).
     if (!checker.refuseValueStructPlacement(returnType, nameSpan, "export boundary")) {
       return;
     }
-    const inside = valueStructInsideBoundary(returnType, 0);
-    if (inside !== undefined) {
-      checker.error(
-        exportRestriction(
-          name,
-          `returns a '${typeName(returnType)}' that contains '${typeName(inside)}' — ${inlineGroupNoun(inside)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
-        ),
-        nameSpan,
-        "E0214",
+    if (returnType.kind !== "prim" && isClosureComposite(returnType)) {
+      exportClosureWalk(
+        checker,
+        signatureClosureVoice(checker, name, "returns", returnType, nameSpan),
+        returnType,
       );
       return;
     }

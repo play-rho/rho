@@ -68,6 +68,7 @@ import {
   writtenHeadOfSpan,
 } from "./rename.js";
 import { identBeforeBracketGroup, isStructLiteralBrace } from "./semantic-tokens.js";
+import { importBindingName, importDeclsOf } from "./imports.js";
 
 /**
  * The contiguous `//` comment run on the lines directly above a declaration
@@ -478,6 +479,37 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
         contents: rhoMarkdown(`(constructor) ${formatRhoType(ctorValue.fnType)}`),
         range,
       };
+    }
+  }
+
+  // The import line's own names: hovering the module path string or the
+  // alias identifier shows the module — the module doc (the entry's leading
+  // /// run, the first blank line ending it) above the binding, the surface
+  // the document's qualified heads resolve through. A module that did not
+  // resolve falls through to the ordinary hovers.
+  if (token.kind === "StringLit" || token.kind === "Ident") {
+    const at = importDeclsOf(doc).find(
+      (decl) =>
+        (decl.aliasSpan !== undefined && decl.aliasSpan.start === token.span.start) ||
+        (token.kind === "StringLit" &&
+          token.span.start >= decl.span.start &&
+          token.span.end <= decl.span.end),
+    );
+    if (at !== undefined) {
+      const binding = importBindingName(at);
+      const module = importedModule(doc, binding);
+      if (module !== undefined) {
+        const docText = docMarkdown(importedModuleDoc(module));
+        return {
+          contents: rhoMarkdown(
+            `(module) ${binding}`,
+            docText !== undefined
+              ? `imported from "${at.path}"\n\n${docText}`
+              : `imported from "${at.path}"`,
+          ),
+          range,
+        };
+      }
     }
   }
 
@@ -1033,6 +1065,34 @@ export function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInf
     : undefined;
 }
 
+/**
+ * The imported module's module doc: the entry file's leading `///` run, the
+ * first blank line ending it — a run that touches the first item is that
+ * item's doc, not the module's (the same law `rho doc`'s header walk and the
+ * item hovers' comment scans apply; the entry's source is what
+ * `ProjectModuleInfo` carries for the module's first file).
+ */
+function importedModuleDoc(module: Compiler.ProjectModuleInfo): string | undefined {
+  const lines = module.source.split("\n");
+  const parts: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      // The first blank line ends the run — a run followed by a blank line
+      // IS the module doc. A run that runs straight into an item documents
+      // that item.
+      return parts.length > 0 ? parts.join("\n") : undefined;
+    }
+    if (!trimmed.startsWith("///")) {
+      // Code, a plain `//` comment or an attribute ended the leading run
+      // with no blank line: no module doc.
+      return undefined;
+    }
+    parts.push(trimmed.replace(/^\/\/+/, "").trimStart());
+  }
+  return undefined;
+}
+
 /** Hover for the module segment of a qualified reference (`vector.helper`). */
 function hoverForImportedModule(
   doc: AnalysisDoc,
@@ -1041,8 +1101,14 @@ function hoverForImportedModule(
 ): Hover | null {
   const module = importedModule(doc, name);
   if (module === undefined) return null;
+  const docText = docMarkdown(importedModuleDoc(module));
   return {
-    contents: rhoMarkdown(`(module) ${name}`, `imported from "${module.path}"`),
+    contents: rhoMarkdown(
+      `(module) ${name}`,
+      docText !== undefined
+        ? `imported from "${module.path}"\n\n${docText}`
+        : `imported from "${module.path}"`,
+    ),
     range,
   };
 }

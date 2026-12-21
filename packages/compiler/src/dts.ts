@@ -261,7 +261,14 @@ function declarableMethods(
   wasm: Uint8Array,
   skipped: string[],
   opts?: DeclarationWalkOptions,
-): { methods: DeclaredMethod[]; imports: DeclaredImport[]; compilerVersion: string; version: number } | undefined {
+): {
+  methods: DeclaredMethod[];
+  imports: DeclaredImport[];
+  /** The `#[export]`-annotated types' shape records (ABI v7's type table). */
+  types: RhoAbiValueType[];
+  compilerVersion: string;
+  version: number;
+} | undefined {
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
 
@@ -326,7 +333,11 @@ function declarableMethods(
       ...(imp.result !== undefined ? { result: imp.result } : {}),
     });
   }
-  return { methods, imports, compilerVersion: abi.compilerVersion, version: abi.version };
+  // The exported types (v7): the `#[export]`-annotated composites' shape
+  // records, passed through for the flavors that declare type surfaces (the
+  // glue's interfaces and unions). The raw flavor ignores them — its rows
+  // spell pointers, and a type no export mentions has no call to declare.
+  return { methods, imports, types: abi.types, compilerVersion: abi.compilerVersion, version: abi.version };
 }
 
 /**
