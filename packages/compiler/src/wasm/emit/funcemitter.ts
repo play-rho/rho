@@ -6,7 +6,8 @@ import { DebugStepLocal, IrFunc, IrInstr, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRA
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
-import { GLOBAL_STACK_BYTES } from "./layout.js";
+import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
+import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
 import { covEmitBase, debugStepEmit, rt, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
@@ -43,8 +44,24 @@ export class FuncEmitter {
   readonly scopes: number[] = [];
   /** The function's inline-access decisions and cleanup pairs. */
   readonly plan: FnPlan;
-  /** True for `main`: its prologue clears any pending trap record. */
+  /** True for `main`: its prologue clears any pending trap record. The
+   * record is otherwise write-on-trap and stays pending across clean pub-fn
+   * calls — the instance contract a host reads after the trap — so the
+   * trap law's leak answer pairs with the record exactly as it was
+   * written. */
   readonly resetTrapRecord: boolean;
+  /**
+   * True for the instance entries — `main` and every root-module `pub fn`
+   * export, the same set resetStackBytes/resetTraceCount follow: the
+   * prologue records `g_live_objects` into the TRAP_ENTRY_LIVE word, so
+   * after a trap `__rho_trap_leaked()` answers the trapped call's surviving
+   * allocations (the difference against the entry the host crossed). The
+   * write is unconditional because a prologue cannot tell a host entry from
+   * an internal call — when one exported fn calls another as ordinary code
+   * the window restarts at the inner entry, which keeps the answer exact
+   * for every host-initiated call and never overstates the leak.
+   */
+  readonly recordsEntryLive: boolean;
   /**
    * True when the stack-budget check is on and this function's prologue
    * RESETS g_stack to 0 before charging its own frame: `main` and every
@@ -103,12 +120,14 @@ export class FuncEmitter {
     plan: FnPlan,
     resetTrapRecord = false,
     counters?: { base: number; ordinal: number; allocating: ReadonlySet<number> },
+    recordsEntryLive = false,
   ) {
     this.fn = fn;
     this.funcIndices = funcIndices;
     this.types = types;
     this.plan = plan;
     this.resetTrapRecord = resetTrapRecord;
+    this.recordsEntryLive = recordsEntryLive;
     this.counters = counters;
     this.resetStackBytes = stackEmit.on && (fn.name === "main" || fn.exported === true);
     this.resetTraceCount = traceEmit && (fn.name === "main" || fn.exported === true);
@@ -346,6 +365,13 @@ export class FuncEmitter {
       // pending: the record is write-on-trap, so a host that re-runs main
       // (or runs it after an earlier trapped call) never reports a stale one.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
+    }
+    if (this.recordsEntryLive) {
+      // The trap law's entry recording (see recordsEntryLive): the export
+      // boundary snapshots g_live_objects into the fixed entry word, and
+      // `__rho_trap_leaked()` answers the difference after a trap. One
+      // store, straight-line, ahead of every allocating instruction.
+      this.w.byte(OP_I32_CONST).s32(TRAP_ENTRY_LIVE).byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS).byte(OP_I32_STORE).u32(2).u32(0);
     }
     if (this.resetTraceCount) {
       // The instance-entry reset (see resetTraceCount): a prior trapped

@@ -176,6 +176,16 @@ export const FN_RHO_GC_RESET = 84;
 export const FN_RHO_GC_CHILD = 85;
 
 /**
+ * The trap law's leak answer (`__rho_trap_leaked() -> i32`, appended so the
+ * existing ordinals never move): `g_live_objects` minus the entry count the
+ * most recent crossing of an export entry recorded — the trapped call's
+ * surviving allocations after a trap. A specification export, in every
+ * module beside `__rho_live_objects` (see the seeding in emitWasm and the
+ * surface order in exportsurface.ts).
+ */
+export const FN_RHO_TRAP_LEAKED = 86;
+
+/**
  * Imported functions come first in the function index space: up to the four
  * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
  * when it writes output, `fd_read` when it reads input, `proc_exit` when it

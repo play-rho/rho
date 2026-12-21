@@ -36,8 +36,8 @@
  *   written beside each `.rho` source, so `import { fn } from "./app.rho"`
  *   type-checks with no editor plugin: one `export declare const` per
  *   exported `pub fn` (typed by the module's own `rho_abi` section), `main`
- *   when there is one, the `liveObjects`/`setWrite` pair, and the
- *   module-named imports interface for a module with externs. The vite
+ *   when there is one, the `trapState`/`liveObjects`/`setWrite` surface, and
+ *   the module-named imports interface for a module with externs. The vite
  *   plugin re-exports the generator under its name; the webpack loader and
  *   the esbuild plugin write it beside the source with the shared writer.
  *
@@ -553,8 +553,8 @@ export interface EmbedGlueOptions {
  * (`generateGlue`) embedded with its load entry un-exported and `main`
  * injected when the module has one, then an epilogue that instantiates the
  * module once at import time (top-level await) and binds the exports — one
- * named binding per method plus `liveObjects` and `setWrite`, and the whole
- * module object as the default export. The wasm rides the source as base64;
+ * named binding per method plus `trapState`, `liveObjects` and `setWrite`,
+ * and the whole module object as the default export. The wasm rides the source as base64;
  * the write shim branches on `process.versions.node`, so the same module
  * runs in Node and in a browser bundle. Throws when the module carries no
  * readable `rho_abi` section (there is no surface to expose) or when the
@@ -615,6 +615,7 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
   for (const method of options.methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   lines.push(`export default __module;`);
   return `${lines.join("\n")}\n`;
@@ -788,6 +789,13 @@ export function generateModuleDeclarations(
       .join(", ");
     lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
   }
+  lines.push(
+    "/** The trap law's answer after a trapped call: the trap record's kind",
+    " *  (0 = none pending; the record stays pending across clean calls and a",
+    " *  fresh main run clears it) and the trapped call's surviving",
+    " *  allocations — exact when read right after the trap. */",
+  );
+  lines.push("export declare const trapState: () => { kind: number; leaked: number };");
   lines.push("/** Live heap objects — the module's leak counter. */");
   lines.push("export declare const liveObjects: () => number;");
   lines.push("/** Points the program's output (fd_write) somewhere else. */");

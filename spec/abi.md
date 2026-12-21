@@ -265,7 +265,10 @@ no splitting — and a popped block's payload is zeroed like a fresh one.
 The live-object counter is the leak law: it increments on every allocation
 and decrements exactly when a block is recycled (the last of its strong and
 weak counts to reach zero), and every module exports `__rho_live_objects()`
-answering it, the exit-time check a conforming host runs. A block whose
+answering it, the exit-time check a conforming host runs — beside its
+trap-law twin `__rho_trap_leaked()`, which answers the trapped call's
+surviving allocations after a trap (chapter 6's export classes;
+spec/internals/memory.md carries the trap law). A block whose
 strong count reached zero but whose weak count has not stays addressable
 (its contents disposed) and is not recycled until the weak count drops too.
 
@@ -484,7 +487,8 @@ surfaces are the whole import surface a dynamic library names.
 The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened:
-  `memory` (chapter 3), `__rho_live_objects` (every module), `main` and its
+  `memory` (chapter 3), `__rho_live_objects` and `__rho_trap_leaked`
+  (every module), `main` and its
   WASI-command `_start` wrapper (program builds), the boundary
   allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
   `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
@@ -649,8 +653,9 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"),
 
 The exports a host then sees: `memory`, `main` (the direct call — its
 result is the status when `main` returns one), `_start` (the WASI-command
-shape), the `pub fn` exports, `__rho_live_objects`, and the boundary
-allocators when the signatures carry rich values. A host ends a `_start`
+shape), the `pub fn` exports, `__rho_live_objects` and its trap-law twin
+`__rho_trap_leaked`, and the boundary allocators when the signatures carry
+rich values. A host ends a `_start`
 run through its own `proc_exit` shim (the shim receives the status; the
 call never returns), or calls `main` directly and reads the status.
 Leak-freedom is `__rho_live_objects() === 0` at exit.

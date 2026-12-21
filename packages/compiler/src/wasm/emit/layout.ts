@@ -1,6 +1,6 @@
 // The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout — moved verbatim from wasm/emit.ts.
 
-import { ALLOC_LOG_STATE_ADDR } from "../../ir.js";
+import { ALLOC_LOG_STATE_ADDR, TRAP_ENTRY_LIVE } from "../../ir.js";
 
 // Fixed global indices
 export const GLOBAL_HEAP_PTR = 0;
@@ -95,6 +95,15 @@ export const DROP_STACK_TOP = 3868;
 export const DROP_STACK_CAP = 3872;
 /** Entries of the first drop-stack reservation (later steps double it). */
 export const DROP_STACK_INIT_CAP = 64;
+
+// TRAP_ENTRY_LIVE (3888, from ir.ts): the trap law's entry word — the
+// live-object count the most recent crossing of an export entry recorded.
+// `main` and every `pub fn` export store `g_live_objects` there in their
+// prologues (see FuncEmitter's recordsEntryLive), so after a trap the
+// difference `g_live_objects - *(this word)` is exactly what the trapped
+// call allocated and left alive: the leak the specification export
+// `__rho_trap_leaked()` answers (see `emitRhoTrapLeakedBody`). A host reads
+// the word directly, like the trap record.
 
 /**
  * Alloc-log state cells (ALLOC_LOG_STATE_ADDR in ir.ts, inside the

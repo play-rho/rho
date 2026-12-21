@@ -12,7 +12,7 @@ import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
-import { emitRhoAssertTemplateBody, emitRhoTrapBody } from "./traps.js";
+import { emitRhoAssertTemplateBody, emitRhoTrapBody, emitRhoTrapLeakedBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
@@ -211,6 +211,10 @@ export function buildRuntimeDefs() {
     ["rho_gc_collect", [], [I], true],
     ["rho_abi_reset", [], [I], true],
     ["__rho_gc_child", [I, I, I], [I], true],
+    // The trap law's leak answer (appended so the existing ordinals never
+    // move): a specification export in every module, beside
+    // `__rho_live_objects` — see the seeding in emitWasm and FN_RHO_TRAP_LEAKED.
+    ["__rho_trap_leaked", [], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -787,6 +791,9 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitGcCollectBody(() => types.intern([I], [])),
     () => emitGcResetBody(() => types.intern([I], [])),
     emitGcChildBody,
+    // The trap law's leak answer (ordinal 86, appended with its def and deps
+    // rows so nothing shifts).
+    emitRhoTrapLeakedBody,
   ];
   return fixedBodyEmitters;
 }
@@ -888,6 +895,7 @@ export const RUNTIME_DEPS: number[][] = [
   /* 83 rho_gc_collect */ [79, 80, 81, 82],
   /* 84 rho_abi_reset */ [80],
   /* 85 __rho_gc_child */ [78],
+  /* 86 __rho_trap_leaked */ [], // reads a global and the entry word; calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

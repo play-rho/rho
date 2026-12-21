@@ -1471,6 +1471,21 @@ simd = false</code></pre>
   "program": "${workspaceFolder}/app.rho",
   "stopOnEntry": false
 }</code></pre>
+          <p data-i18n-html="guide.debugging.traps">
+            A trap stops the call, never the instance: every runtime operation traps
+            <em>before</em> it mutates a memory structure (an allocation's grow, a
+            <code>push</code>'s buffer swap, a map's rehash, a sort's swap), so after any
+            trap the heap &mdash; free lists and reference counts &mdash; is valid, and the
+            same instance answers further calls correctly. What may be half-changed is your
+            data, so <strong>re-instantiate a stateful kernel after a trap; a stateless
+            one may continue</strong>. The leak is readable: <code>trapState()</code> on the
+            generated module answers the trap's kind and the trapped call's surviving
+            allocations (an upper bound &mdash; resources held only by locals, like open
+            files, leak until unwinding lands), and <code>liveObjects()</code> counts
+            everything that survived. Read the pair right after the trap — the record
+            stays pending across clean calls on the same instance, and only a fresh
+            <code>main</code> run clears it.
+          </p>
           <p class="muted" data-i18n-html="guide.debugging.readme">
             The playground's own debugger panel (gutter breakpoints over the same protocol,
             phase 4 of the debugging item) is the next leg; the CLI help
