@@ -211,6 +211,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       [
         "memory:memory",
         "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
         "function:main",
         "function:_start",
       ],
@@ -249,6 +250,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.deepEqual(names, [
       "memory:memory",
       "function:__rho_live_objects",
+      "function:__rho_trap_leaked",
       "function:add",
       "function:logIt",
     ]);
