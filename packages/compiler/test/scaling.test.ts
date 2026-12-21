@@ -4,6 +4,8 @@ import type { TestContext } from "node:test";
 import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
 import {
+  compileInflatedOverAnchor,
+  compileInflationSkipMessage,
   churnReading,
   revalidateWallPin,
   skipOnLoadedMachine,
@@ -36,7 +38,16 @@ import {
  * fixed-instruction integer kernel timed against wall-pins.ts's quiet
  * anchor, BEFORE any compile, catching the uniform slowdown a spread probe
  * cannot see — then the churn probe (a cheap reference compile; on a
- * churning machine it skips cleanly and returns before timing anything).
+ * churning machine it skips cleanly and returns before timing anything),
+ * and finally the COMPILE ANCHOR: the probe's fastest rep against its own
+ * quiet reference (PROBE_QUIET_ANCHOR_MS, recorded below next to the
+ * measurements it came from). The anchor is the guard for the shape the
+ * kernel cannot see — same-priority load that leaves the kernel at ~1.0x
+ * while every compile inflates uniformly (the darwin corner: no churn
+ * spread, and the gate floor itself is inflated, so no floor drift either);
+ * observed live, a probe compile read 8.4x its anchor while the kernel
+ * held its quiet band. Like the kernel calibration it is calibration-class:
+ * no force flag bypasses it.
  * Those verdicts are seconds stale by the time a pin here asserts (the
  * cadence pins compile for ten seconds and more between probe and bounds),
  * and a build burst landing inside that window inflates every deciding
@@ -64,6 +75,31 @@ const SCALE_FACTOR = 4;
 const RATIO_LIMIT = 10;
 const RATIO_SLACK_MS = 50;
 const ROUNDS = 3;
+
+/**
+ * The gate probe's quiet anchor: how fast wideStruct(4000) compiles on the
+ * reference machine class with nothing else running. Derived from this
+ * file's own recorded measurements — the 16000-field point measures 77ms
+ * best-of-5 (2026-12-13, post-memo) and this shape's compile cost is
+ * linear in fields, so a quarter of the fields reads ~20ms; the anchor
+ * carries ~1.5x cross-run headroom over that. When the machine class or
+ * the compiler moves these numbers, re-measure and update this one line,
+ * exactly like the calibration kernel's anchor in src/calibration.ts.
+ */
+const PROBE_QUIET_ANCHOR_MS = 30;
+
+/**
+ * The compile anchor's guard factor. The flat ceilings below carry ~8x
+ * headroom over quiet work, so inflation up to ~4.7x (the anchor's
+ * threshold, 3x over the ~1.5x-headroomed anchor) cannot manufacture a
+ * false red and the pins keep running and biting; past it, every reading
+ * is load's product and the gate skips. This is the guard for the shape
+ * the calibration kernel cannot see: same-priority load that leaves the
+ * kernel at ~1.0x while every compile inflates uniformly (the darwin
+ * corner, observed live — a probe compile reading 8.4x its anchor while
+ * the kernel held its quiet band).
+ */
+const PROBE_INFLATION_FACTOR = 3;
 
 function manyFunctions(nFns: number): string {
   const parts: string[] = [];
@@ -223,6 +259,16 @@ function scalingWallGate(t: TestContext): WallGate {
   compileProbe();
   const reading = churnReading(compileProbe);
   if (skipWallPin(t, reading)) return { skipped: true };
+  // The compile anchor (a calibration-class guard — the forced leg cannot
+  // bypass it): the gate probe's fastest rep against its quiet reference.
+  // The kernel above can hold its quiet band under same-priority load
+  // while every compile inflates uniformly (the darwin corner — no churn
+  // spread, and the floor this gate hands the pins is inflated too, so no
+  // drift either); the compile workload's own anchor is the signal.
+  if (compileInflatedOverAnchor(PROBE_QUIET_ANCHOR_MS, PROBE_INFLATION_FACTOR, reading.min)) {
+    t.skip(compileInflationSkipMessage(PROBE_QUIET_ANCHOR_MS, PROBE_INFLATION_FACTOR, reading.min));
+    return { skipped: true };
+  }
   return { skipped: false, probeMinMs: reading.min };
 }
 

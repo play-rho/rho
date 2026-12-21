@@ -141,6 +141,21 @@ export {
  *   an ambient-machine-state guard: the forced leg bypasses it, the
  *   calibration-class guards never.
  *
+ * - The COMPILE ANCHOR, the scaling suite's gate-time addition: the gate
+ *   probe's fastest rep against its own quiet reference (the anchor
+ *   constant recorded in scaling.test.ts next to the measurements it came
+ *   from; the pure decision and the message live here as
+ *   compileInflatedOverAnchor / compileInflationSkipMessage). Guard 5's
+ *   load bar sees saturation only past its deliberately high bar, and
+ *   every kernel-based check above is blind to the darwin corner's
+ *   uniform compile inflation — when same-priority load was already
+ *   present at gate time there is no churn spread and no floor drift
+ *   (the floor is inflated too), so the compile workload's own anchor is
+ *   the one cheap signal left. Observed live on the reference machine: a
+ *   probe compile read 8.4x its anchor at a load the bar does not skip,
+ *   while the calibration kernel held ~1.0x. Calibration-class, like
+ *   guard 1: no force flag bypasses it.
+ *
  * `RHO_WALLPINS=1` is the explicit quiet leg. When calibration is healthy
  * it behaves exactly as before: the churn probe is bypassed and the
  * assertions always run. When calibration says loaded it does NOT force
@@ -286,6 +301,30 @@ export function probeDriftedPastFloor(floorMs: number, observedMs: number): bool
 export function probeDriftSkipMessage(floorMs: number, observedMs: number): string {
   return (
     `the gate's probe workload re-run reads ${observedMs.toFixed(1)}ms against its gate-time floor ${floorMs.toFixed(1)}ms — the machine slowed after the gate passed it; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`
+  );
+}
+
+/**
+ * The compile-anchor decision, pure so tests can drive it with synthetic
+ * numbers: `anchorMs` is the gate probe workload's measured quiet time on
+ * the reference machine class (the scaling suite records the constant next
+ * to the measurements it came from), `inflationFactor` the guard factor,
+ * `probeMinMs` the gate probe's fastest rep this run. Strictly over
+ * anchor * factor means the compiler's own workload is inflated — the
+ * darwin-corner shape no kernel-based guard can see (the kernel may hold
+ * its quiet band under same-priority load while every compile inflates
+ * uniformly, so there is no spread and no floor drift when the load was
+ * present at gate time too), and the one cheap signal that sees it is the
+ * compile itself. Calibration-class: no force flag bypasses it.
+ */
+export function compileInflatedOverAnchor(anchorMs: number, inflationFactor: number, probeMinMs: number): boolean {
+  return probeMinMs > anchorMs * inflationFactor;
+}
+
+/** The one consistent skip reason every compile-anchor skip carries. */
+export function compileInflationSkipMessage(anchorMs: number, inflationFactor: number, probeMinMs: number): string {
+  return (
+    `the compile workload itself is inflated (the gate probe compiled at ${probeMinMs.toFixed(1)}ms against its ${anchorMs.toFixed(1)}ms quiet anchor — ${(probeMinMs / anchorMs).toFixed(1)}x, guard factor ${inflationFactor}x) — the calibration kernel can hold its quiet band under same-priority load while every compile inflates uniformly (the darwin corner), so the compile is the signal; the wall pins skip rather than measure through an inflated workload (no force flag bypasses this guard; if this machine class compiles genuinely slower quiet, re-measure the probe anchor where it is recorded)`
   );
 }
 

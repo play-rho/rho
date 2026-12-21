@@ -15,6 +15,8 @@ import {
   classifyCalibration,
   probeDriftedPastFloor,
   probeDriftSkipMessage,
+  compileInflatedOverAnchor,
+  compileInflationSkipMessage,
   revalidateWallPin,
   skipOnLoadedMachine,
   skipOnMidPinChurn,
@@ -291,6 +293,30 @@ describe("gate-floor drift law (synthetic probe numbers)", () => {
     assert.match(message, /40\.0ms/);
     assert.match(message, /gate-time floor/);
     assert.match(message, /RHO_WALLPINS=1 forces them/);
+  });
+});
+
+describe("compile-anchor law (synthetic probe numbers)", () => {
+  const ANCHOR = 30.0;
+  const FACTOR = 3;
+
+  it("strictly over anchor * factor is inflated; exactly at it is healthy", () => {
+    assert.equal(compileInflatedOverAnchor(ANCHOR, FACTOR, ANCHOR), false);
+    assert.equal(compileInflatedOverAnchor(ANCHOR, FACTOR, ANCHOR * FACTOR), false);
+    assert.equal(compileInflatedOverAnchor(ANCHOR, FACTOR, ANCHOR * FACTOR + 0.1), true);
+    assert.equal(compileInflatedOverAnchor(ANCHOR, FACTOR, ANCHOR * 8.4), true);
+    // A probe faster than the anchor is never inflation.
+    assert.equal(compileInflatedOverAnchor(ANCHOR, FACTOR, ANCHOR / 2), false);
+  });
+
+  it("the skip message names both readings, the ratio, the darwin corner and the no-force law", () => {
+    const message = compileInflationSkipMessage(ANCHOR, FACTOR, 252.0);
+    assert.match(message, /252\.0ms/);
+    assert.match(message, /30\.0ms/);
+    assert.match(message, /8\.4x/);
+    assert.match(message, new RegExp(`guard factor ${FACTOR}x`));
+    assert.match(message, /darwin corner/);
+    assert.match(message, /no force flag bypasses this guard/);
   });
 });
 
