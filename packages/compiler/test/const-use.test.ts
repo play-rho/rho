@@ -195,8 +195,11 @@ describe("const-at-use: the measured size pin", () => {
     // call-depth check: every prologue charges its frame's bytes against
     // the global, and every return path discharges them. 4032 since the
     // rho_abi section records the module's wasm feature set (ABI v5): an
-    // empty set is one count byte.
-    //
+    // empty set is one count byte. 4642 on the aggregate-constants
+    // landing (4444 + 198, measured on the ABI v8 composite): the
+    // allocator's static-immortal guard — a pointer below the heap base
+    // never enters the free lists — is one compare per push body, and
+    // this module's sixteen pushes carry it.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -223,7 +226,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4444);
+    assert.equal(wasm.length, 4642);
   });
 });
 
@@ -472,10 +475,11 @@ describe("set-value reposition: the measured size pin", () => {
     // since the ABI v5 feature-set byte joined the rho_abi section (an
     // empty set is one count byte), +1 over the 3713 the fusion measured;
     // +1 again for ABI v6's empty capability list (this program is pure).
-    // 4311 since the aggregate-constant landing put the allocator's
-    // static-immortal guard (a pointer below the heap base never enters the
-    // free lists — one compare per push) into the push and drop bodies this
-    // module pulls: 4124 + the guard bytes across its sites.
+    // +187 of allocator-guard bytes on the aggregate-constants landing,
+    // measured on the ABI v8 composite (4126 → 4313): the static-immortal
+    // guard (a pointer below the heap base never enters the free lists —
+    // one compare per push) rides the push and drop bodies this module
+    // pulls.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -498,7 +502,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4126);
+    assert.equal(wasm.length, 4313);
   });
 });
 
