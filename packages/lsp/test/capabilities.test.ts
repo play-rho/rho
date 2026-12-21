@@ -1707,7 +1707,7 @@ describe("the type-less collection quick fix", () => {
     return result;
   }
 
-  it("the E0229 refusal's fix annotates the binding, and the edited program compiles", () => {
+  it("the E0232 refusal's fix annotates the binding, and the edited program compiles", () => {
     const uri = "file:///workspace/typeless.rho";
     const source = [
       "fn main() -> i32 {",
@@ -1719,7 +1719,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0229");
+    const hit = published.find((d) => d.code === "E0232");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     assert.match(hit.message, /Array\.new\[C\]\(\)/);
     assert.match(hit.message, /let xs: Array\[i32\] = Array\.new\(\)/);
@@ -1747,7 +1747,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0229");
+    const hit = published.find((d) => d.code === "E0232");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     const fix = actions.find((a) => a.title === "Annotate the binding as 'Map[string, i32]'");
@@ -1769,7 +1769,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0229");
+    const hit = published.find((d) => d.code === "E0232");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     assert.equal(

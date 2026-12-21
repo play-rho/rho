@@ -67,7 +67,7 @@ return class extends Base {
    * element unifies against it. There is no heterogeneous fallback — mixed
    * element types are reported against the second mismatching element, and
    * an empty literal with no expectation refuses with the constructor's own
-   * type-information error (E0229) — the two spellings answer identically,
+   * type-information error (E0232) — the two spellings answer identically,
    * and nothing defaults silently to i32.
    */
   checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {

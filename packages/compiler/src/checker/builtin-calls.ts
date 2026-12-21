@@ -32,7 +32,7 @@ return class extends Base {
    * refuse.
    */
   /**
-   * The one voice every type-less collection construction speaks (E0229):
+   * The one voice every type-less collection construction speaks (E0232):
    * the constructor spelled, the explicit-type-arguments fix, the fill
    * overload when the collection has one, and a concrete annotation example
    * (the plain integer default, written out — nothing applies it silently).
@@ -275,7 +275,7 @@ return class extends Base {
         // buffer the plain form allocates (a capacity HINT clamps; the
         // two-argument forms below take a LENGTH, which traps on a negative).
         // Both need the element type from an `Array[T]` expectation — nothing
-        // defaults silently to i32 (E0229).
+        // defaults silently to i32 (E0232).
         if (expr.args.length <= 1) {
           if (expected === undefined) {
             this.error(this.collectionTypeInfoRefusal("Array.new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0232");

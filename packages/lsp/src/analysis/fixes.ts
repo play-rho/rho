@@ -172,12 +172,12 @@ function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
   };
 }
 
-/** The E0229 refusal's annotation clause: `('let xs: Array[i32] = Array.new()')`. */
+/** The E0232 refusal's annotation clause: `('let xs: Array[i32] = Array.new()')`. */
 const COLLECTION_TYPE_INFO_ANNOTATION = /'let \w+: ((?:Array|Map|Set)\[[^\]]+\]) =/;
 
 /**
  * The `let` whose un-annotated initializer covers `offset` — the shape the
- * E0229 quick fix edits. Blocks recurse through the statement carriers the
+ * E0232 quick fix edits. Blocks recurse through the statement carriers the
  * language nests them in (while, for, if branches, match arms, block and
  * closure tails); the diagnostic's own offset anchors the walk.
  */
@@ -264,7 +264,7 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
 }
 
 /**
- * The E0229 quick fix: the type-less collection constructor or empty literal
+ * The E0232 quick fix: the type-less collection constructor or empty literal
  * under a `let` takes the annotation the diagnostic's own example spells
  * (`let xs: Array[i32] = Array.new()`), inserted at the binding name's end.
  * The edit always compiles — the annotation is exactly the expectation the
@@ -274,7 +274,7 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
  * repairs (explicit type arguments, a fill value) are hand spellings.
  */
 function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "E0229") return null;
+  if (diagnostic.code !== "E0232") return null;
   const match = COLLECTION_TYPE_INFO_ANNOTATION.exec(diagnostic.message);
   if (match === null) return null;
   const annotation = match[1]!;
