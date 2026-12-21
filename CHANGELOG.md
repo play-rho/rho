@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the indexed-element read's RC elision** — the borrow sandwich's shape
+  now reaches the element slot: a read `a[i]` of a heap element through an
+  indexed path, whose window holds no call of any kind and whose array
+  binding is never written or consumed, marks the get borrowed-result and
+  deletes the drop, so the emitter skips the element's `rho_dup` with no
+  new emitter machinery and the balance verifier's existing
+  borrowed-destination law covers the rewrite. The census kernels the
+  arena probe measured answer 256,000 dups + 257,000 drops per run → 0 +
+  1,000 (wall ×0.732) and the promoted reuse leg ×0.270, the second
+  stability window agreeing; results are bit-identical across sides and
+  rounds on every run, the six refusal shapes (move into a binding,
+  consuming call argument, returned element, match scrutinee, owned
+  receiver, nested-array step) are pinned byte-exact off vs on, and the
+  compile-speed pins hold. The elision rides its own default-on switch,
+  the lab A/B's off side.
 - **the real-hardware embedders behind webgl, webserial and webcodecs** —
   the new private `@play-rho/realhw` package implements the exact interface
   the recorded replay engines implement, and each leg proves the SAME
