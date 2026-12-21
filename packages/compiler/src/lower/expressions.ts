@@ -35,7 +35,6 @@ import {
 import {
   RhoType,
   WasmVal,
-  RhoType,
   groupTypeMembers,
   isGroupType,
   isHeap,
