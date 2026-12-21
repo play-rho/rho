@@ -85,27 +85,38 @@ column is the memory of the alternative, for the implementer only.
 
 **Why.** The module law (a file or a directory with a `mod.rho` entry, the
 files sharing one namespace; `spec/reference/modules.md`) is in the tree,
-and the std's largest units are still single files — `linalg` 2,861 lines,
+and the std's largest units were single files — `linalg` 2,861 lines,
 `json` 2,949, `image` 2,497, `text` 2,000, `geom` 1,907, `regex` 1,815,
-`nn` 2,011 — with no way to read them piecewise. The lane `split55c` carries
-the first splits.
+`nn` 2,011 — with no way to read them piecewise. The lane `split55c`
+carried the splits and the `rho doc` module tree; one clause of the
+acceptance is still open.
 
-**Change.** (1) The splits under the package layout: `linalg/{vec, mat,
+**Landed.** (1) The splits under the package layout: `linalg/{vec, mat,
 quat, transform}` and `image/{png, resample, yuv, histogram}` as
 sub-module directories, `json`, `text`, `geom`, `inflate`, `regex`,
-`nn`, `iter`, `svg` into files, each file under about 800 lines — a split
-is cut and paste, no import edits, call sites unchanged. (2) The module
-tree in `rho doc`: package → module → sub-module, a module page is its
-module doc, its items grouped by file, its sub-modules with a one-line
-summary each; a directory without a `mod.rho` appears as the path segment
-of the file modules it holds; the search index covers module names; the
-capability page is per module.
+`nn`, `iter`, `svg` into files, each file under about 800 lines —
+cut and paste, no import edits, call sites unchanged, the bound pinned by
+`tools/packages.test.mjs`. (2) The module tree in `rho doc`: the package
+page lists the modules it holds, a module page is its module doc with the
+items grouped by file, its sub-modules with a one-line summary each, a
+sub-module renders as its own page, a directory without a `mod.rho`
+appears as the path segment of the file modules it holds, and the
+capability page answers one row per module (the whole-tree union the
+capability page's composite states). `graphics/linalg/vec` imports as its
+own module (the `tests/syntax/dirunit` fixture and the multi-file suite);
+the std suites, the claimcheck unit list, the site's payload and the
+LSP's dependency units all list the split units; the site's search index
+carries the module names of the units it documents (pinned in
+`site.test.mjs` over the split composites).
 
-**Acceptance.** Every split file is under about 800 lines;
-`graphics/linalg/vec` imports as its own module; the std suites, the
-claimcheck unit list, the site's payload and the LSP's dependency units
-all list the split units; `rho doc` renders a sub-module as its own page
-and the search index finds it.
+**Remaining.** The site has no reference pages for `@rho-libs` modules —
+its unit pages cover the std tree — so a search for a sub-module name
+(`vec`, `png`, `histogram`) cannot land on a sub-module's page there.
+`rho doc` itself renders those pages (`rho doc graphics/linalg/vec`,
+`rho doc graphics/image/png`). The clause closes when the site renders
+the libraries' module pages through the same module tree — naturally with
+item 55's site work (the placement move's chunk and payload legs), not as
+a stand-alone surface.
 
 ## 52. The ABI — phases 4 to 6
 
@@ -2124,7 +2135,7 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
+  89 args/env (env89) · 72 ergonomics
   (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
   (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load

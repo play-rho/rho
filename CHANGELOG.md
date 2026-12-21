@@ -1066,6 +1066,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the std's and the libraries' largest units split into readable pieces
+  (todo 51)** — a split is cut and paste under the module law: every file
+  of the tree shares one namespace, so no import edit and no call site
+  moves. `std/json` becomes `{mod, scan, tree, numbers, bignum, write,
+  equal}`, `std/text` `{mod, case, lines, search, utf8, utf16}`,
+  `std/regex` `{mod, parse, classes, emit, vm}` and `std/iter` `{mod,
+  lazy, extremes}`; `graphics/linalg` becomes the sub-module directories
+  `{vec, mat, quat, transform}`, `graphics/image` `{png, resample, yuv,
+  histogram}` beside its own `{mod, rgba, mask}`, and `graphics/geom`,
+  `graphics/svg`, `binary/inflate` and `nn/nn` split into files — every
+  file under about 800 lines (the bound is a test's law now,
+  `tools/packages.test.mjs`). `rho doc` reads the tree: a package page
+  lists the modules it holds, a module page is its module doc with the
+  items grouped by file and its sub-modules with a one-line summary each,
+  a sub-module renders as its own page, a library package directory
+  (rho.toml, sources at the root, no entry file) documents as the package
+  tree instead of refusing a missing `src/main.rho`, and the capability
+  page answers one row per module — the maximal source reading, the union
+  over the whole tree, exactly the walk the capability page's composite
+  states. The harnesses follow the move: the std suites, the site's
+  payload and std chunks, the LSP's dependency units and claimcheck's
+  probes all enumerate the directory units.
 - **std/json's member sort keeps its worst case linearithmic** — a closed
   object's member list was sorted by a stable insertion sort, O(m²) shifts
   and key comparisons per object on the parse hot path, with the
