@@ -6,7 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { runDriver, driverLines, toNum, ulpDiff, jsCombineAlpha, jsBlendChannel } from "./std-test-shared.mjs";
+import { gatedDescribe, runDriver, driverLines, toNum, ulpDiff, jsCombineAlpha, jsBlendChannel } from "./std-test-shared.mjs";
 
 // ------------------------------------------------- std/geom + std/svg --
 //
@@ -613,7 +613,7 @@ function jsArcRun(x1, y1, rxIn, ryIn, rotDeg, largeArc, sweep, x2, y2, tol) {
   return out;
 }
 
-describe("std/geom", () => {
+gatedDescribe("std/geom", () => {
   it("pins the affines, the evaluators, the flattener, the point test, the clip table, and every fill law", async () => {
     const out = await driverLines("geom_api.rho");
     const lines2 = out.split("\n");
@@ -887,7 +887,7 @@ describe("std/geom", () => {
   });
 });
 
-describe("std/svg", () => {
+gatedDescribe("std/svg", () => {
   it("pins the subset walk, the grammar, the reflections, the refusals, and the round trip through Node's zlib", async () => {
     const out = await driverLines("svg_api.rho");
     const lines = out.split("\n");
@@ -1291,7 +1291,7 @@ function jsNearest(c, n) {
   return best;
 }
 
-describe("std/color", () => {
+gatedDescribe("std/color", () => {
   // The corpus walkers' twins: the exact numbers the driver prints.
   const CORPUS = 200;
   function hexRoundTrip(seed) {
@@ -1526,7 +1526,7 @@ describe("std/color", () => {
   });
 });
 
-describe("std/design", () => {
+gatedDescribe("std/design", () => {
   const jsBlendChannel = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
   const jsCombineAlpha = (a, b) => Math.floor((a * b + 127) / 255);
   const jsModeStep = (mode, s, d) => {

@@ -114,6 +114,39 @@ function fakeVscode() {
       this.kind = kind;
     }
   }
+  // The code action kinds the extension composes: instances carry the LSP
+  // spelling as `value`, append extends the dotted hierarchy, and the
+  // statics mirror the API's base kinds.
+  class CodeActionKind {
+    constructor(value) {
+      this.value = value;
+    }
+    append(more) {
+      return new CodeActionKind(`${this.value}.${more}`);
+    }
+  }
+  CodeActionKind.Empty = new CodeActionKind("");
+  CodeActionKind.QuickFix = new CodeActionKind("quickfix");
+  CodeActionKind.Refactor = new CodeActionKind("refactor");
+  CodeActionKind.RefactorExtract = new CodeActionKind("refactor.extract");
+  CodeActionKind.RefactorInline = new CodeActionKind("refactor.inline");
+  CodeActionKind.Source = new CodeActionKind("source");
+  CodeActionKind.SourceOrganizeImports = new CodeActionKind("source.organizeImports");
+  class CallHierarchyItem {
+    constructor(kind, name, detail, uri, range, selectionRange) {
+      Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+    }
+  }
+  class CallHierarchyIncomingCall {
+    constructor(item, fromRanges) {
+      Object.assign(this, { item, fromRanges });
+    }
+  }
+  class CallHierarchyOutgoingCall {
+    constructor(item, fromRanges) {
+      Object.assign(this, { item, fromRanges });
+    }
+  }
   class SelectionRange {
     constructor(range, parent) {
       Object.assign(this, { range, parent });
@@ -190,6 +223,8 @@ function fakeVscode() {
     documentHighlight: [],
     rename: [],
     references: [],
+    implementation: [],
+    callHierarchy: [],
     documentSymbols: [],
     formatting: [],
     rangeFormatting: [],
@@ -252,7 +287,10 @@ function fakeVscode() {
     SemanticTokensLegend,
     SemanticTokens,
     CodeAction,
-    CodeActionKind: { QuickFix: "quickfix" },
+    CodeActionKind,
+    CallHierarchyItem,
+    CallHierarchyIncomingCall,
+    CallHierarchyOutgoingCall,
     InlayHint: class InlayHint {
       constructor(position, label, kind) {
         this.position = position;
@@ -396,6 +434,14 @@ function fakeVscode() {
         providers.references.push(provider);
         return disposable();
       },
+      registerImplementationProvider: (_selector, provider) => {
+        providers.implementation.push(provider);
+        return disposable();
+      },
+      registerCallHierarchyProvider: (_selector, provider) => {
+        providers.callHierarchy.push(provider);
+        return disposable();
+      },
       registerDocumentSymbolProvider: (_selector, provider) => {
         providers.documentSymbols.push(provider);
         return disposable();
@@ -464,6 +510,10 @@ describe("VS Code extension against the real language server", () => {
   let fake;
   let extension;
   let context;
+  /** The activation API, captured by the handshake test for the later
+   * configuration pins (the restart test reads the debounce window off it). */
+  let extensionApi;
+  const clientWindowMs = () => extensionApi.debounceWindowMs();
 
   const initialized = () => fake.output.lines.filter((line) => line === "rho-lsp initialized.").length;
 
@@ -498,7 +548,7 @@ describe("VS Code extension against the real language server", () => {
   });
 
   it("starts the built language server from the checkout and completes the handshake", async () => {
-    const api = extension.activate(context);
+    extensionApi = extension.activate(context);
     await waitFor(() => initialized() === 1, "the initialize handshake");
     assert.equal(fake.providers.hover.length, 1);
     assert.equal(fake.providers.signatureHelp.length, 1, "signature help is registered");
@@ -510,15 +560,17 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.documentHighlight.length, 1);
     assert.equal(fake.providers.rename.length, 1);
     assert.equal(fake.providers.references.length, 1);
+    assert.equal(fake.providers.implementation.length, 1, "Go to Implementation is registered");
+    assert.equal(fake.providers.callHierarchy.length, 1, "the Call Hierarchy provider is registered");
     assert.equal(fake.providers.documentSymbols.length, 1);
     assert.equal(fake.providers.formatting.length, 1);
     assert.equal(fake.providers.rangeFormatting.length, 1);
     assert.equal(fake.providers.semanticTokens.length, 1);
     assert.equal(fake.providers.codeActions.length, 1);
     assert.deepEqual(
-      fake.providers.codeActionMetadata,
-      { providedCodeActionKinds: ["quickfix"] },
-      "the code action provider advertises its quick-fix kind",
+      fake.providers.codeActionMetadata.providedCodeActionKinds.map((kind) => kind.value),
+      ["quickfix", "refactor", "source"],
+      "the code action provider advertises its quick-fix, refactor and source kinds",
     );
     assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
@@ -548,7 +600,7 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
     // The probe runs against a command that cannot exist in this fake: the
     // failure state is the deterministic outcome here.
-    await api.refreshToolchain();
+    await extensionApi.refreshToolchain();
     assert.equal(fake.statusBarItems[0].text, "$(warning) rho not found");
     assert.ok(
       fake.output.lines.some((line) => line.startsWith("rho CLI probe failed:")),
@@ -1223,17 +1275,19 @@ describe("VS Code extension against the real language server", () => {
     // debounce window must be re-read with the rest, or the promise breaks.
     // The restarted server re-opens the editor's open documents (the real
     // host's textDocuments), so the later edit lands on a live document.
+    // The applied window is read off the rebuilt scheduler — a wall-clock
+    // bound here would measure the analysis worker's round trip on a shared
+    // machine, not the configuration law this test exists for.
+    assert.equal(clientWindowMs(), 150, "the window before the restart is the configured one");
     fake.config["changeDebounceMs"] = 5;
     fake.vscode.workspace.textDocuments = [document(debounceUri, source)];
     await fake.commands.get("rho.restartServer")();
     await waitFor(() => initialized() === 3, "the restarted handshake");
     await waitFor(() => fake.diagnostics.has(debounceUri), "the re-opened document's diagnostics");
+    assert.equal(clientWindowMs(), 5, "the restart re-read the debounce window");
     fake.diagnostics.delete(debounceUri);
     fake.events.change.emit({ document: document(debounceUri, healthy, "rho", 2) });
-    const started = Date.now();
     await waitFor(() => fake.diagnostics.has(debounceUri), "the quick didChange flush");
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 150, `the 5 ms window coalesced fast (took ${elapsed} ms)`);
 
     // Put the shared configuration back the way the other tests expect it.
     fake.config["changeDebounceMs"] = 150;
@@ -1411,15 +1465,20 @@ describe("VS Code extension against the real language server", () => {
     );
   }
 
-  /** One TextEdit applied over the source. */
+  /** One TextEdit applied over the source: the edits are non-overlapping
+   * (the server's law), so applying right-to-left keeps every later
+   * offset valid exactly the way an editor applies them. */
   function applyEdits(source, edits) {
+    const at = (position) => {
+      let offset = 0;
+      for (let l = 0; l < position.line; l++) offset = source.indexOf("\n", offset) + 1;
+      return offset + position.character;
+    };
     let result = source;
-    for (const edit of edits) {
-      const at = (position) => {
-        let offset = 0;
-        for (let l = 0; l < position.line; l++) offset = source.indexOf("\n", offset) + 1;
-        return offset + position.character;
-      };
+    const ordered = [...edits].sort(
+      (a, b) => at(b.range.start) - at(a.range.start) || at(b.range.end) - at(a.range.end),
+    );
+    for (const edit of ordered) {
       const start = at(edit.range.start);
       const end = at(edit.range.end);
       result = result.slice(0, start) + edit.newText + result.slice(end);
@@ -1962,5 +2021,167 @@ describe("VS Code extension against the real language server", () => {
     scheduler.flushNow();
     assert.equal(sent.length, 2, "a cancelled payload never sends");
     scheduler.dispose();
+  });
+
+  // -------------------------------------------------------------------------
+  // The production floor: the Refactor and Source menus, Go to
+  // Implementation, and Call Hierarchy, each through the real server.
+  // -------------------------------------------------------------------------
+
+  it("maps LSP code action kinds onto VS Code's", () => {
+    const K = fake.vscode.CodeActionKind;
+    assert.equal(extension.toVscodeCodeActionKind("quickfix"), K.QuickFix);
+    assert.equal(extension.toVscodeCodeActionKind(undefined), K.QuickFix);
+    assert.equal(extension.toVscodeCodeActionKind("refactor").value, "refactor");
+    assert.equal(extension.toVscodeCodeActionKind("refactor.inline").value, "refactor.inline");
+    assert.equal(extension.toVscodeCodeActionKind("refactor.extract").value, "refactor.extract");
+    assert.equal(
+      extension.toVscodeCodeActionKind("source.organizeImports").value,
+      "source.organizeImports",
+    );
+  });
+
+  it("declares the editor context menus and keybindings for Refactor and Source Action", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const menu = manifest.contributes.menus?.["editor/context"] ?? [];
+    assert.ok(
+      menu.some((entry) => entry.command === "editor.action.refactor" && entry.when?.includes("editorLangId == rho")),
+      "the Refactor entry sits in the editor context menu for rho",
+    );
+    assert.ok(
+      menu.some((entry) => entry.command === "editor.action.sourceAction" && entry.when?.includes("editorLangId == rho")),
+      "the Source Action entry sits in the editor context menu for rho",
+    );
+    const keybindings = manifest.contributes.keybindings ?? [];
+    assert.ok(keybindings.some((entry) => entry.command === "editor.action.refactor"), "the Refactor keybinding");
+    assert.ok(keybindings.some((entry) => entry.command === "editor.action.sourceAction"), "the Source Action keybinding");
+  });
+
+  const refactorUri = "file:///workspace/examples/refactor.rho";
+  const refactorSource = ["fn main() -> i32 {", "  let n = 5;", "  n + 1", "}", ""].join("\n");
+
+  it("answers the Refactor menu with Inline variable and only refactors", async () => {
+    fake.events.open.emit(document(refactorUri, refactorSource));
+    await waitFor(() => fake.diagnostics.has(refactorUri), "the refactor document's diagnostics");
+    // The Refactor menu asks for refactor kinds only: the request carries
+    // context.only, the server filters, and the answers carry refactor
+    // kinds — not a single quick fix masquerading.
+    const actions = await fake.providers.codeActions[0].provideCodeActions(
+      document(refactorUri, refactorSource),
+      // The selection sits on the binding (the caret the Refactor menu
+      // carries), not on the line's leading whitespace.
+      new fake.vscode.Range(1, 2, 1, 11),
+      { diagnostics: [], only: [fake.vscode.CodeActionKind.Refactor] },
+      {},
+    );
+    const inline = actions.find((action) => action.title.includes("Inline variable 'n'"));
+    assert.ok(inline !== undefined, `expected the inline action, got ${actions.map((a) => a.title)}`);
+    assert.equal(inline.kind.value, "refactor.inline");
+    for (const action of actions) {
+      assert.ok(action.kind.value.startsWith("refactor"), "context.only keeps other families out");
+    }
+    const edits = [];
+    for (const list of collectChanges(inline.edit).values()) edits.push(...list);
+    const applied = applyEdits(refactorSource, edits);
+    assert.ok(applied.includes("5 + 1"), `the use is rewritten to the initializer: ${JSON.stringify(applied)}`);
+    assert.ok(!applied.includes("let n"), "the binding declaration is gone");
+  });
+
+  const importsUri = "file:///workspace/examples/organize.rho";
+  const importsSource = [
+    'import "zeta";',
+    'import "alpha";',
+    "",
+    "fn main() -> i32 {",
+    "  alpha.zero() + zeta.zero()",
+    "}",
+    "",
+  ].join("\n");
+
+  it("answers the Source menu with Organize imports and sorts the block", async () => {
+    fake.events.open.emit(document(importsUri, importsSource));
+    await waitFor(() => fake.diagnostics.has(importsUri), "the imports document's diagnostics");
+    const actions = await fake.providers.codeActions[0].provideCodeActions(
+      document(importsUri, importsSource),
+      new fake.vscode.Range(0, 0, 0, 14),
+      { diagnostics: [], only: [fake.vscode.CodeActionKind.Source] },
+      {},
+    );
+    const organize = actions.find((action) => action.title === "Organize imports");
+    assert.ok(organize !== undefined, `expected organize imports, got ${actions.map((a) => a.title)}`);
+    assert.equal(organize.kind.value, "source.organizeImports");
+    for (const action of actions) {
+      assert.ok(action.kind.value.startsWith("source"), "the Source menu gets source actions only");
+    }
+    const edits = [];
+    for (const list of collectChanges(organize.edit).values()) edits.push(...list);
+    const applied = applyEdits(importsSource, edits);
+    const alpha = applied.indexOf('import "alpha";');
+    const zeta = applied.indexOf('import "zeta";');
+    assert.ok(
+      alpha !== -1 && zeta !== -1 && alpha < zeta,
+      `the imports sort by path: ${JSON.stringify(applied)}`,
+    );
+  });
+
+  const implUri = "file:///workspace/examples/implementations.rho";
+  const implSource = [
+    "trait Draw {",
+    "  fn area(self) -> i32;",
+    "}",
+    "",
+    "struct Point {",
+    "  x: i32,",
+    "}",
+    "",
+    "impl Draw for Point {",
+    "  fn area(self) -> i32 {",
+    "    self.x",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+
+  it("Go to Implementation resolves a trait use to its impls", async () => {
+    fake.events.open.emit(document(implUri, implSource));
+    await waitFor(() => fake.diagnostics.has(implUri), "the impl document's diagnostics");
+    const caretLine = implSource.split("\n").findIndex((text) => text.startsWith("impl Draw"));
+    assert.ok(caretLine >= 0);
+    const locations = await fake.providers.implementation[0].provideImplementation(
+      document(implUri, implSource),
+      // Inside `Draw` on the `impl Draw for Point` line.
+      new fake.vscode.Position(caretLine, 7),
+      {},
+    );
+    assert.ok(Array.isArray(locations) && locations.length >= 1, "the impl answers");
+    assert.equal(locations[0].uri.toString(), implUri, "the impl lives in this file");
+  });
+
+  const callsUri = "file:///workspace/examples/calls.rho";
+  const callsSource = [
+    "fn helper(x: i32) -> i32 {",
+    "  x + 1",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  helper(1)",
+    "}",
+    "",
+  ].join("\n");
+
+  it("Call Hierarchy prepares a fn and walks its incoming calls", async () => {
+    fake.events.open.emit(document(callsUri, callsSource));
+    await waitFor(() => fake.diagnostics.has(callsUri), "the calls document's diagnostics");
+    const items = await fake.providers.callHierarchy[0].prepareCallHierarchy(
+      document(callsUri, callsSource),
+      // Inside `helper` on its declaration line.
+      new fake.vscode.Position(0, 6),
+    );
+    assert.ok(Array.isArray(items) && items.length === 1, `the helper prepares: ${JSON.stringify(items)}`);
+    assert.equal(items[0].name, "helper");
+    const incoming = await fake.providers.callHierarchy[0].provideCallHierarchyIncomingCalls(items[0]);
+    assert.ok(Array.isArray(incoming) && incoming.length === 1, "main calls helper");
+    assert.equal(incoming[0].item.name, "main");
+    assert.equal(incoming[0].fromRanges.length, 1, "one call site");
   });
 });

@@ -305,7 +305,35 @@
       "[rho]": {
         "editor.defaultFormatter": "play-rho.rho"
       }
-    }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "editor.action.refactor",
+          "when": "editorTextFocus && editorLangId == rho",
+          "group": "rho@1"
+        },
+        {
+          "command": "editor.action.sourceAction",
+          "when": "editorTextFocus && editorLangId == rho",
+          "group": "rho@2"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "editor.action.refactor",
+        "key": "ctrl+shift+r",
+        "mac": "shift+cmd+r",
+        "when": "editorTextFocus && editorLangId == rho"
+      },
+      {
+        "command": "editor.action.sourceAction",
+        "key": "ctrl+shift+space",
+        "mac": "shift+cmd+space",
+        "when": "editorTextFocus && editorLangId == rho"
+      }
+    ]
   },
   "scripts": {
     "build": "tsc -b",

@@ -74,7 +74,7 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 
 | # | Function | Signature | Calls (fixed edges) |
 | --- | --- | --- | --- |
-| 0 | `rho_alloc` | (i32, i32) -> i32 | `__rho_class_size` |
+| 0 | `rho_alloc` | (i32, i32, i32) -> i32 | `__rho_class_size` |
 | 1 | `rho_dup` | (i32) -> () | — |
 | 2 | `rho_drop` | (i32) -> () | `__rho_drop_push`, `__rho_drop_child`, `__rho_class_index` |
 | 3 | `rho_alloc_string` | (i32, i32) -> i32 | `rho_alloc` |

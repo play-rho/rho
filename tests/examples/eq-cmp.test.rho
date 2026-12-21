@@ -6,65 +6,65 @@
 
 import "std/test";
 
-// --- 86-eq-cmp.rho: the structural walks, member-wise and lexicographic ---
+// --- 87-eq-cmp.rho: the structural walks, member-wise and lexicographic ---
 
-struct PointEx86 {
+struct PointEx87 {
   x: i32,
   y: i32,
 }
 
-enum ShapeEx86 {
+enum ShapeEx87 {
   Circle(i32),
   Square(i32, i32),
   Dot,
 }
 
-fn eqCmpEx86() -> i32 {
+fn eqCmpEx87() -> i32 {
   let mut hits = 0;
-  let a = PointEx86 { x: 1, y: 2 };
-  let b = PointEx86 { x: 1, y: 2 };
-  let c = PointEx86 { x: 1, y: 3 };
+  let a = PointEx87 { x: 1, y: 2 };
+  let b = PointEx87 { x: 1, y: 2 };
+  let c = PointEx87 { x: 1, y: 3 };
   if a == b { hits += 1; }
   if a != c { hits += 1; }
   if a < c { hits += 1; }
-  let tall = PointEx86 { x: 2, y: 0 };
-  let wide = PointEx86 { x: 1, y: 9 };
+  let tall = PointEx87 { x: 2, y: 0 };
+  let wide = PointEx87 { x: 1, y: 9 };
   if tall > wide { hits += 1; }
-  if ShapeEx86.Circle(3) < ShapeEx86.Square(0, 0) { hits += 1; }
-  if ShapeEx86.Circle(1) < ShapeEx86.Circle(2) { hits += 1; }
-  if ShapeEx86.Dot == ShapeEx86.Dot { hits += 1; }
+  if ShapeEx87.Circle(3) < ShapeEx87.Square(0, 0) { hits += 1; }
+  if ShapeEx87.Circle(1) < ShapeEx87.Circle(2) { hits += 1; }
+  if ShapeEx87.Dot == ShapeEx87.Dot { hits += 1; }
   return hits;
 }
 
-// --- 86-eq-cmp.rho: the map key law and == agree ---
+// --- 87-eq-cmp.rho: the map key law and == agree ---
 
-fn keyAgreementEx86() -> i32 {
-  let mut areas: Map[ShapeEx86, i32] = Map.new();
-  areas.set(ShapeEx86.Circle(5), 75);
-  let probe = ShapeEx86.Circle(5);
-  let twin = ShapeEx86.Circle(5);
+fn keyAgreementEx87() -> i32 {
+  let mut areas: Map[ShapeEx87, i32] = Map.new();
+  areas.set(ShapeEx87.Circle(5), 75);
+  let probe = ShapeEx87.Circle(5);
+  let twin = ShapeEx87.Circle(5);
   let mut hits = 0;
   if probe == twin { hits += 1; }
   if areas.has(probe) { hits += 1; }
   return hits + areas.get(probe).unwrapOr(0);
 }
 
-// --- 86-eq-cmp.rho: the exact printed lines ---
+// --- 87-eq-cmp.rho: the exact printed lines ---
 
-fn printedLinesEx86() -> string {
-  let a = PointEx86 { x: 1, y: 2 };
-  let b = PointEx86 { x: 1, y: 2 };
-  let c = PointEx86 { x: 1, y: 3 };
-  let tall = PointEx86 { x: 2, y: 0 };
-  let wide = PointEx86 { x: 1, y: 9 };
-  let cir3 = ShapeEx86.Circle(3);
-  let sq0 = ShapeEx86.Square(0, 0);
-  let cir1 = ShapeEx86.Circle(1);
-  let cir2 = ShapeEx86.Circle(2);
-  let dot = ShapeEx86.Dot;
-  let mut areas: Map[ShapeEx86, i32] = Map.new();
-  areas.set(ShapeEx86.Circle(5), 75);
-  let probe = ShapeEx86.Circle(5);
+fn printedLinesEx87() -> string {
+  let a = PointEx87 { x: 1, y: 2 };
+  let b = PointEx87 { x: 1, y: 2 };
+  let c = PointEx87 { x: 1, y: 3 };
+  let tall = PointEx87 { x: 2, y: 0 };
+  let wide = PointEx87 { x: 1, y: 9 };
+  let cir3 = ShapeEx87.Circle(3);
+  let sq0 = ShapeEx87.Square(0, 0);
+  let cir1 = ShapeEx87.Circle(1);
+  let cir2 = ShapeEx87.Circle(2);
+  let dot = ShapeEx87.Dot;
+  let mut areas: Map[ShapeEx87, i32] = Map.new();
+  areas.set(ShapeEx87.Circle(5), 75);
+  let probe = ShapeEx87.Circle(5);
   let mut out = "";
   out += "${a == b}\n";
   out += "${a != c}\n";
@@ -78,21 +78,21 @@ fn printedLinesEx86() -> string {
   out
 }
 
-fn cir5() -> ShapeEx86 {
-  ShapeEx86.Circle(5)
+fn cir5() -> ShapeEx87 {
+  ShapeEx87.Circle(5)
 }
 
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("86-eq-cmp: seven structural answers", 7, eqCmpEx86());
+  s.eqI32("87-eq-cmp: seven structural answers", 7, eqCmpEx87());
 
-  s.eqI32("86-eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx86());
+  s.eqI32("87-eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx87());
 
   s.eqStr(
-    "86-eq-cmp: printed lines",
+    "87-eq-cmp: printed lines",
     "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue",
-    printedLinesEx86(),
+    printedLinesEx87(),
   );
 
   println(s.report());

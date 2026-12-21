@@ -227,6 +227,52 @@ function toVscodeHighlightKind(kind: number | undefined): vscode.DocumentHighlig
 }
 
 /**
+ * LSP's `CodeActionKind` string onto VS Code's: the dotted hierarchy maps
+ * verbatim (`refactor.extract` is RefactorExtract, `source.organizeImports`
+ * is SourceOrganizeImports), so a refactor lands in the Refactor menu and a
+ * source action in the Source menu instead of every action masquerading as
+ * a quick fix. Exported so a test pins the mapping through the same path
+ * the providers use.
+ */
+export function toVscodeCodeActionKind(kind: string | undefined): vscode.CodeActionKind {
+  if (kind === undefined || kind.length === 0 || kind === "quickfix") {
+    return vscode.CodeActionKind.QuickFix;
+  }
+  // The dotted LSP hierarchy composes the API's way: Refactor.append("extract").
+  if (kind.startsWith("refactor.")) {
+    return vscode.CodeActionKind.Refactor.append(kind.slice("refactor.".length));
+  }
+  if (kind.startsWith("source.")) {
+    return vscode.CodeActionKind.Source.append(kind.slice("source.".length));
+  }
+  if (kind === "refactor") return vscode.CodeActionKind.Refactor;
+  if (kind === "source") return vscode.CodeActionKind.Source;
+  return vscode.CodeActionKind.Empty.append(kind);
+}
+
+/** The wire shape of one call-hierarchy item (the server's answer). */
+interface LspCallHierarchyItem {
+  name: string;
+  kind: number;
+  uri: string;
+  range: LspRange;
+  selectionRange: LspRange;
+  detail?: string;
+}
+
+interface LspCallHierarchyIncomingCall {
+  from: LspCallHierarchyItem;
+  fromRanges: LspRange[];
+}
+
+interface LspCallHierarchyOutgoingCall {
+  to: LspCallHierarchyItem;
+  /** The server spells the outgoing call sites `toRanges`. */
+  toRanges?: LspRange[];
+  fromRanges?: LspRange[];
+}
+
+/**
  * LSP's SymbolKind values (1-based, EnumMember 22, Struct 23) onto VS Code's
  * (0-based, EnumMember 21, Struct 22): the two enumerations agree on order
  * through `Constant`, then part ways.
@@ -264,6 +310,13 @@ function toVscodeSymbolKind(kind: number | undefined): vscode.SymbolKind {
   return SYMBOL_KINDS[kind - 1] ?? vscode.SymbolKind.Object;
 }
 
+/** The reverse of `toVscodeSymbolKind`: the wire item a hierarchy round
+ * trip sends back to the server carries LSP's 1-based numbering again. */
+function toLspSymbolKind(kind: vscode.SymbolKind): number {
+  const index = SYMBOL_KINDS.indexOf(kind);
+  return index === -1 ? 0 : index + 1;
+}
+
 function toVscodeDocumentSymbol(entry: LspDocumentSymbol): vscode.DocumentSymbol {
   const symbol = new vscode.DocumentSymbol(
     entry.name,
@@ -276,6 +329,37 @@ function toVscodeDocumentSymbol(entry: LspDocumentSymbol): vscode.DocumentSymbol
     symbol.children = entry.children.map(toVscodeDocumentSymbol);
   }
   return symbol;
+}
+
+/** One wire call-hierarchy item onto VS Code's (the tree's node shape). */
+function toVscodeCallHierarchyItem(item: LspCallHierarchyItem): vscode.CallHierarchyItem {
+  return new vscode.CallHierarchyItem(
+    toVscodeSymbolKind(item.kind),
+    item.name,
+    item.detail ?? "",
+    vscode.Uri.parse(item.uri),
+    toVscodeRange(item.range),
+    toVscodeRange(item.selectionRange),
+  );
+}
+
+/** One VS Code hierarchy item back onto the wire (the incoming/outgoing
+ * requests carry the client's item verbatim). */
+function toWireCallHierarchyItem(item: vscode.CallHierarchyItem): LspCallHierarchyItem {
+  return {
+    name: item.name,
+    kind: toLspSymbolKind(item.kind),
+    uri: item.uri.toString(),
+    range: {
+      start: { line: item.range.start.line, character: item.range.start.character },
+      end: { line: item.range.end.line, character: item.range.end.character },
+    },
+    selectionRange: {
+      start: { line: item.selectionRange.start.line, character: item.selectionRange.start.character },
+      end: { line: item.selectionRange.end.line, character: item.selectionRange.end.character },
+    },
+    ...(item.detail !== undefined && item.detail.length > 0 ? { detail: item.detail } : {}),
+  };
 }
 
 function formatHoverContents(
@@ -350,9 +434,11 @@ export function clientCapabilities(): Record<string, unknown> {
         },
       },
       definition: {},
+      implementation: {},
       documentHighlight: {},
       references: {},
       documentSymbol: {},
+      callHierarchy: {},
       rename: {
         prepareSupport: true,
       },
@@ -372,7 +458,17 @@ export function clientCapabilities(): Record<string, unknown> {
       codeAction: {
         codeActionLiteralSupport: {
           codeActionKind: {
-            valueSet: ["quickfix"],
+            // The literal kinds the client understands: telling the server
+            // the refactor and source families keeps the actions flowing
+            // (and the editor routes each to its own menu by the kind).
+            valueSet: [
+              "quickfix",
+              "refactor",
+              "refactor.extract",
+              "refactor.inline",
+              "source",
+              "source.organizeImports",
+            ],
           },
         },
       },
@@ -447,6 +543,13 @@ export class ChangeScheduler<T> {
     private readonly flush: (entries: Array<{ key: string; value: T }>) => void,
   ) {}
 
+  /** The window the scheduler was built with (the restart promise's pin:
+   * `start` re-reads rho.lsp.changeDebounceMs, and this is how a test sees
+   * it without racing a clock). */
+  get windowMs(): number {
+    return this.delayMs;
+  }
+
   /** Schedule (or replace) the pending payload for `key`. */
   schedule(key: string, value: T): void {
     this.cancel(key);
@@ -504,6 +607,12 @@ class RhoLspClient implements vscode.Disposable {
   private disposed = false;
   /** The debounced didChange scheduler; created in `start` with the configured delay. */
   private changeScheduler: ChangeScheduler<vscode.TextDocument> | undefined;
+
+  /** The debounce window the current scheduler runs with (a test's pin on
+   * the restart promise — see `ChangeScheduler.windowMs`). */
+  debounceWindowMs(): number {
+    return this.changeScheduler?.windowMs ?? -1;
+  }
   private readonly diagnostics: vscode.DiagnosticCollection;
   private readonly output: vscode.OutputChannel;
   private readonly extensionPath: string;
@@ -695,6 +804,20 @@ class RhoLspClient implements vscode.Disposable {
       vscode.languages.registerReferenceProvider(selector, {
         provideReferences: (doc, pos) => this.provideReferences(doc, pos),
       }),
+      // Go to Implementation: the server resolves a trait-method use to the
+      // impls that satisfy it (and a use of a value to its concrete type's
+      // sites), so the editor's Go to Implementation answers.
+      vscode.languages.registerImplementationProvider(selector, {
+        provideImplementation: (doc, pos) => this.provideImplementation(doc, pos),
+      }),
+      // Call Hierarchy: the server answers prepare over functions, methods
+      // and trait methods, with the incoming/outgoing walks across the
+      // project's importers and imports.
+      vscode.languages.registerCallHierarchyProvider(selector, {
+        prepareCallHierarchy: (doc, pos) => this.providePrepareCallHierarchy(doc, pos),
+        provideCallHierarchyIncomingCalls: (item) => this.provideIncomingCalls(item),
+        provideCallHierarchyOutgoingCalls: (item) => this.provideOutgoingCalls(item),
+      }),
       vscode.languages.registerDocumentSymbolProvider(selector, {
         provideDocumentSymbols: (doc) => this.provideDocumentSymbols(doc),
       }),
@@ -720,9 +843,17 @@ class RhoLspClient implements vscode.Disposable {
         {
           provideCodeActions: (doc, range, context) => this.provideCodeActions(doc, range, context),
         },
-        // Everything the server answers is a quick fix; the metadata lets the
-        // editor filter without calling into the provider.
-        { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+        // Every family the server answers: the metadata lets the editor
+        // filter without calling into the provider and is what puts the
+        // refactorings in the Refactor menu and organize imports in the
+        // Source menu.
+        {
+          providedCodeActionKinds: [
+            vscode.CodeActionKind.QuickFix,
+            vscode.CodeActionKind.Refactor,
+            vscode.CodeActionKind.Source,
+          ],
+        },
       ),
       // Inlay hints: the inferred type printed after an unannotated `let`,
       // read off the checker's tables — a decoration, never an edit.
@@ -890,6 +1021,114 @@ class RhoLspClient implements vscode.Disposable {
       }
       return result.map(
         (loc) => new vscode.Location(vscode.Uri.parse(loc.uri), toVscodeRange(loc.range)),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The implementations of the symbol at the position: the trait method's
+   * satisfying impl methods, the impl method's trait declaration, each in
+   * its own file's coordinates. undefined keeps the editor quiet at
+   * positions that resolve to nothing.
+   */
+  private async provideImplementation(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.Location[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/implementation", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspLocation[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (loc) => new vscode.Location(vscode.Uri.parse(loc.uri), toVscodeRange(loc.range)),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The call-hierarchy item at the position (the tree's entry): an array
+   * because LSP says so, empty when the position names no callable.
+   */
+  private async providePrepareCallHierarchy(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.CallHierarchyItem[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/prepareCallHierarchy", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspCallHierarchyItem[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(toVscodeCallHierarchyItem);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The callers of the prepared item: who imports and calls it, each caller
+   * as its own hierarchy item with its call-site ranges.
+   */
+  private async provideIncomingCalls(
+    item: vscode.CallHierarchyItem,
+  ): Promise<vscode.CallHierarchyIncomingCall[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/callHierarchy/incomingCalls", {
+        item: toWireCallHierarchyItem(item),
+      })) as LspCallHierarchyIncomingCall[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (call) =>
+          new vscode.CallHierarchyIncomingCall(
+            toVscodeCallHierarchyItem(call.from),
+            call.fromRanges.map(toVscodeRange),
+          ),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * What the prepared item calls: the callees each with the ranges of their
+   * call sites inside the item's body.
+   */
+  private async provideOutgoingCalls(
+    item: vscode.CallHierarchyItem,
+  ): Promise<vscode.CallHierarchyOutgoingCall[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/callHierarchy/outgoingCalls", {
+        item: toWireCallHierarchyItem(item),
+      })) as LspCallHierarchyOutgoingCall[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (call) =>
+          new vscode.CallHierarchyOutgoingCall(
+            toVscodeCallHierarchyItem(call.to),
+            (call.toRanges ?? call.fromRanges ?? []).map(toVscodeRange),
+          ),
       );
     } catch {
       return undefined;
@@ -1307,15 +1546,17 @@ class RhoLspClient implements vscode.Disposable {
   }
 
   /**
-   * The server's quick fixes for the diagnostics the range covers: the
-   * turbofish removal, the single-close rename suggestion, the unambiguous
-   * missing import. Each becomes a VS Code action with a real WorkspaceEdit;
-   * diagnostics that match no mechanical fix stay fixless.
+   * The server's actions for the range: quick fixes for the diagnostics it
+   * covers, the refactorings (inline a variable, extract a function or
+   * variable) and the source action (organize imports). Each action carries
+   * its LSP kind mapped to VS Code's — the Refactor and Source menus route
+   * by it — and `context.only` (the menu that invoked the request) travels
+   * to the server so it answers just that family.
    */
   private async provideCodeActions(
     doc: vscode.TextDocument,
     range: vscode.Range,
-    context: { readonly diagnostics: readonly vscode.Diagnostic[] },
+    context: vscode.CodeActionContext,
   ): Promise<vscode.CodeAction[] | undefined> {
     if (!this.initialized) return undefined;
     try {
@@ -1349,6 +1590,19 @@ class RhoLspClient implements vscode.Disposable {
             data: (diagnostic as unknown as { data?: Record<string, string | number | boolean | undefined> })
               .data,
           })),
+          // The menu that invoked the request: the Refactor menu sends
+          // `refactor`, Source sends `source`, the lightbulb nothing. The
+          // typings of this API level name one kind; the editor's runtime
+          // hands an array over (the shape the API grew into), so both are
+          // normalized into the one-element `only` list LSP defines.
+          ...((() => {
+            const requested = Array.isArray(context.only)
+              ? context.only.map((kind) => kind.value)
+              : context.only !== undefined
+                ? [context.only.value]
+                : [];
+            return requested.length > 0 ? { only: requested } : {};
+          })()),
         },
       })) as LspCodeAction[] | null;
 
@@ -1356,10 +1610,7 @@ class RhoLspClient implements vscode.Disposable {
         return undefined;
       }
       return result.map((entry) => {
-        const action = new vscode.CodeAction(
-          entry.title,
-          vscode.CodeActionKind.QuickFix,
-        );
+        const action = new vscode.CodeAction(entry.title, toVscodeCodeActionKind(entry.kind));
         // The server pins the top action as the lightbulb's default; carrying
         // it here lets VS Code run it without showing the menu.
         if (entry.isPreferred === true) {
@@ -1642,6 +1893,8 @@ export interface RhoExtensionApi {
    * Undefined before the handshake.
    */
   inlayHintsFor: (doc: vscode.TextDocument, range: vscode.Range) => Promise<vscode.InlayHint[] | undefined>;
+  /** The didChange debounce window the live scheduler runs with (ms). */
+  debounceWindowMs: () => number;
 }
 
 export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
@@ -1734,6 +1987,7 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     statusBarState: () => statusBar.state(),
     semanticTokensFor: (doc) => client.provideDocumentSemanticTokens(doc),
     inlayHintsFor: (doc, range) => client.provideInlayHints(doc, range),
+    debounceWindowMs: () => client.debounceWindowMs(),
   };
 }
 

@@ -1010,3 +1010,45 @@ describe("rho (vscode) README", () => {
     assertLinksResolve("vscode", markdown);
   });
 });
+
+describe("@play-rho/prettier-plugin-rho README", () => {
+  const markdown = readme("prettier-plugin-rho");
+
+  it("carries an install block naming this package beside prettier (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -D prettier @play-rho/prettier-plugin-rho");
+  });
+
+  it("the .prettierrc block parses and names the package as the plugin", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("plugins"));
+    assert.ok(block, "no prettier config block");
+    const parsed = JSON.parse(block.code);
+    assert.deepEqual(parsed.plugins, ["@play-rho/prettier-plugin-rho"]);
+  });
+
+  it("the programmatic quick-start parses and is the documented parser spelling", async () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("prettier.format"));
+    assert.ok(block, "no programmatic quick-start block");
+    const s = scratch("prettier-quickstart");
+    try {
+      const file = join(s.dir, "snippet.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+    assert.ok(block.code.includes('parser: "rho"'), "the snippet must select the rho parser");
+    assert.ok(block.code.includes("@play-rho/prettier-plugin-rho"), "the snippet must import this package");
+  });
+
+  it("the plugin is on the package root: default and named exports answer the same object", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/prettier-plugin-rho/dist/index.js")).href);
+    assert.equal(typeof dist.rhoPrettierPlugin, "object", "rhoPrettierPlugin is exported");
+    assert.equal(dist.default, dist.rhoPrettierPlugin, "the default export is the plugin");
+    assert.deepEqual(dist.rhoPrettierPlugin.languages[0].extensions, [".rho"], "the .rho extension is declared");
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("prettier-plugin-rho", markdown);
+  });
+});

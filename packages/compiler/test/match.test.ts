@@ -2186,7 +2186,7 @@ describe("match: pattern diagnostic messages are pinned", () => {
       "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Bytes'",
     );
     expectPatternError(
-      "fn main() { match Weak.new(Array.new()) { _ => () } }",
+      "fn main() { match Weak.new(Array.new[i32]()) { _ => () } }",
       "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Weak[Array[i32]]'",
     );
   });

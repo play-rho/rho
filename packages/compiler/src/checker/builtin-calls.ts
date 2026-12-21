@@ -31,6 +31,19 @@ return class extends Base {
    * the tabulate overload (called per index), so there is no fn fill to
    * refuse.
    */
+  /**
+   * The one voice every type-less collection construction speaks (E0232):
+   * the constructor spelled, the explicit-type-arguments fix, the fill
+   * overload when the collection has one, and a concrete annotation example
+   * (the plain integer default, written out — nothing applies it silently).
+   * The LSP's quick fix parses the annotation's type out of that clause.
+   */
+  collectionTypeInfoRefusal(head: string, typeArgsSpelling: string, fillSpelling?: string, annotationExample?: string, bindingName = "xs"): string {
+    const fillClause = fillSpelling !== undefined ? `, '${fillSpelling}' to fill it` : "";
+    const annotateClause = annotationExample !== undefined ? `, or annotate the binding ('let ${bindingName}: ${annotationExample}')` : ", or annotate the binding";
+    return `${head} has no type information: collections do not default to i32 — write '${typeArgsSpelling}' with the element type${fillClause}${annotateClause}`;
+  }
+
   refuseMutableFillValue(t: RhoType, span: Span): boolean {
     const mutableRef =
       (t.kind === "struct" && t.def.value !== true && t.def.isTuple !== true) ||
@@ -147,7 +160,7 @@ return class extends Base {
     }
     const elem = elemExpected ?? fillType;
     if (elemExpected !== undefined) {
-      this.unify(fillType, elemExpected, fillArg.span, "Array.new fill");
+      this.unify(fillType, elemExpected, fillArg.span, "Array.new fill", fillArg);
     }
     const lawful = this.checkArrayElemLaws(elem, fillArg.span);
     if (lawful.kind === "error") return undefined;
@@ -261,16 +274,22 @@ return class extends Base {
         // runtime clamps small and negative counts to the same 4-slot starter
         // buffer the plain form allocates (a capacity HINT clamps; the
         // two-argument forms below take a LENGTH, which traps on a negative).
-        if (expr.args.length === 0) {
-          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
-          this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
-          return { kind: "array", elem };
-        }
-        if (expr.args.length === 1) {
-          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
-          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity", expr.args[0]!);
-          this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
+        // Both need the element type from an `Array[T]` expectation — nothing
+        // defaults silently to i32 (E0232).
+        if (expr.args.length <= 1) {
+          if (expected === undefined) {
+            this.error(this.collectionTypeInfoRefusal("Array.new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0232");
+            if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
+            return { kind: "error" };
+          }
+          const elem = expected.kind === "array" ? expected.elem : this.ctx.i32;
+          if (expr.args.length === 0) {
+            this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+          } else {
+            const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+            this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity", expr.args[0]!);
+            this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
+          }
           return { kind: "array", elem };
         }
         if (expr.args.length === 2) {
@@ -293,18 +312,21 @@ return class extends Base {
         // doubling chain. Behavior with fewer or more entries is exactly
         // the plain form's (the growth law is untouched), and the hint itself
         // is not observable from rho code.
-        if (expr.args.length === 0) {
-          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
-          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
-          this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
-          return { kind: "map", key, val };
-        }
-        if (expr.args.length === 1) {
-          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
-          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
-          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity", expr.args[0]!);
-          this.builtinCalls.set(expr, { kind: "map_new_cap", isMethod: false, typeArgs: [key, val] });
+        if (expr.args.length <= 1) {
+          if (expected === undefined) {
+            this.error(this.collectionTypeInfoRefusal("Map.new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0232");
+            if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
+            return { kind: "error" };
+          }
+          const key = expected.kind === "map" ? expected.key : this.ctx.i32;
+          const val = expected.kind === "map" ? expected.val : this.ctx.i32;
+          if (expr.args.length === 0) {
+            this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+          } else {
+            const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+            this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity", expr.args[0]!);
+            this.builtinCalls.set(expr, { kind: "map_new_cap", isMethod: false, typeArgs: [key, val] });
+          }
           return { kind: "map", key, val };
         }
         this.error(`Map.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
@@ -315,16 +337,20 @@ return class extends Base {
         // The zero-arg form is the bare set_new(); the one-arg form carries
         // the same capacity hint as `Map.new(n)` — the table pre-sizes, the
         // growth and dedup laws stay the plain form's own.
-        if (expr.args.length === 0) {
-          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
-          this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
-          return { kind: "set", elem };
-        }
-        if (expr.args.length === 1) {
-          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
-          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity", expr.args[0]!);
-          this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [elem] });
+        if (expr.args.length <= 1) {
+          if (expected === undefined) {
+            this.error(this.collectionTypeInfoRefusal("Set.new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0232");
+            if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
+            return { kind: "error" };
+          }
+          const elem = expected.kind === "set" ? expected.elem : this.ctx.i32;
+          if (expr.args.length === 0) {
+            this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+          } else {
+            const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+            this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity", expr.args[0]!);
+            this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [elem] });
+          }
           return { kind: "set", elem };
         }
         this.error(`Set.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
@@ -754,8 +780,12 @@ return class extends Base {
           this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
-        const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+        if (expected === undefined) {
+          this.error(this.collectionTypeInfoRefusal("array_new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0232");
+          return { kind: "error" };
+        }
         this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        const elem = expected.kind === "array" ? expected.elem : this.ctx.i32;
         this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
         return { kind: "array", elem };
       }
@@ -770,7 +800,7 @@ return class extends Base {
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, at.elem);
-        this.unify(vt, at.elem, expr.args[1]!.span, "array_push value");
+        this.unify(vt, at.elem, expr.args[1]!.span, "array_push value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "array_push", isMethod: false, typeArgs: [at.elem] });
         return this.ctx.unit;
       }
@@ -815,7 +845,7 @@ return class extends Base {
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_set index", expr.args[1]!);
         const vt = this.checkExpr(expr.args[2]!, at.elem);
-        this.unify(vt, at.elem, expr.args[2]!.span, "array_set value");
+        this.unify(vt, at.elem, expr.args[2]!.span, "array_set value", expr.args[2]!);
         this.builtinCalls.set(expr, { kind: "array_set", isMethod: false, typeArgs: [at.elem] });
         return this.ctx.unit;
       }
@@ -900,9 +930,13 @@ return class extends Base {
           this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
-        const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
-        const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+        if (expected === undefined) {
+          this.error(this.collectionTypeInfoRefusal("map_new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0232");
+          return { kind: "error" };
+        }
         this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        const key = expected.kind === "map" ? expected.key : this.ctx.i32;
+        const val = expected.kind === "map" ? expected.val : this.ctx.i32;
         this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
         return { kind: "map", key, val };
       }
@@ -917,9 +951,9 @@ return class extends Base {
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
-        this.unify(kt, mt.key, expr.args[1]!.span, "map_set key");
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_set key", expr.args[1]!);
         const vt = this.checkExpr(expr.args[2]!, mt.val);
-        this.unify(vt, mt.val, expr.args[2]!.span, "map_set value");
+        this.unify(vt, mt.val, expr.args[2]!.span, "map_set value", expr.args[2]!);
         this.builtinCalls.set(expr, { kind: "map_set", isMethod: false, typeArgs: [mt.key, mt.val] });
         return this.ctx.unit;
       }
@@ -957,7 +991,7 @@ return class extends Base {
         const kt = this.checkExpr(expr.args[1]!, mt.key);
         this.unify(kt, mt.key, expr.args[1]!.span, "map_get_or key");
         const ft = this.checkExpr(expr.args[2]!, mt.val);
-        this.unify(ft, mt.val, expr.args[2]!.span, "map_get_or fallback");
+        this.unify(ft, mt.val, expr.args[2]!.span, "map_get_or fallback", expr.args[2]!);
         const optType = this.ctx.getOrCreateOption(mt.val);
         this.builtinCalls.set(expr, {
           kind: "map_get_or",
@@ -1015,8 +1049,12 @@ return class extends Base {
           this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
-        const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+        if (expected === undefined) {
+          this.error(this.collectionTypeInfoRefusal("set_new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0232");
+          return { kind: "error" };
+        }
         this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        const elem = expected.kind === "set" ? expected.elem : this.ctx.i32;
         this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
         return { kind: "set", elem };
       }
@@ -1031,7 +1069,7 @@ return class extends Base {
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
-        this.unify(vt, st.elem, expr.args[1]!.span, "set_add value");
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_add value", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "set_add", isMethod: false, typeArgs: [st.elem] });
         return this.ctx.unit;
       }

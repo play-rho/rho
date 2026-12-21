@@ -21,7 +21,8 @@
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and
  *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
  *   over the recorded replay engine), `rho_securerandom` (crypto),
- *   `rho_log` (console), `rho_stream` (stream input) and `rho_debug` (the
+ *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
+ *   program's arguments and environment) and `rho_debug` (the
  *   instrumented build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
@@ -71,6 +72,7 @@ export const HOST_GROUP_NAMES = [
   "rho_securerandom",
   "rho_log",
   "rho_stream",
+  "rho_env",
   "rho_debug",
 ] as const;
 
@@ -125,6 +127,8 @@ export function hostGroupLabel(name: string): string {
       return "console";
     case "rho_stream":
       return "stream";
+    case "rho_env":
+      return "env";
     case "rho_debug":
       return "debug";
     default:

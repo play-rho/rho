@@ -53,6 +53,16 @@ describe("formatter: printer corners", () => {
     );
   });
 
+  it("keeps `mut` on a destructuring let: the mutability rides the binding", () => {
+    // Dropping the keyword here changed the AST on re-parse — the elements
+    // became immutable and the following writes stopped compiling — the same
+    // shape of failure the semantics oracle flags for any printer loss.
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let mut (a, b) = (1, 2);\n  a+=10;\n  let mut (c, (d, _)) = (1, (2, 3));\n  d*=5;\n  a+b+c+d\n}\n",
+      "fn main() -> i32 {\n  let mut (a, b) = (1, 2);\n  a += 10;\n  let mut (c, (d, _)) = (1, (2, 3));\n  d *= 5;\n  a + b + c + d\n}\n",
+    );
+  });
+
   it("keeps a nested string literal's braces and spacing inside an interpolation", () => {
     // The printer cannot yet re-emit an interpolation whose body holds a
     // string literal, so it leaves the statement untouched — which must stay

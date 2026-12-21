@@ -21,7 +21,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------- canvas --
 //
@@ -72,7 +72,7 @@ function compileDriver(name) {
   return project.result.wasm;
 }
 
-describe("web/canvas", () => {
+gatedDescribe("web/canvas", () => {
   it("runs the driver laws under the built-in software canvas, leak-free, with every opened surface closed", async () => {
     const wasm = compileDriver("canvas_api.rho");
     const { binding, counts } = countingCanvasGroup(wasm);
@@ -226,7 +226,7 @@ function countingAudioGroup(wasm) {
   return { binding, counts: () => ({ created, closed, nodeCloses }) };
 }
 
-describe("web/webaudio", () => {
+gatedDescribe("web/webaudio", () => {
   it("runs the driver laws under the built-in offline engine, leak-free, with every opened context closed", async () => {
     const wasm = compileDriver("webaudio_api.rho");
     const { binding, counts } = countingAudioGroup(wasm);
@@ -430,7 +430,7 @@ function jsCivilFromDays(z0) {
   return [Number(y + (m <= 2n ? 1n : 0n)), Number(m), Number(d)];
 }
 
-describe("std/time", () => {
+gatedDescribe("std/time", () => {
   it("pins the calendar, Duration arithmetic, RFC 3339 formats and strict parse errors", async () => {
     const out = await driverLines("time_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -542,7 +542,7 @@ describe("std/time", () => {
 const WAV_FIXTURE_B64 =
   "UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=";
 
-describe("audio/wav", () => {
+gatedDescribe("audio/wav", () => {
   it("decodes the fixture exactly, round-trips bit-exactly at every width, and rejects every malformed header", async () => {
     const out = await driverLines("wav_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -613,7 +613,7 @@ describe("audio/wav", () => {
 // biquads' impulse and frequency-response sanity, and the positioned
 // error of every rejected input.
 
-describe("audio/dsp", () => {
+gatedDescribe("audio/dsp", () => {
   it("pins the small DFT, the sine bins, Parseval, the round trip, the convolution twin, and every error path", async () => {
     const out = await driverLines("dsp_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -678,7 +678,7 @@ describe("audio/dsp", () => {
 // header law documented from ffmpeg-generated reference files (see the
 // assertions).
 
-describe("audio/video", () => {
+gatedDescribe("audio/video", () => {
   it("synthesizes streams in the driver, pins the planes and the analysis numbers, and rejects every malformed stream", async () => {
     const out = await driverLines("video_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -925,7 +925,7 @@ fn main() -> i32 {
 // round trip within half a 16-bit step, the dsp spectrum's peak bin, and
 // every documented error path.
 
-describe("audio/audio", () => {
+gatedDescribe("audio/audio", () => {
   it("pins the mix clip law, the fade endpoints, the resample law, the phase law, the echo taps, and every error path", async () => {
     const out = await driverLines("audio_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -990,7 +990,7 @@ describe("audio/audio", () => {
   });
 });
 
-describe("audio/dsp at scale", () => {
+gatedDescribe("audio/dsp at scale", () => {
   it("runs the transform at n = 65536 and confirms Parseval independently", async () => {
     const out = await driverLines("dsp_scale_api.rho");
     const lines = out.split("\n");
@@ -1053,7 +1053,7 @@ describe("audio/dsp at scale", () => {
   });
 });
 
-describe("audio/video at scale", () => {
+gatedDescribe("audio/video at scale", () => {
   it("runs a synthesized 60-frame clip through the reader and the motion analysis", async () => {
     const out = await driverLines("video_scale_api.rho");
     // The twin replays the plane math exactly: a 64x48 base-16 plane with
@@ -1106,7 +1106,7 @@ describe("audio/video at scale", () => {
 // ADSR envelope over 100k frames, and the spectrum at 2^16 through
 // audio's f32 lane (the twin re-runs an independent transform).
 
-describe("audio/audio at scale", () => {
+gatedDescribe("audio/audio at scale", () => {
   it("resamples one second 8000 -> 44100, walks the echo taps across 2^20, shapes 100k frames, and transforms 2^16", async () => {
     const out = await driverLines("audio_scale_api.rho");
     const lines = out.split("\n");
@@ -1213,7 +1213,7 @@ describe("audio/audio at scale", () => {
   });
 });
 
-describe("std/clock + std/bench", () => {
+gatedDescribe("std/clock + std/bench", () => {
   it("pins the clock laws (monotonic order, wall floor, RFC stamp vectors) and the bench stats' ordering, leak-free", async () => {
     // Every line is a boolean law or an argument-derived number: the host
     // clock supplies the measured spans, never an expected value, so the

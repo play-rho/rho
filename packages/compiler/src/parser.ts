@@ -2090,16 +2090,12 @@ class Parser {
     const letTok = this.advance();
     const isMut = this.eat("Mut") !== undefined;
 
-    // Tuple destructuring: `let (a, b) = t;`. Plain `let` only — a `mut`
-    // destructure has no meaning (tuple fields are immutable) and is rejected.
+    // Tuple destructuring: `let (a, b) = t;` — plain or `mut`. The `mut`
+    // rides the BINDING, not the tuple: the tuple stays an immutable value
+    // and the names become writable bindings (the same law `let mut x`
+    // carries), so both spellings parse identically past this point.
     let destructure: DestructurePattern | undefined;
     if (this.at("LParen")) {
-      if (isMut) {
-        this.error(
-          "tuple destructuring binds immutable names; drop 'mut'",
-          this.peek().span,
-        );
-      }
       destructure = this.parseDestructureNames();
     }
 

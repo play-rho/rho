@@ -72,7 +72,7 @@ export type {
   CheckedArithOp,
   IntBitOp,
 } from "./checker/surfaces.js";
-export { AssignmentFlow } from "./checker/records.js";
+export { AssignmentFlow, reviveCheckResult } from "./checker/records.js";
 export { pubOverloadMessage } from "./checker/names.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker/surfaces.js";
 export { resultMainShape } from "./checker/coverage.js";

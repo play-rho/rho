@@ -1111,7 +1111,7 @@ fn main() -> i32 {
   // zip: survivor-positional, the shorter side ends the walk.
   let zp = iter.lazyZip(iter.lazy(xs).filter(isEven), names);
   if zp.len() != 3 || zp[0].0 != 4 || zp[0].1 != "a" || zp[2].1 != "c" { return 11; }
-  if iter.lazyZip(iter.lazy(xs), Array.new()).len() != 0 { return 12; }
+  if iter.lazyZip(iter.lazy(xs), Array.new[i32]()).len() != 0 { return 12; }
   if iter.lazyZip(iter.lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
   // flatten: the pieces whole, take bounds the PIECES, the empty piece
   // contributes nothing.

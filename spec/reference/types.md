@@ -50,13 +50,18 @@ One conversion happens without a spell: the lossless widening. A `byte` value wi
 to `i32` or `i64`, an `i32` value to `i64`, an `f32` value to `f64`, wherever it
 flows into the wider slot — either operand of `+ - * / %` or of a comparison
 (`< <= > >= == !=`), a shift's left side, an argument, a `let` or assignment value, a
-return, a field initializer. The inserted widening cannot change the value, only its
+return, a field initializer — and the element position of every collection: a `byte`
+(or `u16`, `i8`, `i16`) value pushes into an `Array[i32]`, writes through an index,
+fills an `Array.new(count, fill)`, and rides a `Map`/`Set` element slot at the wider
+width; `u32` and `i32` widen into `i64` the same way. The inserted widening cannot change the value, only its
 width; narrowing goes the other way and stays explicit with `as` (see the cast table in
-the statements section). The boundaries: integers and floats never mix implicitly, and neither
+the statements section). A generic type parameter joins through the same lattice: the
+arguments pin `T` to the WIDEST candidate any argument carries (a `byte` beside an
+`Array[i32]` parameter widens to `i32` and `T` is `i32`), and an argument whose type
+is carried structurally — an `Array[T]` element, a closure's return — never converts
+after the fact, so an `Array[byte]` beside an `i32` still refuses. The other boundaries: integers and floats never mix implicitly, and neither
 do `char` and int; `&`, `|`, `^` stay exact (one type on both sides — the mismatch
-error says to cast); a generic `T` never widens (an argument IS the inference, so it
-fixes `T` exactly); collections demand exact element types (`byte` does not push into
-`Array[i32]`); a compound assignment widens only its value into the place (`b += i`
+error says to cast); a compound assignment widens only its value into the place (`b += i`
 with `b: byte` stays a byte add, masked); and an overload resolved only through
 widening loses to any exact-match member — two members both reachable only by
 widening are an ambiguity, not a pick. Where an explicit `as T` repeats what the
@@ -275,13 +280,20 @@ generics section) ride the same machinery: `impl Add for Vec2
   `getOr(key, fallback)` answers the value when `key` is present and `fallback` when it
   is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call, with the fallback
   an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments).
-  `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
+  `getOrInit(key, build)` is the lazy twin: `build` is a `fn() -> V` called only on a
+  miss, its value stored under `key` and answered; on a hit the stored value comes back
+  and `build` never runs. `set(key, value)` stores `value` under `key` — an existing
+  key's entry is overwritten IN PLACE: the entry keeps its slot, its key and its
+  position, and only the value word moves. `has`, `remove` and `len` are the other
+  operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
   snapshot of the live entries; `for (k, v) in map` iterates the live table (the statements
 section) —
-  the fail-fast rule: a `set`, an `add` of a new element or a removal of a present key
+  the fail-fast rule: a `set` of a NEW key, an `add` of a new element or a removal of a
+  present key
   on the same table while a loop iterates it is a
-  kind-11 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  kind-11 trap ("map changed during iteration") naming the loop; an overwrite of an
+  existing key changes no slot the walk visits, so it iterates without a trap. Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
   kind-9 trap ("map changed during iteration") naming the loop. Keys are KEY types:
   `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — plus any tuple, struct

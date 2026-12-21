@@ -377,10 +377,15 @@ registry disagree, so the page cannot drift from the probes.
 - `widen/i32-i64-compare`
 - `widen/bytes-get-i32-slot`
 - `widen/bytes-get-byte-kind`
+- `widen/bytes-into-array-i32`
 - `widen/shift-left-lifts`
 - `widen/narrowing-still-reject`
-- `widen/generic-exact-pins-T`
+- `widen/generic-join-lifts-T`
+- `widen/generic-join-both-orders`
+- `widen/push-byte-widens`
 - `widen/collection-element-exact-reject`
+- `widen/generic-unrelated-reject`
+- `widen/generic-structural-narrow-reject`
 - `widen/overload-exact-beats-widening`
 - `widen/overload-widening-only`
 - `widen/overload-two-widening-reject`
@@ -842,6 +847,8 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/stack-budget-scaled`
 - `trap/stack-budget-reentry-fresh`
 - `trap/stack-budget-off-engine-trap`
+- `trap/oom-site-record`
+- `trap/oom-helper-no-site`
 - `trap/assert-template-message`
 - `trap/assert-template-passes`
 - `trap/i32-add-overflow-debug`

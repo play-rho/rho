@@ -18,7 +18,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { testsDir, driverLines } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, driverLines } from "./std-test-shared.mjs";
 
 /**
  * Compile + run one suite driver and hold the EXIT STATUS to the law
@@ -270,7 +270,7 @@ ${checks.join("\n")}
 `;
 }
 
-describe("std/wasm", () => {
+gatedDescribe("std/wasm", () => {
   it("the reading-law suite drives the unit over hand-built modules (std/test Suite, exit status)", async () => {
     const source = readFileSync(join(testsDir, "wasm_api.rho"), "utf8");
     const out = await runSuite(source, join(testsDir, "wasm_api.rho"));

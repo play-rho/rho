@@ -15,6 +15,51 @@ fn main() -> i32 {
   let s = test.eqI32(s, "byte literals carry the byte suffix", 255, 0xFFbyte as i32);
   let s = test.eqBool(s, "bytes compare by value", true, a == 200byte);
 
+  // The collection element positions ride the same lossless widening every
+  // call boundary carries: a byte pushes into Array[i32], rides an index
+  // write and a fill value, and joins a generic call's type parameter to the
+  // widest candidate — the Bytes read needs no `as` chain.
+  let mut buf = Bytes.new();
+  buf.push(200);
+  buf.push(54);
+  let mut nums: Array[i32] = [];
+  for byte in buf {
+    nums.push(byte);
+  }
+  let s = test.eqI32(
+    s,
+    "a Bytes read pushes into Array[i32] without a cast",
+    254,
+    nums.get(0) + nums.get(1),
+  );
+  let idx: byte = 1;
+  nums[0] = buf.get(1);
+  let s = test.eqI32(s, "a byte writes through an i32 index place", 54, nums.get(0));
+  let fill: byte = 8;
+  let filled = Array.new(3, fill);
+  let s = test.eqI32(s, "a byte fill names an Array[i32] element type", 24, filled.get(0) * 3);
+  let joined = pairJoin(a, [1000, 2]);
+  let s = test.eqI32(
+    s,
+    "the generic join pins the widest candidate and widens the byte",
+    1202,
+    joined,
+  );
+  let smaller = pickWide(7, b);
+  let s = test.eqI32(s, "the join works with the candidates in either order", 170, smaller);
+
   println(test.report(s));
   test.exitCode(s)
+}
+
+fn pairJoin[T](v: T, xs: Array[T]) -> i32 {
+  let mut t = v as i32;
+  for x in xs {
+    t += x as i32;
+  }
+  return t;
+}
+
+fn pickWide[T](a: T, b: T) -> i32 {
+  return a as i32 * 10 + b as i32;
 }

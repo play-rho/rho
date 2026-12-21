@@ -1,0 +1,56 @@
+{
+  "name": "@play-rho/prettier-plugin-rho",
+  "version": "0.1.0",
+  "description": "Format .rho files from prettier: a thin client over @play-rho/compiler's canonical formatter — the parser runs formatResult, the printer emits the canonical text, and the output is `rho fmt`'s byte for byte. A file the formatter refuses (a parse error, or a comment it would have to move) comes back untouched, never reformatted and never stripped of a comment.",
+  "keywords": [
+    "rho",
+    "prettier",
+    "prettier-plugin",
+    "formatter",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/prettier-plugin-rho"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@play-rho/compiler": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.8.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

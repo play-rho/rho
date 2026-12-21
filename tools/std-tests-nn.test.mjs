@@ -13,7 +13,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { stdDir, testsDir, driverLines, f32str, rhoFloat } from "./std-test-shared.mjs";
+import { gatedDescribe, stdDir, testsDir, driverLines, f32str, rhoFloat } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------------- nn --
 //
@@ -27,7 +27,7 @@ import { stdDir, testsDir, driverLines, f32str, rhoFloat } from "./std-test-shar
 // zero-padded loops, the 2x2 max pool, the seeded init pair, and every
 // documented error path with the inputs left untouched.
 
-describe("std/nn", () => {
+gatedDescribe("std/nn", () => {
   it("pins the matmul, elementwise, activation, conv and init lines, and every error path", async () => {
     const out = await driverLines("nn_api.rho");
     // JS twin of convSameBig's seeded grid BEFORE the pin: a 40x40 LCG
@@ -230,7 +230,7 @@ function expectLine(lines, at, label, want, { ulpTokens = [], f32Tokens = [] } =
   }
 }
 
-describe("std/linalg", () => {
+gatedDescribe("std/linalg", () => {
   it("answers every operator, transform, slerp, ray and half-float law bit-exactly against the JS twin", async () => {
     const out = await driverLines("linalg.rho");
     const lines = out.split("\n");
@@ -417,7 +417,7 @@ describe("std/linalg", () => {
   });
 });
 
-describe("std/nn training", () => {
+gatedDescribe("std/nn training", () => {
   it("pins the loss, backward, finite-difference, optimizer and seeded-XOR lines", async () => {
     const out = await driverLines("nn_train.rho");
     assert.deepEqual(out.split("\n"), [
@@ -497,7 +497,7 @@ describe("std/nn training", () => {
 // The ofShape alias law, the sigmoid infinities and the shape accessor
 // close the driver.
 
-describe("std/nn at scale", () => {
+gatedDescribe("std/nn at scale", () => {
   it("runs matmulBlocked across a second tile in every dimension, bit-equal to the naive twin", async () => {
     const out = await driverLines("nn_scale_api.rho");
     const lines = out.split("\n");

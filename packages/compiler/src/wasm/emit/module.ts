@@ -1043,7 +1043,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const imports: WasmImport[] = [];
   if (wantsOom) {
     setFnRhoOom(imports.length);
-    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
+    // The hook receives the refused byte count and the allocation site — the
+    // same two facts the trap-mode record carries — so the host's RhoOOM can
+    // name the size and resolve the location. (A zero-arg host shim still
+    // binds: wasm checks the section's type, JS ignores extra arguments.)
+    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([ValType.I32, ValType.I32], []) });
   } else {
     setFnRhoOom(-1);
   }

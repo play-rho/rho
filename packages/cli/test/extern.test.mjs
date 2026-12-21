@@ -187,14 +187,14 @@ describe("rho run --extern", () => {
       assert.match(result.stderr, /needs host imports \(env\.widen\)/);
     }));
 
-  it("without the flag the message names the built-in clock as the only extern surface", () =>
+  it("without the flag the message names the built-in host surfaces", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       const result = rho("run", join(dir, "prog.rho"));
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
+        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
       );
     }));
 

@@ -39,9 +39,9 @@ fn main() -> i32 {
   let a: Array[i32] = [1, 2];
   let b: Array[i32] = [3, 4, 5];
   line("cat", show(arrays.concat(a, b)));
-  line("cat-empty", "${arrays.concat(Array.new(), Array.new()).len()}");
-  line("cat-left", "${arrays.concat(a, Array.new())[0]}");
-  line("cat-right", "${arrays.concat(Array.new(), b)[0]}");
+  line("cat-empty", "${arrays.concat(Array.new[i32](), Array.new[i32]()).len()}");
+  line("cat-left", "${arrays.concat(a, Array.new[i32]())[0]}");
+  line("cat-right", "${arrays.concat(Array.new[i32](), b)[0]}");
   let cat = arrays.concat(a, b);
   sort.fill(cat, 9, 0, cat.len());
   line("cat-input", "${a[0]}${b[2]}");
@@ -54,7 +54,7 @@ fn main() -> i32 {
   line("slice-past", "${arrays.slice(xs, 4, 9).len()}");
   line("slice-inverted", "${arrays.slice(xs, 2, 1).len()}");
   line("slice-point", "${arrays.slice(xs, 1, 1).len()}");
-  line("slice-empty", "${arrays.slice(Array.new(), 0, 9).len()}");
+  line("slice-empty", "${arrays.slice(Array.new[i32](), 0, 9).len()}");
 
   // copyOf: the copy is independent of the source.
   let f: Array[i32] = [7, 8];
@@ -86,7 +86,7 @@ fn main() -> i32 {
   // their string), and the empty array.
   line("join", arrays.joinChars(['a', 'b', 'c'], "."));
   line("join-none", arrays.joinChars("hey".chars(), ""));
-  line("join-empty", "${arrays.joinChars(Array.new(), "-").len()}");
+  line("join-empty", "${arrays.joinChars(Array.new[char](), "-").len()}");
 
   // The Array[string] spelling of join lives in std/text (the unit header
   // points there); pin the two answers agree in shape on the same parts.
@@ -99,7 +99,7 @@ fn main() -> i32 {
   let names: Array[string] = ["a", "b", "c"];
   line("zip", showPairs(arrays.zip([1, 2], names)));
   line("zip-short", "${arrays.zip([1, 2, 3, 4], names).len()}");
-  line("zip-empty", "${arrays.zip([1], Array.new()).len()}");
+  line("zip-empty", "${arrays.zip([1], Array.new[i32]()).len()}");
   line("zip-input", "${names.len()} ${names[0]}");
 
   // flatten: one level of nesting removed, inner arrays in order, an

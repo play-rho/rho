@@ -852,6 +852,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
+        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+        // glue answers the built-in program environment itself (the process argv and
+        // environment on Node, the playground answers in a browser), so a module whose
+        // externs are std/env's alone needs no externs module.
         // A dynamic library package imports the shared
         // `rho.core` surface: the generated glue instantiates against a
         // PROVIDED core instance — the version refusal, the memory grow and
@@ -885,11 +889,15 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             poolBase: parsed.memory.staticDataBase ?? 0,
           };
         }
-        // The declared externs are every import key beyond the WASI subset
-        // and the dynamic shape's rho.core (the runtime's keys, not the
+        // The declared externs are every import key beyond the WASI subset,
+        // the built-in program environment (the glue answers it) and the
+        // dynamic shape's rho.core (the runtime's keys, not the
         // source's extern namespaces — chapter 6's table).
         const externPairs = declaredImports.filter(
-          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho.core",
+          (imp) =>
+            imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho_env" &&
+            imp.module !== "rho.core",
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
@@ -996,7 +1004,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+      // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+      // glue answers the built-in program environment itself (the process argv and
+      // environment on Node, the playground answers in a browser), so a module whose
+      // externs are std/env's alone needs no externs module.
+      const externPairs = declaredImports.filter(
+        (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+      );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;
         throw new RhoCompileError(

@@ -79,6 +79,7 @@
               <li><a href="#modules-from-project">From project to module</a></li>
               <li><a href="#modules-imports">What a module imports</a></li>
               <li><a href="#modules-clock">The host clock</a></li>
+              <li><a href="#modules-env">The program environment</a></li>
               <li><a href="#modules-browser">The browser recipe</a></li>
               <li><a href="#modules-native">The native recipe</a></li>
               <li><a href="#modules-library">Library-author guidance</a></li>
@@ -2307,7 +2308,8 @@ fn main() -&gt; i32 {
               family, E0226 the export-names family, E0227 the export
               closure's privacy family, E0228 the export closure's boundary
               family, E0229 the generic-declaration family, E0230 the
-              closure-inference family, E0231 the Map/Set key-type family), and
+              closure-inference family, E0231 the Map/Set key-type family, E0232 the
+              type-less collection family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2589,6 +2591,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>Map/Set key types</td>
                   <td>a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user <code>impl Eq</code> (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), <code>dyn</code>, closures, collections, <code>Weak</code>, slices, <code>V128</code> and <code>unit</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0232</code></th>
+                  <td>type checker</td>
+                  <td>collection construction without type information</td>
+                  <td>a collection is built with no type information anywhere at the site — <code>Array.new()</code> or <code>Array.new(n)</code> with no <code>Array[T]</code> expectation, the bare <code>Map.new()</code> / <code>Set.new()</code>, an empty array literal <code>[]</code>, or an empty map literal <code>{}</code>: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
@@ -2898,6 +2906,7 @@ fn main() -&gt; i32 {
                 <tr><td><code>rho.oom</code></td><td><strong>only</strong> built <code>oom = "hook"</code> with allocation reachable — a non-standard, opt-in import</td></tr>
                 <tr><td><code>rho_clock.*</code></td><td><strong>only</strong> a reachable clock extern — std/clock's pair (<code>monotonicMs</code>/<code>wallEpochMs</code>, spelled <code>clock.</code>-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it</td></tr>
                 <tr><td><code>rho_canvas.*</code></td><td><strong>only</strong> a reachable canvas extern — std/canvas's eleven functions (<code>canvasCreateHost</code> and friends, <code>canvas.</code>-qualified when declared in the imported unit); <code>rho run</code> and the site's run paths provide the group, other hosts refuse the module naming it</td></tr>
+                <tr><td><code>rho_env.*</code></td><td><strong>only</strong> a reachable program-environment extern — std/env's eight scalar reads (<code>envArgCount</code> and friends, <code>env.</code>-qualified when declared in the imported unit); every supported host provides the group (<code>rho run</code> from its own argv and environment, wasmtime through the preloaded bridge over the WASI data it carries, the page hosts with the playground's own answers), a host without it refuses the module naming it</td></tr>
                 <tr><td><code>(module, field)</code> per reachable <code>extern</code></td><td>the source declared <code>extern "env" fn ...;</code> <strong>and</strong> a call reaches it — a dead extern contributes nothing; never WASI</td></tr>
               </tbody>
             </table>
@@ -2982,6 +2991,31 @@ fn main() -&gt; i32 {
             <code>--extern rho_canvas=&lt;module.mjs&gt;</code> replaces the group wholesale. A
             host without the group refuses a drawing module at instantiation, naming the pair —
             and a module that imports the unit without drawing carries no import at all.
+          </p>
+
+          <h3 id="modules-env">The program environment</h3>
+          <p>
+            The third built-in extern namespace is the program environment: <code>std/env</code>
+            carries eight externs under <code>rho_env</code> — <code>envArgCount</code>,
+            <code>envArgLen</code>/<code>envArgByte</code> for the argv,
+            <code>envPairCount</code> and the key/value length-then-bytes pairs for the
+            environment — every one scalar, total and allocation-free, an out-of-range index
+            answering -1. The scalar shape is what lets the plain WASI engine serve the group at
+            all: <code>rho run --wasmtime</code> writes a fixed forwarding module beside the run
+            and preloads it under the namespace, its own imports the four WASI functions that
+            carry argv and environ, so the same bytes read the same snapshot on both engines.
+          </p>
+          <p>
+            Which hosts provide the group: <code>rho run</code> by default (its own argv — the
+            input name leading, the run's argument operands after — and the process's
+            environment), <code>rho test</code> the same way with the suite's path as
+            <code>argv[0]</code>; the browser hosts answer the page's own program — the bare
+            program name, no environment — through the playground's bound group and the glue
+            every JS integration generates (the Node loads read the real process argv and
+            environment there);
+            <code>--extern rho_env=&lt;module.mjs&gt;</code> replaces the group wholesale. A host
+            without the group refuses an env-reading module at instantiation, naming the pair —
+            and a module that imports the unit without reading it carries no import at all.
           </p>
 
           <h3 id="modules-browser">The browser recipe</h3>

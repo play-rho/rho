@@ -1161,10 +1161,15 @@ fn main() -> i32 {
             replaces); <code>web/canvas</code> through eleven externs in the
             <code>rho_canvas</code> namespace, provided out of the box by the same hosts (the
             deterministic software canvas under <code>rho run</code>, a real OffscreenCanvas
-            surface in a worker; <code>--extern rho_canvas=…</code> replaces); and
+            surface in a worker; <code>--extern rho_canvas=…</code> replaces);
             <code>std/securerandom</code> through one <code>rho_securerandom</code> extern, bound
             by hosts that carry the capability (the browser's crypto.getRandomValues, Node's
-            crypto.randomBytes, <code>--extern rho_securerandom=…</code> elsewhere) — a host
+            crypto.randomBytes, <code>--extern rho_securerandom=…</code> elsewhere); and
+            <code>std/env</code> through eight scalar externs in the <code>rho_env</code>
+            namespace — the program's arguments and environment — which every supported host
+            answers out of the box (<code>rho run</code> from its own argv and environment,
+            wasmtime through the WASI data it carries, the page hosts with the playground's own
+            answers; <code>--extern rho_env=…</code> replaces) — a host
             without a unit's externs names the missing import, the same loud refusal every extern
             gives.
           </p>
@@ -1370,7 +1375,13 @@ fn main() -> i32 {
             <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile);
             <code>oom = "hook"</code> under <code>--wasmtime</code>, which cannot provide the host
             hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every
-            call site fails with <code>E0213</code>, pointing at the line.
+            call site fails with <code>E0213</code>, pointing at the line. Set
+            <code>max-pages</code> deliberately: an unset maximum pins nothing, and a program that
+            allocates in a loop runs until it exhausts wasm32's whole 4 GiB (65,536-page) space.
+            When a capped build does run out, the report names the diagnosis — the refused size,
+            the allocating expression's <code>file:line:col</code> where one exists, and
+            <code>(pages X/Y)</code>, the pages the run reached against the maximum — and a debug
+            build adds the call stack under it.
           </p>
           <p data-i18n-html="guide.profiles.mode">
             The host's mode decides debug: <code>rho run</code> and <code>rho test</code> select

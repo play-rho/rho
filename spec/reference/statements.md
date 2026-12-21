@@ -122,11 +122,15 @@ captures), E0005 (string escapes), E0100/E0200 (format specs); the registry
   otherwise the value the break hands out (`break found;`) — a labeled break never
   carries a value.
 - Destructuring: `let (a, b) = t;` binds the elements of a tuple value positionally.
-  Patterns nest (`let (a, (b, c)) = t;`), every element is a name or `_`, all bindings
-  are immutable (`let mut (a, b) = ...` is rejected), the arity must match the tuple's
-  exactly, and the initializer is evaluated once before any name is bound. An optional
-  annotation types the whole tuple (`let (a, b): (i64, f64) = (1, 2);`) and its element
-  types guide literal inference.
+  Patterns nest (`let (a, (b, c)) = t;`), every element is a name or `_`, the arity must
+  match the tuple's exactly, and the initializer is evaluated once before any name is
+  bound. An optional annotation types the whole tuple (`let (a, b): (i64, f64) = (1, 2);`)
+  and its element types guide literal inference. The bindings' mutability is the
+  statement's own: plain `let` binds immutable names, and `let mut (a, b) = ...` binds
+  writable ones — the tuple itself stays an immutable value, so writing an element is a
+  rebinding of that name (the same law `let mut x` carries), and `a += 1` works the same
+  way. A mutable destructured binding is local-only: a closure capture of one refuses
+  (no single cell can carry the mutation — bind the value to a plain `let mut` first).
 - Expressions: calls, field access, method calls, `if` and block expressions, and `match`.
 
 ### `loop`

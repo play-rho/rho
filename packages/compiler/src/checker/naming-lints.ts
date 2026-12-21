@@ -219,6 +219,7 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "map_set",
   "map_get",
   "map_get_or",
+  "map_get_or_init",
   "map_has",
   "map_len",
   "map_remove",

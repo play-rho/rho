@@ -300,9 +300,9 @@ describe("core.no_core — the bootstrap core (packages/core/no_core)", () => {
     const stdSite = compileProject(
       [
         "fn probe() -> i32 {",
-        "  let mut a = array_new();",
-        "  array_push(a, 7);",
-        "  array_push(a, raw_load32(64));",
+        "  let mut a = Array.new[i32]();",
+        "  a.push(7);",
+        "  a.push(raw_load32(64));",
         "  a.pop()",
         "}",
         "fn main() -> i32 { probe() }",

@@ -32,7 +32,7 @@ import {
   qpdfCheck,
   writePdfTwin,
 } from "./pdf-oracle.mjs";
-import { root, testsDir, runDriver, driverLines, rhoFloat } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir, runDriver, driverLines, rhoFloat } from "./std-test-shared.mjs";
 
 // ------------------------------------------------------------ graphics/font --
 
@@ -141,7 +141,7 @@ function realFontExpected(face, cps, withKern) {
   return lines;
 }
 
-describe("graphics/font", () => {
+gatedDescribe("graphics/font", () => {
   it("pins the fixture's faces, metrics, advances, kern, outlines, the fill chain and the pointed errors", async () => {
     const out = await driverLines("font_api.rho");
     const spec = fontSpec();
@@ -243,7 +243,7 @@ function pdfFixtureGlyphs() {
   };
 }
 
-describe("graphics/pdf", () => {
+gatedDescribe("graphics/pdf", () => {
   // The builder doc's page 0 vector walk, in emission order (the full
   // operator set: w, RG, m, l, c, h, rg, re with the -0 snap and the
   // rounding edges, f, S).
@@ -1178,7 +1178,7 @@ const fmtArr = (a) => "[" + a.join(", ") + "]";
 // words a non-letter splits into per-run hyphenation. Every line is
 // recomputed through the generator's own JS oracle.
 
-describe("graphics/hyphen edges", () => {
+gatedDescribe("graphics/hyphen edges", () => {
   const hyph = (w) => jsHyphenate(w, texBlob, texEnds, texExcTokens);
   it("answers the word-shape laws: nothing below the mins, uppercase folds, non-letters split", async () => {
     const out = await driverLines("hyphen_api.rho");
@@ -1206,7 +1206,7 @@ describe("graphics/hyphen edges", () => {
   });
 });
 
-describe("graphics/tex", () => {
+gatedDescribe("graphics/tex", () => {
   // The battery, the driver's own word list: TeX's \\showhyphens
   // answers, the punctuated word included.
   const BATTERY = [

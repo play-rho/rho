@@ -645,9 +645,11 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
       if (stmt.deferred === true) return `let ${mut}${stmt.name}${ty};`;
+      // The `mut` rides the binding, so it prints before a destructuring
+      // pattern exactly as before a plain name.
       const name =
         stmt.destructure !== undefined
-          ? formatDestructurePattern(stmt.destructure)
+          ? `${mut}${formatDestructurePattern(stmt.destructure)}`
           : `${mut}${stmt.name}`;
       return flat(`let ${name}${ty} = ${formatExpr(ctx, stmt.init, 0)};`);
     }
@@ -1163,8 +1165,10 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       if (stmt.deferred === true) {
         return `let ${mut}${stmt.name}${ty};`;
       }
+      // The `mut` rides the binding, so it prints before a destructuring
+      // pattern exactly as before a plain name.
       const name =
-        stmt.destructure !== undefined ? formatDestructurePattern(stmt.destructure) : `${mut}${stmt.name}`;
+        stmt.destructure !== undefined ? `${mut}${formatDestructurePattern(stmt.destructure)}` : `${mut}${stmt.name}`;
       const head = `let ${name}${ty} = `;
       return `${head}${fmtW(ctx, stmt.init, level, base + head.length, 0, semiAfter(stmt.init))};`;
     }

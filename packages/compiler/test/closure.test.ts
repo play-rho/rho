@@ -849,7 +849,7 @@ describe("closures: checker diagnostics", () => {
     expectError(
       `
       fn main() -> i32 {
-        let mut a = Array.new();
+        let mut a: Array[i32] = Array.new();
         let f = a.push;
         return 0;
       }
@@ -1097,7 +1097,7 @@ describe("closures: parser", () => {
   it("parses fn types in parameter, return, let and array positions", () => {
     const parsed = parse(`
       fn a(f: (i32, string) -> bool) -> () -> i32 { fn() -> i32 { return 1; } }
-      fn b() -> Array[(i32) -> i32] { Array.new() }
+      fn b() -> Array[(i32) -> i32] { Array.new[(i32) -> i32]() }
       fn c() -> bool {
         let f: (i32) -> (i32) -> i32 = fn(x: i32) -> (i32) -> i32 { fn(y: i32) -> i32 { return y; } };
         f(1)(2) == 2
