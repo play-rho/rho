@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **dynamic libraries** — `rho build --lib` emits the dynamic artifact set:
+  `<name>.wasm` importing `rho.core` (and the modules it uses), a
+  one-function `<name>.js` loader, a `<name>.d.ts` with no `rho_*` wire
+  identifier (every exported type constructed through `Type.new`), and
+  `<name>.abi.json`. The core negotiation is semantic: the section records
+  `coreMajor`/`coreMinor`, the provider exports `__rho_core_version()`, a
+  differing major or an unmet minor is a `TypeError` naming both numbers,
+  and a newer minor loads. A dynamic module instantiates from plain
+  JavaScript — no rho package on the page, the hand-written WASI shims of
+  the conformance suite provisioning the core. The release artifact drops
+  its name section (kept by `--names`) and, besides its `#[export]` names,
+  carries only `$`-prefixed link exports; two builds of one source stay
+  byte-identical across trees. The vite plugin stops counting `rho.core`
+  imports as host externs (every dynamic package import failed under vite
+  build before), and the emitter's module ceiling holds with the
+  runtime-globals, export-surface, name-section and data-section modules
+  extracted.
+- **the vectorizer's candidate walk survives deep match trees** — the
+  element-wise loop vectorizer's `collect` drives an explicit frame stack
+  in the visit order the recursive form spelled, the ancestor path becomes
+  linked nodes (O(1) per nesting level instead of a copy per descent — the
+  quadratic path-copying is gone), and the gap-clean predicate runs off an
+  explicit list. The 20000-arm deep-match trio compiles in 2.96s solo
+  where the recursion crashed at 11.2s, nothing depth-proportional remains
+  in the file, and the vec pins' firing and refusal shapes are unchanged.
 - **diagnostics carry their structure** — the E0207 monolith (one code for
   every generics problem) splits into named families: type inference keeps
   E0207, type-expression arity laws extend E0220, generic declarations and
