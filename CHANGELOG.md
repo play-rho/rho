@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the real-hardware embedders behind webgl, webserial and webcodecs** —
+  the new private `@play-rho/realhw` package implements the exact interface
+  the recorded replay engines implement, and each leg proves the SAME
+  compiled driver answers byte-identically on both engines: the replay
+  oracle over the fixtures in Node and the real backend in headless Chrome
+  (SwiftShader GL, the software WebGPU adapter flags, a loopback server for
+  the secure-context APIs). The webgl leg walks the recorded sessions'
+  exact command stream and holds the real frames to the GL raster law;
+  the webcodecs legs record a live encoder's session, replay it behind the
+  binding, and cross the real decoder's I420 planes through the exported
+  boundary with digest equality; the serial legs ride the recorded
+  contract unchanged and pin the real no-port enumeration law, with the
+  device transport leg guarded by name where no port exists. The legs ride
+  `test:browser` and skip cleanly without a browser.
 - **the Electron demo's smoke gate** — `pnpm test:electron` launches the real
   Electron app hidden and proves the demo end to end: every built-in demo and
   every new-surface probe compiles in the window and runs in the worker through
