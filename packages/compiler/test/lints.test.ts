@@ -219,6 +219,58 @@ describe("W0209 missing-module-example", () => {
     assert.deepEqual(codeHits(result.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE), [], JSON.stringify(result.diagnostics));
   });
 
+  it("a directory unit's entry carries the law: the warning names the unit, not 'mod'", () => {
+    // The directory module `std/probe/` documents itself on its entry: the
+    // entry's own header run is the module doc W0209 reads, and the message
+    // names the unit (the segment above `mod.rho`).
+    const source = "/// A tiny directory unit.\npub fn id(x: i32) -> i32 { x }\n";
+    const result = check(source, {
+      path: "/stdtree/probe/mod.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: STDLINTS,
+    });
+    const hits = codeHits(result.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.ok(hits[0]!.message.includes("std unit 'probe'"), hits[0]!.message);
+
+    // The entry with its example stays silent.
+    const documented = [
+      "/// A tiny directory unit.",
+      "///",
+      "/// # Example",
+      "///",
+      "/// ```rho",
+      '/// import "std/probe";',
+      "/// fn main() -> i32 { 0 }",
+      "/// ```",
+      "",
+      "/// Returns x.",
+      "pub fn id(x: i32) -> i32 { x }",
+    ].join("\n");
+    const quiet = check(documented, {
+      path: "/stdtree/probe/mod.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: STDLINTS,
+    });
+    assert.deepEqual(codeHits(quiet.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE), [], JSON.stringify(quiet.diagnostics));
+
+    // A sibling file compiled as its own root is not the unit's page.
+    const sibling = check("/// A sibling unit.\npub fn g() -> i32 { 0 }\n", {
+      path: "/stdtree/probe/parts.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: STDLINTS,
+    });
+    assert.deepEqual(codeHits(sibling.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE), [], JSON.stringify(sibling.diagnostics));
+
+    // A nested directory (a driver tree) stays outside the law.
+    const nested = check("fn main() -> i32 { 0 }\n", {
+      path: "/stdtree/tests/sub/mod.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
+      lints: STDLINTS,
+    });
+    assert.deepEqual(codeHits(nested.diagnostics, MISSING_MODULE_EXAMPLE_LINT_CODE), [], JSON.stringify(nested.diagnostics));
+  });
+
   it("the same file without the std context carries no module-example lint", () => {
     const source = "/// A tiny unit.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }";
     const result = check(source, { lints: { all: true } });

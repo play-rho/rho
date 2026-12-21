@@ -1,0 +1,5 @@
+/// The helpers unit: the formatting half of the same namespace.
+
+pub fn label(p: Part) -> string {
+  "part-${p.id}"
+}

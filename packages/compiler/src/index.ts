@@ -139,6 +139,12 @@ function singleFileItemName(item: Item): string | undefined {
   }
 }
 
+/** The display path's directory segment directly above the file (`std/linalg/mod.rho` -> `linalg`). */
+function dirSegmentAbove(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts.length >= 2 ? parts[parts.length - 2]! : path;
+}
+
 /** A path's file stem without directories (`std/hex.rho` -> `hex`). */
 function stemOf(path: string): string {
   const stripped = path.split(/[\\/]/).pop() ?? path;
@@ -271,8 +277,18 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           base: 0,
           path,
           isStdUnit: rootIsStd,
+          // The file module `std/<unit>.rho`, or a directory module's entry
+          // `std/<unit>/mod.rho` (the single-file path compiles the entry as
+          // the root, so it IS the module entry) — the same law the project
+          // driver applies.
           isTopLevelStdUnit:
-            rootIsStd && stdRoots.some((root) => path === `${root}/${stemOf(path)}.rho`),
+            rootIsStd &&
+            stdRoots.some(
+              (root) =>
+                path === `${root}/${stemOf(path)}.rho` ||
+                (path.endsWith("/mod.rho") &&
+                  path === `${root}/${dirSegmentAbove(path)}/mod.rho`),
+            ),
           voice,
         }),
       );

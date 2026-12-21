@@ -1,0 +1,10 @@
+/// The parts unit: the data shape and its computation, in the module's
+/// namespace beside the entry.
+
+pub struct Part {
+  id: i32,
+}
+
+pub fn run(p: Part) -> i32 {
+  p.id * 10
+}

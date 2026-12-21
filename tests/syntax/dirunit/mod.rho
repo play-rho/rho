@@ -1,0 +1,7 @@
+/// The directory-unit fixture: one module split over three files.
+/// The files share one namespace — the entry calls its siblings' names
+/// without an import, and a split is cut and paste.
+
+pub fn all(p: Part) -> i32 {
+  run(p) + label(p).len() as i32
+}
