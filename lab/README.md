@@ -338,3 +338,22 @@ rho ÷ base 0.97 on the composite unit; the scratch phase splits ran fill
 warm gets 1.00 — the fill's gain is the control-byte walk, the long-key
 gain is the eight-byte rounds, and the hash's extra constant per short key
 spends most of the probe's savings back.
+
+## The arena-per-frame probe (todo 20's Layout row, report-only)
+
+`lab/arena/*.rho` holds seven frame kernels (1000 frames each) and
+`lab/arena-probe.mjs` runs them leg-interleaved: today's churn shape (a
+fresh per-frame collection dropped with the frame), the hoisted-reuse
+alternative (allocated once, fields overwritten in place — what a careful
+programmer writes today with no lever), and the bump cost model (one
+region, an offset per frame, reset at the frame's end). Families: structs
+(all three legs, identical arithmetic and checksum), strings (today/sim —
+strings are immutable, so there is no reuse alternative), map and mixed
+(today only). The traffic columns come from separate counters builds and
+are exact; the walls are min-of-12 interleaved rounds under the churn
+guard, and only within-record ratios are claims. Verdict and numbers:
+`notes/arena.md`; record: `results/arena-probe.json`.
+
+Re-running the probe: `pnpm build && node lab/arena-probe.mjs` (`--smoke`
+compiles and checks without timing; `--rounds N`; `--out-dir` records
+beside the committed file).

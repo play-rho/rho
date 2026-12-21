@@ -1,0 +1,38 @@
+// title: frame-structs, today's pipeline — a fresh Array[Particle] built and dropped every frame
+
+// The game-frame shape the arena lever targets: each frame allocates its own
+// collection of heap structs (they escape into the array, so escape promotion
+// refuses them), reads them, and the frame's scope exit frees every one of
+// them through the RC walk. 1000 frames x 64 particles = 64k struct
+// lifecycles per run. Same arithmetic as reuse-structs and sim-structs — the
+// printed checksum must agree across the three legs.
+
+struct Particle {
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+}
+
+fn main() -> i32 {
+  let mut acc = 0.0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut ps: Array[Particle] = [];
+    let mut i = 0;
+    while i < 64 {
+      ps.push(
+        Particle { x: i as f64, y: (i * 2) as f64, vx: 1.0 + (i % 7) as f64 * 0.5, vy: 0.25 },
+      );
+      i += 1;
+    }
+    let mut j = 0;
+    while j < ps.len() {
+      acc += ps[j].x * 0.5 + ps[j].y * 0.25 + ps[j].vx * 0.125 + ps[j].vy * 0.0625;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${(acc * 1e6) as i64}");
+  0
+}

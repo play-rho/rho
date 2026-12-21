@@ -1018,6 +1018,30 @@
     ]
    },
    "note": "the engine start-up split (todo 20's Measurement row): committed lab kernels (mandel, fft, resize, json at the tool's own small size table) compiled once, then per engine the boot spawn wall, in-driver module compile, instance creation, first main() and min-of-N steady calls — engines interleaved per round, the starting engine rotating, churn-guarded, loadavg in the record; a measurement tool that asserts values only (checksums, leak-freedom) and never wall-clock; SpiderMonkey's absence is a named SKIP row and the run still exits 0"
+  },
+  {
+   "record": "arena-probe.json",
+   "kind": "absolute",
+   "harness": "lab/arena-probe.mjs",
+   "engines": "rho on V8 (min-of-12 interleaved leg rounds, churn-guarded) plus a wasmtime direction leg (min of 5 interleaved whole-process spawns per leg — engine start-up inside the wall, direction only)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/arena-probe.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/arena-probe.json",
+    "headlines": [
+     "v8.structs.legs.today.min_ms",
+     "v8.structs.legs.reuse.min_ms",
+     "v8.structs.legs.sim.min_ms",
+     "v8.strings.legs.sim.min_ms",
+     "v8.map.legs.today.min_ms"
+    ]
+   },
+   "note": "todo 20's Layout row, arena scopes that reset per frame — the prize probe, single-compiler (no lever exists; the comparison is across LEGS inside each family, interleaved per round so all legs share the load window): structs today/reuse/sim (fresh per-frame Array[Particle] vs hoisted field-overwrite reuse vs the bump cost model over a packed f64 region), strings today/sim (per-frame scratch strings vs a Bytes region with handles), map and mixed today only; the traffic columns from separate counters builds are exact and reconciled; the verdict is report-only (lab/notes/arena.md) — the reuse alternative already banks ~68% of the struct shape's ceiling prize (x0.426 vs the x0.150 bump ceiling) and the remaining shapes' prize needs arena-backed string values, the row's largest surface"
   }
  ]
 }

@@ -1,0 +1,28 @@
+// title: frame-strings, today's pipeline — per-frame scratch strings built and dropped with the frame
+
+// The shape with NO reuse alternative in today's rho: strings are immutable,
+// so a frame's scratch text (messages, keys, parse intermediates) cannot be
+// hoisted and overwritten — every frame's strings are fresh allocations that
+// die at the frame's exit. 1000 frames x 64 strings. Same computed lengths
+// as sim-strings — the printed checksum must agree.
+
+fn main() -> i32 {
+  let mut total: i64 = 0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut msgs: Array[string] = [];
+    let mut i = 0;
+    while i < 64 {
+      msgs.push("p${i}!");
+      i += 1;
+    }
+    let mut j = 0;
+    while j < msgs.len() {
+      total += msgs[j].len() as i64;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${total}");
+  0
+}

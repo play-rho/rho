@@ -1,0 +1,45 @@
+// title: frame-structs, the reuse alternative — the collection hoisted out of the frame loop
+
+// What a performance-aware rho programmer writes TODAY against the same
+// frame shape without any arena: the array is allocated once before the
+// frame loop, and every frame overwrites the 64 particles' fields in place
+// (indexed field assignment). No per-frame allocation and no per-frame RC
+// traffic on the elements — this leg is the honest baseline the arena lever
+// must beat, not the naive churn leg. Same arithmetic as today-structs and
+// sim-structs — the printed checksum must agree across the three legs.
+
+struct Particle {
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+}
+
+fn main() -> i32 {
+  let mut ps: Array[Particle] = [];
+  let mut k = 0;
+  while k < 64 {
+    ps.push(Particle { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0 });
+    k += 1;
+  }
+  let mut acc = 0.0;
+  let mut f = 0;
+  while f < 1000 {
+    let mut i = 0;
+    while i < 64 {
+      ps[i].x = i as f64;
+      ps[i].y = (i * 2) as f64;
+      ps[i].vx = 1.0 + (i % 7) as f64 * 0.5;
+      ps[i].vy = 0.25;
+      i += 1;
+    }
+    let mut j = 0;
+    while j < ps.len() {
+      acc += ps[j].x * 0.5 + ps[j].y * 0.25 + ps[j].vx * 0.125 + ps[j].vy * 0.0625;
+      j += 1;
+    }
+    f += 1;
+  }
+  println("${(acc * 1e6) as i64}");
+  0
+}
