@@ -9,9 +9,10 @@ import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
 import { OP_END, OP_I32_CONST, REFTYPE_FUNCREF } from "./ops.js";
-import { ParamDefault, WasmVal, flattenWasmParams, flattenWasmResults, isWeak } from "../../types.js";
+import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, isWeak } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
 import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
 import { TypeTable } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
@@ -363,6 +364,26 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       const next = reachWorklist.pop()!;
       scanReachability(next.body, next.name);
     }
+  }
+  // The `#[export]`-annotated structs' own hooks: a host-built object (the
+  // glue constructs it through `rho_abi_alloc_obj` from the type table's
+  // shape) is released by `rho_abi_free`, whose disposal walk dispatches the
+  // hook by type tag — no IR call or construction site inside the module can
+  // vouch for it. A struct no reachable code allocates keeps its hook out of
+  // the module otherwise; the export mark roots it exactly like the exports
+  // root their callees.
+  for (const s of module.structs) {
+    if (s.exported !== true || s.dropFunc === undefined) continue;
+    const hook = allFuncs.get(s.dropFunc);
+    if (hook !== undefined && !reachable.has(hook.name)) {
+      reachable.add(hook.name);
+      keptVia.set(hook.name, { parent: undefined, how: "drop hook" });
+      reachWorklist.push(hook);
+    }
+  }
+  while (reachWorklist.length > 0) {
+    const next = reachWorklist.pop()!;
+    scanReachability(next.body, next.name);
   }
   /**
    * The keep chain of one kept function, root first, ending at the
@@ -723,6 +744,32 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // seeded here. An uncalled rich extern keeps neither the helper nor the
     // import (keptExterns is the reachable set).
     called.add("__rho_trap");
+  }
+  // The `#[export]`-annotated types' own boundary needs: a type the host can
+  // CONSTRUCT (the type table's shape records drive `rho_abi_alloc_obj`)
+  // exports the shell allocator even when no export's signature carries a
+  // composite, and a type carrying a rich member (a string or Bytes field)
+  // exports the plain allocator too — the glue walks the shape's inner
+  // allocations through the same pair every composite signature uses.
+  const exportedTypes = [...module.structs, ...module.enums].filter((s) => s.exported === true);
+  if (exportedTypes.length > 0) {
+    hasObjBoundary = true;
+    called.add("rho_abi_alloc_obj");
+    // A rich MEMBER (a string, Bytes or buffer-typed field/payload) needs the
+    // plain allocator — the glue allocates each through `rho_abi_alloc`
+    // before writing it into the shell object. A composite member needs only
+    // the recursive `rho_abi_alloc_obj`, which the export above covers.
+    const carriesRich = (t: StructDef | EnumDef): boolean => {
+      const members = "fields" in t ? t.fields.map((f) => f.type) : t.variants.flatMap((v) => v.payloads);
+      return members.some(
+        (m) => m.kind === "bytes" || m.kind === "array" || (m.kind === "prim" && m.name === "string"),
+      );
+    };
+    if (exportedTypes.some(carriesRich)) {
+      hasRichBoundary = true;
+      called.add("rho_abi_alloc");
+      called.add("rho_drop");
+    }
   }
   for (let grew = true; grew; ) {
     grew = false;
@@ -1288,20 +1335,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // no WASI imports anywhere in the module. A rich export points at its
   // adapter function, not at the wrapped body.
   const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
-  /**
-   * An export's boundary signature, recorded in the `rho_abi` section. The
-   * parameter names ride along (ABI v2): the rho source's identifiers for a
-   * `pub fn` export, empty strings for the compiler's own plumbing entries —
-   * those are never declared, so no name needs recovering.
-   */
-  type ExportSig = {
-    params: RhoAbiValueType[];
-    paramNames: string[];
-    /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
-    paramDefaults?: (ParamDefault | undefined)[];
-    result?: RhoAbiValueType;
-  };
-  const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
+  const exports: AbiExportEntry[] = [
     {
       name: "memory",
       kind: ExportKind.Memory,
@@ -1413,7 +1447,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
     };
     if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
-    exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
+    // The entry-export naming law: an `#[export("jsName")]` rename names the
+    // wasm export (the name the ABI section, the declarations and the glue
+    // carry); the bare `#[export]` and the default mode's `pub fn` exports
+    // keep the rho name verbatim.
+    exports.push({ name: fn.exportName ?? fn.name, kind: ExportKind.Func, index: idx, sig });
   }
   const exportPayload = new ByteWriter();
   exportPayload.u32(exports.length);
@@ -1793,144 +1831,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     };
   }
 
-  // Custom section `rho_abi` — rho's own metadata block, the glue's first
-  // read after instantiation: format version (RHO_ABI_VERSION), compiler
-  // version, the module's wasm feature set (v5 — the tiers the code needs,
-  // probed by every host before instantiating), then every export with its
-  // boundary signature, then every
-  // reachable `extern` declaration with its boundary signature keyed
-  // by the (module, field) pair the import section carries — a binding
-  // generator types the host functions from the module alone. A mismatched
-  // glue and module fail loudly here instead of corrupting memory. ABI v2
-  // spells each fn parameter's SOURCE NAME (a string right after its VALUE,
-  // exports and imports alike — the rho identifiers a declaration generator
-  // spells instead of a positional argN; the plumbing entries carry empty
-  // strings); earlier versions grew the composite kinds, whose values carry
-  // their own shape records
-  // (fields/variants with absolute offsets, the object's size and runtime
-  // type tag for `rho_abi_alloc_obj`) — recursive, so the writer caps the
-  // depth as a self-check: a layout is finite by construction (fields embed
-  // by value), and a deeper shape is an internal error, not silent garbage.
-  const abiPayload = new ByteWriter();
-  const abiValue = (value: RhoAbiValueType, depth = 0): void => {
-    if (depth > 64) throw new Error("internal: boundary value shape nests past the section writer's depth cap");
-    abiPayload.byte(ABI_VALUE_KIND_CODES[value.kind]);
-    if (value.kind === "scalar") {
-      abiPayload.name(value.name ?? "");
-    } else if (value.kind === "struct") {
-      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.fields.length);
-      for (const field of value.fields) {
-        abiPayload.name(field.name).u32(field.offset);
-        abiValue(field.value, depth + 1);
-      }
-    } else if (value.kind === "enum") {
-      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.variants.length);
-      for (const variant of value.variants) {
-        abiPayload.name(variant.name).u32(variant.payloads.length);
-        for (const payload of variant.payloads) {
-          abiPayload.u32(payload.offset);
-          abiValue(payload.value, depth + 1);
-        }
-      }
-    } else if (value.kind === "option") {
-      abiPayload.u32(value.size).u32(value.tag).u32(value.offset);
-      abiValue(value.inner, depth + 1);
-    } else if (value.kind === "result") {
-      abiPayload.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
-      abiValue(value.ok, depth + 1);
-      abiValue(value.err, depth + 1);
-    }
-  };
-  abiPayload.u32(RHO_ABI_VERSION);
-  abiPayload.name(opts?.compilerVersion ?? "");
-  // ABI v5's feature set, before the export table: the wasm feature tiers
-  // the module NEEDS — `simd` when the emitted code carries v128 (any
-  // spelling of the build's surface gate: the declared-but-unused tier
-  // records nothing), plus every reserved tier the build declared, plus
-  // every tier the kept functions' `#[requires(...)]` contracts state (a
-  // stated requirement must hold at instantiate even when the body's own
-  // bytes stay baseline). A baseline module records none, and every host
-  // probes the recorded names (tiny per-feature modules under
-  // WebAssembly.validate) before instantiating, refusing by name.
-  const stated = new Set<string>();
-  for (const fn of keptFuncs) {
-    for (const feature of fn.requires ?? []) stated.add(feature);
-  }
-  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features, [...stated]);
-  abiPayload.u32(recordedFeatures.length);
-  for (const feature of recordedFeatures) {
-    abiPayload.name(feature);
-  }
-  // ABI v6's capability set: the feature list's tiers plus the built-in
-  // host groups among the import table's namespaces, in canonical order —
-  // the self-describing "what does this module need" list the capability
-  // page and `rho doc --capabilities` read (capabilities.ts).
-  const capabilities = recordedCapabilities(
-    recordedFeatures,
-    keptExterns.map((fn) => fn.extern!.module),
-  );
-  abiPayload.u32(capabilities.length);
-  for (const capability of capabilities) {
-    abiPayload.name(capability);
-  }
-  abiPayload.u32(exports.length);
-  const abiDefaultValue = (dflt: ParamDefault): void => {
-    if (dflt.kind === "string") {
-      abiPayload.byte(1).name(dflt.value);
-      return;
-    }
-    abiPayload.byte(0).name(dflt.name);
-    if (typeof dflt.value === "boolean") abiPayload.byte(dflt.value ? 1 : 0);
-    else if (typeof dflt.value === "bigint") abiPayload.s64(dflt.value);
-    else if (dflt.name === "f32") abiPayload.f32(dflt.value);
-    else if (dflt.name === "f64") abiPayload.f64(dflt.value);
-    else if (dflt.name === "u32") abiPayload.s32(Number(dflt.value) | 0); // the bit pattern; the reader reads it unsigned
-    else abiPayload.s32(dflt.value);
-  };
-  for (const exp of exports) {
-    abiPayload.name(exp.name).byte(exp.kind);
-    abiPayload.u32(exp.sig?.params.length ?? 0);
-    const names = exp.sig?.paramNames ?? [];
-    const defaults = exp.sig?.paramDefaults;
-    exp.sig?.params.forEach((p, i) => {
-      abiValue(p);
-      // ABI v2's per-parameter source name: "" where the producer has none
-      // (the plumbing entries), the rho identifier for a pub fn export.
-      abiPayload.name(names[i] ?? "");
-      // ABI v4's trailing default: a has-default byte, then the folded
-      // constant value when set — what the generated glue fills an omitted
-      // JS argument with.
-      const dflt = defaults?.[i];
-      abiPayload.byte(dflt !== undefined ? 1 : 0);
-      if (dflt !== undefined) abiDefaultValue(dflt);
-    });
-    abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
-    if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
-  }
-  // The import table: the reachable externs in declaration order — exactly
-  // the entries the import section carries (the compiler's WASI/oom shims
-  // are the runtime's plumbing, never recorded). Every extern passed the
-  // checker's boundary set, so the classifier never misses here; a rich
-  // value reads back by its kind, spelling the same borrow/alloc contract
-  // the exports' rich rows do (wasm/abiwrappers.ts). Each parameter's
-  // source name rides along (ABI v2), the `extern` declaration's own
-  // identifier.
-  abiPayload.u32(keptExterns.length);
-  for (const fn of keptExterns) {
-    const ext = fn.extern!;
-    abiPayload.name(ext.module).name(ext.name);
-    abiPayload.u32(fn.params.length);
-    for (const p of fn.params) {
-      abiValue(boundaryAbiValue(p.type)!);
-      abiPayload.name(p.name ?? "");
-    }
-    const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
-    abiPayload.byte(result !== undefined ? 1 : 0);
-    if (result !== undefined) abiValue(result);
-  }
-  const abiSection = new ByteWriter();
-  abiSection.name("rho_abi").raw(abiPayload.bytes);
-  out.section(SectionId.Custom, abiSection.bytes);
+  // Custom section `rho_abi` — the module's self-description (the writer
+  // lives in abisection.ts, beside the reader abi.ts spells back).
+  emitAbiSection({
+    out,
+    exports,
+    keptExterns,
+    keptFuncs,
+    usedV128,
+    ...(opts !== undefined ? { opts } : {}),
+    exportedTypes,
+  });
 
   // The report leaves last, over finished bytes: every number in it was
   // read off the section payloads above.

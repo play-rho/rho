@@ -1,6 +1,7 @@
 // The type checker, monomorphization of user-generic types and functions, plus function/extern signature and constant collection — Checker members moved verbatim from checker.ts.
 
 import {
+  Attribute,
   BoolLitExpr,
   CallExpr,
   CharLitExpr,
@@ -17,6 +18,7 @@ import {
   Param,
   StringLitExpr,
   StructDecl,
+  TraitDecl,
   TypeExpr,
   UnaryExpr,
 } from "../ast.js";
@@ -39,8 +41,10 @@ import {
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
+import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
 import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
 import {
+  RESERVED_EXPORT_NAMES,
   RESERVED_FUNCTION_NAMES,
   exportRestriction,
   externRestriction,
@@ -49,6 +53,39 @@ import {
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
 import { moduleOfName } from "./records.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
+
+/**
+ * The `#[export]` attribute a declaration carries, if any — the only form
+ * the export law reads (cfg/requires ride their own machinery).
+ */
+function exportAttrOf(decl: { attributes?: Attribute[] }): Attribute | undefined {
+  return decl.attributes?.find((a) => a.attr === "export");
+}
+
+/**
+ * The two-exports-one-JS-name message, shared by the rho-name and rename
+ * collisions: one error naming BOTH declarations and the name they fight
+ * over, pointed at the later declaration.
+ */
+function exportCollisionMessage(name: string, prior: string, jsName: string): string {
+  return `'${name}' and '${prior}' both export as '${jsName}' — one JavaScript name carries one export: spell #[export("…")] on one of them to rename it, or make one of them non-pub`;
+}
+
+/** The #[export]-on-a-method message: methods are call targets, never exports. */
+function exportMethodMessage(name: string): string {
+  return `'${name}' carries #[export] — impl and trait methods are call targets inside the module, never host exports; the attribute belongs on a top-level pub fn — drop it here`;
+}
+
+/** The #[export]-on-an-item-with-no-export-slot message. */
+function exportKindMessage(name: string, kind: string): string {
+  return `'${name}' carries #[export] — the attribute marks a pub fn (the wasm export) or a pub struct or enum (a type JavaScript can construct); ${kind} has no export slot — drop the attribute`;
+}
+
+/** The #[export]-on-a-non-pub-item message, naming the item. */
+function exportNotPubMessage(name: string, kind: string): string {
+  return `'${name}' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the ${kind} pub, or drop the attribute`;
+}
+
 
 export function WithMono<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -1103,7 +1140,112 @@ return class extends Base {
     this.fnOrder.push(decl.name);
   }
 
+  /**
+   * Whether the compiled module's export law puts this top-level function
+   * in: the root module's items only (an imported module's `#[export]` names
+   * that module's own surface — a program build never re-exports it), then
+   * the mode — every `pub fn` under the default rule, only the
+   * `#[export]`-annotated ones in explicit mode. The #[export]-on-non-pub
+   * refusal is `collectExportLaw`'s; this predicate only decides
+   * registration.
+   */
+  fnWantsExport(decl: FnDecl): boolean {
+    if (moduleOfName(decl.name) !== "") return false;
+    const attr = exportAttrOf(decl);
+    if (this.exportMode === "explicit") return attr !== undefined;
+    return decl.isPub;
+  }
+
+  /**
+   * The `#[export]` attribute's placement law (E0225), run before anything
+   * registers: the mode is explicit once any root item carries the mark, the
+   * item kinds with no export slot (a trait, a constant, an extern, an impl
+   * or trait method) refuse it, and a non-pub fn or type carrying it
+   * refuses — `#[export]` marks the host boundary, and only a pub item may
+   * cross. Returns the JS-name table the registration fills and the
+   * collision check reads.
+   */
+  collectExportLaw(module: Module): Map<string, { name: string; nameSpan: Span }> {
+    const exportJsNames = new Map<string, { name: string; nameSpan: Span }>();
+    for (const item of module.items) {
+      const attr = item.attributes?.find((a) => a.attr === "export");
+      if (attr === undefined) continue;
+      // The misplaced kinds refuse wherever they are declared — an impl or
+      // trait method is a call target inside the module in every module, a
+      // constant has no export slot, an extern imports rather than exports.
+      if (item.kind === "ImplDecl") {
+        for (const method of item.methods) {
+          if (exportAttrOf(method) !== undefined) {
+            this.error(exportMethodMessage(method.name), method.nameSpan, "E0225");
+          }
+        }
+        continue;
+      }
+      if (item.kind === "TraitDecl") {
+        // A trait carries no export slot (its methods are contract
+        // requirements, dispatched inside the module — the grammar gives
+        // trait methods no attribute position at all, so the item-level mark
+        // is the only spelling to refuse).
+        this.error(exportKindMessage(item.name, "a trait"), item.nameSpan, "E0225");
+        continue;
+      }
+      if (item.kind === "ConstDecl") {
+        this.error(exportKindMessage(item.name, "a constant"), item.nameSpan, "E0225");
+        continue;
+      }
+      if (item.kind === "ExternDecl") {
+        this.error(
+          `'${item.name}' carries #[export] — an extern imports a host function; the host boundary is this module's own surface — drop the attribute`,
+          item.nameSpan,
+          "E0225",
+        );
+        continue;
+      }
+      // FnDecl / StructDecl / EnumDecl: the mark is meaningful only on the
+      // root module's items; an imported module's #[export] is that module's
+      // own surface, inert in a program build. (ImportDecls never reach the
+      // checker — the merge consumes them — so the narrowing below is safe.)
+      if (item.kind === "ImportDecl") continue;
+      if (moduleOfName(item.name) !== "") continue;
+      this.exportMode = "explicit";
+      if (item.kind === "FnDecl") {
+        if (!item.isPub) {
+          this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225");
+        }
+        continue;
+      }
+      // A struct or enum: the rename form names a FUNCTION export — a type's
+      // JS name comes from its own declared name (the shape record carries
+      // it) — and the type law holds like a function's: pub, and (no shape
+      // existing before instantiation) concrete.
+      if (attr.rename !== undefined) {
+        this.error(
+          `#[export("${attr.rename}")] on '${item.name}' — the rename form names a function export; a type's JavaScript name is its own declared name — use the bare #[export]`,
+          item.nameSpan,
+          "E0225",
+        );
+      }
+      if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+        if (!item.isPub) {
+          this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225");
+        } else if (this.isGenericDecl(item.typeParams)) {
+          this.error(
+            `'${item.name}' carries #[export] but is generic — an export carries one concrete shape the host ABI records, and a generic type has none until its call sites instantiate it: export a concrete struct or enum instead`,
+            item.nameSpan,
+            "E0225",
+          );
+        }
+      }
+    }
+    return exportJsNames;
+  }
+
   collectFnSignatures(module: Module): void {
+    // The export attribute law runs first: the compiled module's mode (the
+    // default entry-file `pub fn` rule, or explicit mode once any root item
+    // carries #[export]), the misplaced-attribute refusals, and the JS-name
+    // table the collision check reads.
+    const exportJsNames = this.collectExportLaw(module);
     // Externs take their declaration-order ordinal here: the index among the
     // module's externs, recorded in the signature so the IR import stubs stay
     // individually addressable and the emitted imports keep a deterministic
@@ -1121,7 +1263,7 @@ return class extends Base {
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
-        if (decl.isPub && !decl.name.includes(".")) {
+        if (this.fnWantsExport(decl)) {
           this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none"), decl.nameSpan, "E0201");
         }
         if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
@@ -1349,14 +1491,54 @@ return class extends Base {
         returnType,
         declSpan: decl.span,
       };
-      // `pub fn` marks a module export — but only in the root module. An
-      // imported module's items carry the `module.` prefix from the
-      // flattener; its `pub` stays inert (the importing program decides what
-      // is reachable), which is what lets library sources like std mark their
-      // public surface freely.
-      if (decl.isPub && !decl.name.includes(".")) {
+      // The export law, at the registration: `pub fn` in the root module
+      // exports under the DEFAULT mode (no `#[export]` anywhere); in EXPLICIT
+      // mode only the `#[export]`-annotated ones do, under the JS-facing name
+      // the attribute spells (a rename, or the rho name). An imported
+      // module's items carry the `module.` prefix from the flattener; its
+      // `pub` and its `#[export]` stay inert (the importing program decides
+      // what is reachable), which is what lets library sources like std mark
+      // their public surface freely.
+      if (this.fnWantsExport(decl)) {
         exportSignatureDiagnostics(this, decl.name, decl.nameSpan, params, returnType);
-        sig.isExport = true;
+        const rename = exportAttrOf(decl)?.rename;
+        if (rename !== undefined) {
+          // The JS-facing name must be declarable: a legal, unreserved
+          // JavaScript identifier that no module plumbing entry takes (the
+          // reserved set's E0201 voice, the shape law's E0225).
+          if (!TS_IDENTIFIER.test(rename) || TS_RESERVED.has(rename)) {
+            this.error(
+              `'${rename}' cannot name a JavaScript export (#[export("${rename}")]) — an export name must be a legal JavaScript identifier outside the language's reserved words: pick another name, or drop the parentheses for the rho name`,
+              decl.nameSpan,
+              "E0225",
+            );
+          } else if (RESERVED_EXPORT_NAMES.has(rename)) {
+            this.error(
+              exportRestriction(decl.name, `renames to '${rename}', which collides with a name the compiled module exports; pick another`),
+              decl.nameSpan,
+              "E0201",
+            );
+          } else if (exportJsNames.has(rename)) {
+            this.error(
+              exportCollisionMessage(decl.name, exportJsNames.get(rename)!.name, rename),
+              decl.nameSpan,
+              "E0226",
+            );
+          } else {
+            exportJsNames.set(rename, { name: decl.name, nameSpan: decl.nameSpan });
+            sig.exportName = rename;
+            sig.isExport = true;
+          }
+        } else if (exportJsNames.has(decl.name)) {
+          this.error(
+            exportCollisionMessage(decl.name, exportJsNames.get(decl.name)!.name, decl.name),
+            decl.nameSpan,
+            "E0226",
+          );
+        } else {
+          exportJsNames.set(decl.name, { name: decl.name, nameSpan: decl.nameSpan });
+          sig.isExport = true;
+        }
       }
       this.functions.set(decl.name, sig);
       this.fnDecls.set(decl.name, decl);

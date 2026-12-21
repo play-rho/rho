@@ -149,8 +149,10 @@ describe("parser limits and edges", () => {
  * WITHOUT printing a single diagnostic. Both layers are pinned here: the
  * parser's recovery must terminate with E0100s (every recovery step consumes
  * input, so no recovery shape can recurse without progress), and the
- * checker's boundary walk must refuse the recovered self-referential type
- * with the standard E0201 instead of recursing forever.
+ * checker's boundary machinery never recurses forever on the recovered
+ * self-referential type — the export law itself stays silent here (the
+ * recovered fn's name is the parser's placeholder, and no user-facing
+ * message ever quotes it).
  */
 describe("malformed-source recovery lands in diagnostics, never a crash", () => {
   it("fuzz seed 'struct Vec2 b Vec2 / pub fn(a Vec2' reports diagnostics, not a crash", () => {
@@ -165,13 +167,12 @@ describe("malformed-source recovery lands in diagnostics, never a crash", () => 
     assert.equal(first.code, "E0100");
     assert.equal(first.message, "expected '{', found 'b'");
     assert.deepEqual([first.start, first.end], [12, 13]);
-    const boundary = result.diagnostics.find((d) => d.code === "E0201");
-    assert.ok(
-      boundary !== undefined,
-      `the recovered self-referential struct must reach the boundary refusal: ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
-    );
-    assert.match(boundary.message, /^exported function '<error>' takes a 'Vec2' parameter — /);
-    assert.deepEqual([boundary.start, boundary.end], [26, 27]);
+    // The export law stays silent on the recovery placeholder (no
+    // user-facing message ever quotes '<error>' — the parser's own
+    // diagnostics already named every broken spot), and the walk over the
+    // recovered self-referential struct never runs to a crash.
+    const quoted = result.diagnostics.filter((d) => d.message.includes("<error>"));
+    assert.deepEqual(quoted, [], `the placeholder never speaks: ${JSON.stringify(quoted.map((d) => d.message))}`);
   });
 
   it("fuzz seed 'struct V{r V / pub fn,b V' reports diagnostics, not a crash", () => {
@@ -186,13 +187,10 @@ describe("malformed-source recovery lands in diagnostics, never a crash", () => 
     assert.equal(first.code, "E0100");
     assert.equal(first.message, "expected ':' after field name, found 'V'");
     assert.deepEqual([first.start, first.end], [11, 12]);
-    const boundary = result.diagnostics.find((d) => d.code === "E0201");
-    assert.ok(
-      boundary !== undefined,
-      `the recovered self-referential struct must reach the boundary refusal: ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
-    );
-    assert.match(boundary.message, /^exported function '<error>' takes a 'V' parameter — /);
-    assert.deepEqual([boundary.start, boundary.end], [20, 21]);
+    // The same placeholder law: the export boundary never speaks through the
+    // recovery name, and the check terminates cleanly.
+    const quoted = result.diagnostics.filter((d) => d.message.includes("<error>"));
+    assert.deepEqual(quoted, [], `the placeholder never speaks: ${JSON.stringify(quoted.map((d) => d.message))}`);
   });
 
   it("each seed line alone is still rejected cleanly (the minimal recovery shapes)", () => {

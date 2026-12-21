@@ -66,7 +66,12 @@
  * a u32 count and that many names, the feature list's tiers plus the
  * built-in host groups among the import table's namespaces, in canonical
  * order (see capabilities.ts) — the self-describing "what runs where" list
- * `rho doc --capabilities` and the capability page read; a reader that only
+ * `rho doc --capabilities` and the capability page read; version 7 added
+ * the EXPORTED-TYPE table at the payload's end — a u32 count and that many
+ * composite shape records, one per `#[export]`-annotated struct or enum of
+ * the module (the `#[export]` host-surface law, todo item 51's phase b), so
+ * JavaScript can construct a type even when no export's signature mentions
+ * it; a reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing, and this reader refuses a v1 section the same way.
  *
@@ -330,6 +335,14 @@ export interface RhoAbi {
    * empty for a module that declares no extern).
    */
   imports: RhoAbiImport[];
+  /**
+   * The exported types' shape records (v7): one composite value per
+   * `#[export]`-annotated struct or enum of the module, in the emitter's
+   * deterministic order — the same record payload a signature's composite
+   * value spells, so JavaScript can construct the type even when no export's
+   * signature mentions it. Empty when the module annotates no type.
+   */
+  types: RhoAbiValueType[];
 }
 
 /**
@@ -632,8 +645,11 @@ const KIND_MEMORY = 0x02;
  * The element prim name a typed scalar-array kind carries, one row per
  * element kind `boundaryAbiValue` maps (`byte` stays on its own byte-packed
  * kind and a `string` element has no row — heap elements do not cross).
+ * Exported beside `boundaryAbiValue`: the checker's export-closure walk
+ * reads the same table, so the two surfaces of the one boundary set cannot
+ * drift.
  */
-const ARRAY_ELEMENT_KINDS: Readonly<Record<string, RhoAbiArrayKind>> = {
+export const ARRAY_ELEMENT_KINDS: Readonly<Record<string, RhoAbiArrayKind>> = {
   i32: "array-i32",
   i64: "array-i64",
   f32: "array-f32",
@@ -839,7 +855,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 6's; a different version is not guessed at
+    // The layout below is version 7's; a different version is not guessed at
     // (a v1 module names no parameter sources, so its declarations cannot be
     // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
@@ -921,9 +937,21 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
         ...(result !== undefined ? { result } : {}),
       });
     }
-    // The emitter ends the payload at the last import; trailing bytes mean
+    // v7's type table: the `#[export]`-annotated types' shape records, one
+    // composite value each (kind byte struct|enum, then the kind's own
+    // payload — the same records a signature's composite value spells). A
+    // type the closure law refused never reaches here, so only the two
+    // composite kinds appear.
+    const typeCount = readU32();
+    const types: RhoAbiValueType[] = [];
+    for (let t = 0; t < typeCount; t++) {
+      const value = readValue();
+      if (value.kind !== "struct" && value.kind !== "enum") throw new AbiOverrun();
+      types.push(value);
+    }
+    // The emitter ends the payload at the last type row; trailing bytes mean
     // the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports };
+    return { version, compilerVersion, features, capabilities, exports, imports, types };
   }
 }

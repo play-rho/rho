@@ -145,11 +145,13 @@ export function checkModule(
   // `pub` has one meaning on every kind of item: it marks the item as its
   // module's surface — visible to importers, listed by `rho doc`. It is
   // accepted on a struct, an enum, a trait and a constant in every file.
-  // Only a root-module `pub fn` additionally exports to the host (the export
-  // law rides `collectFnSignatures` below); an imported module's items carry
-  // the `module.` prefix from the flattener, so their `pub fn` keeps only
-  // the surface role here and the importing program decides what is
-  // reachable.
+  // Only a root-module export additionally crosses to the host (the export
+  // law rides `collectFnSignatures` below): the root file's `pub fn`s under
+  // the default rule, or the `#[export]`-annotated items in explicit mode.
+  // An imported module's items carry the `module.` prefix from the
+  // flattener, so their `pub` (and their `#[export]`, which names that
+  // module's own surface) keeps only the library role here and the importing
+  // program decides what is reachable.
 
   // The stated #[requires] contracts on the TYPE items (a struct, an enum,
   // a trait, an impl block) evaluate at the declaration: a type contract
@@ -161,6 +163,10 @@ export function checkModule(
   checker.checkTypeItemContracts(module);
   checker.collectTypeNames(module);
   checker.collectTypeBodies(module);
+  // The `#[export]`-annotated types' own closure law, before the signatures
+  // register: an annotated type is a host-surface export in both modes, and
+  // its fields walk the same boundary the exported signatures walk.
+  checker.checkExportedTypeClosures(module);
   checker.collectFnSignatures(module);
   // Constants register before any body checks, so every function body (and
   // every initializer's own literals) resolves against the full table.

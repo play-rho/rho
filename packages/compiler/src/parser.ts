@@ -490,7 +490,7 @@ class Parser {
   }
 
   // ---------------------------------------------------------------------------
-  // Attributes — the conditional-compilation grammar's scoped forms
+  // Attributes — the scoped conditional-compilation forms and the export mark
   // ---------------------------------------------------------------------------
 
   /**
@@ -503,10 +503,15 @@ class Parser {
    * - `#[requires(name)]` on an item: the item's own contract, the loud
    *   spelling a bare cfg hides;
    * - `#![requires(name)]` at the top of a module: the module-level contract
-   *   the code cannot show.
+   *   the code cannot show;
+   * - `#[export]` on an item: the item is the compiled module's host surface
+   *   (a `pub fn` exported under its rho name, a `pub` struct or enum
+   *   JavaScript can construct);
+   * - `#[export("jsName")]`: the same mark with a JS-facing rename for the
+   *   function export.
    *
-   * The name is one of the build's wasm feature names. Anything else — an
-   * unknown attribute word, a missing name, an unknown capability name,
+   * cfg/requires carry one of the build's wasm feature names. Anything else
+   * — an unknown attribute word, a missing name, an unknown capability name,
    * `requires(not(..))` — is a pointed E0100 naming the supported set. A
    * hyphenated feature name (`relaxed-simd`) reads as one name: identifiers
    * carry no `-` anywhere else in the grammar, so the join inside the
@@ -519,30 +524,60 @@ class Parser {
       endTok = this.advance();
       if (!allowBang) {
         this.error(
-          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)]",
+          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")]",
           mergeSpans(startTok.span, endTok.span),
         );
         this.syncPastAttribute();
         return undefined;
       }
     }
-    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)] on an item, #![requires(name)] at the top of a module")) {
+    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export(\"jsName\")] on an item, #![requires(name)] at the top of a module")) {
       this.syncPastAttribute();
       return undefined;
     }
-    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract");
+    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary");
     if (attrTok === undefined) {
       this.syncPastAttribute();
       return undefined;
     }
     const word = attrTok.text;
-    if (word !== "cfg" && word !== "requires") {
+    if (word !== "cfg" && word !== "requires" && word !== "export") {
       this.error(
-        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)] on an item, #![requires(name)] at the top of a module`,
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))], #[requires(name)], #[export] and #[export("jsName")] on an item, #![requires(name)] at the top of a module`,
         attrTok.span,
       );
       this.syncPastAttribute();
       return undefined;
+    }
+    // `#[export]`'s parentheses are OPTIONAL and carry a string, never a
+    // capability name: the bare form exports under the item's own rho name,
+    // the string form renames the JS-facing export.
+    if (word === "export") {
+      let rename: string | undefined;
+      let renameSpan: Span | undefined;
+      let endSpan = attrTok.span;
+      if (this.at("LParen")) {
+        this.advance(); // '('
+        const strTok = this.expect("StringLit", 'a JavaScript name in quotes — #[export("jsName")]; the bare #[export] takes no parentheses');
+        if (strTok === undefined) {
+          this.syncPastAttribute();
+          return undefined;
+        }
+        rename = unescapeStringLiteral(strTok.text);
+        renameSpan = strTok.span;
+        this.expect("RParen", "')' closing the export name");
+      }
+      const rbracket = this.expect("RBracket", "']' closing the attribute");
+      const span = mergeSpans(startTok.span, rbracket?.span ?? endSpan);
+      return {
+        kind: "Attribute",
+        attr: "export",
+        negated: false,
+        name: "",
+        nameSpan: attrTok.span,
+        ...(rename !== undefined ? { rename, renameSpan: renameSpan! } : {}),
+        span,
+      };
     }
     if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)] or #[requires(threads)]")) {
       this.syncPastAttribute();

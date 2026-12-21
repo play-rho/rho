@@ -694,6 +694,76 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0225",
+    name: "export-attribute",
+    phase: "type checker",
+    family: "the #[export] attribute",
+    summary:
+      "a `#[export]` attribute is misplaced: the item it marks is not `pub`, the item kind has no export slot (a trait, a constant, an extern, an impl or trait method), the marked type is generic (no concrete shape exists to record), or the JS-facing rename is not a legal, unreserved JavaScript identifier",
+    cause:
+      "`#[export]` marks the compiled module's host boundary — a pub fn exported to JavaScript, a pub struct or enum JavaScript can construct — and the mark refuses wherever that boundary cannot exist: a non-pub item, an item kind with no export slot, a generic type, or a rename that no declaration file could spell",
+    fix:
+      "make the marked item pub (the fix the language server offers), move the attribute onto a pub fn, struct or enum of the root module, or drop it; a rename must spell a legal JavaScript identifier outside the reserved words",
+    example:
+      "'Helper' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the type pub, or drop the attribute",
+    repro: {
+      source: "#[export]\nstruct Helper { n: i32 }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
+    code: "E0226",
+    name: "export-name-collision",
+    phase: "type checker",
+    family: "export names",
+    summary:
+      "two of the compiled module's exports resolve to one JavaScript name — two `pub fn`s sharing a rho name is refused by the overload law first, so the collision is an `#[export(\"rename\")]` spelled over an existing rho name, or two renames spelled alike; the module's export section cannot carry two entries of one name",
+    cause:
+      "two exports answer to one JS name: a `#[export(\"jsName\")]` rename lands on a name another export already carries (its own rho name or another rename) — the wasm export section, the generated .d.ts and the glue each carry one entry per name",
+    fix:
+      "rename one of the two exports with a different #[export(\"…\")] spelling, or make one of them non-pub; every export needs a JavaScript name of its own",
+    example:
+      "'g' and 'f' both export as 'run' — one JavaScript name carries one export: spell #[export(\"…\")] on one of them to rename it, or make one of them non-pub",
+    repro: {
+      source:
+        '#[export("run")]\npub fn f() -> i32 { 0 }\n#[export("run")]\npub fn g() -> i32 { 1 }\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
+    code: "E0227",
+    name: "export-closure-privacy",
+    phase: "type checker",
+    family: "the export closure (privacy)",
+    summary:
+      "a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not `pub`: every type the export closure crosses the host ABI with is named and shaped there (the section's records, the .d.ts and the glue spell it), so the private-in-public law holds on the whole path",
+    cause:
+      "an export's signature reaches a non-pub struct or enum through its composite members: the type would be named and shaped on the host boundary (the rho_abi section, the generated declarations) without being the module's declared surface",
+    fix:
+      "make the reached type pub (the language server offers the fix), or #[export] a pub type instead; the diagnostic spells the path that reaches it (decode → Image.pixels → …)",
+    example:
+      "exported function 'decode' returns 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path decode → Image): make 'Image' pub, or #[export] a pub type instead",
+    repro: {
+      source: "pub fn decode() -> Image { Image { w: 1, h: 1 } }\nstruct Image { w: i32, h: i32 }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
+    code: "E0228",
+    name: "export-closure-boundary",
+    phase: "type checker",
+    family: "the export closure (the boundary)",
+    summary:
+      "a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])",
+    cause:
+      "the export closure walks every composite an exported signature touches, member by member, and one member has no host ABI kind: the section spells each field's and payload's shape inline, so a member outside the boundary value set (or a recursive shape with no finite record) refuses with the path named",
+    fix:
+      "keep the offending member inside the module's own (non-exported) types, or replace it with a boundary shape — a plain struct field over the entries, the owning array instead of a view, a strong value instead of a weak reference; the diagnostic's clause names the shape's own workaround",
+    example:
+      "exported function 'decode' returns 'Image' whose export closure carries a member that cannot cross the host boundary: decode → Image.pixels → Slice[byte] — a slice view is a borrowing three-i32 group with no host ABI kind — export the owning array, or flatten the bounds into scalar parameters",
+    repro: {
+      source:
+        "pub fn decode() -> Image { Image { pixels: Bytes.new() } }\npub struct Image { pixels: Map[i32, i32] }\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -989,8 +1059,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0224 and the next checker family takes the table's next code",
-    next: "E0225",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0228 (E0225-E0228 are the #[export] attribute and the export-closure families) and the next checker family takes the table's next code",
+    next: "E0229",
   },
   {
     prefix: "E03",

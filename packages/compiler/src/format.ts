@@ -1461,12 +1461,18 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): st
  * An item's (or the module's) attribute lines, one per line, directly above
  * what they mark — the canonical layout the grammar's own forms print back
  * as. `cfg(not(name))` keeps its negative spelling; everything else prints
- * `#[word(name)]` (the module-level form prints `#![requires(name)]`).
+ * `#[word(name)]` (the module-level form prints `#![requires(name)]`); the
+ * export mark prints bare (`#[export]`) or with its quoted rename
+ * (`#[export("jsName")]`).
  */
 function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
   if (attributes === undefined || attributes.length === 0) return "";
-  const spell = (a: Attribute): string =>
-    a.negated ? `#[cfg(not(${a.name}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${a.name})]`;
+  const spell = (a: Attribute): string => {
+    if (a.attr === "export") {
+      return a.rename !== undefined ? `#[export(${JSON.stringify(a.rename)})]` : "#[export]";
+    }
+    return a.negated ? `#[cfg(not(${a.name}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${a.name})]`;
+  };
   return `${attributes.map(spell).join("\n")}\n`;
 }
 

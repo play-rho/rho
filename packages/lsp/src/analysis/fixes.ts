@@ -98,8 +98,97 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (missingDoc !== null) fixes.push(missingDoc);
     const redundantCast = redundantCastFix(doc, diagnostic);
     if (redundantCast !== null) fixes.push(redundantCast);
+    fixes.push(...exportClosureFixes(doc, diagnostic));
+    const exportPub = exportAttrPubFix(doc, diagnostic);
+    if (exportPub !== null) fixes.push(exportPub);
   }
   return fixes;
+}
+
+/**
+ * The export-closure fixes' shared insertion: the offset just before the
+ * declaration's keyword run (`fn` / `struct` / `value struct` / `enum`) —
+ * after any attribute lines, where `pub` and `#[export]` grammatically sit.
+ * The diagnostic's type or function name locates the declaration in the open
+ * document; a declaration elsewhere (the message's dotted, module-qualified
+ * names) or a stale one (already pub, or the tokens no longer spell the
+ * name) refuses — a fix that cannot apply cleanly is no fix.
+ */
+function declarationInsertOffset(doc: AnalysisDoc, name: string): number | undefined {
+  if (name.includes(".")) return undefined;
+  const decl = doc.module.items.find(
+    (item): item is Extract<typeof item, { name: string; isPub: boolean; nameSpan: Span }> =>
+      (item.kind === "FnDecl" || item.kind === "StructDecl" || item.kind === "EnumDecl") &&
+      item.name === name,
+  );
+  if (decl === undefined || decl.isPub) return undefined;
+  const idx = doc.tokens.findIndex((t) => t.span.start === decl.nameSpan.start && t.kind === "Ident");
+  if (idx <= 0) return undefined;
+  const keyword = doc.tokens[idx - 1]!;
+  if (keyword.kind !== "Fn" && keyword.kind !== "Struct" && keyword.kind !== "Enum") return undefined;
+  if (keyword.kind === "Struct") {
+    // `value struct`: the contextual `value` rides before the keyword, and
+    // `pub` belongs before both.
+    const before = doc.tokens[idx - 2];
+    if (before !== undefined && before.kind === "Ident" && before.text === "value") {
+      return before.span.start;
+    }
+  }
+  return keyword.span.start;
+}
+
+/**
+ * The export-closure diagnostics' two quick fixes (E0227 — a type an export
+ * reaches that is not pub): "make 'T' pub" (the type joins the export
+ * surface through the closure) and "add #[export] to 'T'" (the type joins
+ * the annotated surface explicitly — the edit spells the `pub` the attribute
+ * requires too, so the result always compiles). Both land before the type's
+ * keyword run in the open document; a type declared in another file gets no
+ * fix here (the message still names it and its path).
+ */
+function exportClosureFixes(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix[] {
+  if (diagnostic.code !== "E0227") return [];
+  const match = /reaches '([A-Za-z_$][A-Za-z0-9_$]*)', which is not pub/.exec(diagnostic.message);
+  if (match === null) return [];
+  const name = match[1]!;
+  const at = declarationInsertOffset(doc, name);
+  if (at === undefined) return [];
+  const range = spanToRange(doc.text, { start: at, end: at });
+  return [
+    {
+      title: `Make '${name}' pub`,
+      kind: "quickfix",
+      diagnostic,
+      edit: { range, newText: "pub " },
+    },
+    {
+      title: `Add #[export] to '${name}'`,
+      kind: "quickfix",
+      diagnostic,
+      edit: { range, newText: "#[export] pub " },
+    },
+  ];
+}
+
+/**
+ * The #[export]-on-a-non-pub-item fix (E0225): "make 'T' pub" — the
+ * attribute then marks a pub item and compiles. The diagnostic's other
+ * repair (drop the attribute) is a deletion the author spells; the pub
+ * insertion is the one that keeps the export the author asked for.
+ */
+function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "E0225") return null;
+  const match = /^'([A-Za-z_$][A-Za-z0-9_$]*)' carries #\[export\] but is not pub/.exec(diagnostic.message);
+  if (match === null) return null;
+  const name = match[1]!;
+  const at = declarationInsertOffset(doc, name);
+  if (at === undefined) return null;
+  return {
+    title: `Make '${name}' pub`,
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, { start: at, end: at }), newText: "pub " },
+  };
 }
 
 /**

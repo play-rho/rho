@@ -547,6 +547,25 @@ export class Checker {
    */
   overloadSets = new Map<string, OverloadSet>();
 
+  /**
+   * The export surface's privacy table: every user-declared struct/enum of
+   * the merged module (root and imported files, concrete and generic
+   * templates alike), keyed by the declaration's merged name, recording
+   * whether it was declared `pub`. The export-closure walk reads it — a type
+   * an exported signature reaches must be pub so the host ABI can name and
+   * shape it (E0227) — and monomorphized instances resolve through
+   * `genericBase` back to the template's entry.
+   */
+  readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" }>();
+
+  /**
+   * The compiled module's export mode: `"explicit"` when at least one root
+   * item carries `#[export]` (only annotated items cross), `"default"`
+   * otherwise (the root file's `pub fn`s, the pre-existing law). Collected
+   * before the signatures register.
+   */
+  exportMode: "explicit" | "default" = "default";
+
   // ------------------------------------------------------------------
   // Generic declarations (monomorphized on use; see instantiateUserType)
   // ------------------------------------------------------------------

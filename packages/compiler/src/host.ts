@@ -79,7 +79,7 @@ import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./fea
  * stays unchanged: an extern refuses defaults, so an imported signature
  * never carries one.
  */
-export const RHO_ABI_VERSION = 6;
+export const RHO_ABI_VERSION = 7;
 
 
 /**

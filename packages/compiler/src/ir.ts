@@ -712,11 +712,21 @@ export interface IrFunc {
   wasmRet: WasmVal | "none";
   body: IrInstr[];
   /**
-   * True for a root-module `pub fn`: the emitter exports the function under
-   * its own name and roots the dead-code walk at it, next to `main`. Closure
-   * bodies, thunks, methods and monomorphized instances never carry it.
+   * True for a root-module function that is one of the compiled module's
+   * exports (the default mode's `pub fn`s, or the `#[export]`-annotated ones
+   * in explicit mode): the emitter exports the function and roots the
+   * dead-code walk at it, next to `main`. Closure bodies, thunks, methods
+   * and monomorphized instances never carry it.
    */
   exported?: boolean;
+  /**
+   * The JS-facing export name a `#[export("jsName")]` rename spells, when it
+   * differs from the function's rho name: the export section and the
+   * `rho_abi` section record THIS name (declarations and glue read it back
+   * verbatim) while call sites and the IR keep the rho name. Absent exports
+   * under the rho name.
+   */
+  exportName?: string;
   /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded

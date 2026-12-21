@@ -119,6 +119,8 @@ export const DEFAULT_FEATURES: readonly string[] = ["simd"];
  *   `cfg(not(name))` selects when they do not;
  * - a `requires` attribute never selects (it states a contract the checker
  *   enforces at the uses) — it keeps its item under every build;
+ * - an `export` attribute never selects either (it marks the host boundary,
+ *   not a variant) — it keeps its item under every build;
  * - stacked attributes conjunct: an item is selected only when every `cfg`
  *   attribute on it selects.
  *
@@ -128,7 +130,7 @@ export function attributeSelects(
   attr: Pick<Attribute, "attr" | "negated" | "name">,
   features: readonly string[] | undefined,
 ): boolean {
-  if (attr.attr === "requires") return true;
+  if (attr.attr !== "cfg") return true;
   const on = (features ?? DEFAULT_FEATURES).includes(attr.name);
   return attr.negated ? !on : on;
 }

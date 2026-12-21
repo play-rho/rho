@@ -45,15 +45,16 @@ interface CompositeExports {
 }
 
 const SOURCE = [
-  "struct Point {",
+  // The export closure's privacy law: every type an export reaches is pub.
+  "pub struct Point {",
   "  x: f64,",
   "  y: f64,",
   "  label: string,",
   "}",
-  "struct Outer {",
+  "pub struct Outer {",
   "  p: Point,",
   "}",
-  "enum Shape {",
+  "pub enum Shape {",
   "  Circle(f64),",
   "  Pigment(string, i32),",
   "  Bare,",

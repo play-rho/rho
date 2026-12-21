@@ -43,6 +43,16 @@ export interface StructDef {
   size: number;
   typeId: number;
   /**
+   * True for a `#[export]`-annotated `pub` struct of the root module: the
+   * type is part of the compiled module's host surface — JavaScript can
+   * construct it (the emitter records its shape in the `rho_abi_types`
+   * section and roots the type's `impl Drop` hook, which a host-side
+   * `rho_abi_free` dispatches through even when no reachable code allocates
+   * the struct). Annotated types of imported modules stay unmarked: a
+   * program build never re-exports another module's surface.
+   */
+  exported?: boolean;
+  /**
    * For a monomorphized instantiation of a user-generic struct: the bare
    * declared name (`Pair` for `Pair[i32, string]`). Undefined on concrete
    * structs. `name` itself carries the canonical mangled key with arguments.
@@ -179,6 +189,13 @@ export interface EnumDef {
   variants: VariantLayout[];
   size: number;
   typeId: number;
+  /**
+   * True for a `#[export]`-annotated `pub` enum of the root module — the
+   * same host-surface law the struct flag carries: the emitter records the
+   * enum's shape in the `rho_abi_types` section so JavaScript can construct
+   * its variants. Annotated types of imported modules stay unmarked.
+   */
+  exported?: boolean;
   /**
    * The INLINE layout law: set when every variant payload is a non-heap type
    * (scalars, value structs and tuples, and — recursively — other inline
@@ -1642,14 +1659,25 @@ export interface FnSignature {
   returnType: RhoType;
   declSpan: Span;
   /**
-   * True for a `pub fn` declared at the top level of the root module: the
-   * function is exported from the compiled module and roots the dead-code
-   * walk (see emitWasm). Set only by the top-level signature collection —
-   * impl methods and monomorphized instances are never exports, and `pub`
-   * inside an imported module stays inert (its items are only reachable
-   * through the importing program).
+   * True for a root-module function that is one of the compiled module's
+   * exports: under the default mode (no `#[export]` anywhere) every top-level
+   * `pub fn`; in explicit mode (at least one `#[export]` on a root item) only
+   * the `#[export]`-annotated ones. The function is exported from the
+   * compiled module and roots the dead-code walk (see emitWasm). Set only by
+   * the top-level signature collection — impl methods and monomorphized
+   * instances are never exports, and `pub` inside an imported module stays
+   * inert (its items are only reachable through the importing program).
    */
   isExport?: boolean;
+  /**
+   * The JS-facing export name `#[export("jsName")]` spells, for an export
+   * whose wasm export name differs from its rho name. Absent keeps the rho
+   * name — the default-mode `pub fn` law and the bare `#[export]` form. The
+   * emitter records this name in the export section and the `rho_abi`
+   * section, so the generated declarations and the glue read it back
+   * verbatim; the rho-side function name (call sites, the IR) never changes.
+   */
+  exportName?: string;
   /**
    * When the function is a method that comes from a `trait` impl block, the
    * declaring trait's name; undefined for inherent methods and plain

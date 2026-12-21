@@ -34,14 +34,20 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0222` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0228` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
   trait impl membership family, E0223 the inline-enum placements family (the
   carriers that would box an enum on the inline layout), E0224 the import
   file spellings family (the `.rho` extension refused in an import — an
-  import names a module, never a file)), and the next
+  import names a module, never a file), E0225 the `#[export]` attribute's
+  placement family (a non-pub item, an item kind with no export slot, a
+  generic type, an illegal JS-facing rename), E0226 the export-names family
+  (two exports resolving to one JavaScript name), E0227 the export closure's
+  privacy family (a type an export reaches that is not `pub`), E0228 the
+  export closure's boundary family (a reached type carrying a member that
+  cannot cross the host boundary, the path named)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
