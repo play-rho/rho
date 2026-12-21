@@ -224,7 +224,7 @@ describe("diagnostics code census", () => {
     }
   });
 
-  it("the policy's blocks are gap-free: E0001-E0010, E0100, E0200-E0223, E0900, W0200-W0202", () => {
+  it("the policy's blocks are gap-free through each block's next code", () => {
     const codes = new Set(tableCodes());
     // The lexer block is contiguous E0001..E0010 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family; E0010
@@ -233,30 +233,34 @@ describe("diagnostics code census", () => {
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0223: one code per family, no
+    // The checker block is contiguous E0200..E0228: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
     // rejection), E0214 the value-type placements family, E0215 the
     // fixed-array indexing family (the compile-time index law), E0216 the
     // slice laws family (the view's placement and outlives refusals), E0217
     // the top-level-constant family (the scalar-literal initializer law),
-    // E0218 the mutating-methods family (the mut-self refusal set), E0219
-    // the From conversion impls family (the '?' operator's cross-error-type
+    // E0218 the mut-self family (the mut-self refusal set), E0219 the From
+    // conversion impls family (the '?' operator's cross-error-type
     // conversion surface), E0220 the explicit-type-arguments family (the
     // call-site `f[T](...)` valve's refusals), E0221 the drop hook's impl
     // law family, E0222 the trait impl membership family (an impl carries
-    // exactly its trait's requirements) and E0223 the inline-enum placements
-    // family (the carriers that would box an inline enum); the next new
-    // family takes E0224.
-    for (let n = 200; n <= 223; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // exactly its trait's requirements), E0223 the inline-enum placements
+    // family (the carriers that would box an inline enum), E0224 the import
+    // file spellings family, and E0225-E0228 the #[export] attribute and
+    // export-closure families; the next new family takes E0229.
+    for (let n = 200; n <= 228; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
-    // The warning block is contiguous W0200..W0206: W0200 is the fallback
+    // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the
     // legacy bare constructor builtins, and the language server's lint voice
     // continues the block append-only — W0203 the camelCase law, W0204 the
     // discarded statement values, W0205 the float equality, W0206 the
-    // reference cycles; W0207 is the struct-reference-cycle lint and W0208
-    // the module-shadowing lint. The next lint family takes W0209.
-    for (let n = 200; n <= 208; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // reference cycles; W0207 the struct-reference-cycle lint, W0208-W0210
+    // the lint command's documentation-coverage and manual-index-loop lints,
+    // W0211 the driver's module-shadowing lint, W0212 the redundant-widening
+    // cast, and W0213 the manual-unwrap-or style lint. The next lint family
+    // takes W0214.
+    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

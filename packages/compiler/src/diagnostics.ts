@@ -299,7 +299,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (only scalars, bool, char, string, Bytes and the boundary's arrays cross)",
     fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string)",
     example:
-      "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
     repro: {
       source:
         "pub fn f(m: Map[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
@@ -315,7 +315,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across",
     fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
     example:
-      "extern 'f' takes a 'string[]' parameter — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
     repro: {
       source:
         'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',
@@ -363,7 +363,8 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     cause:
       "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, or no overload (and no widening path) matches",
     fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly",
-    example: "no overload of 'min' takes 3 argument(s); declared as min(i32, i32) -> i32",
+    example:
+      "no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'",
     repro: {
       source:
         "fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f(1, 2) }",
@@ -670,7 +671,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "box the value the placement needs: hold it in a plain (heap) struct and store the struct (`Array[BoxedOpt]` over `struct BoxedOpt { v: Option[i32] }`), pass the value as a closure parameter instead of a capture, or keep the enum boxed by giving some variant a heap payload",
     example:
-      "collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals and collection slots are reference-sized words — store a plain struct that holds the value instead",
+      "collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')",
     repro: {
       source:
         "fn main() -> i32 {\n  let xs: Array[Option[i32]] = Array.new();\n  return 0;\n}",
@@ -740,7 +741,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "make the reached type pub (the language server offers the fix), or #[export] a pub type instead; the diagnostic spells the path that reaches it (decode → Image.pixels → …)",
     example:
-      "exported function 'decode' returns 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path decode → Image): make 'Image' pub, or #[export] a pub type instead",
+      "exported function 'decode' returns a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead",
     repro: {
       source: "pub fn decode() -> Image { Image { w: 1, h: 1 } }\nstruct Image { w: i32, h: i32 }\nfn main() -> i32 { 0 }",
     },
@@ -757,7 +758,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "keep the offending member inside the module's own (non-exported) types, or replace it with a boundary shape — a plain struct field over the entries, the owning array instead of a view, a strong value instead of a weak reference; the diagnostic's clause names the shape's own workaround",
     example:
-      "exported function 'decode' returns 'Image' whose export closure carries a member that cannot cross the host boundary: decode → Image.pixels → Slice[byte] — a slice view is a borrowing three-i32 group with no host ABI kind — export the owning array, or flatten the bounds into scalar parameters",
+      "exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters",
     repro: {
       source:
         "pub fn decode() -> Image { Image { pixels: Bytes.new() } }\npub struct Image { pixels: Map[i32, i32] }\nfn main() -> i32 { 0 }",
@@ -1004,7 +1005,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "write `o.unwrapOr(d)` — the method answers the payload on the carrying variant and the fallback otherwise; `rho lint --fix` rewrites the match when the fallback is a plain value (the receiver is grouped when its own top level binds looser than the method call, and a fix whose deleted region carries a comment is reported without one). A shape the fix cannot rewrite honestly is recorded as a deliberate keep in a `lint-keeps.toml` beside the linted tree — `rho lint` honors the file, refuses stale entries, and every keep is named there",
     example:
-      "'match o { Some(x) => x, None => d }' spells the builtin 'unwrapOr' by hand (write 'o.unwrapOr(d)' instead; 'rho lint --fix' rewrites it)",
+      "match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)",
     repro: {
       source:
         "fn take(v: i32) -> Option[i32] {\n  if v > 0 { Option.Some(v) } else { Option.None }\n}\n\nfn main() -> i32 {\n  let v = match take(3) {\n    Option.Some(x) => x,\n    Option.None => 0,\n  };\n  v\n}",
