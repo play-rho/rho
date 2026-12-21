@@ -58,7 +58,6 @@ column is the memory of the alternative, for the implementer only.
 | --- | --- | --- |
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
-| Derive | compiler-synthesized impls, as `Show` is: structural `Eq`/`Hash`, `ToJson`/`FromJson`; `#[derive]` only ever as a way to pin a synthesized impl (item 60 makes `derive` a reserved word — the lexer does not carry it today) | an expansion system — parser, expansion and LSP interplay for one use case |
 | Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
@@ -363,32 +362,6 @@ compiles beside the generic impl and the ambiguity is pinned; `id[i32]`
 passes as `fn(i32) -> i32`; the LSP's hover shows the method's own
 parameters; the `.d.ts` of an exported generic function names the
 instantiation.
-
-### 60. Synthesized `Eq` and `Cmp`, and `derive` as a reserved word
-
-**Why.** `P { x: 1 } == P { x: 1 }` is E0206 ("write `impl Eq for P`") while
-the same struct is a valid map key through the compiler's synthesized
-walk — a user can hash a value and not compare it. `Show`, `ToJson` and
-`FromJson` are synthesized; `Eq`, `Cmp` and `Hash` are not. And the
-decisions table says `derive` stays reserved, but the lexer carries no
-such keyword (`let derive = 1` compiles).
-
-**Change.** The compiler synthesizes structural `Eq` and `Cmp` (and `Hash`
-where a map key needs it) for structs, enums, tuples and value structs
-whose fields are themselves comparable, exactly as `Show` is synthesized;
-a user `impl` overrides the synthesized one; a field of a type with no
-`Eq` makes the owner's `==` an error naming the field. `Ord`/`Clone`
-join the synthesized set under the same law (ordering by declaration
-order, lexicographic; enums by tag then payload). `derive` becomes a
-reserved keyword now, with the message "reserved for a future `#[derive]`
-pin"; the attribute `#[derive]` itself stays unwired until a synthesized
-impl needs pinning.
-
-**Acceptance.** `==`, `!=`, `<` and the map/set laws agree on a struct, an
-enum with payloads and a tuple, pinned in the checker suite and the
-example suite; a user `impl Eq` overrides and the synthesized walk is
-not emitted; `let derive = 1` is a reserved-word error; the versions audit
-records the keyword.
 
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
@@ -766,18 +739,17 @@ pin holds).
 
 ### 77. Housekeeping before anything else lands on it
 
-**Why.** Three inconsistencies: four bare constructors (`array_new`,
+**Why.** Two inconsistencies left: four bare constructors (`array_new`,
 `map_new`, `set_new`, `bytes_new`) are deprecated with a lint (W0202) and
 seventeen `Deprecated` doc marks in std — in a pre-release with nothing
-published there is nothing to deprecate; the decisions table reserves
-`derive` but the lexer does not (item 60 fixes it); and float literals
+published there is nothing to deprecate; and float literals
 have no fit law — `1e999` prints `inf` and `1e-400` prints `0.0`
 silently, where an integer literal out of range is a compile error.
 
 **Change.** Remove the four constructors, W0202 and the `Deprecated`
 marks (the codemod rewrites the tree; item 124's third sweep takes
-whatever remains); reserve `defer` and `derive` in
-the lexer (items 74, 60); the float literal fit law: a literal that rounds
+whatever remains); reserve `defer` in
+the lexer (item 74); the float literal fit law: a literal that rounds
 to infinity, or a non-zero literal that rounds to zero, is a compile
 error naming the nearest representable neighbors — `inf` and `0.0` are
 spelled explicitly.
@@ -785,7 +757,7 @@ spelled explicitly.
 **Acceptance.** The constructors are gone from the builtins reference and
 the examples; `rho lint --list` no longer carries W0202; `1e999` and
 `1e-400` are pinned errors while `1e308` and `1e-308` compile; the
-reserved-word pins name both keywords.
+reserved-word pin names the keyword.
 
 ## The JavaScript boundary
 
@@ -2100,8 +2072,8 @@ the pointer is here only until item 123 has verified every one of them is
 In flight (lanes)
   89 args/env (env89) · 72 ergonomics (ergo72) · 92 OOM site
   (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · 86 --set and --build-id (setbuild86) · 60 Eq/Cmp
-  (eqcmp60) · the wall-pin load guard (loadguard)
+  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
+  guard (loadguard)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
@@ -2110,7 +2082,7 @@ Wave 0 — the cleanup pass (after every in-flight lane has merged)
 
 Wave 1 — the production floor
   89 args/env · 90 IO traits (after 59) · 92 OOM site ·
-  57 aggregate consts · 72 ergonomics · 60 Eq/Cmp · 71 diagnostics ·
+  57 aggregate consts · 72 ergonomics · 71 diagnostics ·
   59 the borrowed-receiver surface ·
   111 LSP floor · 113 prettier · 86 --set and --build-id · 78 runtime pkg
 
