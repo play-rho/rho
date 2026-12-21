@@ -44,6 +44,7 @@ import {
   FieldLayout,
   RhoType,
   StructDef,
+  TYPE_TAG_OFFSET,
   WasmVal,
   isFixArray,
   isHeap,
@@ -604,7 +605,125 @@ return class extends Base {
     return valueStructMembers(def)[span.start]!.offset;
   }
 
+  /**
+   * The boxed enum's whole-variant replace — `self = E.V(payloads...)` as a
+   * mut enum method's body write: the borrowed receiver's heap slot is
+   * rewritten IN PLACE, through five steps.
+   *
+   * 1. The new variant's payload expressions evaluate FIRST, into temps —
+   *    a payload may read the old variant (`self = Node(self.v + 1)`), and
+   *    the temps hold their own references across the release.
+   * 2. The old variant's heap payloads release: the receiver's variant tag
+   *    read (`enumTag` — the runtime-dispatched shape, the same read a
+   *    match arm takes) feeds one `if` per heap-carrying variant, each
+   *    dropping that variant's heap slots (`dropField` — the load-and-
+   *    `rho_drop` pair the disposal walk's own enum branch expands).
+   * 3. The new payload words store through the receiver at the variant's
+   *    slot offsets (`storeField` — each payload temp's reference moves in,
+   *    the RC pass consuming the temp's slot).
+   * 4. The packed tag word stores (`typeId | variant << 16`, the same word
+   *    `allocEnum` writes).
+   *
+   * The receiver itself is never consumed and never released — its slot is
+   * the caller's — and the count the header carries stays exactly where it
+   * was: the replace swaps CONTENTS, aliases keep seeing the same object
+   * under its new variant. The RC balance is the temps' law: consumed by
+   * the stores, never dropped; the verifier's per-offset field law does not
+   * track a base with no struct def (see the verifier's storeField case).
+   */
+  lowerEnumSelfReplace(stmt: AssignStmt, selfLocal: IrLocal): void {
+    const ctor = stmt.value.kind === "CallExpr" ? this.check.enumCtors.get(stmt.value) : undefined;
+    if (ctor === undefined) {
+      // Checker-refused shape (error recovery): evaluate for completeness.
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const variant = ctor.def.variants[ctor.variantIndex]!;
+
+    // 1. The payloads evaluate first.
+    const temps: (IrLocal | undefined)[] = [];
+    for (let i = 0; i < variant.slots.length; i++) {
+      const slot = variant.slots[i]!;
+      const arg = stmt.value.kind === "CallExpr" ? stmt.value.args[i] : undefined;
+      const payloadType = ctor.payloadTypes[i] ?? slot.type;
+      if (arg === undefined || wasmOf(payloadType) === "none") {
+        if (arg !== undefined) this.evalExpr(arg, undefined);
+        temps.push(undefined);
+        continue;
+      }
+      temps.push(this.evalToTemp(arg, `replace${i}`));
+    }
+    for (let i = variant.slots.length; i < (stmt.value.kind === "CallExpr" ? stmt.value.args.length : 0); i++) {
+      const arg = stmt.value.kind === "CallExpr" ? stmt.value.args[i] : undefined;
+      if (arg !== undefined) this.evalExpr(arg, undefined);
+    }
+
+    // 2. The old variant's heap payloads release, dispatched on the tag.
+    const heapCarrying = ctor.def.variants
+      .map((v, idx) => ({ v, idx }))
+      .filter((item) => item.v.slots.some((s) => s.heap));
+    if (heapCarrying.length > 0) {
+      const tag = this.newTemp(this.check.ctx.i32, "replaceTag");
+      this.emit({ k: "enumTag", dst: tag.index, local: selfLocal.index });
+      for (const { v, idx } of heapCarrying) {
+        const constT = this.emitConstI32(idx, "replaceCmp");
+        const cond = this.newTemp(this.check.ctx.i32, "replaceCond");
+        this.emit({
+          k: "binop",
+          dst: cond.index,
+          op: "eq",
+          wasm: "i32",
+          lhs: tag.index,
+          rhs: constT.index,
+        });
+        const then: IrInstr[] = [];
+        for (const slot of v.slots) {
+          if (!slot.heap) continue;
+          then.push({ k: "dropField", local: selfLocal.index, offset: slot.offset, ...(slot.weak ? { weak: true } : {}) });
+        }
+        this.emit({ k: "if", cond: cond.index, then, else: [] });
+      }
+    }
+
+    // 3. The new payload words store through the receiver.
+    for (let i = 0; i < variant.slots.length; i++) {
+      const slot = variant.slots[i]!;
+      const temp = temps[i];
+      if (temp === undefined || wasmOf(slot.type) === "none") continue;
+      this.emit({
+        k: "storeField",
+        local: selfLocal.index,
+        offset: slot.offset,
+        src: temp.index,
+        wasm: wasmOf(slot.type) as WasmVal,
+      });
+    }
+
+    // 4. The packed tag word.
+    const packed = this.emitConstI32(ctor.def.typeId | (ctor.variantIndex << 16), "replaceTagWord");
+    this.emit({
+      k: "storeField",
+      local: selfLocal.index,
+      offset: TYPE_TAG_OFFSET,
+      src: packed.index,
+      wasm: "i32",
+    });
+  }
+
   lowerAssign(stmt: AssignStmt): void {
+    // A boxed enum's whole-variant replace (`self = E.V(...)` inside a mut
+    // enum method): `self` is the borrowed receiver — the BORROWED marking
+    // (the callee's own pointer parameter) identifies it, and the checker
+    // admitted exactly the constructor spellings. The write goes through
+    // the pointer in place; a plain storeLocal would overwrite the
+    // caller's binding slot instead.
+    if (stmt.target.kind === "VarTarget" && stmt.target.name === "self" && stmt.op === "=") {
+      const entry = this.lookupEntry("self");
+      if (entry !== undefined && !("cell" in entry) && !("capture" in entry) && (entry as IrLocal).borrowedRecv === true) {
+        this.lowerEnumSelfReplace(stmt, entry as IrLocal);
+        return;
+      }
+    }
     if (stmt.target.kind === "IndexTarget") {
       // A fixed-array element write is a member write in place: resolveTarget
       // resolves it to the group place (the binding's own members, or the

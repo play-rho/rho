@@ -405,7 +405,7 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     const outDir = await buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), {});
     const mod = await import(pathToFileURL(join(outDir, "index.js")).href);
     assert.deepEqual(mod.results, {
-      printed: "176\n[72686f]\n", // 3 + 14 + 159, and lib.rho hexing "rho" through std/hex
+      printed: "3\n176\n[72686f]\n", // split's three parts, 3 + 14 + 159, and lib.rho hexing "rho" through std/hex
       status: 0,
       leaks: 0,
     });
@@ -433,7 +433,7 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     });
     try {
       const mod = await server.ssrLoadModule("/index.ts");
-      assert.equal(mod.results.printed, "176\n[72686f]\n");
+      assert.equal(mod.results.printed, "3\n176\n[72686f]\n");
       assert.equal(mod.results.leaks, 0);
     } finally {
       await server.close();

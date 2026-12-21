@@ -65,7 +65,20 @@ write 'vector'"). The candidates for `vector` are, at each searched location, th
 module `vector.rho` and the directory module `vector/mod.rho`, and the file's stem —
 which must be a usable identifier — becomes the module's name. A directory without a
 `mod.rho` entry is no module: it is a plain folder of file modules
-(`src/geom/vec.rho` stays `import "geom/vec"`). The self segment never spells:
+(`src/geom/vec.rho` stays `import "geom/vec"`). A directory module's sibling
+units include its **sub-modules** — the `s/` directories holding their own
+`mod.rho` — and their files join the parent's one namespace, so a module
+splits into sub-modules exactly as it splits into files: cut and paste, no
+import edits, call sites unchanged (`graphics/linalg` keeps its whole surface
+while its source lives across `linalg/vec/`, `linalg/mat/`, `linalg/quat/`
+and `linalg/transform/`). A sub-module also imports as its own module —
+`import "graphics/linalg/vec";` — over the enclosing module's namespace minus
+the enclosing entries: the cut-and-paste names its files spell resolve the
+same way they do through the parent, and the entry's own items stay the
+parent's. A path that names a plain file of a directory module
+(`import "json/parser";` beside `json/mod.rho`) is still refused — the files
+of a module are not modules; the sub-module (a directory with its own entry)
+is the one nested shape that imports. The self segment never spells:
 `import "./json";` is refused with the fix `import "json";` — the file's own directory
 is where unqualified names resolve, so `.` carries no information. `import "std/json"
 as j;` names the module in this file: the
@@ -169,7 +182,10 @@ The law:
   file's stem (`vec`) is the module name as always. A bare `import "vec";` never
   reaches into a dependency.
 - The candidates are, in law order: the importing file's directory first (then the
-  enclosing package's root, when one is in play), then the named dependency's root; at
+  enclosing package's root, when one is in play), then the root of the package the
+  importing file itself lives in (the dependency whose root prefixes its path — a
+  package's own nested files reach their siblings by bare name), then the named
+  dependency's root; at
   each location the file module `x.rho` answers before the directory module
   `x/mod.rho`. An import **more than one** candidate could answer is a compile error
   naming them all — an import must resolve to exactly one module.
@@ -263,12 +279,23 @@ compiler API — removes the check entirely, leaving the engine's overflow as th
 only backstop. Allocating past the linear
 memory limit does not import anything non-standard: the growth refusal compiles to a
 trap that carries the kind-2 failure record, so the module stays a plain WASI command
-(`rho run` prints `out of memory` on stderr and exits with status 1;
-`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`). A build with
-`oom = "hook"` opts into the other shape: the module imports a `rho.oom` host
+(`rho run` prints the refused size, the allocating expression's `file:line:col`
+where the allocation rode a sited call — a heap struct, enum, closure or
+trait-object construction — and the pages the run reached against the maximum;
+allocations inside shared runtime helpers — raw buffer growth, string building —
+name no site; `@play-rho/compiler` throws `RhoOOM` carrying `bytes` and `site`
+from `instantiateRho`). A build with
+`oom = "hook"` opts into the other shape: the module imports a `rho.oom(bytes, site)` host
 function and calls it when `memory.grow` refuses, for hosts that want to own the
 abort — that import is the one non-standard import rho has, and it is off by
 default (the module boundary, `spec/internals/abi.md`).
+
+The maximum is the program's own declaration, and the default is wasm32's
+ceiling: an unset `max-pages` pins nothing, so a leaking program runs until it
+exhausts the whole 4 GiB (65,536-page) wasm32 space — set `max-pages`
+deliberately on every build that allocates in a loop. The report's
+`(pages X/Y)` suffix names the pair, so a capped build's failure reads as the
+diagnosis it is: which allocation, where, and how close the run came.
 
 The abort is the whole out-of-memory contract. Every runtime allocation happens
 before the state changes it enables: an array's length and buffer pointer move only

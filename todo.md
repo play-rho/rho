@@ -85,27 +85,38 @@ column is the memory of the alternative, for the implementer only.
 
 **Why.** The module law (a file or a directory with a `mod.rho` entry, the
 files sharing one namespace; `spec/reference/modules.md`) is in the tree,
-and the std's largest units are still single files — `linalg` 2,861 lines,
+and the std's largest units were single files — `linalg` 2,861 lines,
 `json` 2,949, `image` 2,497, `text` 2,000, `geom` 1,907, `regex` 1,815,
-`nn` 2,011 — with no way to read them piecewise. The lane `split55c` carries
-the first splits.
+`nn` 2,011 — with no way to read them piecewise. The lane `split55c`
+carried the splits and the `rho doc` module tree; one clause of the
+acceptance is still open.
 
-**Change.** (1) The splits under the package layout: `linalg/{vec, mat,
+**Landed.** (1) The splits under the package layout: `linalg/{vec, mat,
 quat, transform}` and `image/{png, resample, yuv, histogram}` as
 sub-module directories, `json`, `text`, `geom`, `inflate`, `regex`,
-`nn`, `iter`, `svg` into files, each file under about 800 lines — a split
-is cut and paste, no import edits, call sites unchanged. (2) The module
-tree in `rho doc`: package → module → sub-module, a module page is its
-module doc, its items grouped by file, its sub-modules with a one-line
-summary each; a directory without a `mod.rho` appears as the path segment
-of the file modules it holds; the search index covers module names; the
-capability page is per module.
+`nn`, `iter`, `svg` into files, each file under about 800 lines —
+cut and paste, no import edits, call sites unchanged, the bound pinned by
+`tools/packages.test.mjs`. (2) The module tree in `rho doc`: the package
+page lists the modules it holds, a module page is its module doc with the
+items grouped by file, its sub-modules with a one-line summary each, a
+sub-module renders as its own page, a directory without a `mod.rho`
+appears as the path segment of the file modules it holds, and the
+capability page answers one row per module (the whole-tree union the
+capability page's composite states). `graphics/linalg/vec` imports as its
+own module (the `tests/syntax/dirunit` fixture and the multi-file suite);
+the std suites, the claimcheck unit list, the site's payload and the
+LSP's dependency units all list the split units; the site's search index
+carries the module names of the units it documents (pinned in
+`site.test.mjs` over the split composites).
 
-**Acceptance.** Every split file is under about 800 lines;
-`graphics/linalg/vec` imports as its own module; the std suites, the
-claimcheck unit list, the site's payload and the LSP's dependency units
-all list the split units; `rho doc` renders a sub-module as its own page
-and the search index finds it.
+**Remaining.** The site has no reference pages for `@rho-libs` modules —
+its unit pages cover the std tree — so a search for a sub-module name
+(`vec`, `png`, `histogram`) cannot land on a sub-module's page there.
+`rho doc` itself renders those pages (`rho doc graphics/linalg/vec`,
+`rho doc graphics/image/png`). The clause closes when the site renders
+the libraries' module pages through the same module tree — naturally with
+item 55's site work (the placement move's chunk and payload legs), not as
+a stand-alone surface.
 
 ## 52. The ABI — phases 4 to 6
 
@@ -160,27 +171,6 @@ package's manifest names its units; the site loads the three units under
 the web chunk; the capability page's host-group rows are unchanged.
 
 ## Runtime and system services
-
-### 89. Program arguments and environment
-
-**Why.** A rho program's only input today is `readLine()`: there is no
-`args()`, no `env(name)`, so no command-line tool, no configuration from
-the environment, no twelve-factor process — a real CLI cannot be written.
-
-**Change.** `std/env` over a `rho_env` extern group every supported host
-binds: `args() -> Array[string]` (the program's own name first, the
-convention of every platform), `env(name) -> Option[string]`,
-`has(name) -> bool`, `envAll() -> Array[(string, string)]` (ordered as the
-host supplies it). Hosts: `rho run`, Node's register hook and wasmtime
-(the argv and environ WASI carries), the browser (the embedder's
-`--extern rho_env=<shim>`; the playground answers its own arguments), the
-vite plugin's `externs` option. The group is a system service of std
-(item 52's placement law): declared, never implicit.
-
-**Acceptance.** `examples/` gains a program that greets `args()[1]` and
-reads an environment variable; it runs clean and leak-free under `rho run`
-with arguments, under Node and under wasmtime; the LSP completes the
-names; the capability page carries the `rho_env` row.
 
 ### 90. IO traits and the host seams
 
@@ -247,28 +237,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 `Some("")` for an empty line; every `IoError` refusal is pinned with its
 position; `rho test` runs the file tests in a temporary directory it
 removes.
-
-### 92. Out-of-memory carries its source
-
-**Why.** `memory.grow` failing traps as `out of memory (4096 bytes)` — the
-requested size and nothing else: no rho line, no allocation site, no stack
-even under `--debug`, while every other trap kind names its source. The
-default manifest sets one page and no maximum, so the first surprise is a
-bare number. wasm32's ceiling is 4 GiB (65,536 pages); above it nothing but
-the `memory64` tier (item 101).
-
-**Change.** The OOM trap record carries the allocation site (the alloc-log
-already knows it) and, in debug builds, the shadow stack — the same
-`__TRAP()`/`__TRACE()` carry the other kinds ride. `rho run` prints the
-site and the current pages against the maximum; the glue's `RhoOOM` error
-carries the location. The manifest docs and the site's deployment page
-state the law: set `max-pages` deliberately; the default maximum is
-wasm32's.
-
-**Acceptance.** A program allocating past `--max-pages 64` under `rho run
---debug` names the allocating `.rho:line:col` and the frame; the release
-build's glue throws `RhoOOM` with the location; the OOM pin in the trap
-suite carries the site; `docs/status.md` and the errors page say it.
 
 ### 93. Overflow traps in release, opt-in
 
@@ -352,43 +320,6 @@ compiles beside the generic impl and the ambiguity is pinned; `id[i32]`
 passes as `fn(i32) -> i32`; the LSP's hover shows the method's own
 parameters; the `.d.ts` of an exported generic function names the
 instantiation.
-
-### 59. The borrowed-receiver surface
-
-**Why.** `mut self` works only when the receiver is a plain binding.
-`arr[0].bump()`, `items.get(i).bump()`, `s.inner.bump()` are E0218; a
-value struct cannot declare `mut self` (it is copied in); an enum cannot
-(payload mutation "is its own design"); a generic `T` with a trait bound
-cannot; a mut method has no method value; and inside a `mut self` body a
-read-only user call like `self.report()` consumes and restores the
-reference count where a known builtin would not (`rcborrow.ts` knows the
-builtin shapes only). The user writes three lines — `let mut x = arr[0];
-x.bump(); arr[0] = x;` — where Rust writes one, and state machines, trees
-and graphs hit it all day.
-
-**Change.** The borrowed-receiver law generalizes to a *place*: a mut
-method's receiver may be a binding, a field path, an index expression or a
-call's result on a binding, provided the chain's writes can be routed
-back to the one heap slot it names (the checker resolves the place to a
-root binding and a path; a place with no root is E0218 with the "bind the
-step first" fix it names today). On top: `mut self` on a value struct
-(field-wise in and out through the place); `mut self` on an enum, where
-`self` may be reassigned to a new variant of the same enum within the
-body; `mut self` through a trait bound (static dispatch) and on `dyn`; a
-method value of a mut method (a closure over the place, the same
-rooting law); and the borrow-sandwich pass learns read-only *user* calls
-whose parameter the callee never stores (the escape analysis proves it),
-so `self.report()` costs no retain/release. The trap-parity and
-RC-balance verifiers stay the judges.
-
-**Acceptance.** `tests/syntax` pins every place shape through index,
-field, `get` and chains of them, each leak-free and RC-balanced, and the
-refusals (a place through a function's fresh result, through a slice,
-into a moved value) with their fixes; a value struct's `mut self` writes
-back through the place; an enum's `mut self` switches variants; `dyn
-Writer` from item 90 compiles; `self.report()` in a mut body compiles to
-no retain/release pair in the IR pin and the rcborrow A/B record gains the
-row.
 
 ### 60. Synthesized `Eq` and `Cmp`, and `derive` as a reserved word
 
@@ -1427,37 +1358,6 @@ row; a throughput benchmark on a real device where the owner has one.
 
 ## Toolchain, site and documentation
 
-### 111. The LSP's production floor
-
-**Why.** Every keystroke runs a full-project synchronous check on the
-server's thread with no `$/cancelRequest` (explicitly ignored) and no
-worker — a large project's hover waits behind a re-typecheck; the
-importer's check reads the disk, so an unsaved edit in another open file
-is invisible to the file that imports it (the code's own comment says
-so); and the VS Code extension registers no `implementation` or
-`callHierarchy` provider (the server answers both) and marks every code
-action `QuickFix`, so refactors and `organizeImports` never appear in the
-Refactor and Source menus and `source.fixAll` cannot work.
-
-**Change.** (1) Cancellation and asynchrony: `$/cancelRequest` honoured
-at the analysis checkpoints; the analysis runs in a worker thread with
-the main thread doing I/O only; a per-file parse/check cache invalidated
-by text diff so a change re-checks the changed file and its dependents,
-not the project. (2) The open-documents overlay: the project check sees
-every open buffer's current text before it reads the disk. (3) The
-extension registers `ImplementationProvider` and `CallHierarchyProvider`,
-maps LSP `CodeActionKind` to `vscode.CodeActionKind` (refactor and source
-actions in their menus), passes `context.only`, and declares the editor
-context menus and keybindings.
-
-**Acceptance.** A 200-file project's hover answers under the debounce
-window during typing (the LSP suite's timing pin, wall-clock-free: an
-instrumented count of re-checked files per keystroke equals the changed
-file plus its importers); a cancelled request produces no diagnostics for
-the stale text; an unsaved edit in an imported file shows its diagnostic
-in the importer; the VS Code integration tests show Refactor → Inline,
-Source → Organize Imports, Go to Implementation and Call Hierarchy.
-
 ### 112. The LSP's expected surface
 
 **Why.** The server has hover, completion, signature help, definition,
@@ -2097,11 +1997,7 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  55 (c) the splits (split55c) · 89 args/env (env89) · 72 ergonomics
-  (ergo72) · 59 the borrowed-receiver surface (recv59) · 92 OOM site
-  (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · the wall-pin load
-  guard (loadguard) · the site's Chrome pins (sitepins)
+  72 ergonomics (ergo72) · 78 the runtime package (runtime78)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·

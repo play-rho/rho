@@ -27,7 +27,7 @@ import {
   type AstContext,
 } from "./locals.js";
 import { findAstContext, findEnclosingFn, visibleLocalAt } from "./visibility-index.js";
-import { importedModule } from "./hover.js";
+import { importedModule, importedModuleFiles } from "./hover.js";
 import { importDeclsOf } from "./imports.js";
 
 // ---------------------------------------------------------------------------
@@ -174,47 +174,52 @@ export function importedItemTarget(
 ): RenameTarget | null {
   const project = doc.project;
   if (project === undefined) return null;
-  const module = importedModule(doc, moduleName);
-  if (module === undefined) return null;
-  const moduleIndex = project.modules.indexOf(module);
-  // The module's AST spans are composite-source coordinates; a target's
-  // declaration span addresses the declaring file's own text.
-  const toLocal = (span: Span): Span => ({
-    start: span.start - module.base,
-    end: span.end - module.base,
-  });
+  // A directory module compiles to one entry per file — the item can sit in
+  // any of them — so the scan runs over every entry the import loads, each
+  // with its own composite base.
+  const modules = importedModuleFiles(doc, moduleName);
+  if (modules.length === 0) return null;
   // The merged AST's items carry the module's INTERNAL name (an import's
   // alias lives only in the importing file), so the scan keys on it while
   // `moduleName` stays the written spelling for the target's display name.
-  const qualified = `${module.name}.${itemName}`;
-  for (const item of module.ast.items) {
-    if (variantName === undefined) {
-      if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
-        if (item.name === qualified) {
-          return { kind: "fn", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+  const qualified = `${modules[0]!.name}.${itemName}`;
+  for (const module of modules) {
+    const moduleIndex = project.modules.indexOf(module);
+    // The module's AST spans are composite-source coordinates; a target's
+    // declaration span addresses the declaring file's own text.
+    const toLocal = (span: Span): Span => ({
+      start: span.start - module.base,
+      end: span.end - module.base,
+    });
+    for (const item of module.ast.items) {
+      if (variantName === undefined) {
+        if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
+          if (item.name === qualified) {
+            return { kind: "fn", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+          }
+        } else if (item.kind === "ConstDecl") {
+          if (item.name === qualified) {
+            return { kind: "const", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+          }
+        } else if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
+          if (item.name === qualified) {
+            const kind: RenameTargetKind =
+              item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait";
+            return { kind, name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+          }
         }
-      } else if (item.kind === "ConstDecl") {
-        if (item.name === qualified) {
-          return { kind: "const", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
-        }
-      } else if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
-        if (item.name === qualified) {
-          const kind: RenameTargetKind =
-            item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait";
-          return { kind, name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
-        }
+      } else if (item.kind === "EnumDecl" && item.name === qualified) {
+        const variant = item.variants.find((v) => v.name === variantName);
+        if (variant === undefined) return null;
+        return {
+          kind: "variant",
+          name: variantName,
+          nameSpan: toLocal(variant.nameSpan),
+          qualifiedName: qualified,
+          variantName,
+          moduleIndex,
+        };
       }
-    } else if (item.kind === "EnumDecl" && item.name === qualified) {
-      const variant = item.variants.find((v) => v.name === variantName);
-      if (variant === undefined) return null;
-      return {
-        kind: "variant",
-        name: variantName,
-        nameSpan: toLocal(variant.nameSpan),
-        qualifiedName: qualified,
-        variantName,
-        moduleIndex,
-      };
     }
   }
   return null;

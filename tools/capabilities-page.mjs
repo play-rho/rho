@@ -32,7 +32,7 @@
  * inference.
  */
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -43,7 +43,7 @@ import {
   WASM_FEATURES,
   hostGroupLabel,
 } from "../packages/compiler/dist/src/index.js";
-import { LIBRARIES, libRoot } from "./package-catalog.mjs";
+import { LIBRARIES, libRoot, unitNames, unitSources } from "./package-catalog.mjs";
 
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 
@@ -116,27 +116,32 @@ export function engineCross(rows) {
   });
 }
 
-/** The std units, in sorted stem order — the page's row order. */
+/** The std units, in sorted unit order — the page's row order. */
 export function stdUnits() {
-  return readdirSync(STD_DIR)
-    .filter((name) => name.endsWith(".rho"))
-    .map((name) => name.slice(0, -".rho".length))
-    .sort();
+  return unitNames(STD_DIR);
 }
 
-/** One unit's inferred capability row: { unit, features, hostGroups }. */
+/**
+ * One unit's inferred capability row: { unit, features, hostGroups }. The
+ * reading covers the whole module: a directory module's capability set is
+ * the union over its files (entry first, then siblings) — one row per
+ * module either way.
+ */
 export function unitCapabilities(unit, dir = STD_DIR) {
-  const source = readFileSync(join(dir, `${unit}.rho`), "utf8");
-  const inferred = inferSourceCapabilities(parse(source).module, SIMD_SURFACE_METHOD_NAMES);
-  return { unit, features: inferred.features, hostGroups: inferred.hostGroups };
+  const features = [];
+  const hostGroups = [];
+  for (const { source } of unitSources(dir, unit)) {
+    const inferred = inferSourceCapabilities(parse(source).module, SIMD_SURFACE_METHOD_NAMES);
+    for (const f of inferred.features) if (!features.includes(f)) features.push(f);
+    for (const g of inferred.hostGroups) if (!hostGroups.includes(g)) hostGroups.push(g);
+  }
+  return { unit, features, hostGroups };
 }
 
 /** One @rho-libs package's unit rows, read from the package's own root. */
 export function libUnitRows(lib) {
   const dir = libRoot(lib.pkg);
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".rho"))
-    .map((name) => unitCapabilities(name.slice(0, -".rho".length), dir));
+  return unitNames(dir).map((name) => unitCapabilities(name, dir));
 }
 
 /**
@@ -224,7 +229,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.",
   );
   lines.push(
-    "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
+    "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
   );
   lines.push(
     "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",

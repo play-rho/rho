@@ -12,7 +12,6 @@
  */
 
 import { ByteWriter, ValType } from "./encoder.js";
-import { allocLogEmit } from "./emit/state.js";
 
 export type WasmType = "i32" | "i64" | "f32" | "f64";
 
@@ -189,15 +188,14 @@ export class BodyBuilder<Names extends string> {
   }
 
   /**
-   * The allocation-log build's extra `rho_alloc` argument (the shared
-   * runtime helpers have no source site of their own — the constant 0),
-   * a no-op in a release build: the same law `emitAllocSiteArg` keeps for
-   * the hand-rolled bodies. Every `rho_alloc` caller in a BodyBuilder body
-   * calls this right before the call, or an alloc-log module fails to
-   * validate (a two-argument call against a three-argument signature).
+   * The `rho_alloc` site argument every build emits (see `emitAllocSiteArg`):
+   * the shared runtime helpers have no source site of their own — the
+   * constant 0. Every `rho_alloc` caller in a BodyBuilder body calls this
+   * right before the call, or the module fails to validate (a two-argument
+   * call against the three-argument signature).
    */
   allocSiteArg(): this {
-    if (allocLogEmit) this.w.byte(Op.I32Const).s32(0);
+    this.w.byte(Op.I32Const).s32(0);
     return this;
   }
 

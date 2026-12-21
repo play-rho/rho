@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../src/index.js";
 import { performance } from "node:perf_hooks";
-import { churnReading, skipOnLoadedMachine, skipWallPin, wallPinsForced } from "./wall-pins.js";
+import { churnReading, revalidateWallPin, skipOnLoadedMachine, skipOnSaturatedMachine, skipWallPin } from "./wall-pins.js";
 
 /**
  * Scalar constant folding/propagation + block-local GVN (constprop.ts). The
@@ -614,18 +614,25 @@ describe("constprop: the perf pin (the survey's t3/t4 law)", () => {
     // machine the pin skips there and returns — no full timed run, no
     // assertion (t.skip() does not stop a test body, so asserting after a
     // skip would still throw and still red the suite while the summary
-    // counted a skip). Stage two keeps a spread guard over the measured
-    // rounds for load that arrives mid-run; it also skips-and-returns,
-    // never asserts. RHO_WALLPINS=1 (the explicit quiet leg) bypasses the
-    // two spread guards and always asserts on a calibrated-healthy
-    // machine; the calibration skip is the one guard it cannot force past
-    // (see wall-pins.ts's header).
+    // counted a skip). Stage two is the pre-assert re-validation
+    // (wall-pins.ts's revalidateWallPin): the gate's verdicts are seconds
+    // stale by the time the measured rounds have run, so before asserting
+    // the pin re-checks the machine — the 1-minute load average against
+    // the saturation bar, a kernel re-read, its own rounds spread-checked,
+    // and this probe re-run against its gate-time floor — and skips-and-
+    // returns there too, never asserts. RHO_WALLPINS=1 (the explicit quiet
+    // leg) bypasses the spread-class guards and always asserts on a
+    // calibrated-healthy machine; the calibration skips are the one guard
+    // class it cannot force past (see wall-pins.ts's header).
     if (skipOnLoadedMachine(t)) return;
+    if (skipOnSaturatedMachine(t)) return;
     const lit = await timedMain(literal);
     // timedMain already ran main() once as a warm-up, so these five probe
     // reps compare warm costs (median-vs-min needs two warm reps to ignore
-    // a cold first read).
-    if (skipWallPin(t, churnReading(() => { lit(); }))) return;
+    // a cold first read). The probe's fastest rep is the gate-time floor
+    // the pre-assert re-validation compares its re-run against.
+    const probe = churnReading(() => { lit(); });
+    if (skipWallPin(t, probe)) return;
     const folded = await timedMain(`fn pi() -> f64 { 3.141592653589793 }
 fn deg2rad() -> f64 { 360.0 * pi() / 180.0 }
 fn main() -> i32 {
@@ -647,22 +654,14 @@ fn main() -> i32 {
     const fMin = Math.min(...fAll);
     const lMin = Math.min(...lAll);
     const uMin = Math.min(...uAll);
-    // The mid-run steady-state guard: EVERY program's median against its
-    // own min — per-program minima under full contention are arbitrary
-    // slices of it, so a machine that started churning between the probe
-    // and here must skip-and-return too, exactly like the probe stage.
-    if (!wallPinsForced()) {
-      const churns = ([fAll, lAll, uAll] as const).map((reads) => {
-        const sorted = [...reads].sort((a, b) => a - b);
-        const median = sorted[sorted.length >> 1]!;
-        return { median, min: sorted[0]! };
-      });
-      const churning = churns.find(({ median, min }) => median > min * 1.5);
-      if (churning !== undefined) {
-        t.skip(`the machine started churning mid-run (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`);
-        return;
-      }
-    }
+    // The pre-assert re-validation (wall-pins.ts's revalidateWallPin, the
+    // kit scaling.test.ts's pins share): EVERY program's median against
+    // its own min among the checks — per-program minima under full
+    // contention are arbitrary slices of it — plus the load bar, the
+    // kernel re-read, and the probe re-run against its gate-time floor. A
+    // machine that turned loaded between the probe and here skips-and-
+    // returns, exactly like the probe stage.
+    if (revalidateWallPin(t, () => { lit(); }, probe.min, fAll, lAll, uAll)) return;
     assert.ok(
       fMin <= lMin * 1.15,
       `folded ${fMin.toFixed(1)}ms over the 1.15x law vs literal ${lMin.toFixed(1)}ms`,

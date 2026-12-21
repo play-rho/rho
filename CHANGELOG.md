@@ -35,6 +35,118 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spelled in spec/abi.md's section grammar, and std/wasm's conformance
   reader reads it (its `RHO_ABI_VERSION` moves to 9 with the grammar).
 
+- **the borrowed-receiver surface** — a mut method's receiver generalizes
+  from a plain binding to a place: a chain of field, heap-index and `get`
+  steps over a `let mut` root (`grid.rows[r].cells.get(c).bump()`), the
+  checker resolving the chain to its root binding and step path, the
+  lowerer borrowing that one heap slot and routing the writes back; the
+  refusals keep the lost-write law (a chain with no root binding, a slice
+  element step, a step into a moved value, an immutable root) with the
+  bind-the-step-first fix in the message. `mut self` lands on the value
+  structs and inline enums (the group ABI: members in as flat locals, the
+  final members out as extra results written back through the place) and
+  on enums, whose mut body may reassign the whole `self` to a new variant
+  of the same enum — the boxed layout constructs the new payloads first,
+  releases the old variant's heap slots, and rewrites tag and payload
+  words into the borrowed slot in place. Mutating requirements dispatch
+  through trait bounds (static, the impl's receiver mutability required
+  to agree with the requirement's) and through `dyn` (the vtable thunk
+  takes the box as a borrowed view, so a call through the object mutates
+  the box the binding still owns). A method value of a mut method is a
+  closure over the binding's shared cell — the same rooting law a call
+  lives by; every other root refuses. And the borrow-sandwich pass learns
+  the read-only user call: a callee whose receiver parameter provably
+  never escapes (every mention borrow-shaped, no store, every direct site
+  a dup-over-live-local window) rides the borrowed ABI — the parameter
+  enters `borrowedRecv`, the site's dup and the frame-end drop delete —
+  so `self.report()` inside a mut body costs zero RC operations where it
+  cost a dup-plus-drop pair; bodies reachable through the function
+  reference table keep their owned ABI, and the trap-parity and
+  RC-balance verifiers judge the rewrite. The rcborrow A/B record
+  (lab/results/rcborrow.json) gains the read-only row.
+- **the wall-pin load guard** — the fast suite never asserts wall-clock
+  against a loaded machine, on three layers, every guard's decision law
+  pinned by tests that drive it with synthetic numbers (no real sleeping,
+  no live-load dependence). The wall pins (`packages/compiler/test/wall-pins.ts`,
+  behind `constprop.test.ts`'s perf pin and `scaling.test.ts`'s cadence and
+  ceilings) run five guards: the fixed-kernel calibration gate and the
+  churn probe they had, plus the mid-pin re-validation every timed pin now
+  pays immediately before it asserts — the 1-minute load average against a
+  saturation bar, a kernel re-read, the pin's own round times
+  spread-checked, the gate's probe re-run against its gate-time floor —
+  and a bound that breaches skips on load or re-measures once on a
+  re-validated quiet clock before it throws, so the ceilings still bite a
+  real regression on a quiet machine. The scaling gate also anchors its
+  probe compile against the compile's own quiet reference — the guard for
+  same-priority load that leaves the calibration kernel at ~1.0x while
+  every compile inflates uniformly (no spread, no floor drift; the
+  compile itself is the signal). The saturation bar lives once in
+  `src/calibration.ts` next to the calibration kernel, and the spawn-heavy
+  legs (walls-retake, wasmparity, initool, reliability, the std-tests
+  drivers, the cli suite's test-run file) read it through
+  `tools/load-gate.mjs`'s pre-flight: on a saturated machine they skip
+  with a named reason and exit 0, because the observed failure there is
+  not a false red but a dead runner. `RHO_WALLPINS=1` forces the wall
+  pins past the spread guards and `RHO_LOADGATE=1` the spawn-heavy legs
+  past the load bar; neither can force past a misbiased calibration or an
+  inflated compile anchor.
+- **std/env — the program's arguments and environment** — a command-line
+  tool's first inputs land: the unit reads the host's argv and environment
+  through the `rho_env` extern group (eight scalar, total,
+  allocation-free reads — length-then-bytes, every out-of-range index
+  answering -1, so even an engine with no custom-import support serves the
+  group through a fixed forwarding module) and answers `args() ->
+  Array[string]` (the program's own name first), `env(name) ->
+  Option[string]` (the last pair's value, the effective one a shell
+  answers), `has(name) -> bool` and `envAll() -> Array[(string, string)]`
+  (the host's order, duplicates kept). Every supported host binds the
+  group: `rho run` passes its own argv through — the arguments after the
+  input file become the program's argv, the input name leading — with
+  `process.env` behind it, and `rho test` binds the same shape (the
+  suite's path as argv[0]); wasmtime carries the same snapshot through the
+  WASI argv and environ it serves, via a generated bridge module the run
+  preloads (`rho run --wasmtime prog.rho a b` runs an env-reading program
+  exactly as the in-process engine does); the browser hosts answer the
+  playground's own program (the bare program name, no environment) — the
+  site's run paths, the debug worker and every glue the tooling generates
+  (Node's register hook and the esbuild/vite/webpack loads read the real
+  process argv and environment there). `--extern rho_env=<shim>` replaces
+  the group wholesale on every host, the namespace-level replace law the
+  clock keeps. A malformed-UTF-8 value decodes lossily (one U+FFFD per
+  maximal subpart, the WHATWG rule) rather than trapping, a host without
+  the group refuses at instantiate naming the import, and a module that
+  reads neither argv nor environment carries no `rho_env` import at all.
+  The unit is a std system service: declared, never implicit — its
+  capability row rides `rho doc --capabilities` and the capability page's
+  `env` column.
+
+- **the LSP's production floor** — every parse and type check of the
+  language server runs in a worker thread: the server thread does only
+  I/O and protocol, a job's file universe travels with it (the import
+  walk answers `need` rounds by reading the misses on the server
+  thread), and `$/cancelRequest` lands at the analysis checkpoints — a
+  superseded or cancelled run dies there instead of finishing in the
+  queue's order, a request that races an in-flight analysis defers and
+  answers RequestCancelled or from the freshest state, and a lost
+  worker degrades to inline analysis with a log line. The per-document
+  memo validates each served file by the law of where its text came
+  from (the disk file's mtime, the open buffer's exact text, the
+  recorded absence of a failed candidate), so a change re-checks the
+  changed file and the open documents whose check served it — the
+  instrumented re-check count per keystroke is exactly the changed file
+  plus its importers — while a same-text publish answers from the memo
+  without a job. The open-documents overlay sits in the one resolver
+  every check shares: an open buffer's current text answers before the
+  disk is touched, so an unsaved edit in an imported file shows its
+  diagnostic in the importer without a save. The extension registers
+  `ImplementationProvider` and `CallHierarchyProvider`, maps LSP code
+  action kinds onto `vscode.CodeActionKind` (the refactorings reach the
+  Refactor menu, organize imports the Source menu), passes
+  `context.only` through, and declares the editor context menu entries
+  and the Refactor/Source Action keybindings. `rho-lsp` runs the worker
+  by default (`RHO_LSP_INLINE=1` pins the inline mode), and the checker
+  tables a job returns revive across the worker boundary
+  (`reviveCheckResult`).
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
@@ -149,6 +261,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   language server's write-site lint keep their shapes — the type graph
   itself is not linted (linked lists, trees and parent links are
   legitimate type cycles, and a graph lint over them would be noise).
+- **out of memory carries its source** — the OOM trap record's offset word
+  now holds the allocating expression's site: `rho_alloc` takes the site
+  as its third argument in every build (it was an alloc-log-only
+  argument), the failed-grow path files it into the kind-2 record in trap
+  mode and passes it to `rho.oom(bytes, site)` in hook mode, and the
+  generated glue's `RhoOOM` carries `bytes` and `site` — a debug glue also
+  renders the located message. `rho run` prints the report the record
+  deserves: the refused size, ` at file:line:col` where the allocation
+  rode a sited call (a heap struct, enum, closure or trait-object
+  construction), and ` (pages X/Y)` — the pages the run reached against
+  the module's declared maximum, wasm32's 65,536-page ceiling when it
+  declared none, which is the law the manifest docs and the site's guide
+  now state: set `max-pages` deliberately. A debug build adds the shadow
+  call stack under the same line, the frames the other trap kinds ride.
+  Allocations inside shared runtime helpers (raw buffer growth, string
+  building) still name no site — the same 0-law the leak report's site
+  column keeps — so a report with no position points at the collection
+  operation, not at nothing. The trap suite's OOM pins carry the site
+  (playground panel, CLI's sited and helper-shaped runs, and two
+  claimcheck probes that drive real programs past a 64-page maximum).
 - **the indexed-element read's RC elision** — the borrow sandwich's shape
   now reaches the element slot: a read `a[i]` of a heap element through an
   indexed path, whose window holds no call of any kind and whose array
@@ -1093,6 +1225,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the std's and the libraries' largest units split into readable pieces
+  (todo 51)** — a split is cut and paste under the module law: every file
+  of the tree shares one namespace, so no import edit and no call site
+  moves. `std/json` becomes `{mod, scan, tree, numbers, bignum, write,
+  equal}`, `std/text` `{mod, case, lines, search, utf8, utf16}`,
+  `std/regex` `{mod, parse, classes, emit, vm}` and `std/iter` `{mod,
+  lazy, extremes}`; `graphics/linalg` becomes the sub-module directories
+  `{vec, mat, quat, transform}`, `graphics/image` `{png, resample, yuv,
+  histogram}` beside its own `{mod, rgba, mask}`, and `graphics/geom`,
+  `graphics/svg`, `binary/inflate` and `nn/nn` split into files — every
+  file under about 800 lines (the bound is a test's law now,
+  `tools/packages.test.mjs`). `rho doc` reads the tree: a package page
+  lists the modules it holds, a module page is its module doc with the
+  items grouped by file and its sub-modules with a one-line summary each,
+  a sub-module renders as its own page, a library package directory
+  (rho.toml, sources at the root, no entry file) documents as the package
+  tree instead of refusing a missing `src/main.rho`, and the capability
+  page answers one row per module — the maximal source reading, the union
+  over the whole tree, exactly the walk the capability page's composite
+  states. The harnesses follow the move: the std suites, the site's
+  payload and std chunks, the LSP's dependency units and claimcheck's
+  probes all enumerate the directory units.
 - **std/json's member sort keeps its worst case linearithmic** — a closed
   object's member list was sorted by a stable insertion sort, O(m²) shifts
   and key comparisons per object on the parse hot path, with the

@@ -22,26 +22,26 @@ reason = "the counter is read after the loop: bumpDecimal copies head's chars wi
 
 [keep.json-big-from-digits]
 code = "W0210"
-path = "json.rho"
-line = 1640
+path = "json/bignum.rho"
+line = 61
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
 
 [keep.regex-exits-merge]
 code = "W0210"
-path = "regex.rho"
-line = 1154
+path = "regex/emit.rho"
+line = 269
 reason = "the counter is read after the loop: the epsilon-exits merge copies exits with this walk and reuses the same counter for the outs loop right after"
 
 [keep.regex-expand-replacement]
 code = "W0210"
-path = "regex.rho"
-line = 1766
+path = "regex/mod.rho"
+line = 427
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: expand's $-replacement walk steps by two for a literal $$"
 
 [keep.text-utf16-decode]
 code = "W0210"
-path = "text.rho"
-line = 1749
+path = "text/utf16.rho"
+line = 66
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: utf16ToCodePoints consumes surrogate pairs two units at a time"
 
 [keep.unicode-compose-continue]

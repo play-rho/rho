@@ -1,0 +1,145 @@
+// The PNG encoder: the chunk writer with its CRC table and the two
+// encoders (RGB8 and alpha-preserving RGBA).
+
+import "binary/inflate";
+import "std/bytesio";
+import "std/hash";
+
+// -------------------------------------------------------- PNG encoding --
+
+// One chunk: length, type, data, CRC-32 over (type, data). The staging copy
+// is what hash.crc32Bytes needs (one buffer); it is transient.
+fn pushChunk(out: Bytes, tag: string, body: Bytes) {
+  let mut cd: Bytes = Bytes.new(4 + body.len());
+  let cs = tag.chars();
+  cd.push(cs[0] as i32);
+  cd.push(cs[1] as i32);
+  cd.push(cs[2] as i32);
+  cd.push(cs[3] as i32);
+  bytesio.extendFrom(cd, body);
+  let crc = hash.crc32Bytes(cd);
+  pushBe32(out, body.len());
+  bytesio.extendFrom(out, cd);
+  pushBe32(out, crc);
+}
+
+/// Encode one canonical truecolor PNG (color type 2, bit depth 8): the
+/// signature, IHDR, one IDAT carrying a zlib stream of real DEFLATE (binary/inflate's zlibCompress)
+/// blocks with filter type None on every scanline, IEND. Same image in, same
+/// bytes out, bit for bit (module header has the stored-block trade-off).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The encoder's bytes are a pure function of the pixels, and the
+///   // strict decoder reads them back to the exact same buffer — the
+///   // round trip, bit for bit.
+///   let mut img = image.newImage(2, 1);
+///   img.pixels[0] = 255;
+///   img.pixels[1] = 128;
+///   img.pixels[2] = 0;
+///   img.pixels[3] = 10;
+///   img.pixels[4] = 20;
+///   img.pixels[5] = 30;
+///   match image.decodePng(image.encodePng(img)) {
+///     Result.Ok(back) => println(image.pixelsEqual(img, back)),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `true` — the round trip, bit for bit.
+pub fn encodePng(img: Image) -> Bytes {
+  let rowBytes = img.width * 3;
+  // The filtered raster: one zero byte (filter None) per scanline, then the
+  // RGB bytes. Sizes are known up front — the reserved-buffer law.
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.height);
+  let mut y = 0;
+  while y < img.height {
+    raw.push(0);
+    let base = y * rowBytes;
+    let mut x = 0;
+    while x < rowBytes {
+      raw.push(img.pixels[base + x]);
+      x += 1;
+    }
+    y += 1;
+  }
+  let mut ihdr: Bytes = Bytes.new(13);
+  pushBe32(ihdr, img.width);
+  pushBe32(ihdr, img.height);
+  ihdr.push(8); // bit depth
+  ihdr.push(2); // color type: truecolor RGB
+  ihdr.push(0); // compression: deflate
+  ihdr.push(0); // filter method 0
+  ihdr.push(0); // no interlace
+  // Real DEFLATE: the filtered raster compressed by LZ77 with Huffman
+  // block encoding (the stored path survives as inflate's fallback).
+  let idat = inflate.zlibCompress(raw);
+  let empty: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new(57 + idat.len());
+  // 137 "PNG" \r \n \x1a \n
+  out.push(137);
+  out.push(80);
+  out.push(78);
+  out.push(71);
+  out.push(13);
+  out.push(10);
+  out.push(26);
+  out.push(10);
+  pushChunk(out, "IHDR", ihdr);
+  pushChunk(out, "IDAT", idat);
+  pushChunk(out, "IEND", empty);
+  out
+}
+
+/// Encode one canonical RGBA PNG (color type 6, bit depth 8): the
+/// signature, IHDR, one IDAT carrying the unit's own DEFLATE over the
+/// filter-None raster, IEND — `encodePng`'s laws with the alpha stride.
+/// Same surface in, same bytes out, bit for bit; `decodeRgba` reads it
+/// back pixel for pixel.
+pub fn encodePngRgba(img: Rgba) -> Bytes {
+  let rowBytes = img.w * 4;
+  // The filtered raster: one zero byte (filter None) per scanline, then
+  // the RGBA bytes (the reserved-buffer law).
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.h);
+  let mut y = 0;
+  while y < img.h {
+    raw.push(0);
+    let base = y * rowBytes;
+    let mut x = 0;
+    while x < rowBytes {
+      raw.push(img.pixels[base + x]);
+      x += 1;
+    }
+    y += 1;
+  }
+  let mut ihdr: Bytes = Bytes.new(13);
+  pushBe32(ihdr, img.w);
+  pushBe32(ihdr, img.h);
+  ihdr.push(8); // bit depth
+  ihdr.push(6); // color type: truecolor RGBA
+  ihdr.push(0); // compression: deflate
+  ihdr.push(0); // filter method 0
+  ihdr.push(0); // no interlace
+  let idat = inflate.zlibCompress(raw);
+  let empty: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new(57 + idat.len());
+  // 137 "PNG" \r \n \x1a \n
+  out.push(137);
+  out.push(80);
+  out.push(78);
+  out.push(71);
+  out.push(13);
+  out.push(10);
+  out.push(26);
+  out.push(10);
+  pushChunk(out, "IHDR", ihdr);
+  pushChunk(out, "IDAT", idat);
+  pushChunk(out, "IEND", empty);
+  out
+}

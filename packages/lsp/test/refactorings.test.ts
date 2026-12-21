@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -381,7 +381,21 @@ describe("organize imports", () => {
       // them from the toolchain's std root.
       const root = builtinStdRoot();
       assert.ok(root !== null, "the toolchain's std root exists");
-      const stdUnit = (name: string): string => readFileSync(join(root, `${name}.rho`), "utf8");
+      // A directory unit reads as its composite — the entry first, then its
+      // sibling units sorted — the one text carrying the namespace the
+      // import merges (the same reading the shipped payloads use).
+      const stdUnit = (name: string): string => {
+        const flat = join(root, `${name}.rho`);
+        if (existsSync(flat)) return readFileSync(flat, "utf8");
+        const dir = join(root, name);
+        const parts = [readFileSync(join(dir, "mod.rho"), "utf8")];
+        for (const entry of readdirSync(dir).sort()) {
+          if (entry.endsWith(".rho") && entry !== "mod.rho" && !entry.endsWith(".test.rho")) {
+            parts.push(readFileSync(join(dir, entry), "utf8"));
+          }
+        }
+        return parts.join("\n");
+      };
       const sources: Record<string, string> = {
         "std/json.rho": stdUnit("json"),
         "bigint.rho": stdUnit("bigint"),

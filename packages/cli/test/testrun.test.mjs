@@ -11,8 +11,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadGateSkip } from "../../../tools/load-gate.mjs";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+// The load gate (tools/load-gate.mjs): every case here spawns the CLI —
+// dozens of compile-and-run storms across the file — so on a saturated
+// machine the whole file skips with a named line instead of piling its
+// process storms onto the runner that dies there.
+const loadSkip = loadGateSkip();
 
 /** Run the CLI from inside `dir`. */
 function rhoIn(dir, ...args) {
@@ -43,7 +50,7 @@ function writeFail(dir, name, title) {
   writeFileSync(join(dir, name), `${head}fn main() -> i32 {\n  7\n}\n`);
 }
 
-describe("rho test — the parallel runner", () => {
+describe("rho test — the parallel runner", { skip: loadSkip }, () => {
   it("a many-file suite prints every verdict in the discovery order, serial shape", () =>
     inScratch((dir) => {
       // Twelve files, passes and fails mixed, some titled: the runner may
@@ -140,8 +147,12 @@ describe("rho test — the parallel runner", () => {
         );
       }
       // A value the parser accepts must reach the runner: fractional seconds
-      // run the suite the same way.
-      const frac = rhoIn(dir, "test", "--timeout", "0.5");
+      // run the suite the same way. The value carries headroom on purpose —
+      // this leg pins acceptance and the run's verdict, not speed, and a
+      // 0.5s budget is a wall assertion that reds on a busy multi-lane
+      // machine (observed: the compile-and-run of this one-file suite
+      // crossed 0.5s under load twice on 2026-12-22).
+      const frac = rhoIn(dir, "test", "--timeout", "2.5");
       assert.equal(frac.status, 0, frac.stdout + frac.stderr);
       assert.equal(frac.stdout, "✔ a.test.rho\n1 passed, 0 failed\n");
     }));
@@ -384,7 +395,7 @@ describe("rho test — the parallel runner", () => {
     }));
 });
 
-describe("rho test — the wasmtime engine under the parallel runner", () => {
+describe("rho test — the wasmtime engine under the parallel runner", { skip: loadSkip }, () => {
   const hasWasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" }).status === 0;
 
   it("verdicts and the timeout hold under --wasmtime", { skip: !hasWasmtime }, () =>

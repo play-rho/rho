@@ -424,23 +424,27 @@ fn main() -> i32 { 0 }
     );
   });
 
-  it("refuses `dyn Drop` — a mut requirement has no trait-object form", () => {
-    const errs = errorsOf(`struct S { n: i32 }
+  it("boxes `dyn Drop` — the mut requirement keeps the trait-object form", () => {
+    // A mut requirement's dispatch is the borrowed shape (the box is read,
+    // the thunk hands the hook the borrowed receiver it declares), so the
+    // trait-object form exists — and the dispatching binding is a mutable
+    // place, the one mutability law's root. The explicit call and the
+    // walk's own release stay the object's life paths — the box drops at
+    // scope end, the hook fires once, nothing leaks.
+    const source = `struct S { n: i32 }
 impl Drop for S {
   fn drop(mut self) {
-    println("\${self.n}");
+    println("drop \${self.n}");
   }
 }
 fn main() -> i32 {
-  let d: dyn Drop = S { n: 1 } as dyn Drop;
+  let mut d: dyn Drop = S { n: 1 } as dyn Drop;
+  d.drop();
   0
 }
-`);
-    assert.ok(errs.length >= 1);
-    for (const err of errs) {
-      assert.equal(err.code, "E0206");
-      assert.match(err.message, /'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self'/);
-    }
+`;
+    const compiled = compile(source, { path: "t-dyn-drop.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("accepts a concrete impl of a generic struct instance and runs it", async () => {
@@ -493,7 +497,18 @@ describe("drop hooks: the byte-identity law", () => {
   // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
   // more push sites) — each pin's code delta is the guard's own bytes, the
   // hashes recomputed over the same sources. trivial stays byte-exact (no
-  // helper, no push).
+  // helper, no push). The OOM-site landing moved every pin whose module
+  // allocates: rho_alloc's site argument becomes universal (an i32.const
+  // at every call site where the alloc-log build used to be the only
+  // emitter of one, and the two-argument type leaves the type table where
+  // nothing else holds it), so the deltas are that signature's own
+  // arithmetic — structs +1 (5346 → 5347), weak −2 (3935 → 3933, the
+  // dropped two-argument type outweighs its one call's constant), strings
+  // +8 (7515 → 7523) — the hashes recomputed over the same sources.
+  // trivial stays byte-exact: the module allocates nothing, so no alloc
+  // call or signature ever reaches it. Every pin re-pinned again (+1) when
+  // ABI v9 appended the build identity — an empty name, one length byte —
+  // the hashes recomputed the same way.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 459, sha256: "9fd60d76f5dbd00b622a68a1e867ae0c5f121f6e96523f7e39e5adb0e5a62586" },
     {
@@ -515,8 +530,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5347,
-      sha256: "31d352ad973d0351d7531d4215411364b92ff9f4bc43d86309005e2d3d184f84",
+      bytes: 5348,
+      sha256: "3f2e5180375b00fbba802b9cd1e0914a05c821d1e800ea79350eb53044c37304",
     },
     {
       name: "weak",
@@ -530,8 +545,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3936,
-      sha256: "4bf4bc84a9f6c76d5bc02be44d53fcd8ccbd81a3720087d0abf1cd3a10dbb3f2",
+      bytes: 3934,
+      sha256: "4f092cf4129cd87ce56894c6d4f8eacf0d5f145f9bf6e9d0d253232a48f38e5b",
     },
     {
       name: "strings",
@@ -562,8 +577,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7516,
-      sha256: "0420e768b0a7697de7ee16d80ee48eb6097f4e14b5e75bd4fc741823bfef2562",
+      bytes: 7524,
+      sha256: "8f0420984ebac10e76657022fcdb09ef3180f5c541af5a8902c94dc567a4ec10",
     },
   ];
 

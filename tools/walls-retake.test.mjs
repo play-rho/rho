@@ -14,10 +14,16 @@ import {
   writeSidecarAtomic,
   resolveHeadline,
 } from "../lab/walls-retake.mjs";
+import { loadGateSkip } from "./load-gate.mjs";
 
 const RESULTS_DIR = fileURLToPath(new URL("../lab/results/", import.meta.url));
 const RETAKE_DIR = join(RESULTS_DIR, "walls-retake");
 const SCRIPT = fileURLToPath(new URL("../lab/walls-retake.mjs", import.meta.url));
+
+// The load gate (tools/load-gate.mjs): the real-gate leg spawns the
+// walls-retake harness and its calibration kernel; on a saturated machine
+// it skips with a named line instead of adding a process to the pile.
+const loadSkip = loadGateSkip();
 
 // A healthy calibration reading in the shape calibrationReading() returns,
 // for driving the pure gate decision with synthetic numbers.
@@ -48,7 +54,7 @@ describe("the walls re-take quiet gate", () => {
     assert.deepEqual(gateDecision({ calibration: healthy, loadavg1m: QUIET_LOADAVG_1M - 0.01 }), { proceed: true });
   });
 
-  it("the real gate refuses this loaded machine and writes nothing", () => {
+  it("the real gate refuses this loaded machine and writes nothing", { skip: loadSkip }, () => {
     rmSync(RETAKE_DIR, { recursive: true, force: true });
     const proc = spawnSync(process.execPath, [SCRIPT, "--gate"], { encoding: "utf8" });
     assert.ok(proc.status === 0 || proc.status === 2, `--gate exits 0 (quiet) or 2 (not quiet), got ${proc.status}`);

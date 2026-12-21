@@ -33,8 +33,8 @@ import {
   IrLocal,
 } from "../ir.js";
 import {
-  WasmVal,
   RhoType,
+  WasmVal,
   groupTypeMembers,
   isGroupType,
   isHeap,
@@ -43,7 +43,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { ConstDef, ConstValue } from "../checker/records.js";
-import { narrowLawOf } from "./shared.js";
+import { CLOSURE_SLOT_OFFSET, narrowLawOf } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithExpressions<TBase extends LowererCtor>(Base: TBase) {
@@ -476,6 +476,54 @@ return class extends Base {
    *   ownership flows into the env.
    */
   lowerMethodValue(expr: FieldExpr, info: MethodValueInfo, dst: IrLocal | undefined): void {
+    // A mut method's value form captures the receiver's CELL: the thunk
+    // reads the cell as a borrowed view at every call, so the mutation
+    // lands in the object the binding still names (the checker rooted the
+    // method value at a mutable `let mut` binding, which noteLocalUse
+    // already boxed). The capture dups the cell's own pointer — the closure
+    // object holds a strong reference to the same shared box the frame's
+    // binding uses, and the cell dies with the last of them.
+    if (info.mut === true) {
+      const cellDef = this.check.ctx.cellDef(info.recvType)!;
+      const cellType: RhoType = { kind: "struct", def: cellDef };
+      const layout = this.check.ctx.closureLayout([cellType]);
+      const { slot, name } = this.methodValueSlot(info);
+      const target = dst ?? this.newTemp(info.fnType, "mval");
+      const object = expr.object;
+      const entry = object.kind === "IdentExpr" ? this.lookupEntry(object.name) : undefined;
+      const cellTemp = this.newTemp(cellType, "mval.cell");
+      let captured = false;
+      if (entry !== undefined && "cell" in entry) {
+        // Same-frame boxed binding: the frame local owns the cell; the
+        // capture dups the cell's own pointer.
+        this.emit({ k: "loadLocal", dst: cellTemp.index, src: entry.local, wasm: "i32" });
+        captured = true;
+      } else if (entry !== undefined && "capture" in entry && entry.boxed === true) {
+        // Enclosing closure's env slot holds the cell: a fresh reference.
+        this.emitCaptureRead(cellTemp, entry);
+        captured = true;
+      }
+      if (!captured) {
+        // Checker-refused shape (error recovery): build the plain value
+        // form so the module stays valid.
+        this.evalExpr(object, undefined);
+        this.emit({ k: "allocClosure", dst: target.index, typeId: layout.typeId, size: layout.size, fnSlot: slot, captures: [], site: expr.span.start });
+        this.closureProvenance.set(target.index, name);
+        return;
+      }
+      const captureOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+      this.emit({
+        k: "allocClosure",
+        dst: target.index,
+        typeId: layout.typeId,
+        size: layout.size,
+        fnSlot: slot,
+        captures: [{ offset: captureOffset, src: cellTemp.index, wasm: "i32" as WasmVal }],
+        site: expr.span.start,
+      });
+      this.closureProvenance.set(target.index, name);
+      return;
+    }
     const layout = this.check.ctx.closureLayout([info.recvType]);
     const { slot, name } = this.methodValueSlot(info);
     // A method value in a discarded position still needs an owner so the RC

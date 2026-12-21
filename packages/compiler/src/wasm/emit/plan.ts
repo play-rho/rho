@@ -340,6 +340,10 @@ export function producerDst(instr: IrInstr): number | undefined {
     case "loadPayload":
     case "concatN":
     case "call":
+      // A value-struct `mut self` call's writeback channel (`dst2`) is
+      // never a fold producer: deferring it strands the extra members.
+      if ("dst2" in instr && instr.dst2 !== undefined) return undefined;
+      return instr.dst;
     case "simdSplat":
     case "simdExtractLane":
     case "simdReplaceLane":

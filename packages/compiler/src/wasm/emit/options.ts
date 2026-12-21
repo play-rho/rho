@@ -51,11 +51,14 @@ export interface EmitOptions {
   simd?: boolean;
   /**
    * How a failed memory grow reports. `"trap"` (the default) fills the trap
-   * record with kind 2 and traps: no import exists, so the module runs on any
-   * engine, and a host reads the record from the exported memory after the
-   * trap. `"hook"` emits the compiler's own `rho.oom` import and calls it;
-   * the host shim throws `RhoOOM`, a catchable error instead of a trap. A
-   * module that cannot allocate imports nothing in either mode.
+   * record with kind 2 — the refused size and the allocation site, which
+   * every `rho_alloc` call carries as its third argument — and traps: no
+   * import exists, so the module runs on any engine, and a host reads the
+   * record from the exported memory after the trap. `"hook"` emits the
+   * compiler's own `rho.oom(bytes, site)` import and calls it with the same
+   * two facts; the host shim throws `RhoOOM` carrying them, a catchable
+   * error instead of a trap. A module that cannot allocate imports nothing
+   * in either mode.
    */
   oom?: "trap" | "hook";
   /**
@@ -179,15 +182,17 @@ export interface EmitOptions {
    * host's leak report (default false). Every `rho_alloc` stores the block's
    * (type tag, allocation-site offset) at its address — the site is the
    * allocating expression's source offset where the lowering carries one,
-   * 0 for allocations inside shared runtime helpers — and every disposal
-   * removes the entry, so the table holds exactly the objects the exit-time
-   * leak counter counts. `rho run --leak-report` walks it after `main`
+   * 0 for allocations inside shared runtime helpers; the argument is
+   * universal (the failed-grow path files it into the trap record) and this
+   * flag adds the table that keeps it per block — and every disposal
+   * removes the entry, so the table holds exactly the objects the exit-time leak
+   * counter counts. `rho run --leak-report` walks it after `main`
    * returns and prints the histogram (`3 × Node (allocated at main.rho:42)`),
    * resolving each offset against the source it compiled. The state cells the
    * host reads live at the fixed address ALLOC_LOG_STATE_ADDR (ir.ts); the
    * table itself is a bump-reserved open-addressing hash set that grows by
-   * doubling. A build without the flag emits none of it — no third alloc
-   * argument, no table code, byte-identical to the unchecked shape, the same
+   * doubling. A build without the flag emits no table code — byte-identical
+   * to the logged shape minus the put/remove tails, the same
    * law `debug` keeps for its overflow checks.
    */
   allocLog?: boolean;

@@ -1,0 +1,477 @@
+/// regex — a regular-expression engine in pure rho: Thompson NFA construction
+/// plus simulation, the honest engineering answer for a wasm language whose
+/// whole program is one linear-memory module.
+///
+/// THE LINEAR-TIME LAW. The engine compiles a pattern to an NFA program and
+/// simulates it with the Pike VM: every instruction enters the thread list at
+/// most once per input position (generation stamps), so matching runs in
+/// O(len(text) * len(program)) — worst case, always. Backtracking does not
+/// exist here, and neither does its pathology: the catastrophic patterns that
+/// stall a backtracking engine for hours (`(a+)+$` against 30 a's) complete
+/// in the same linear pass as everything else. Leftmost-first semantics (the
+/// match a backtracking engine would return first) come from the thread
+/// list's priority order, so greedy/lazy behavior is what users expect
+/// without giving up the bound.
+///
+/// THE SUBSET (exactly this, documented honestly):
+///   literals        every character except the metacharacters below
+///   .               any character except \n (a dot never crosses a line)
+///   [...]           class: literals, ranges a-z, escapes, leading ^ negates;
+///                   a range's endpoints are single characters (a shorthand
+///                   class there is `bad character range`); `-` is a literal
+///                   at either end; `[]` is refused (escape the `]` instead)
+///   \d \D \w \W \s \S   the ASCII shorthands: digits, [A-Za-z0-9_], and the
+///                   six ASCII whitespace characters (space, \t\n\v\f\r)
+///   \n \t \r \f \v \a \0   the control escapes; any ASCII punctuation may
+///                   also be escaped to its literal (\. \\ \( \[ \{ \| ...)
+///   ^ $             TEXT anchors: ^ only at position 0, $ only at the end
+///                   (multiline is out of scope 0.1.x)
+///   * + ? {n} {n,} {n,m}   quantifiers, greedy by default, lazy with a
+///                   trailing ? (*? +? ?? {n,m}?); a count above 1000 is
+///                   refused (`repetition count too large`)
+///   (...) (?:...)   capturing and non-capturing groups; group k's capture
+///   a|b             alternation, alternatives tried in written order; an
+///                   empty alternative (a|, |a, (|)) is legal and matches
+///                   the empty string
+///   ""              the empty pattern is legal: it matches the empty string
+///                   at every position 0..len
+///
+/// THE REFUSALS (each a positioned RegexErr, the parser names why):
+///   \1..\9          `backreferences are not supported: the engine is a
+///                   linear-time NFA (no backtracking)` — a backreference
+///                   would force replay-and-retry, the exact cost the
+///                   Thompson construction exists to refuse
+///   (?= (?!) (?<= (?<!   `lookaround is not supported: the engine is a
+///                   linear-time NFA (no lookaround)` — same law: a zero-
+///                   width sub-match that reports without consuming cannot
+///                   be simulated in one ordered pass
+///   \b \B           `word boundary is not supported: ^ and $ are the only
+///                   anchors`
+///   \x \u           `hex escapes are out of scope 0.1.x`
+///   (?<name> (?P<   `named groups are out of scope 0.1.x`
+///   (?i) and kin    `inline flags are out of scope 0.1.x`
+///   unknown \q      `unknown escape 'q'`
+///   plus the shape errors: unclosed group, unmatched closing parenthesis,
+///   unclosed/empty character class, bad character range, quantifier with
+///   nothing to repeat, double quantifier, quantifier on an anchor, bad
+///   repetition range ({2,1}, {,3}, a{), repetition count too large, and a
+///   nesting depth above 100 (`pattern nesting too deep`) — the same shape
+///   the language's own parser uses to keep a hostile expression a compile
+///   error instead of a stack overflow.
+///
+/// THE COMPILATION LIMIT LAW. A program is capped at 10000 instructions;
+/// compiling past the cap fails with `program too large` naming the bound.
+/// This is the wall that keeps compile time bounded: bounded repetition
+/// copies its child ({1000} is 1000 instructions), and nesting them
+/// (((a{1000}){1000}){1000}) would want a million — the cap refuses in one
+/// linear parse instead of ever trying. The cap error's `pos` is the
+/// pattern length: the size is the whole pattern's doing, no single
+/// character's.
+///
+/// MATCH LAW. find/findAll return leftmost matches with leftmost-first
+/// (greedy) preference at the same start; findAll scans non-overlapping
+/// left to right, and after an empty match advances one character (a*
+/// against "aba" is ["a", "", "a", ""]). Match spans are CHARACTER indices
+/// (the positions chars() yields); group(0) is the whole match, groups
+/// 1..groupCount() are the capturing groups, an unset group answers None
+/// and expands as "" in a replacement. split yields the pieces BETWEEN
+/// consecutive matches (leading and trailing empties included; splitting
+/// text with no match gives the one-piece [text]). replaceFirst/replaceAll
+/// splice in the expanded replacement, where $$ is a literal dollar and $n
+/// (a maximal digit run) names group n — $0 the whole match; an unknown
+/// group or a dangling $ is a positioned RegexErr, never a silent splice.
+///
+/// THE TEXT SEAM. One home per operation: the plain-string spellings
+/// (`text.split` on a literal separator, `text.replaceAll` of one
+/// literal substring by another) live in std/text; the pattern-taking
+/// spellings of the same names live HERE, because they need the engine —
+/// split yields the pieces between matches of a compiled Regex, and
+/// replaceFirst/replaceAll splice in the $n-expanded replacement. The
+/// signatures cannot be confused (the Regex argument is not a string),
+/// and neither unit re-exports the other's spelling.
+///
+/// PERFORMANCE. Compile is one pass over the pattern plus one pass over
+/// the small AST; every search pass reuses one scratch (generation stamps
+/// make the dense arrays reusable with no clearing), so a search allocates
+/// nothing but the matches it returns. The measured record lives in
+/// std/tests/regex_perf.rho: the driver self-times with std/bench and
+/// prints its figures — on a developer machine (Node/V8) about 20
+/// microseconds per (a+)+$ compile, about 23 microseconds per isMatch
+/// over the classic killer (thirty a's, then b — the input that sends a
+/// backtracking engine down ~2^30 paths), and about 12 milliseconds per
+/// findAll over a 10000-character key=value haystack (2500 matches, each
+/// an allocated Match); tools/std-tests-text.test.mjs bounds all three generously
+/// (5 ms / 2 ms / 100 ms). The claimcheck probe pins the leak-free side.
+/// The stamp counter is i32: one Regex reused across more than 2^31
+/// simulated positions would wrap it, which no test, bench or plausible
+/// program reaches.
+///
+/// Deterministic behavior: every function is a pure function of its inputs;
+/// the same pattern and text always yield the same value or error, no
+/// input traps, and every run ends at zero live objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/regex";
+///
+/// fn main() -> i32 {
+///   // Leftmost-first matching over a Thompson NFA: the compile is one
+///   // pass, the search linear — and the refusals are exactly the
+///   // features that would force backtracking. Captures come back as
+///   // Options over character-index spans.
+///   match regex.compile("(\\w+)=(\\w+)") {
+///     Result.Ok(re) => {
+///       if let Option.Some(m) = regex.find(re, "  key=val  ") {
+///         if let Option.Some(g1) = regex.group(m, 1) {
+///           if let Option.Some(g2) = regex.group(m, 2) {
+///             println("${g1}=${g2}");
+///           }
+///         }
+///       }
+///     },
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match regex.compile("(a)\\1") {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
+
+// ------------------------------------------------------------- errors --
+
+/// One refused pattern or replacement: `msg` is a short reason and `pos`
+/// the CHARACTER index into the string the error names (the pattern for
+/// compile, the replacement for the $-reference refusals). A
+/// `program too large` error points past the last character of the
+/// pattern: the size is the whole pattern's doing.
+pub struct RegexErr {
+  msg: string,
+  pos: i32,
+}
+
+fn failErr(msg: string, pos: i32) -> RegexErr {
+  RegexErr { msg, pos }
+}
+
+// ------------------------------------------------------------- types --
+
+/// A compiled pattern. Build one with compile; treat the fields as
+/// private — the search internals read them, callers pass the value
+/// around.
+pub struct Regex {
+  prog: Array[Cell],
+  classes: Array[ClassDef],
+  nGroups: i32,
+  anchored: bool,
+}
+
+/// One match of a Regex in a text: `start` and `end` are CHARACTER
+/// indices into `text` (end exclusive), `caps` carries the group spans.
+/// Treat the fields as private; group/groupCount read them.
+pub struct Match {
+  start: i32,
+  end: i32,
+  caps: Array[i32],
+  text: string,
+}
+
+// One instruction of the NFA program. Split(a, b) tries a first, then b —
+// the priority order IS the greedy/lazy law; Save(k) records the current
+// position into capture slot k (group g uses slots 2g and 2g+1).
+enum Inst {
+  Char(char),
+  Any,
+  Class(i32),
+  Split(i32, i32),
+  Jmp(i32),
+  Save(i32),
+  AssertStart,
+  AssertEnd,
+  Match,
+}
+
+// One cell of the NFA program array. Arrays refuse bare enum elements, so
+// every instruction rides in a one-field heap cell; patches replace the
+// whole cell and readers go through `inst`.
+struct Cell {
+  inst: Inst,
+}
+
+// One inclusive code-point range of a character class.
+struct CharRange {
+  lo: i32,
+  hi: i32,
+}
+
+// A character class: the merged ranges plus the negation flag.
+struct ClassDef {
+  negated: bool,
+  ranges: Array[CharRange],
+}
+
+// Compilation limits (functions until the language grows constants):
+// the instruction wall, the per-quantifier count wall, the parser's
+// nesting wall.
+fn progCap() -> i32 {
+  10000
+}
+
+fn maxRepeat() -> i32 {
+  1000
+}
+
+fn maxDepth() -> i32 {
+  100
+}
+
+// ----------------------------------------------------------- public API --
+
+/// Does `s` contain a match of `re`? The cheapest form of the question:
+/// the first surfacing match ends the scan, no capture slots are
+/// recorded.
+pub fn isMatch(re: Regex, s: string) -> bool {
+  let cs = s.chars();
+  let n = cs.len();
+  let sc = newScratch(re);
+  scanOnce(re, cs, n, 0, true, sc)
+}
+
+/// The leftmost match of `re` in `s`, None when there is none. At the
+/// same start, the greedy (leftmost-first) match wins.
+pub fn find(re: Regex, s: string) -> Option[Match] {
+  let cs = s.chars();
+  let n = cs.len();
+  let sc = newScratch(re);
+  // stopAtFirst stays false: the first surfacing Match is the greedy
+  // minimum, and the drain's upgrades (the same pass findAll uses) are
+  // what make it leftmost-first. isMatch is the only stop-at-first user.
+  if scanOnce(re, cs, n, 0, false, sc) {
+    Option.Some(toMatch(sc, s))
+  } else {
+    Option.None
+  }
+}
+
+/// Every non-overlapping match of `re` in `s`, left to right. After an
+/// empty match the scan advances one character, so a* against "aba" is
+/// the four matches ["a", "", "a", ""].
+pub fn findAll(re: Regex, s: string) -> Array[Match] {
+  let cs = s.chars();
+  let n = cs.len();
+  let sc = newScratch(re);
+  let mut out: Array[Match] = Array.new();
+  let mut from = 0;
+  let mut running = true;
+  while running {
+    if scanOnce(re, cs, n, from, false, sc) {
+      out.push(toMatch(sc, s));
+      let end = sc.cell[3];
+      from = if sc.cell[3] > sc.cell[2] {
+        end
+      } else {
+        end + 1
+      };
+      if from > n {
+        running = false;
+      }
+    } else {
+      running = false;
+    }
+  }
+  out
+}
+
+/// The number of capturing groups (group 0, the whole match, is not
+/// counted): group(i) is defined for i in 0..=groupCount(m).
+pub fn groupCount(m: Match) -> i32 {
+  m.caps.len() / 2 - 1
+}
+
+/// The text group `i` captured, None when the group did not participate
+/// or `i` is out of range. Group 0 is the whole match (always set on a
+/// real match); groups 1..groupCount are the pattern's capturing groups.
+pub fn group(m: Match, i: i32) -> Option[string] {
+  let nG = groupCount(m);
+  if i < 0 || i > nG {
+    return Option.None;
+  }
+  let s = m.caps[i * 2];
+  let e = m.caps[i * 2 + 1];
+  if s < 0 || e < s {
+    return Option.None;
+  }
+  Option.Some(text.substring(m.text, s, e))
+}
+
+/// The pieces of `s` between consecutive matches of `re`, empty pieces
+/// included: splitting "a,b" on , is ["a", "b"], splitting ",a," is
+/// ["", "a", ""], and text with no match comes back as [text].
+///
+/// # Example
+///
+/// ```rho
+/// import "std/regex";
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // findAll scans non-overlapping and, after an EMPTY match, advances
+///   // one character: a* against "aba" is ["a", "", "a", ""]. replaceAll
+///   // expands $0 to the whole match ($$ is a literal dollar).
+///   match regex.compile("a*") {
+///     Result.Ok(re) => {
+///       let ms = regex.findAll(re, "aba");
+///       let mut pieces: Array[string] = Array.new();
+///       let mut i = 0;
+///       while i < ms.len() {
+///         if let Option.Some(t) = regex.group(ms[i], 0) {
+///           pieces.push("\"${t}\"");
+///         }
+///         i += 1;
+///       }
+///       println(text.join(pieces, "|"));
+///     },
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match regex.compile("o") {
+///     Result.Ok(re) => {
+///       match regex.replaceAll(re, "foo boo", "<$0>") {
+///         Result.Ok(s) => println(s),
+///         Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///       }
+///     },
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `"a"|""|"a"|""`, then `f<o><o> b<o><o>`.
+pub fn split(re: Regex, s: string) -> Array[string] {
+  let cs = s.chars();
+  let matches = findAll(re, s);
+  let mut out: Array[string] = Array.new();
+  let mut last = 0;
+  for i in 0..matches.len() {
+    let m = matches[i];
+    out.push(sliceOf(cs, last, m.start));
+    last = m.end;
+  }
+  out.push(sliceOf(cs, last, cs.len()));
+  out
+}
+
+/// The first match of `re` in `s` replaced by the expanded replacement
+/// (the $$ / $n law of replaceAll). No match returns `s` unchanged.
+pub fn replaceFirst(re: Regex, s: string, replacement: string) -> Result[string, RegexErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  let sc = newScratch(re);
+  if !scanOnce(re, cs, n, 0, false, sc) {
+    return Result.Ok(s);
+  }
+  let m = toMatch(sc, s);
+  let exp = expand(re, m, replacement, cs)?;
+  // The splices build from the ONE snapshot the scan already decoded —
+  // per splice the cost is the piece, not the whole text.
+  Result.Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
+}
+
+/// Every match of `re` in `s` replaced by the expanded replacement,
+/// non-overlapping left to right with findAll's advance law. The
+/// replacement's $n references (a maximal digit run after $; $0 the
+/// whole match; $$ a literal dollar) must name a real group — an unknown
+/// one or a dangling $ is a positioned RegexErr, and an unset group
+/// expands as the empty string.
+pub fn replaceAll(re: Regex, s: string, replacement: string) -> Result[string, RegexErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  let matches = findAll(re, s);
+  let mut out = "";
+  let mut last = 0;
+  for i in 0..matches.len() {
+    let m = matches[i];
+    out += sliceOf(cs, last, m.start);
+    let exp = expand(re, m, replacement, cs)?;
+    out += exp;
+    last = m.end;
+  }
+  out += sliceOf(cs, last, n);
+  Result.Ok(out)
+}
+
+/// The characters cs[lo..hi) as text — the snapshot law behind split's
+/// pieces and the replace splices: ONE chars() pass over the haystack,
+/// then every piece builds from the array instead of re-decoding the
+/// whole source per piece (which made N pieces cost N x O(len(s))).
+/// The callers keep 0 <= lo <= hi <= cs.len() by construction.
+fn sliceOf(cs: Array[char], lo: i32, hi: i32) -> string {
+  let mut out = "";
+  let mut i = lo;
+  while i < hi {
+    out += "${cs[i]}";
+    i += 1;
+  }
+  out
+}
+
+// Expand one replacement against one match (the $n law above). `text`
+// is the haystack's own character snapshot: an unset group expands as
+// the empty string, a set one slices straight out of the snapshot.
+fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result[string, RegexErr] {
+  let cs = replacement.chars();
+  let nG = groupCount(m);
+  let mut out = "";
+  let mut i = 0;
+  while i < cs.len() {
+    let c = cs[i];
+    if c == '$' {
+      if i + 1 >= cs.len() {
+        return Result.Err(
+          failErr("dangling '$' in replacement (write $$ for a literal dollar)", i),
+        );
+      }
+      let c2 = cs[i + 1];
+      if c2 == '$' {
+        out += "$";
+        i += 2;
+      } else {
+        if c2 >= '0' && c2 <= '9' {
+          // The maximal digit run is the group number; capped so a long
+          // run cannot wrap i32 before the range check refuses it.
+          let mut v = 0;
+          let mut j = i + 1;
+          while j < cs.len() && cs[j] >= '0' && cs[j] <= '9' {
+            if v <= 1000000 {
+              v = v * 10 + (cs[j] as i32 - 0x30);
+            }
+            j += 1;
+          }
+          if v > nG {
+            let msg = "unknown group reference $${v}";
+            return Result.Err(failErr(msg, i));
+          }
+          // The group's span read straight from the match's caps: an
+          // unset group (negative start, or end behind start) expands
+          // as nothing — group()'s own None law, minus the re-decode.
+          let gs = m.caps[v * 2];
+          let ge = m.caps[v * 2 + 1];
+          if gs >= 0 && ge >= gs {
+            out += sliceOf(text, gs, ge);
+          }
+          i = j;
+        } else {
+          return Result.Err(failErr("unknown group reference", i));
+        }
+      }
+    } else {
+      out += "${c}";
+      i += 1;
+    }
+  }
+  Result.Ok(out)
+}
+
+import "text";

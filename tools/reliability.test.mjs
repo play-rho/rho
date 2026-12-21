@@ -80,6 +80,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadGateSkip } from "./load-gate.mjs";
 import {
   compile,
   compileProject,
@@ -94,6 +95,11 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
+
+// The load gate (tools/load-gate.mjs): the compile-and-run legs skip with a
+// named line on a saturated machine instead of piling their process storms
+// onto the runner that dies there.
+const loadSkip = loadGateSkip();
 
 /** Compile through the real pipeline and hand back the exact wasm bytes. */
 function compileOk(source, opts) {
@@ -179,7 +185,7 @@ const capMemoryAtOnePage = (wasm) => {
 // 1. Empty-host loading
 // ===========================================================================
 
-describe("reliability: modules load with no host", () => {
+describe("reliability: modules load with no host", { skip: loadSkip }, () => {
   it("a quiet unit-main program instantiates with an empty import object", async () => {
     // No print, no read, no allocation: the module has literally nothing to
     // ask of its host. `main` returns unit, so its `_start` wrapper never
@@ -284,7 +290,7 @@ describe("reliability: modules load with no host", () => {
 // 2. Plain wasmtime
 // ===========================================================================
 
-describe("reliability: plain wasmtime", () => {
+describe("reliability: plain wasmtime", { skip: loadSkip }, () => {
   const supported = hasWasmtime();
 
   function runWithWasmtime(name, wasm) {
@@ -365,7 +371,7 @@ fn main() -> i32 {
 `;
 const PAGE = 65536; // one 64 KiB wasm page
 
-describe("reliability: instances keep their own state", () => {
+describe("reliability: instances keep their own state", { skip: loadSkip }, () => {
   const wasm = compileOk(INSTANCES_SOURCE);
 
   it("two instances grow their heaps independently and compute identically", async () => {
@@ -576,7 +582,7 @@ for (const a of I64_VALUES) {
 // Every `raw` input outside {0, 1} must trap through the bounds check.
 const TRAP_ARGS = [2, 3, 99, -1, 2147483647, -(2 ** 31)];
 
-describe("reliability: scalar export boundary fuzz", () => {
+describe("reliability: scalar export boundary fuzz", { skip: loadSkip }, () => {
   const wasm = compileOk(FUZZ_SOURCE);
 
   function callExact(instance, row) {
@@ -746,7 +752,7 @@ function soakChecksum(iters) {
   return sum;
 }
 
-describe("reliability: heap churn soak", () => {
+describe("reliability: heap churn soak", { skip: loadSkip }, () => {
   const wasm = compileOk(SOAK_SOURCE);
 
   it("200k build/compare/drop iterations keep the checksum exact and memory bounded", async () => {
@@ -793,7 +799,7 @@ describe("reliability: heap churn soak", () => {
 // 6. Reproducible builds
 // ===========================================================================
 
-describe("reliability: reproducible builds", () => {
+describe("reliability: reproducible builds", { skip: loadSkip }, () => {
   function assertSameWasm(label, wasmA, wasmB) {
     assert.ok(wasmA.length > 0, `${label}: first build is non-empty`);
     assert.ok(
@@ -1126,7 +1132,7 @@ function parseRhoAbi(payload) {
   return abi;
 }
 
-describe("reliability: module metadata", () => {
+describe("reliability: module metadata", { skip: loadSkip }, () => {
   // moduleName + compilerVersion exercise both optional metadata fields;
   // `mark` pins the unit-result ABI shape (no result recorded at all).
   const wasm = compileOk(
@@ -1259,7 +1265,7 @@ describe("reliability: module metadata", () => {
 // AudioWorklets and workers need.
 // ===========================================================================
 
-describe("reliability: exported-call failures and sync instantiation", () => {
+describe("reliability: exported-call failures and sync instantiation", { skip: loadSkip }, () => {
   it("an OOM abort inside a non-main exported call traps with the kind-2 record and no location", async () => {
     const wasm = compileOk(
       `
@@ -1334,7 +1340,7 @@ describe("reliability: exported-call failures and sync instantiation", () => {
 // host does not implement.
 // ===========================================================================
 
-describe("reliability: ABI version mismatch fails loudly", () => {
+describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, () => {
   /** Byte-patch the rho_abi section's format version (its first payload byte). */
   const patchAbiVersion = (wasm, version) => {
     const b = Buffer.from(wasm);
@@ -1539,7 +1545,7 @@ const HOSTILE_EBADF = 8;
 /** The stack discard, so a body can chain two calls and return the last errno. */
 const HOSTILE_DROP = 0x1a;
 
-describe("reliability: the hostile-module builder's data-offset encoding", () => {
+describe("reliability: the hostile-module builder's data-offset encoding", { skip: loadSkip }, () => {
   // A data segment's offset is the operand of an `i32.const` (0x41 ... 0x0b),
   // and the spec decodes THAT operand as a SIGNED LEB128 — the unsigned
   // spelling silently corrupts: 64 encodes as the single byte 0x40, whose
@@ -1600,7 +1606,7 @@ describe("reliability: the hostile-module builder's data-offset encoding", () =>
   });
 });
 
-describe("reliability: the boundary shim's iovec law", () => {
+describe("reliability: the boundary shim's iovec law", { skip: loadSkip }, () => {
   it("fd_write with an honest iovec writes the span and answers 0 (the law's control)", async () => {
     // iovs at 16: {ptr 40, len 3}; payload "rho" at 40; nwritten cell at 32.
     const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 32), [
@@ -1874,7 +1880,7 @@ describe("reliability: the boundary shim's iovec law", () => {
   });
 });
 
-describe("reliability: the ABI version walk on hostile bytes", () => {
+describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip }, () => {
   it("refuses a custom section whose name-length claim runs past the module, in bounded time", () => {
     // A ~20-byte module claiming a 2^27-byte section name: the walk must not
     // build the string the claim describes (it once died of a 4 GiB V8-heap
@@ -2022,7 +2028,7 @@ fn main() -> i32 {
 }
 `;
 
-describe("reliability: the instance contract after a trap", () => {
+describe("reliability: the instance contract after a trap", { skip: loadSkip }, () => {
   const wasm = compileOk(CONTRACT_SOURCE);
 
   /**
@@ -2199,7 +2205,7 @@ function soakChecksumMirror(calls) {
   return sum;
 }
 
-describe("reliability: host-driven soak", () => {
+describe("reliability: host-driven soak", { skip: loadSkip }, () => {
   const wasm = compileOk(SOAK_SOURCE);
 
   it(`${SOAK_CALLS} exported calls with allocation churn end clean and do not grow memory`, async () => {

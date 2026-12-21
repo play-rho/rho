@@ -146,7 +146,7 @@ describe("rho build --lib", () => {
         module: "./geomlib.wasm",
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
-      assert.equal(RHO_ABI_VERSION, 8, "ABI v8 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind)");
+      assert.equal(RHO_ABI_VERSION, 9, "ABI v9 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind, v9 the build identity)");
     });
   });
 

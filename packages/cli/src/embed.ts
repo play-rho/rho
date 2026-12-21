@@ -45,7 +45,7 @@
  * answers is browser-safe.
  */
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 
 import type {
@@ -422,10 +422,16 @@ export function rhoDiagnosticsMessage(file: string, diagnostics: Diagnostic[], m
  * against the importing file's directory; the file's located answer (source
  * plus the display path actually read), or null when it cannot be read. A
  * directory-entry probe answers the whole directory module (ResolvedModule):
- * the entry plus its sibling units, sorted, each `*.rho` directly under the
- * entry's directory — the test convention's `*.test.rho` drivers stay
- * outside the module's namespace (they are roots `rho test` runs, never
- * units an import merges). A plain string answer for such a probe would
+ * the entry plus its sibling units, sorted — every `*.rho` directly under
+ * the entry's directory, plus each sub-module's tree (a subdirectory holding
+ * its own `mod.rho`), so the module's whole namespace merges; a directory
+ * without `mod.rho` is a plain folder of file modules and stays outside;
+ * the test convention's `*.test.rho` drivers stay outside too (they are
+ * roots `rho test` runs, never units an import merges). A probe nested
+ * inside another directory module (a sub-module import) answers the
+ * enclosing module's tree WITHOUT the enclosing entries — the enclosing
+ * namespace minus the entries above it, the namespace the sub-module's
+ * cut-and-paste names speak. A plain string answer for such a probe would
  * hide the siblings from the namespace merge, so a disk host always
  * enumerates; the located display is what lets one file answering under two
  * candidate spellings count as the one module it is.
@@ -446,7 +452,7 @@ export function rhoDiskResolver(): NonNullable<ProjectOptions["resolve"]> {
     // The directory-entry probe is the candidate whose FILE NAME is the
     // entry — `mod.rho`, exact. A suffix test would read every unit whose
     // stem ends in "mod" (`lonemod.rho`) as an entry and enumerate its whole
-    // directory into the module's namespace.
+    // directory.
     if (path.basename(candidate) !== "mod.rho") {
       try {
         return { source: readFileSync(candidate, "utf8"), display: slashed(candidate) };
@@ -456,29 +462,39 @@ export function rhoDiskResolver(): NonNullable<ProjectOptions["resolve"]> {
     }
     const entry = readFileOrNull(candidate);
     if (entry === null) return null;
-    const dir = path.dirname(candidate);
     const files: Array<{ path: string; source: string }> = [
       { path: slashed(candidate), source: entry },
     ];
-    let siblings: string[];
-    try {
-      siblings = readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (entry2) =>
-            entry2.isFile() &&
-            entry2.name.endsWith(".rho") &&
-            entry2.name !== "mod.rho" &&
-            !entry2.name.endsWith(".test.rho"),
-        )
-        .map((entry2) => entry2.name)
-        .sort();
-    } catch {
-      siblings = [];
+    // The walk: the entry first, then the tree depth-first, directories and
+    // files interleaved alphabetically. The enclosing entries above the
+    // probe's own directory stay out; every deeper `mod.rho` joins.
+    const probeDir = path.dirname(candidate);
+    let top = probeDir;
+    for (;;) {
+      const parent = path.dirname(top);
+      if (parent === top || !existsSync(path.join(parent, "mod.rho"))) break;
+      top = parent;
     }
-    for (const name of siblings) {
-      const source = readFileOrNull(path.join(dir, name));
-      if (source !== null) files.push({ path: slashed(path.join(dir, name)), source });
-    }
+    const walk = (dir: string): void => {
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const item of entries) {
+        const child = path.join(dir, item.name);
+        if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+          if (item.name === "mod.rho" && (dir === top || child === candidate)) continue;
+          const source = readFileOrNull(child);
+          if (source !== null) files.push({ path: slashed(child), source });
+        } else if (item.isDirectory() && existsSync(path.join(child, "mod.rho"))) {
+          walk(child);
+        }
+      }
+    };
+    walk(top);
     return { entry: slashed(candidate), files };
   };
 }
@@ -653,7 +669,14 @@ export function rhoModuleSurface(
     throw new RhoEmbedError(`the compiled module '${file}' carries no rho_abi section`);
   }
   const declaredImports: ModuleImport[] = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice()));
-  const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+  // The `rho_env` namespace joins the WASI shims in the exemption: the
+  // generated glue answers the built-in program environment itself (the
+  // process's argv and environment on Node, the playground's own answers in
+  // a browser), so a module whose externs are std/env's alone needs no
+  // externs configuration. Any other namespace is the caller's to provide.
+  const externPairs = declaredImports.filter(
+    (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+  );
   if (externPairs.length > 0 && !externsConfigured) {
     const first = externPairs[0]!;
     const remedy = opts?.remedy ?? "rhoRegister({ externs: ... }) / rhoEsbuildPlugin({ externs: ... })";

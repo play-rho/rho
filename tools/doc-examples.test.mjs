@@ -24,7 +24,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
@@ -42,6 +42,7 @@ import {
   replayEncoderMaker,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
@@ -49,7 +50,8 @@ import {
   rhoWebgpuGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
-import { stdScopes } from "./import-resolver.mjs";
+import { unitComposite, unitNames } from "./package-catalog.mjs";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
@@ -96,6 +98,13 @@ function loadWebglTranscripts() {
     });
 }
 
+/**
+ * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
+ * module law's answer — a located source for a file module, the whole
+ * directory module for an entry probe.
+ */
+const resolveImport = diskResolver();
+
 /** The fixture directory's WebGPU transcripts, parsed — the farm the webgpu group binds. */
 function loadWebgpuTranscripts() {
   return readdirSync(WEBGPU_FIXTURES)
@@ -107,17 +116,8 @@ function loadWebgpuTranscripts() {
     });
 }
 
-/** The disk resolver the CLI compiles with: an import path as written, resolved against the importing file's directory. */
-function resolveImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(importingFile), path), "utf8");
-  } catch {
-    return null;
-  }
-}
-
-/** The std units the reference pages document (top-level sources only; std/tests are drivers, not docs). */
-const STD_UNITS = readdirSync(STD_DIR).filter((f) => f.endsWith(".rho")).sort().map((f) => f.replace(/\.rho$/, ""));
+/** The std units the reference pages document (top-level units only; std/tests are drivers, not docs). */
+const STD_UNITS = unitNames(STD_DIR);
 
 /** The showcased examples, exactly the set tools/examples.test.mjs compiles. */
 const EXAMPLE_FILES = [
@@ -131,7 +131,8 @@ const EXAMPLE_FILES = [
 /** One compile+run of a doc block: the block must work as written, ending leak-free. */
 async function runDocBlock(file, block) {
   const plan = docCompilePlan(block, file);
-  const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+  const project = compileProject(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+  const compiled = project.result;
   const diagnostics = compiled.ok
     ? []
     : compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`);
@@ -180,6 +181,11 @@ async function runDocBlock(file, block) {
     : null;
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
+    // The program environment, for the std/env fences: the fixed snapshot
+    // the harness answers (one argument after the program's own name, no
+    // environment), so an env-reading fence runs clean exactly the way
+    // `rho run fence.rho Ada` would.
+    ...(rhoEnvGroupFor(compiled.wasm, { args: ["main.rho", "Ada"], vars: [] }) ?? {}),
     ...(canvasBinding?.imports ?? {}),
     ...(audioBinding?.imports ?? {}),
     ...(serialBinding?.imports ?? {}),
@@ -223,12 +229,15 @@ async function runDocBlock(file, block) {
 }
 
 describe("doc examples compile and run clean (std)", () => {
+  // The module law's both shapes: the doc blocks are read off the module's
+  // composite (a file module's own text, a directory module's files joined
+  // entry first), exactly the text the reference pages document.
   for (const unit of STD_UNITS) {
-    const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+    const source = unitComposite(STD_DIR, unit);
     const blocks = docBlocksOf(source);
-    const file = { kind: "std", unit, stdDir: STD_DIR, label: `std/${unit}.rho` };
+    const file = { kind: "std", unit, stdDir: STD_DIR, label: `std/${unit}` };
     for (const [at, block] of blocks.entries()) {
-      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing std/${unit}.rho, runs clean, leaks nothing`, async () => {
+      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing std/${unit}, runs clean, leaks nothing`, async () => {
         await runDocBlock(file, block);
       });
     }
@@ -236,7 +245,7 @@ describe("doc examples compile and run clean (std)", () => {
 
   it("every std unit carries example blocks at all (the law needs something to check)", () => {
     const carrying = STD_UNITS.filter((unit) => {
-      const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+      const source = unitComposite(STD_DIR, unit);
       return docBlocksOf(source).length > 0;
     });
     assert.deepEqual(carrying, STD_UNITS);
@@ -248,7 +257,7 @@ describe("doc examples compile and run clean (std)", () => {
       // stripped: a fence whose first code line is a `// word:` header is
       // an expectation in a comment — the fence's computed values belong
       // in the tests that pin this unit instead.
-      const doc = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8")
+      const doc = unitComposite(STD_DIR, unit)
         .split("\n")
         .map((line) => line.replace(/^\s*\/\/\/ ?/, ""))
         .join("\n");

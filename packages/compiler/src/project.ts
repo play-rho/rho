@@ -19,8 +19,15 @@
  *   namespace — a split is cut and paste, no import edits, call sites
  *   unchanged — and a duplicate top-level name across two of its files is
  *   an error naming both files. Diagnostics keep per-file positions.
+ *   A directory module's sibling units include its SUB-MODULES, the `s/`
+ *   directories holding an entry `mod.rho`: their files join the same
+ *   namespace (the split stays cut and paste), and a sub-module imports as
+ *   its own module (`import "geom/linalg/vec";`) over the enclosing
+ *   module's namespace minus the enclosing entries — the cut-and-paste
+ *   names its files spell resolve the same way they do through the parent.
  *   Importing a file inside a module (`import "json/parser"`) is refused:
- *   the files of a module are not modules, the module is.
+ *   the files of a module are not modules, the module is — a sub-module
+ *   (a directory with its own entry) is the one nested shape that imports.
  * - Module names live PER FILE: the same name can bind differently in
  *   different files, two files with the same stem import side by side (under
  *   aliases when one file wants both), and two imports of ONE file that land
@@ -52,7 +59,10 @@
  *   reaches into a dependency.
  * - Candidates are tried in law order: the importing file's directory first,
  *   then the enclosing package's root (the importing file's scope
- *   directory), then the named dependency's root; at each location the file
+ *   directory), then the root of the package the importing file itself
+ *   lives in (the dependency root that prefixes its path — a package's own
+ *   nested files reach their siblings by bare name), then the named
+ *   dependency's root; at each location the file
  *   module `x.rho` answers first, then the directory module `x/mod.rho`. An
  *   import must resolve to EXACTLY ONE module — when several candidates
  *   answer, that is a compile error naming them all.
@@ -200,6 +210,16 @@ export interface ProjectOptions {
    * retain/release pair, so both sides of the record ride one compiler.
    */
   elementGetBorrowOpt?: boolean;
+  /**
+   * Internal switch for the read-only user call's borrowed rewrite (default
+   * on): the callee whose first parameter the escape analysis proves never
+   * stored enters `borrowedRecv` and every dup-shaped call site names the
+   * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
+   * a mut body costs no retain/release pair. Test code and the lab A/B
+   * harness pass false to keep the owned pairs, so both sides of the record
+   * ride one compiler.
+   */
+  readOnlyCallOpt?: boolean;
   /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
@@ -967,32 +987,63 @@ function loadModuleFile(
     const localDir = dirOf(displayPath);
     const shapeCandidates = importCandidates(decl.path);
 
+    // The searched locations, in law order: the importing file's directory,
+    // the enclosing package's root when scopes exist and it differs, the
+    // PACKAGE the importing file itself belongs to (the dependency root that
+    // prefixes its path — a package's own nested files reach their siblings
+    // by bare name: `import "color";` from inside graphics/linalg/vec/
+    // resolves at the graphics root), and the dependency the first path
+    // segment names, with the REST of the path under it (the dep name itself
+    // never appears under its own root). Identical displays ask once.
+    // A rooted location answers the path UNDER its root: a base that climbs
+    // (`..`) would escape the root it names — the package and dependency
+    // roots are not where a climbing path looks, the importing file's own
+    // directory is — so a climbing path probes only at location 1.
+    const climbs = decl.path.split("/").includes("..");
+    const owningPackageRoot = ((scope, file) => {
+      if (scope === undefined) return undefined;
+      let best: string | undefined = undefined;
+      for (const candidate of scope.dependencies) {
+        if (file === candidate.root || file.startsWith(`${candidate.root}/`)) {
+          if (best === undefined || candidate.root.length > best.length) best = candidate.root;
+        }
+      }
+      return best;
+    })(owningScope, displayPath);
+    const locationsFor = (base: string, depStripped: string): Array<{ dir: string; base: string; asWritten: boolean }> => {
+      const list: Array<{ dir: string; base: string; asWritten: boolean }> = [
+        { dir: localDir, base, asWritten: true },
+      ];
+      if (!climbs && owningScope !== undefined && owningScope.dir !== localDir && owningScope.dir !== "") {
+        list.push({ dir: owningScope.dir, base, asWritten: false });
+      }
+      if (!climbs && owningPackageRoot !== undefined && owningPackageRoot !== localDir) {
+        list.push({ dir: owningPackageRoot, base, asWritten: false });
+      }
+      if (dep !== undefined && !climbs) {
+        list.push({ dir: dep.root, base: depStripped, asWritten: false });
+      }
+      return list;
+    };
+
     // The files-inside-a-module refusal: when the path has a parent and the
     // parent names a directory module at any searched location, the path
     // spells a file of that module — refused with the module as the fix.
-    // A relative climb's parent (`..` of `../text`) is a directory, not a
-    // nameable module, so the refusal names modules only.
+    // THE SUB-MODULE ANSWER: a directory module's sibling units include its
+    // sub-modules (the `x/` directories holding an entry `mod.rho`), and a
+    // sub-module imports as its own module — when the child's own entry
+    // answers beside the parent's, the import resolves to it and nothing is
+    // refused. A relative climb's parent (`..` of `../text`) is a directory,
+    // not a nameable module, so the refusal names modules only.
     const parentCut = decl.path.lastIndexOf("/");
     const parent = parentCut > 0 ? decl.path.slice(0, parentCut) : "";
     const parentIsNameable =
       parent !== "" && !parent.split("/").includes("..") && !parent.split("/").includes(".");
     if (parentIsNameable) {
-      const parentEntry = `${parent}/mod.rho`;
       const parentBase = parent.slice(dep?.name.length === undefined ? 0 : dep.name.length + 1);
-      const parentLocations: Array<{ dir: string; base: string; asWritten: boolean }> = [
-        { dir: localDir, base: parent, asWritten: true },
-      ];
-      if (
-        owningScope !== undefined &&
-        owningScope.dir !== localDir &&
-        owningScope.dir !== ""
-      ) {
-        parentLocations.push({ dir: owningScope.dir, base: parent, asWritten: false });
-      }
-      if (dep !== undefined) {
-        parentLocations.push({ dir: dep.root, base: parentBase, asWritten: false });
-      }
-      for (const location of parentLocations) {
+      const stem = decl.path.slice(parentCut + 1);
+      const subBase = parentBase.length > 0 ? `${parentBase}/${stem}` : stem;
+      for (const location of locationsFor(parent, parentBase)) {
         const display = joinDisplay(location.dir, `${location.base}/mod.rho`);
         const candidate = location.asWritten
           ? `${location.base}/mod.rho`
@@ -1002,6 +1053,17 @@ function loadModuleFile(
         if (resolve === undefined) continue;
         const answer = resolve(candidate, displayPath);
         if (answer !== null && answer !== undefined) {
+          // The parent answers as a directory module here. The child is a
+          // sub-module — no refusal, the candidates below resolve it — when
+          // its own entry answers at the same location; otherwise the path
+          // spells one of the parent's files, refused with the module as
+          // the fix.
+          const subDisplay = joinDisplay(location.dir, `${subBase}/mod.rho`);
+          const subCandidate = location.asWritten
+            ? `${subBase}/mod.rho`
+            : rootedCandidate(subDisplay);
+          const sub = resolve(subCandidate, displayPath);
+          if (sub !== null && sub !== undefined) break;
           errorAt(
             state.diagnostics,
             `the files of '${parent}' are not modules; import '${parent}'`,
@@ -1015,31 +1077,9 @@ function loadModuleFile(
       if (fileScope.failedImports.has(localName)) continue;
     }
 
-    // The locations, in law order, deduplicated: the importing file's
-    // directory (probes carry the spelling as written, the host joins it),
-    // the enclosing package's root when scopes exist and it differs, and
-    // the dependency's root with the REST of the path under it (the dep
-    // name itself never appears under its own root). Each location spells
-    // the two module shapes off its own base; identical displays ask once.
-    // A rooted location answers the path UNDER its root: a base that climbs
-    // (`..`) would escape the root it names — the package and dependency
-    // roots are not where a climbing path looks, the importing file's own
-    // directory is — so a climbing path probes only at location 1.
-    const climbs = decl.path.split("/").includes("..");
-    const locations: Array<{ dir: string; base: string; asWritten: boolean }> = [
-      { dir: localDir, base: decl.path, asWritten: true },
-    ];
-    if (
-      !climbs &&
-      owningScope !== undefined &&
-      owningScope.dir !== localDir &&
-      owningScope.dir !== ""
-    ) {
-      locations.push({ dir: owningScope.dir, base: decl.path, asWritten: false });
-    }
-    if (dep !== undefined && !climbs) {
-      locations.push({ dir: dep.root, base: decl.path.slice(dep.name.length + 1), asWritten: false });
-    }
+    // The candidates, at the law's locations, each spelling the two module
+    // shapes off its own base.
+    const locations = locationsFor(decl.path, dep !== undefined ? decl.path.slice(dep.name.length + 1) : decl.path);
     for (const location of locations) {
       const shapes = [
         `${location.base}${MODULE_EXT}`,

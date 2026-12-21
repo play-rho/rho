@@ -1,0 +1,251 @@
+// The path builders: the bezier and arc appenders that walk the `d`
+// commands into geom rings and outlines.
+
+import "geom";
+import "std/math";
+
+// Append one cubic segment's device-space polyline (THE RENDER pipeline:
+// transform, then flatten at the caller's tolerance). The segment's first
+// point is the ring's own last point, so it is not appended twice. The
+// caller updates its current point itself. `BadArgs` maps geom's
+// refusal — unreachable through a path this parser produced (every number
+// was checked finite, the tolerance checked at entry), kept total.
+fn appendCubic(
+  mut xy: Array[f64],
+  m: geom.Mat2d,
+  cx: f64,
+  cy: f64,
+  x1: f64,
+  y1: f64,
+  x2: f64,
+  y2: f64,
+  x: f64,
+  y: f64,
+  tol: f64,
+) -> Result[i32, SvgErr] {
+  let p0 = geom.matApply(m, cx, cy);
+  let q1 = geom.matApply(m, x1, y1);
+  let q2 = geom.matApply(m, x2, y2);
+  let p3 = geom.matApply(m, x, y);
+  let pts = geom.flattenCubic(p0, q1, q2, p3, tol)?;
+  let mut k = 2;
+  while k < pts.len() {
+    xy.push(pts[k]);
+    k += 1;
+  }
+  Result.Ok(pts.len() / 2 - 1)
+}
+
+// One quadratic segment, the same law as appendCubic.
+fn appendQuad(
+  mut xy: Array[f64],
+  m: geom.Mat2d,
+  cx: f64,
+  cy: f64,
+  x1: f64,
+  y1: f64,
+  x: f64,
+  y: f64,
+  tol: f64,
+) -> Result[i32, SvgErr] {
+  let p0 = geom.matApply(m, cx, cy);
+  let q1 = geom.matApply(m, x1, y1);
+  let p2 = geom.matApply(m, x, y);
+  let pts = geom.flattenQuad(p0, q1, p2, tol)?;
+  let mut k = 2;
+  while k < pts.len() {
+    xy.push(pts[k]);
+    k += 1;
+  }
+  Result.Ok(pts.len() / 2 - 1)
+}
+
+// One elliptical arc segment (A a), per THE ARC in the module header: the
+// W3C implementation notes' endpoint-to-center conversion with SVG's own
+// radii correction and flag selection, split into exact cubic slices that
+// ride the same transform + flatten machinery as a C command. The
+// conversion runs in USER space; `letter` names the arc's position for
+// the overflow refusal. `rx`/`ry` arrive sign-checked non-zero and the
+// endpoints distinct (the caller applies the omission and lineto laws).
+fn appendArc(
+  xy: Array[f64],
+  m: geom.Mat2d,
+  cx: f64,
+  cy: f64,
+  rxIn: f64,
+  ryIn: f64,
+  rotDeg: f64,
+  largeArc: bool,
+  sweep: bool,
+  x: f64,
+  y: f64,
+  tol: f64,
+  letter: i32,
+) -> Result[i32, SvgErr] {
+  let mut rx = if rxIn < 0.0 {
+    -rxIn
+  } else {
+    rxIn
+  };
+  let mut ry = if ryIn < 0.0 {
+    -ryIn
+  } else {
+    ryIn
+  };
+  let phi = rotDeg * math.pi() / 180.0;
+  let cosP = math.cos(phi);
+  let sinP = math.sin(phi);
+  // Step 1: the chord's midpoint coordinates in the ellipse's own frame.
+  let dx2 = (cx - x) / 2.0;
+  let dy2 = (cy - y) / 2.0;
+  let x1p = cosP * dx2 + sinP * dy2;
+  let y1p = -sinP * dx2 + cosP * dy2;
+  // Step 2: THE CORRECTION — radii too small to span the endpoints scale
+  // up by sqrt(Lambda), SVG's own law.
+  let lam = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry);
+  if lam > 1.0 {
+    let s = lam.sqrt();
+    rx = s * rx;
+    ry = s * ry;
+  }
+  // Step 3: the center in the rotated frame — the sign of the sqrt picks
+  // which of the two candidate ellipses the flags want (+ when large-arc
+  // differs from sweep). After the correction the radicand is >= 0; a
+  // negative remainder would be a rounding step and clamps to 0.
+  let num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  let rad = num / den;
+  let coeff = if rad > 0.0 {
+    rad.sqrt()
+  } else {
+    0.0
+  };
+  let sgn = if largeArc != sweep {
+    1.0
+  } else {
+    -1.0
+  };
+  let cXp = sgn * (rx * y1p / ry * coeff);
+  let cYp = -sgn * (ry * x1p / rx * coeff);
+  let cX = cosP * cXp - sinP * cYp + (cx + x) / 2.0;
+  let cY = sinP * cXp + cosP * cYp + (cy + y) / 2.0;
+  // Step 4: the angles. u and v are the unit-circle parameter vectors of
+  // the two endpoints; the signed sweep adjusts by 2pi so sweep=1 sweeps
+  // positively and sweep=0 negatively, large-arc taking the long way.
+  let ux = (x1p - cXp) / rx;
+  let uy = (y1p - cYp) / ry;
+  let vx = (-x1p - cXp) / rx;
+  let vy = (-y1p - cYp) / ry;
+  let th1 = math.atan2(uy, ux);
+  let mut dth = math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  if !sweep && dth > 0.0 {
+    dth = dth - 2.0 * math.pi();
+  }
+  if sweep && dth < 0.0 {
+    dth = dth + 2.0 * math.pi();
+  }
+  // The representable-range refusal: an absurd radius beside an absurd
+  // coordinate can overflow the arithmetic above; the geometry is not
+  // representable and the unit refuses at the arc letter (THE ARC law) —
+  // never a non-finite point slipped into a ring.
+  if !finOk(rx) || !finOk(ry) || !finOk(cX) || !finOk(cY) || !finOk(th1) || !finOk(dth) {
+    return Result.Err(SvgErr.Malformed("arc out of representable range", letter));
+  }
+  // The exact cubic splitting: a slice of the elliptical parameterization
+  // is exactly a cubic bezier (k = 4/3 tan(span/4)), so the arc walks
+  // into at most ceil(|dth| / 90deg) slices and each rides appendCubic.
+  let halfPi = math.pi() / 2.0;
+  let aDth = if dth < 0.0 {
+    -dth
+  } else {
+    dth
+  };
+  let mut n = (aDth / halfPi) as i32;
+  if aDth / halfPi > n as f64 {
+    n += 1;
+  }
+  if n < 1 {
+    n = 1;
+  }
+  let span = dth / n as f64;
+  let k = 4.0 / 3.0 * math.tan(span / 4.0);
+  // The declared endpoints stay bit-exact ring joints: the first slice's
+  // anchor is the walk's current point and the last slice's end is the
+  // arc's declared endpoint, the trig's re-derivation of them shifted
+  // onto the outer control points (a sub-tolerance move).
+  let mut total = 0;
+  let mut i = 1;
+  while i <= n {
+    let ta = th1 + span * (i - 1) as f64;
+    let tb = th1 + span * i as f64;
+    let cta = math.cos(ta);
+    let sta = math.sin(ta);
+    let ctb = math.cos(tb);
+    let stb = math.sin(tb);
+    let pax = cX + rx * cta * cosP - ry * sta * sinP;
+    let pay = cY + rx * cta * sinP + ry * sta * cosP;
+    let dax = -rx * sta * cosP - ry * cta * sinP;
+    let day = -rx * sta * sinP + ry * cta * cosP;
+    let pbx = cX + rx * ctb * cosP - ry * stb * sinP;
+    let pby = cY + rx * ctb * sinP + ry * stb * cosP;
+    let dbx = -rx * stb * cosP - ry * ctb * sinP;
+    let dby = -rx * stb * sinP + ry * ctb * cosP;
+    let ax = if i == 1 {
+      cx
+    } else {
+      pax
+    };
+    let ay = if i == 1 {
+      cy
+    } else {
+      pay
+    };
+    let bx = if i == n {
+      x
+    } else {
+      pbx
+    };
+    let by = if i == n {
+      y
+    } else {
+      pby
+    };
+    let c1x = ax + k * dax;
+    let c1y = ay + k * day;
+    let c2x = bx - k * dbx;
+    let c2y = by - k * dby;
+    total += appendCubic(xy, m, ax, ay, c1x, c1y, c2x, c2y, bx, by, tol)?;
+    i += 1;
+  }
+  Result.Ok(total)
+}
+
+// The ring open at (cx, cy): a drawing command with no ring running starts
+// one at the current point (THE WALK law — after a Z that is the closed
+// subpath's start, at the path's head it is (0, 0)).
+fn openRing(xy: Array[f64], m: geom.Mat2d, cx: f64, cy: f64, ringOpen: bool) -> bool {
+  if !ringOpen {
+    pushPt(xy, m, cx, cy);
+  }
+  true
+}
+
+/// Walk a `d` attribute into a `geom.Poly` — one ring per subpath, every
+/// point already transformed into device space — without painting. THE
+/// SUBSET, THE GRAMMAR and THE WALK in the module header carry the laws.
+/// `Unsupported`/`Malformed` name the exact character; `BadArgs` refuses a
+/// non-positive or non-finite `tol` (the argument level, pos 0).
+pub fn pathPoly(d: string, transform: geom.Mat2d, tol: f64) -> Result[geom.Poly, SvgErr] {
+  let sp = walkSubpaths(d, transform, tol)?;
+  Result.Ok(geom.Poly { xy: sp.xy, ringEnds: sp.ends })
+}
+
+/// Walk a `d` attribute into the open subpaths a stroke needs: the same
+/// subset, grammar and walk as `pathPoly`, with the rings kept OPEN (no
+/// implicit closing) and each subpath's Z state recorded in `closed` — a
+/// closed subpath strokes with joins all around and no caps. THE ARC and
+/// THE RENDER in the module header carry the laws; the refusals are
+/// `pathPoly`'s.
+pub fn pathStrokes(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
+  walkSubpaths(d, transform, tol)
+}

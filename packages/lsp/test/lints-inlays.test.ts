@@ -625,15 +625,16 @@ describe("the lint codes' allocation law", () => {
     // lint command's voice took W0208-W0210 (the two documentation-coverage
     // lints and the manual-index-loop lint), the project driver's
     // module-shadowing warning took W0211, the redundant-widening-cast
-    // lint took the next free code, W0212, and the manual-unwrap-or style
-    // lint took W0213.
+    // lint took the next free code, W0212, the manual-unwrap-or style
+    // lint took W0213, and the build-define override's unknown-key warning
+    // took the next free code, W0214.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 207, 208, 209, 210, 211, 212, 213],
-      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, rho lint's rows take W0208-W0210, the driver's module-shadowing warning takes W0211, the redundant-widening-cast lint takes W0212, and the manual-unwrap-or lint takes W0213",
+      [200, 201, 202, 207, 208, 209, 210, 211, 212, 213, 214],
+      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, rho lint's rows take W0208-W0210, the driver's module-shadowing warning takes W0211, the redundant-widening-cast lint takes W0212, the manual-unwrap-or lint takes W0213, and the unknown-build-define warning takes W0214",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),

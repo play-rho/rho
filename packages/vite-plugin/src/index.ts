@@ -105,11 +105,13 @@ import {
   rhoTsNames,
   walkDeclarableMethods,
   VERSION,
+  type ProjectOptions,
 } from "@play-rho/compiler";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
   generateModuleDeclarations as generateModuleDeclarationsShared,
   lineStartsOf,
+  rhoDiskResolver,
   rhoHostContextForFile,
   refusingStdResolver,
   writeModuleDeclarations,
@@ -878,6 +880,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
+        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+        // glue answers the built-in program environment itself (the process argv and
+        // environment on Node, the playground answers in a browser), so a module whose
+        // externs are std/env's alone needs no externs module.
         // A dynamic library package imports the shared
         // `rho.core` surface: the generated glue instantiates against a
         // PROVIDED core instance — the version refusal, the memory grow and
@@ -911,11 +917,15 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             poolBase: parsed.memory.staticDataBase ?? 0,
           };
         }
-        // The declared externs are every import key beyond the WASI subset
-        // and the dynamic shape's rho.core (the runtime's keys, not the
+        // The declared externs are every import key beyond the WASI subset,
+        // the built-in program environment (the glue answers it) and the
+        // dynamic shape's rho.core (the runtime's keys, not the
         // source's extern namespaces — chapter 6's table).
         const externPairs = declaredImports.filter(
-          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho.core",
+          (imp) =>
+            imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho_env" &&
+            imp.module !== "rho.core",
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
@@ -970,21 +980,25 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         throw err;
       }
       const watched: string[] = [];
-      const resolveImport = (imported: string, importingFile: string): string | null => {
-        // Two candidate shapes arrive, and the compiler marks them apart: a
-        // scope or dependency root's joined display reads AS-IS (absolute,
-        // or `./`-prefixed when the root spelled itself relative), while an
-        // as-written spelling resolves against the importing file's
-        // directory.
-        const rooted = path.isAbsolute(imported) || imported.startsWith("./");
-        const target = rooted ? imported : path.resolve(path.dirname(importingFile), imported);
-        try {
-          const text = readFileSync(target, "utf8");
-          watched.push(target);
-          return text;
-        } catch {
-          return null;
+      // The CLI's disk resolver — the module law's answer: a located source
+      // for a file module, the whole directory module (entry, siblings,
+      // sub-modules) for an entry probe. A bare string read here would take
+      // a split unit's `mod.rho` as the whole module and drop its siblings
+      // from the namespace. Every file the answer carries joins the watch
+      // graph, so a directory module's tree rebuilds the import on change.
+      const diskResolver = rhoDiskResolver();
+      const resolveImport: ProjectOptions["resolve"] = (imported, importingFile) => {
+        const answer = diskResolver(imported, importingFile);
+        if (typeof answer === "string") {
+          watched.push(imported);
+        } else if (answer !== null) {
+          if ("entry" in answer) {
+            for (const file of answer.files) watched.push(file.path);
+          } else {
+            watched.push(answer.display);
+          }
         }
+        return answer;
       };
       const project = compileProject(source, {
         path: file,
@@ -1018,7 +1032,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+      // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+      // glue answers the built-in program environment itself (the process argv and
+      // environment on Node, the playground answers in a browser), so a module whose
+      // externs are std/env's alone needs no externs module.
+      const externPairs = declaredImports.filter(
+        (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+      );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;
         throw new RhoCompileError(
@@ -1051,29 +1071,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             const standalone = compileProject(readFileSync(importedFile, "utf8"), {
               path: importedFile,
               // An imported unit importing std itself gets the same
-              // builtin for its own standalone declarations — and the same
-              // feature gates and std refusal (the host's own option, or
-              // the manifest's `std = false` removal), so a disabled tier
-              // is disabled everywhere.
+              // builtin for its own standalone declarations — the same
+              // module law (a directory unit's entry probe answers its
+              // whole tree) and the same feature gates and std refusal
+              // (the host's own option, or the manifest's `std = false`
+              // removal), so a disabled tier is disabled everywhere.
               resolve:
                 options.std === false || importedContext.stdRefusal !== undefined
                   ? refusingStdResolver(
                       importedContext.stdRefusal ?? "rhoPlugin({ std: false })",
-                      (imported, importingFile) => {
-                        try {
-                          return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
-                        } catch {
-                          return null;
-                        }
-                      },
+                      diskResolver,
                     )
-                  : (imported, importingFile) => {
-                      try {
-                        return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
-                      } catch {
-                        return null;
-                      }
-                    },
+                  : diskResolver,
               ...importedContext.projectOptions,
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {

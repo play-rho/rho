@@ -6,7 +6,7 @@
 
 import type * as Compiler from "@play-rho/compiler";
 import { resolveMethodDocumentation } from "@play-rho/compiler/builtins-doc";
-import type { CallExpr, CheckResult, EnumDecl, EnumDef, Expr, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TraitDecl, TypeExpr, VariantLayout } from "./compiler-types.js";
+import type { CallExpr, CheckResult, ConstDecl, EnumDecl, EnumDef, Expr, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, Module, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TraitDecl, TypeExpr, VariantLayout } from "./compiler-types.js";
 import {
   builtinFunctionOf,
   builtinTypeOf,
@@ -232,12 +232,14 @@ function structFieldItems(
     const looked = lookupType(doc, name);
     if (looked !== undefined && looked.kind === "struct") def = looked.def;
     const cut = name.indexOf(".");
-    const module = importedModule(doc, name.slice(0, cut));
+    const modules = importedModuleFiles(doc, name.slice(0, cut));
     const scanKey =
-      module !== undefined ? `${module.name}${name.slice(cut)}` : name;
-    decl = module?.ast.items.find(
-      (item): item is StructDecl => item.kind === "StructDecl" && item.name === scanKey,
-    );
+      modules.length > 0 ? `${modules[0]!.name}${name.slice(cut)}` : name;
+    // A directory module compiles to one entry per file — the struct can
+    // sit in any of them.
+    decl = modules
+      .flatMap((m) => m.ast.items)
+      .find((item): item is StructDecl => item.kind === "StructDecl" && item.name === scanKey);
   } else {
     const looked = lookupType(doc, name);
     if (looked !== undefined && looked.kind === "struct") def = looked.def;
@@ -1050,19 +1052,33 @@ function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
  * Only an import of this document makes a module nameable either way.
  */
 export function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInfo | undefined {
+  return importedModuleFiles(doc, name)[0];
+}
+
+/**
+ * Every ProjectModuleInfo entry the document's import of `name` loads, the
+ * entry file first. A directory module compiles to one entry per file — all
+ * sharing the module's internal name, each carrying its own file's items
+ * and composite base — so an item scan must run over them all. Matched in
+ * BOTH spellings a caller can hold: the name the document writes (the
+ * import's alias or stem), and the loaded module's internal name (the
+ * merged AST's rewritten nodes carry it). Only an import of this document
+ * makes a module nameable either way.
+ */
+export function importedModuleFiles(doc: AnalysisDoc, name: string): ProjectModuleInfo[] {
   const project = doc.project;
-  if (project === undefined) return undefined;
+  if (project === undefined) return [];
   const root = project.modules[0];
-  if (root === undefined) return undefined;
+  if (root === undefined) return [];
   const bound = root.imports.find((imp) => imp.name === name);
-  if (bound !== undefined) {
-    return bound.module === undefined
-      ? undefined
-      : project.modules.find((m) => m.name === bound.module);
-  }
-  return root.imports.some((imp) => imp.module === name)
-    ? project.modules.find((m) => m.name === name)
-    : undefined;
+  const internal =
+    bound !== undefined
+      ? bound.module
+      : root.imports.some((imp) => imp.module === name)
+        ? name
+        : undefined;
+  if (internal === undefined) return [];
+  return project.modules.filter((m) => m.name === internal);
 }
 
 /**
@@ -1127,12 +1143,25 @@ function hoverForQualifiedItem(
 ): Hover | null {
   const project = doc.project;
   if (project === undefined) return null;
-  const owner = importedModule(doc, moduleName);
-  if (owner === undefined) return null;
+  const entries = importedModuleFiles(doc, moduleName);
+  if (entries.length === 0) return null;
   // The merged tables key the item under the module's INTERNAL name; the
   // hover TEXT spells the name as the document writes it (alias included).
+  // A directory module compiles to one entry per file — the item can sit in
+  // any of them, so the declaration scans run over every entry, each with
+  // its own file's source and composite base.
+  const owner = entries[0]!;
   const qualified = `${owner.name}.${itemName}`;
   const display = `${moduleName}.${itemName}`;
+  const findAcrossEntries = (
+    scan: (ast: Compiler.Module) => unknown,
+  ): { found: unknown; owner: Compiler.ProjectModuleInfo } | undefined => {
+    for (const entry of entries) {
+      const hit = scan(entry.ast);
+      if (hit !== undefined && hit !== null) return { found: hit, owner: entry };
+    }
+    return undefined;
+  };
 
   if (variantName === undefined) {
     // A module constant: the checker's table answers by the merged name.
@@ -1141,10 +1170,12 @@ function hoverForQualifiedItem(
       // The declaration lives in the MODULE's source, not the importing
       // file's: the module AST's spans are composite offsets, so the
       // initializer slices from the module's own text minus its base.
-      const decl = findConstDecl(owner.ast, qualified);
+      const hit = findAcrossEntries((ast) => findConstDecl(ast, qualified));
+      const decl = hit?.found as ConstDecl | undefined;
+      const ownerEntry = hit?.owner ?? owner;
       const head =
         decl !== undefined
-          ? constDeclSignature(decl, owner.source, owner.base)
+          ? constDeclSignature(decl, ownerEntry.source, ownerEntry.base)
           : `(constant) ${display}: ${formatRhoType(cnst.type)}`;
       return {
         contents: rhoMarkdown(
@@ -1167,8 +1198,10 @@ function hoverForQualifiedItem(
       // The declaration's doc comment (a std unit's `///` block, a project
       // module's `//` run): the same module-source scan the generic path
       // answers with, read off the imported module's own AST.
-      const decl = findFnDecl(owner.ast, qualified);
-      const docText = decl !== undefined ? moduleDocCommentAbove(owner, decl.nameSpan) : undefined;
+      const hit = findAcrossEntries((ast) => findFnDecl(ast, qualified));
+      const decl = hit?.found as FnDecl | undefined;
+      const ownerEntry = hit?.owner ?? owner;
+      const docText = decl !== undefined ? moduleDocCommentAbove(ownerEntry, decl.nameSpan) : undefined;
       return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
     }
     // A generic's own signature: the checker's tables key monomorphized
@@ -1214,7 +1247,8 @@ function hoverForQualifiedItem(
   // A trait has no entry in the constructor tables: `dyn vec.Shape` answers
   // from the imported module's own (shifted) AST, mangled name included.
   if (variantName === undefined) {
-    const trait = findTraitDecl(owner.ast, qualified);
+    const hit = findAcrossEntries((ast) => findTraitDecl(ast, qualified));
+    const trait = hit?.found as TraitDecl | undefined;
     if (trait !== undefined) {
       return { contents: rhoMarkdown(`(trait) ${formatTraitDecl(trait)}`), range };
     }

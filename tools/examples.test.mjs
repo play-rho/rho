@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compile,
@@ -10,6 +10,7 @@ import {
   format,
   instantiateRho,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import {
   entryPath,
@@ -17,6 +18,7 @@ import {
   loadManifest,
 } from "../packages/cli/dist/manifest.js";
 import { listExamples, parseExample } from "./examples.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
@@ -46,12 +48,25 @@ const FILE_EXTERNS = new Map([["62-extern-clock.rho", ["rho_clock"]]]);
 /**
  * The harness plays the host: the built-in clock group binds exactly when a
  * program's wasm declares `rho_clock` (the pair std/clock wraps), the
- * per-file registry adds those groups from the tables above, and every
- * other program instantiates exactly as before.
+ * per-file registry adds those groups from the tables above, and the
+ * built-in program environment binds exactly when a program's wasm declares
+ * `rho_env` (std/env's group, answered from the fixed snapshot below — the
+ * example's own name leading, one argument and one variable behind it, so
+ * an env-reading example runs deterministically exactly the way
+ * `rho run examples/86-greet.rho Ada` would). Every other program
+ * instantiates exactly as before.
  */
-async function instantiate(wasm, externs = undefined) {
+const ENV_SNAPSHOT_VARS = [["GREETING_NAME", "Grace"]];
+
+async function instantiate(wasm, externs = undefined, file = undefined) {
   const stdout = { text: "" };
-  const groups = { ...(rhoClockGroupFor(wasm) ?? {}) };
+  const groups = {
+    ...(rhoClockGroupFor(wasm) ?? {}),
+    ...(rhoEnvGroupFor(wasm, {
+      args: [file ?? "program.rho", "Ada"],
+      vars: ENV_SNAPSHOT_VARS,
+    }) ?? {}),
+  };
   for (const ns of externs ?? []) {
     const table = HOST_EXTERN_TABLES[ns];
     assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
@@ -72,19 +87,15 @@ async function instantiate(wasm, externs = undefined) {
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory — which also serves the
- * std units importing each other by bare name, since a dep-routed unit's
- * display path sits under the std root. The website resolves the very same
- * paths against the units its build copies beside the pages.
+ * The disk resolver the CLI compiles with (tools/import-resolver.mjs): the
+ * module law's answer — a located source for a file module, the whole
+ * directory module for an entry probe — resolved against the importing
+ * file's directory, which also serves the std units importing each other by
+ * bare name, since a dep-routed unit's display path sits under the std
+ * root. The website resolves the very same paths against the units its
+ * build copies beside the pages.
  */
-function resolveExampleImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(resolve(importingFile)), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+const resolveExampleImport = diskResolver();
 
 /**
  * The builtin `std` dependency every host registers: the harness plays the
@@ -109,7 +120,7 @@ async function run(text, file) {
     `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
-  return { ...(await instantiate(compiled.wasm, FILE_EXTERNS.get(file))), wasmBytes: compiled.wasm.length };
+  return { ...(await instantiate(compiled.wasm, FILE_EXTERNS.get(file), file)), wasmBytes: compiled.wasm.length };
 }
 
 describe("showcased examples (examples/)", () => {
@@ -210,20 +221,7 @@ function loadProject(manifestPath) {
   };
 }
 
-/**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; null when unread.
- */
-function diskResolver() {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
+
 
 /** Every `.rho` file under `root`, recursively, sorted. */
 function rhoFiles(root) {

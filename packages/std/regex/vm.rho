@@ -1,0 +1,358 @@
+// The Pike VM: the lock-free thread lists, the generation stamps and
+// the leftmost-first scan.
+
+// -------------------------------------------------------------- search --
+//
+// The Pike VM. One Scratch per public call; the dense arrays are reused
+// across every list rebuild inside it (generation stamps), so a search
+// pass allocates nothing but the matches it returns.
+
+struct Scratch {
+  gen: Array[i32],
+  caps: Array[i32],
+  stack: Array[i32],
+  listA: Array[i32],
+  listB: Array[i32],
+  mCaps: Array[i32],
+  cell: Array[i32],
+}
+
+fn newScratch(re: Regex) -> Scratch {
+  let plen = re.prog.len();
+  let nslots = re.nGroups * 2 + 2;
+  let mut gen: Array[i32] = Array.new(plen);
+  let mut i = 0;
+  while i < plen {
+    gen.push(0);
+    i += 1;
+  }
+  let total = plen * nslots;
+  let mut caps: Array[i32] = Array.new(total);
+  i = 0;
+  while i < total {
+    caps.push(0);
+    i += 1;
+  }
+  let stack: Array[i32] = Array.new(plen);
+  let listA: Array[i32] = Array.new(plen);
+  let listB: Array[i32] = Array.new(plen);
+  let mut mCaps: Array[i32] = Array.new(nslots);
+  i = 0;
+  while i < nslots {
+    mCaps.push(-1);
+    i += 1;
+  }
+  let cell: Array[i32] = [0, 0, -1, -1];
+  Scratch {
+    gen: gen,
+    caps: caps,
+    stack: stack,
+    listA: listA,
+    listB: listB,
+    mCaps: mCaps,
+    cell: cell,
+  }
+}
+
+// cell layout: [0] the generation-stamp hold across calls, [1] the
+// matched flag, [2] the recorded match's start, [3] its end.
+
+fn pushThread(
+  mut gen: Array[i32],
+  mut caps: Array[i32],
+  mut stack: Array[i32],
+  nslots: i32,
+  pc: i32,
+  srcBase: i32,
+  saveSlot: i32,
+  savePos: i32,
+  stamp: i32,
+) {
+  if gen[pc] == stamp {
+    return;
+  }
+  gen[pc] = stamp;
+  if nslots > 0 {
+    let base = pc * nslots;
+    if srcBase >= 0 {
+      let sbase = srcBase * nslots;
+      let mut k = 0;
+      while k < nslots {
+        caps[base + k] = caps[sbase + k];
+        k += 1;
+      }
+    } else {
+      let mut k = 0;
+      while k < nslots {
+        caps[base + k] = -1;
+        k += 1;
+      }
+    }
+    if saveSlot >= 0 {
+      caps[base + saveSlot] = savePos;
+    }
+  }
+  stack.push(pc);
+}
+
+// Append to a list that reuses its array across rebuilds: overwrite the
+// slot when the array is long enough, push otherwise.
+fn listPut(mut items: Array[i32], at: i32, v: i32) {
+  if items.len() > at {
+    items[at] = v;
+  } else {
+    items.push(v);
+  }
+}
+
+// One epsilon-closure walk from `startPc`, appending the consuming
+// instructions to `nlist` in priority order and answering the list's new
+// length. A Match instruction records the match (in sc's cells) and cuts
+// the walk: everything this closure could still add is lower priority
+// than the match found.
+fn route(
+  prog: Array[Cell],
+  nslots: i32,
+  gen: Array[i32],
+  caps: Array[i32],
+  mut stack: Array[i32],
+  nlist: Array[i32],
+  nN: i32,
+  startPc: i32,
+  srcBase: i32,
+  pos: i32,
+  n: i32,
+  mut sc: Scratch,
+) -> i32 {
+  while stack.len() > 0 {
+    stack.pop();
+  }
+  let stamp = sc.cell[0];
+  let mut out = nN;
+  pushThread(gen, caps, stack, nslots, startPc, srcBase, -1, -1, stamp);
+  while stack.len() > 0 && sc.cell[1] == 0 {
+    let pc = stack.pop();
+    let cell = prog[pc];
+    match cell.inst {
+      Inst.Split(x, y) => {
+        // Push y first: the stack pops x before y, so the first arm's
+        // whole subtree is explored before the second — the priority
+        // order the greedy/lazy law rides on.
+        pushThread(gen, caps, stack, nslots, y, pc, -1, -1, stamp);
+        pushThread(gen, caps, stack, nslots, x, pc, -1, -1, stamp);
+      },
+      Inst.Jmp(t) => {
+        pushThread(gen, caps, stack, nslots, t, pc, -1, -1, stamp);
+      },
+      Inst.Save(k) => {
+        pushThread(gen, caps, stack, nslots, pc + 1, pc, k, pos, stamp);
+      },
+      Inst.AssertStart => {
+        if pos == 0 {
+          pushThread(gen, caps, stack, nslots, pc + 1, pc, -1, -1, stamp);
+        }
+      },
+      Inst.AssertEnd => {
+        if pos == n {
+          pushThread(gen, caps, stack, nslots, pc + 1, pc, -1, -1, stamp);
+        }
+      },
+      Inst.Match => {
+        if nslots > 0 {
+          let base = pc * nslots;
+          let mut k = 0;
+          while k < nslots {
+            sc.mCaps[k] = caps[base + k];
+            k += 1;
+          }
+          sc.cell[2] = sc.mCaps[0];
+        }
+        sc.cell[3] = pos;
+        sc.cell[1] = 1;
+      },
+      _ => {
+        listPut(nlist, out, pc);
+        out += 1;
+      },
+    }
+  }
+  out
+}
+
+// Does the consuming instruction at pc match character `c`?
+fn instMatches(prog: Array[Cell], classes: Array[ClassDef], pc: i32, c: char) -> bool {
+  let cell = prog[pc];
+  match cell.inst {
+    Inst.Char(x) => c == x,
+    Inst.Any => c != '\n',
+    Inst.Class(k) => classMatches(classes[k], c as i32),
+    _ => false,
+  }
+}
+
+// One scan for the leftmost-first match at or after `from`: seed the
+// start thread at every position while no match has surfaced, then —
+// once one has — keep only the higher-priority threads alive so a
+// greedy loop can extend its match, and return when they drain. With
+// stopAtFirst the first surfacing match is final (isMatch's mode).
+fn scanOnce(
+  re: Regex,
+  cs: Array[char],
+  n: i32,
+  from: i32,
+  stopAtFirst: bool,
+  mut sc: Scratch,
+) -> bool {
+  let prog = re.prog;
+  let classes = re.classes;
+  let nslots = re.nGroups * 2 + 2;
+  let gen = sc.gen;
+  let caps = sc.caps;
+  let stack = sc.stack;
+  let mut cur = sc.listA;
+  let mut nxt = sc.listB;
+  let mut curN = 0;
+  let mut nxtN = 0;
+  sc.cell[0] += 1;
+  sc.cell[1] = 0;
+  if from > n || re.anchored && from > 0 {
+    return false;
+  }
+  let mut pos = from;
+  let mut injecting = true;
+  let mut hasMatch = false;
+  let mut sawMatch = false;
+  let mut done = false;
+  curN = route(prog, nslots, gen, caps, stack, cur, curN, 0, -1, pos, n, sc);
+  while !done {
+    if sc.cell[1] == 1 {
+      // A Match popped since the last reset: with stopAtFirst the scan
+      // is over; otherwise the machine switches to its drain phase —
+      // only the threads above the cut are alive, and one of them
+      // completing upgrades the recorded match (a greedy loop
+      // extending, or an earlier start finishing later).
+      sawMatch = true;
+      if stopAtFirst {
+        hasMatch = true;
+        done = true;
+      } else {
+        injecting = false;
+        sc.cell[1] = 0;
+      }
+    }
+    if !done {
+      if injecting {
+        if pos >= n {
+          done = true;
+        } else {
+          sc.cell[0] += 1;
+          nxtN = stepList(
+            re,
+            prog,
+            classes,
+            nslots,
+            gen,
+            caps,
+            stack,
+            cs,
+            n,
+            sc,
+            cur,
+            curN,
+            nxt,
+            pos,
+          );
+          let tItems = cur;
+          cur = nxt;
+          nxt = tItems;
+          curN = nxtN;
+          pos += 1;
+          if sc.cell[1] == 0 && !re.anchored {
+            curN = route(prog, nslots, gen, caps, stack, cur, curN, 0, -1, pos, n, sc);
+          }
+        }
+      } else {
+        // Draining. The recorded match stands until a surviving thread
+        // completes and replaces it; the phase ends when the list runs
+        // dry or the text does.
+        if curN == 0 || pos >= n {
+          hasMatch = true;
+          done = true;
+        } else {
+          sc.cell[0] += 1;
+          nxtN = stepList(
+            re,
+            prog,
+            classes,
+            nslots,
+            gen,
+            caps,
+            stack,
+            cs,
+            n,
+            sc,
+            cur,
+            curN,
+            nxt,
+            pos,
+          );
+          let tItems = cur;
+          cur = nxt;
+          nxt = tItems;
+          curN = nxtN;
+          pos += 1;
+        }
+      }
+    }
+  }
+  hasMatch
+}
+
+// One position's step: every live thread whose instruction consumes
+// cs[pos] routes its closure into `nlist` (answering the list's new
+// length); a Match pop cuts the step — everything later in the list is
+// lower priority than the match found.
+fn stepList(
+  re: Regex,
+  prog: Array[Cell],
+  classes: Array[ClassDef],
+  nslots: i32,
+  gen: Array[i32],
+  caps: Array[i32],
+  stack: Array[i32],
+  cs: Array[char],
+  n: i32,
+  sc: Scratch,
+  cur: Array[i32],
+  curN: i32,
+  nxt: Array[i32],
+  pos: i32,
+) -> i32 {
+  let mut out = 0;
+  let bound = curN;
+  let mut i = 0;
+  while i < bound {
+    if sc.cell[1] == 1 {
+      return out;
+    }
+    let pc = cur[i];
+    if instMatches(prog, classes, pc, cs[pos]) {
+      out = route(prog, nslots, gen, caps, stack, nxt, out, pc + 1, pc, pos + 1, n, sc);
+    }
+    i += 1;
+  }
+  out
+}
+
+// A recorded match as a Match value: the caps snapshot is copied (the
+// scratch reuses its buffer for the next match) and `text` shares the
+// searched string.
+fn toMatch(sc: Scratch, s: string) -> Match {
+  let mut caps: Array[i32] = Array.new(sc.mCaps.len());
+  let mut i = 0;
+  while i < sc.mCaps.len() {
+    caps.push(sc.mCaps[i]);
+    i += 1;
+  }
+  Match { start: sc.cell[2], end: sc.cell[3], caps: caps, text: s }
+}

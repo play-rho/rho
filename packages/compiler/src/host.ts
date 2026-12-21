@@ -73,7 +73,7 @@ import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./fea
  * feature list — a u32 count and that many names: the feature list's wasm
  * tiers plus the built-in host groups (`rho_clock`, `rho_canvas`,
  * `rho_webaudio`, `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`,
- * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_debug`)
+ * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_env`, `rho_debug`)
  * among the import table's namespaces, in canonical order — the one
  * self-describing "what does this module need" list the capability page and
  * `rho doc --capabilities` read (see capabilities.ts). The import table
@@ -116,12 +116,24 @@ export class RhoExit extends Error {
  * Thrown by the `rho.oom` shim when the module's allocator cannot grow linear
  * memory far enough — the program has allocated beyond the memory limit. The
  * error surfaces as the program's runtime failure, in place of the bare trap
- * the raw `unreachable` would have raised.
+ * the raw `unreachable` would have raised. The module passes the same two
+ * facts the trap-mode record carries: `bytes`, the refused allocation's byte
+ * count, and `site`, the allocation site's composite source offset (0 where
+ * a shared runtime helper allocated — the same 0-law the trap record's
+ * offset word keeps). A host that compiled the source resolves `site` to
+ * `file:line:col` the way it resolves a trap record's.
  */
 export class RhoOOM extends Error {
-  constructor() {
-    super("out of memory");
+  /** The refused allocation's byte count, as the module reported it. */
+  readonly bytes: number | undefined;
+  /** The allocation site's composite source offset (0 = no source site). */
+  readonly site: number | undefined;
+
+  constructor(bytes?: number, site?: number) {
+    super(bytes !== undefined ? `out of memory (${bytes} bytes)` : "out of memory");
     this.name = "RhoOOM";
+    this.bytes = bytes;
+    this.site = site;
   }
 }
 
@@ -423,11 +435,12 @@ export function wasiImports(
       ...(opts?.oomHook === true
         ? {
             rho: {
-              // The allocator hits this when memory.grow refuses; the throw
-              // ends the run the way proc_exit ends it — never returning to
-              // the module.
-              oom(): never {
-                throw new RhoOOM();
+              // The allocator hits this when memory.grow refuses, passing the
+              // refused byte count and the allocation site — the same two
+              // facts the trap-mode record carries; the throw ends the run
+              // the way proc_exit ends it — never returning to the module.
+              oom(bytes: number, site: number): never {
+                throw new RhoOOM(bytes, site);
               },
             },
           }
@@ -667,6 +680,98 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
         }
       }
       return undefined;
+    }
+    p = bodyEnd;
+  }
+  return undefined;
+}
+
+/**
+ * The module's linear-memory limits in pages, read straight from the bytes:
+ * `{ initial, maximum }` where `maximum` is the declared cap (undefined when
+ * the module declares none — the engine's wasm32 ceiling, 65,536 pages, is
+ * then the law), or undefined when the module defines and imports no memory
+ * at all. An IMPORTED memory (the threads build's shared one) answers its
+ * import's limits — the module's only memory either way, so the first memory
+ * the walk meets is the answer. This is what a failure report reads to print
+ * the current pages against the maximum after an out of memory: the trap
+ * record names the refused bytes, the instance's memory names the pages the
+ * run reached, and this walk names the ceiling those pages hit. The walk is
+ * the ABI readers' discipline (bounds-checked, never throwing — a malformed
+ * section answers undefined).
+ */
+export function readMemoryLimits(wasm: Uint8Array): { initial: number; maximum?: number } | undefined {
+  let p = 8; // the fixed magic + version header
+  const u32 = (): number | undefined => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      if (p >= wasm.length) return undefined;
+      const byte = wasm[p++]!;
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return result;
+    }
+  };
+  const limits = (): { initial: number; maximum?: number } | undefined => {
+    if (p >= wasm.length) return undefined;
+    const flags = wasm[p++]!;
+    const initial = u32();
+    if (initial === undefined) return undefined;
+    if ((flags & 0x01) === 0) return { initial };
+    const maximum = u32();
+    if (maximum === undefined) return undefined;
+    return { initial, maximum };
+  };
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const size = u32();
+    if (size === undefined) return undefined;
+    const bodyEnd = p + size;
+    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
+    if (id === 2) {
+      // The import section: a memory import (kind 0x02) is the threads
+      // build's shared memory — the module's only memory — and its limits
+      // are the answer. Other import kinds skip past their payloads.
+      const count = u32();
+      if (count === undefined) return undefined;
+      for (let i = 0; i < count; i++) {
+        const moduleLen = u32();
+        if (moduleLen === undefined) return undefined;
+        if (p + moduleLen > wasm.length) return undefined;
+        p += moduleLen;
+        const fieldLen = u32();
+        if (fieldLen === undefined) return undefined;
+        if (p + fieldLen > wasm.length) return undefined;
+        p += fieldLen;
+        if (p >= wasm.length) return undefined;
+        const kind = wasm[p++]!;
+        if (kind === 0x02) return limits();
+        if (kind === 0x00) {
+          if (u32() === undefined) return undefined;
+        } else if (kind === 0x01) {
+          if (p >= wasm.length) return undefined;
+          const flags = wasm[p++]!;
+          if (u32() === undefined) return undefined;
+          if ((flags & 0x01) !== 0 && u32() === undefined) return undefined;
+          if (p >= wasm.length) return undefined;
+          p += 1; // the element type byte
+        } else if (kind === 0x03) {
+          if (p + 2 > wasm.length) return undefined;
+          p += 2;
+        } else {
+          // A tag import or anything newer: refuse the walk rather than
+          // guess — the engine's instantiate error is the honest voice.
+          return undefined;
+        }
+      }
+    } else if (id === 5) {
+      // The memory section: one defined memory is the ordinary build's
+      // shape; its limits are the answer.
+      const count = u32();
+      if (count === undefined) return undefined;
+      if (count < 1) return undefined;
+      return limits();
     }
     p = bodyEnd;
   }
