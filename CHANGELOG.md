@@ -78,6 +78,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   serial.test.mjs`), the doc fences compiled and pinned in
   `tests/std-docs/codec.test.rho`, and two claimcheck probes
   (`serial/round-trip-law`, `serial/lifetime-law`).
+- **std/webcodecs — the host's video frames and encoders, the second
+  binding on the recorded-transcript pattern (todo 35)** — frames in and
+  out with sizes, strides and pixel formats stated, frame pools with
+  strict ownership, and an encoder surface over the recorded transcript,
+  through fifteen externs under the new `rho_webcodecs` group wrapped by a
+  pure-rho unit. FRAMES IN: a frame is built from rho memory with its
+  layout STATED at construction — width, height, pixel format (rgba, bgra
+  — one row stride; i420 — three plane strides, each at least its plane's
+  row bytes) — and the buffer must carry the bytes the strides spell; the
+  frame owns a host-side copy from the moment it answers. FRAMES OUT:
+  `copyTo` answers a plane's logical bytes (packed rows of the visible
+  width, the stated strides applied reading), the view sized to the plane
+  or refusing with `ShortBytes(needed, given)` — the numbers are the
+  error, `errNeeded`/`errGiven` read them without a match. POOLS:
+  `acquire` answers cleared packed frames of the pool's one stated shape,
+  `release` takes them back, and the ownership law is strict — a frame
+  released twice refuses, a frame released to a pool that did not issue
+  it refuses, a frame used after its pool closed refuses, the explicit
+  close names the outstanding count (`InUse(n)`), and the drop hook
+  releases the pool's frames with it (hold the pool while its frames are
+  out — the value dies when the last reference moves or drops). ENCODERS
+  OUT: `newEncoder` binds a recorded device by name and canvas (the
+  recording answers only its own canvas, at the create and at the encode),
+  `encode(frame, opts{keyFrame})` consumes the next recorded chunk in
+  transcript order under its key-frame request — a mismatching encode
+  refuses positioned at the chunk cursor and moves nothing, past the
+  transcript's end it refuses at the cursor — and `flush` answers the
+  encoded-since-last-flush chunk list, each chunk's recorded bytes
+  byte-decodable through std/codec's field walker. The built-in group
+  rides `rho run` and `rho test` by default (frames and pools are pure
+  host state on any host; the encoders replay the empty recorded farm —
+  every create answers no-such-encoder — until `--webcodecs-transcripts
+  <dir>` names the JSON fixtures, whose chunk bytes were generated through
+  the real codec, never reimplemented by hand in JS); `--extern
+  rho_webcodecs=<shim>` replaces wholesale, `--wasmtime` refuses a
+  webcodecs-reading module by name, and the capability page lists the
+  unit under the new `webcodecs` column (the playground's badge picks it
+  up as unbound there). The tests: the std/tests driver's law table plus
+  the host-side 20-created-20-released count
+  (`tools/std-tests-webcodecs.test.mjs`), the CLI legs including the
+  mid-encode drop's leak-free release under `__rho_live_objects()` with
+  the group's created/released counts answering equal
+  (`packages/cli/test/webcodecs.test.mjs`), the doc fences compiled and
+  pinned in `tests/std-docs/media.test.rho`, and two claimcheck probes
+  (`webcodecs/frame-laws`, `webcodecs/encode-lifetime-law`).
 
 ### Changed
 

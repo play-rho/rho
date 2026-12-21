@@ -1,8 +1,9 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, readRhoAbi, readTraceStack, replayDeviceMaker, rhoClockGroupFor, rhoSerialGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, readRhoAbi, readTraceStack, replayDeviceMaker, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
+import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolverTarget } from "./import-resolver.mjs";
@@ -577,9 +578,17 @@ for (const [name, src, wantOut, wantRet] of P) {
           return parsed.transcript;
         });
       const serialGroup = rhoSerialGroupFor(pc.result.wasm.slice(), replayDeviceMaker(probeDevices));
+      const probeEncoders = webcodecsProbeTranscripts
+        .map((text) => parseWebcodecsTranscript(text))
+        .map((parsed) => {
+          if (!parsed.ok) throw new Error("the webcodecs probe transcript is broken: " + parsed.error);
+          return parsed.transcript;
+        });
+      const webcodecsGroup = rhoWebcodecsGroupFor(pc.result.wasm.slice(), replayEncoderMaker(probeEncoders));
       const builtinImports = {
         ...(clockGroup ?? {}),
         ...(serialGroup === undefined ? {} : serialGroup.imports),
+        ...(webcodecsGroup === undefined ? {} : webcodecsGroup.imports),
       };
       const opts = {
         ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
@@ -588,10 +597,12 @@ for (const [name, src, wantOut, wantRet] of P) {
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);
-      // The serial group's functions read and write module memory during
-      // each exchange call — handed the instance here, after instantiate
-      // succeeded and before main runs (the clock needs no attach).
+      // The serial and webcodecs groups' functions read and write module
+      // memory during each exchange, copy and encode call — handed the
+      // instance here, after instantiate succeeded and before main runs
+      // (the clock needs no attach).
       serialGroup?.attach(pinst);
+      webcodecsGroup?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {

@@ -1,0 +1,1116 @@
+// version: 1.0.0
+/// webcodecs — video frames in and out: build a frame from rho memory with its sizes, strides and pixel format stated, read its planes back, recycle frames through a strictly-owned pool, and encode through a recorded encoder.
+///
+/// THE EXTERN SURFACE. Fifteen functions under the `rho_webcodecs`
+/// namespace, all supplied by the host — `rho run` and `rho test` carry
+/// the built-in group by default (frames and pools are pure host state;
+/// the encoders replay recorded chunk transcripts;
+/// `--webcodecs-transcripts <dir>` names the fixture directory, and
+/// without one every create answers "no such encoder"), a browser
+/// embedder binds the WebCodecs API behind the same group, and `--extern
+/// rho_webcodecs=<module.mjs>` replaces the group wholesale:
+/// - `webcodecsFrameCreateHost(data, width, height, format, strideY,
+///   strideU, strideV)` / `webcodecsFrameCloseHost(h)` — the frame's
+///   lifetime; the layout is STATED at construction and the host copies
+///   the bytes out (the one call that does).
+/// - `webcodecsFrameCopyHost(h, dst, max, plane)` — a plane's logical
+///   bytes back into rho memory, the layout checked.
+/// - `webcodecsPoolCreateHost(width, height, format)` /
+///   `webcodecsPoolAcquireHost(pool)` / `webcodecsPoolReleaseHost(pool,
+///   frame)` / `webcodecsPoolCountHost(pool)` — the pool and its strict
+///   ownership: acquire answers a cleared frame of the pool's stated
+///   shape, release takes it back, the count answers for the refused
+///   close's error.
+/// - `webcodecsPoolCloseHost(pool)` / `webcodecsPoolDropHost(pool)` — the
+///   strict close (frames outstanding refuse it) and the drop hook's
+///   wholesale close (the pool's death takes its frames).
+/// - `webcodecsEncoderCreateHost(name, width, height)` /
+///   `webcodecsEncoderEncodeHost(enc, frame, keyFrame)` /
+///   `webcodecsEncoderFlushHost(enc)` — the encoder surface over the
+///   recorded transcript: encode consumes the next recorded chunk,
+///   flush freezes the run since the last flush.
+/// - `webcodecsEncoderChunkLenHost(enc, i)` /
+///   `webcodecsEncoderChunkCopyHost(enc, i, dst, max)` — the flushed
+///   chunks' bytes, read back after a flush.
+/// - `webcodecsEncoderCloseHost(h)` — the encoder's lifetime.
+///
+/// THE STATED-LAYOUT LAW — where this unit's refusals carry numbers.
+/// Every size, stride and pixel format is part of the surface's contract:
+/// a frame's construction states the canvas, the format (rgba, bgra —
+/// one row stride, the u/v strides zero; i420 — three plane strides,
+/// each at least its plane's row bytes) and the buffer must carry the
+/// layout the strides spell (every row but the last stride apart, the
+/// last row may pack). Any mismatch refuses with `ShortBytes(needed,
+/// given)` — the number the law needed beside the number the call gave:
+/// a buffer too small, a stride under its row bytes, a `copyTo` view
+/// smaller than the plane's logical bytes, a chunk view smaller than the
+/// chunk. The numbers are the error; `errNeeded`/`errGiven` read them
+/// without a `match`.
+///
+/// THE ERROR SURFACE — serial's discipline, numbers where serial carried
+/// positions. Every refusal is a `CodecErr` naming the condition:
+/// `Dead` ("dead handle" — every call on a closed or never-issued frame,
+/// pool or encoder, closing twice included, a frame released twice, a
+/// frame released to a pool that did not issue it), `NotFound` ("no such
+/// encoder" — the name is in no transcript the host carries),
+/// `BadRequest` ("invalid request" — a non-positive canvas or pool
+/// shape, a plane index the format does not carry), `ShortBytes(needed,
+/// given)` (the stated-layout law above), `CanvasMismatch(w, h)` ("canvas
+/// mismatch" — the frame's stated canvas beside the encoder's configured
+/// one), `KeyMismatch(pos)` ("key-frame mismatch" — the encode's
+/// key-frame request beside the recorded chunk's flag, positioned at the
+/// encoder's chunk cursor), `TranscriptEnd(pos)` ("transcript end" — no
+/// recorded chunk answers the encode, at the cursor) and `InUse(n)`
+/// ("pool in use" — the outstanding count at the refused close). A
+/// refused call moves nothing: a failed encode consumes no chunk, a
+/// failed copy writes no bytes.
+///
+/// THE LIFETIME RULE — the law this unit exists to state. Rho values are
+/// references, so copies of one `VideoFrame`, `Pool` or `Encoder` share
+/// the ONE object. `impl Drop` closes each: a frame's destructor releases
+/// the host frame (a POOL frame's destructor releases nothing — the pool
+/// owns it, and only `release` or the pool's own death ends it), a pool's
+/// destructor releases every frame it still holds, an encoder's
+/// destructor closes the host encoder. An explicit `close` answers `Ok`
+/// once and then `Dead`; a pool's explicit `close` refuses while frames
+/// are outstanding, naming the count. Nothing on this module ever traps;
+/// a refusal is an answer.
+///
+/// THE REPLAY LAW. On the built-in group the encoders are recorded
+/// devices: a fixture directory carries one JSON transcript per name (its
+/// codec string, its canvas and the chunk list a real session produced,
+/// hex — the format the group's header spells), and an encoder replays
+/// them exactly, timing-independently. Each encode consumes the NEXT
+/// recorded chunk in transcript order; the call's key-frame request must
+/// equal the chunk's recorded flag or the encode refuses and moves
+/// nothing (the cursor stays — the matching encode after it succeeds);
+/// past the transcript's end the encode refuses at the cursor. `flush`
+/// freezes the encoded-since-last-flush run into the readable chunk list;
+/// a fresh create re-arms the transcript from its first chunk. The chunk
+/// bytes are the recording's own — the repository's fixtures were
+/// generated through the real codec, never reimplemented by hand in JS.
+///
+/// THE COMPOSITION. Frames are plain `Bytes`, so a frame's pixels ride
+/// the array/Bytes surface directly and a chunk's payload rides std/codec
+/// (the fixtures frame their payloads with `frameCrc32`; the pins decode
+/// with `unframeCrc32` and the field walker — the round trip every
+/// example and pin runs).
+///
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` bind the group on
+/// every run (an empty recorded farm — every encoder create refuses with
+/// `NotFound` until `--webcodecs-transcripts` names recordings; frames
+/// and pools work on any host), a browser embedder binds it where the
+/// platform carries WebCodecs, and a host that supplies no `rho_webcodecs`
+/// group fails a webcodecs module at instantiate with the engine's
+/// missing-import error naming the pair — the loud refusal every extern
+/// gives. A module that imports this unit but never touches the surface
+/// carries no webcodecs import at all (dead externs are eliminated like
+/// dead code).
+///
+/// Deterministic behavior: on the built-in group every function is a pure
+/// function of the calls made and the transcripts bound (the cursor, the
+/// queues and the ownership sets included), no function reads a clock,
+/// and a finished run leaves zero live objects — the drop hooks closed
+/// every frame, pool and encoder the program opened.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webcodecs";
+///
+/// fn main() -> i32 {
+///   // A 64x48 rgba frame with its stride stated: 4 bytes per pixel and
+///   // one padding byte per row, the buffer carrying the layout.
+///   let stride = 64 * 4 + 1;
+///   let mut data = Bytes.new(stride * 48, 0);
+///   let mut i = 0;
+///   while i < 64 * 48 {
+///     data[i * 4] = (i % 251) as i32;
+///     i += 1;
+///   }
+///   let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, stride)) {
+///     Result.Err(e) => {
+///       println("refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(frame) => frame,
+///   };
+///   // The plane reads back packed: 64*48*4 logical bytes, the strides
+///   // applied per source row.
+///   let mut out = Bytes.new(64 * 48 * 4, 0);
+///   let n = match f.copyTo(out, 0) {
+///     Result.Err(e) => {
+///       println("copy refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(bytes) => bytes,
+///   };
+///   println("frame ${f.width()}x${f.height()} fmt rgba copied ${n} first ${out[0]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `frame 64x48 fmt rgba copied 12288 first 0` — the stated
+/// canvas, the whole plane's logical size, the painted first byte.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/codec";
+/// import "std/io";
+/// import "std/webcodecs";
+///
+/// fn main() -> i32 {
+///   // The recorded encoder at its recorded canvas: two frames through
+///   // it — a key frame, then a delta — and the flushed chunk list read
+///   // back and decoded through the field walker.
+///   let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+///     Result.Err(e) => {
+///       println("create refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(e) => e,
+///   };
+///   let data = Bytes.new(64 * 48 * 4, 7);
+///   let f1 = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
+///     Result.Err(_) => return 1,
+///     Result.Ok(frame) => frame,
+///   };
+///   let f2data = Bytes.new(64 * 48 * 4, 9);
+///   let f2 = match webcodecs.makeFrame(f2data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
+///     Result.Err(_) => return 1,
+///     Result.Ok(frame) => frame,
+///   };
+///   match enc.encode(f1, webcodecs.encodeOpts(true)) {
+///     Result.Err(e) => {
+///       println("encode refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(_) => {},
+///   }
+///   match enc.encode(f2, webcodecs.encodeOpts(false)) {
+///     Result.Err(e) => {
+///       println("encode refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(_) => {},
+///   }
+///   let chunks = match enc.flush() {
+///     Result.Err(e) => {
+///       println("flush refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(cs) => cs,
+///   };
+///   let first = chunks[0];
+///   let payload = match codec.unframeCrc32(first.data) {
+///     Result.Err(_) => {
+///       println("chunk frame bad");
+///       return 1;
+///     },
+///     Result.Ok(pl) => pl,
+///   };
+///   let mut r = io.overBytes(payload);
+///   let mut d = codec.decoder(r);
+///   let seq = match d.uvarintField(1) {
+///     Result.Ok(v) => v,
+///     Result.Err(_) => 0 - 1i64,
+///   };
+///   let label = match d.bytesField(2) {
+///     Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
+///     Result.Err(_) => "?",
+///   };
+///   let want = if first.key { "key" } else { "delta" };
+///   if label != want {
+///     println("chunk label bad");
+///     return 1;
+///   }
+///   println("chunks ${chunks.len()} first seq ${seq} key ${first.key}");
+///   0
+/// }
+/// ```
+///
+/// Prints `chunks 2 first seq 0 key true` — the recorded chunk list's
+/// length, its first chunk decoded back to the recorded sequence number
+/// and key label (the decoded label checked against the chunk's own
+/// key flag).
+///
+/// HOSTS: `rho run` and `rho test` provide the group by default (frames
+/// and pools always; the encoders replay the recordings
+/// `--webcodecs-transcripts <dir>` names), `--extern
+/// rho_webcodecs=<shim>` replaces it wholesale, and a host without the
+/// group refuses the module at instantiation, naming the import.
+
+// The frame's create and close: create answers the handle, or the negative
+// condition the stated layout earned (the group applies the request law,
+// then the buffer size, in that order — the unit pre-checks both so its
+// error carries the numbers); close answers 0 once for a standalone frame,
+// then the dead-handle condition. A POOL frame refuses close — the pool
+// owns it. Declared by this unit, bound by the host — never implemented
+// in rho.
+extern "rho_webcodecs" fn webcodecsFrameCreateHost(data: Bytes, width: i32, height: i32, format: i32, strideY: i32, strideU: i32, strideV: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsFrameCloseHost(h: i32) -> i32;
+
+// One plane's logical bytes into the FRONT of `dst`: packed rows of the
+// visible width, the stated strides applied reading the frame's own
+// buffer. `max` must sit inside `dst` and `dst` must carry the plane's
+// logical bytes — no silent clip; both refusals are conditions the unit
+// maps with the numbers it computed first.
+extern "rho_webcodecs" fn webcodecsFrameCopyHost(h: i32, dst: Bytes, max: i32, plane: i32) -> i32;
+
+// The pool: create names its one stated shape (pool frames pack — stride
+// equals row bytes); acquire answers a cleared frame of that shape and
+// registers it outstanding; release takes one back (a frame the pool did
+// not issue, or no longer holds, is the dead-handle condition); the count
+// answers the outstanding frames; the strict close refuses while any are
+// outstanding, the drop closes the pool wholesale, releasing every frame
+// it held.
+extern "rho_webcodecs" fn webcodecsPoolCreateHost(width: i32, height: i32, format: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsPoolAcquireHost(pool: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsPoolReleaseHost(pool: i32, frame: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsPoolCountHost(pool: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsPoolCloseHost(pool: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsPoolDropHost(pool: i32) -> i32;
+
+// The recorded encoder: create binds a name (a non-positive canvas is the
+// invalid-request condition; a name in no transcript is no-such-encoder; a
+// canvas the recording does not carry is the canvas condition), encode
+// consumes the next recorded chunk under its key-frame request, flush
+// freezes the run since the last flush and answers its chunk count, the
+// pair after it reads a flushed chunk's length and bytes, close answers 0
+// once.
+extern "rho_webcodecs" fn webcodecsEncoderCreateHost(name: string, width: i32, height: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsEncoderEncodeHost(enc: i32, frame: i32, keyFrame: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsEncoderFlushHost(enc: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsEncoderChunkLenHost(enc: i32, index: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsEncoderChunkCopyHost(enc: i32, index: i32, dst: Bytes, max: i32) -> i32;
+
+extern "rho_webcodecs" fn webcodecsEncoderCloseHost(enc: i32) -> i32;
+
+/// The pixel formats a frame's construction states, in the order the
+/// host's `webcodecsFrameCreateHost` numbers them. `Rgba` and `Bgra` are
+/// the packed 32-bit formats — one row stride, four bytes per pixel;
+/// `I420` is the planar YUV format — three planes (luma, then the two
+/// chroma planes at half width and height, rounded up), three strides.
+pub enum PixelFormat {
+  Rgba,
+  Bgra,
+  I420,
+}
+
+// The format code an extern call carries.
+fn formatCode(f: PixelFormat) -> i32 {
+  match f {
+    PixelFormat.Rgba => 0,
+    PixelFormat.Bgra => 1,
+    PixelFormat.I420 => 2,
+  }
+}
+
+// True for the planar format — the branch every layout law splits on.
+// (An enum carries no `==` until it declares Eq; the match is the law.)
+fn isI420(f: PixelFormat) -> bool {
+  match f {
+    PixelFormat.I420 => true,
+    _ => false,
+  }
+}
+
+/// The layout a frame's construction states: the canvas, the pixel
+/// format, and the strides. Build one with `layoutRgba`, `layoutBgra` or
+/// `layoutI420` — the fields are the constructors' to spell. Every size
+/// law in this unit reads this layout: the buffer must carry the bytes
+/// the strides spell, a `copyTo` view must carry the plane's logical
+/// bytes.
+pub struct Layout {
+  width: i32,
+  height: i32,
+  format: PixelFormat,
+  strideY: i32,
+  strideU: i32,
+  strideV: i32,
+}
+
+/// The packed rgba layout at `stride` bytes per row — four bytes per
+/// pixel, so the stride must be at least `width * 4` (padding rows are
+/// the stride's to state); the u/v strides stay zero, a packed format
+/// carries no planes.
+///
+/// # Params
+///
+/// - width: the canvas width in pixels (1 and up)
+/// - height: the canvas height in pixels (1 and up)
+/// - stride: the row stride in bytes (at least width * 4)
+pub fn layoutRgba(width: i32, height: i32, stride: i32) -> Layout {
+  Layout {
+    width: width,
+    height: height,
+    format: PixelFormat.Rgba,
+    strideY: stride,
+    strideU: 0,
+    strideV: 0,
+  }
+}
+
+/// The packed bgra layout at `stride` bytes per row — the rgba law, the
+/// byte order the only difference.
+///
+/// # Params
+///
+/// - width: the canvas width in pixels (1 and up)
+/// - height: the canvas height in pixels (1 and up)
+/// - stride: the row stride in bytes (at least width * 4)
+pub fn layoutBgra(width: i32, height: i32, stride: i32) -> Layout {
+  Layout {
+    width: width,
+    height: height,
+    format: PixelFormat.Bgra,
+    strideY: stride,
+    strideU: 0,
+    strideV: 0,
+  }
+}
+
+/// The planar i420 layout at three stated plane strides — luma at `sY`
+/// bytes per row (at least `width`), both chroma planes at `sU`/`sV`
+/// bytes per row (at least `(width + 1) / 2`, the chroma planes living at
+/// half the canvas rounded up).
+///
+/// # Params
+///
+/// - width: the canvas width in pixels (1 and up)
+/// - height: the canvas height in pixels (1 and up)
+/// - sY: the luma plane's row stride in bytes
+/// - sU: the first chroma plane's row stride in bytes
+/// - sV: the second chroma plane's row stride in bytes
+pub fn layoutI420(width: i32, height: i32, sY: i32, sU: i32, sV: i32) -> Layout {
+  Layout {
+    width: width,
+    height: height,
+    format: PixelFormat.I420,
+    strideY: sY,
+    strideU: sU,
+    strideV: sV,
+  }
+}
+
+// The chroma plane's dimensions: half the canvas, rounded up — the i420
+// geometry every i420 law reads.
+fn chromaW(width: i32) -> i32 {
+  (width + 1) / 2
+}
+
+fn chromaH(height: i32) -> i32 {
+  (height + 1) / 2
+}
+
+/// The bytes a buffer must carry to back `l`'s construction: every row
+/// but the last stride apart, the last row may pack, every plane
+/// accounted. The `needed` half of the `ShortBytes` refusal.
+pub fn layoutBytes(l: Layout) -> i32 {
+  if isI420(l.format) {
+    let y = (l.height - 1) * l.strideY + l.width;
+    let u = (chromaH(l.height) - 1) * l.strideU + chromaW(l.width);
+    let v = (chromaH(l.height) - 1) * l.strideV + chromaW(l.width);
+    y + u + v
+  } else {
+    (l.height - 1) * l.strideY + l.width * 4
+  }
+}
+
+/// One refused call, carrying the numbers the refusal names: see the
+/// module header's error law. `errMsg`/`errNeeded`/`errGiven`/`errPos`
+/// read them without a `match`.
+pub enum CodecErr {
+  /// The handle names no live object — every call after a close, closing
+  /// twice included, a frame released twice, a frame released to a pool
+  /// that did not issue it, a frame used after its pool closed.
+  Dead,
+  /// The name is in no transcript the host carries — the built-in group's
+  /// empty default answers this for every name, until
+  /// `--webcodecs-transcripts` names recordings.
+  NotFound,
+  /// The request's shape no real encoder accepts: a non-positive canvas
+  /// or pool shape, a plane index the format does not carry.
+  BadRequest,
+  /// The stated-layout law's refusal: the call gave `given` bytes where
+  /// the law needed `needed` — a construction buffer too small, a stride
+  /// under its row bytes, a `copyTo` view smaller than the plane, a chunk
+  /// view smaller than the chunk.
+  ShortBytes(i32, i32),
+  /// The frame's stated canvas is `w` x `h`; the encoder's configured
+  /// (recorded) canvas differs — at the create or at the encode.
+  CanvasMismatch(i32, i32),
+  /// The encode's key-frame request mismatches the recorded chunk's flag,
+  /// positioned at the chunk cursor — the encodes that succeeded so far.
+  /// The refused encode consumed nothing.
+  KeyMismatch(i32),
+  /// No recorded chunk answers the encode, positioned at the chunk
+  /// cursor: the transcript's end.
+  TranscriptEnd(i32),
+  /// The pool holds `n` frames it issued — the strict close refuses
+  /// until `release` brings the count to 0.
+  InUse(i32),
+}
+
+/// The failure's short text: the condition, lowercased — "dead handle",
+/// "no such encoder", "invalid request", "not enough bytes", "canvas
+/// mismatch", "key-frame mismatch", "transcript end", "pool in use".
+/// Display text, not an API; match the variants.
+pub fn errMsg(e: CodecErr) -> string {
+  match e {
+    CodecErr.Dead => "dead handle",
+    CodecErr.NotFound => "no such encoder",
+    CodecErr.BadRequest => "invalid request",
+    CodecErr.ShortBytes(_, _) => "not enough bytes",
+    CodecErr.CanvasMismatch(_, _) => "canvas mismatch",
+    CodecErr.KeyMismatch(_) => "key-frame mismatch",
+    CodecErr.TranscriptEnd(_) => "transcript end",
+    CodecErr.InUse(_) => "pool in use",
+  }
+}
+
+/// The `needed` half of a `ShortBytes` refusal — the bytes the law
+/// wanted (0 on every other variant).
+pub fn errNeeded(e: CodecErr) -> i32 {
+  match e {
+    CodecErr.ShortBytes(needed, _) => needed,
+    _ => 0,
+  }
+}
+
+/// The `given` half of a `ShortBytes` refusal — the bytes the call
+/// carried (0 on every other variant).
+pub fn errGiven(e: CodecErr) -> i32 {
+  match e {
+    CodecErr.ShortBytes(_, given) => given,
+    _ => 0,
+  }
+}
+
+/// The position a cursor-carrying refusal sat at: the chunk cursor for
+/// `KeyMismatch`/`TranscriptEnd`, the outstanding count for `InUse`
+/// (0 on every other variant).
+pub fn errPos(e: CodecErr) -> i32 {
+  match e {
+    CodecErr.KeyMismatch(p) => p,
+    CodecErr.TranscriptEnd(p) => p,
+    CodecErr.InUse(n) => n,
+    _ => 0,
+  }
+}
+
+/// A video frame: the value form of the handle the host issued, carrying
+/// the layout the construction stated. Build one with `makeFrame` (the
+/// buffer's bytes are the frame's from the moment it answers) or through
+/// a pool's `acquire`; copies share the ONE frame, and the host frame
+/// releases when the value's strong count reaches zero — unless a pool
+/// issued it, in which case only `Pool.release` or the pool's own death
+/// ends it. The fields are private by convention — the `impl VideoFrame`
+/// methods are the whole surface.
+pub struct VideoFrame {
+  h: i32,
+  width: i32,
+  height: i32,
+  format: PixelFormat,
+  strideY: i32,
+  strideU: i32,
+  strideV: i32,
+  pool: i32,
+}
+
+/// The destructor hook: the host frame releases when the value's strong
+/// count reaches zero — a STANDALONE frame only. A pool frame's
+/// destructor releases nothing: the pool owns the frame, and releasing it
+/// is `Pool.release`'s answer or the pool's own death.
+impl Drop for VideoFrame {
+  fn drop(mut self) {
+    if self.pool == 0 {
+      let _ = webcodecsFrameCloseHost(self.h);
+    }
+  }
+}
+
+/// The stated layout, read back: the canvas, the format and the strides
+/// are the construction's own word, and these methods answer it.
+impl VideoFrame {
+  /// The canvas width the construction stated, in pixels.
+  pub fn width(self) -> i32 {
+    self.width
+  }
+
+  /// The canvas height the construction stated, in pixels.
+  pub fn height(self) -> i32 {
+    self.height
+  }
+
+  /// The pixel format the construction stated.
+  pub fn pixelFormat(self) -> PixelFormat {
+    self.format
+  }
+
+  /// The stated row stride of `plane` in bytes: the one stride for a
+  /// packed format's plane 0, the stated plane stride for an i420 plane
+  /// (luma 0, chroma 1 and 2). A plane the format does not carry answers
+  /// 0.
+  pub fn strideBytes(self, plane: i32) -> i32 {
+    if isI420(self.format) {
+      if plane == 0 {
+        self.strideY
+      } else if plane == 1 {
+        self.strideU
+      } else if plane == 2 {
+        self.strideV
+      } else {
+        0
+      }
+    } else if plane == 0 {
+      self.strideY
+    } else {
+      0
+    }
+  }
+
+  /// The logical bytes `copyTo` needs for `plane`: packed rows of the
+  /// visible width — width * height * 4 for a packed format's plane 0,
+  /// width * height for i420's luma, half-both for its chroma planes.
+  /// A plane the format does not carry answers 0.
+  pub fn planeBytes(self, plane: i32) -> i32 {
+    if isI420(self.format) {
+      if plane == 0 {
+        self.width * self.height
+      } else if plane == 1 || plane == 2 {
+        chromaW(self.width) * chromaH(self.height)
+      } else {
+        0
+      }
+    } else if plane == 0 {
+      self.width * self.height * 4
+    } else {
+      0
+    }
+  }
+
+  /// Copy `plane`'s logical bytes into `view` — packed rows of the
+  /// visible width, the stated strides applied reading the frame's own
+  /// buffer — and answer the byte count. The view must carry the plane's
+  /// logical bytes (`planeBytes` names the number): a smaller view
+  /// refuses with `ShortBytes(needed, given)` and writes nothing. A
+  /// plane the format does not carry is `BadRequest`.
+  pub fn copyTo(self, view: Bytes, plane: i32) -> Result[i32, CodecErr] {
+    if self.planeBytes(plane) == 0 {
+      return Result.Err(CodecErr.BadRequest);
+    }
+    let needed = self.planeBytes(plane);
+    if view.len() < needed {
+      return Result.Err(CodecErr.ShortBytes(needed, view.len()));
+    }
+    let n = webcodecsFrameCopyHost(self.h, view, view.len(), plane);
+    if n >= 0 {
+      Result.Ok(n)
+    } else if n == 0 - 4 {
+      Result.Err(CodecErr.ShortBytes(needed, view.len()))
+    } else {
+      Result.Err(fail(0 - n))
+    }
+  }
+
+  /// Close the frame now, releasing the host side — a STANDALONE frame
+  /// only: a pool frame refuses (`Dead` — the pool owns it). Answers
+  /// `Ok` once; a second close — the frame not live any more — answers
+  /// `Dead`. The drop hook closes too, so an explicit close is about the
+  /// timing, not the necessity.
+  pub fn close(mut self) -> Result[unit, CodecErr] {
+    if self.pool != 0 {
+      return Result.Err(CodecErr.Dead);
+    }
+    if webcodecsFrameCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(CodecErr.Dead)
+    }
+  }
+}
+
+// The error a refused group call carries: the OS condition code mapped
+// onto its variant. The `ShortBytes` paths pre-check rho-side (the unit
+// computed the numbers before the call), so the host's too-small answer
+// re-raises the same numbers.
+fn fail(code: i32) -> CodecErr {
+  match code {
+    1 => CodecErr.Dead,
+    2 => CodecErr.NotFound,
+    3 => CodecErr.BadRequest,
+    5 => CodecErr.CanvasMismatch(0, 0),
+    6 => CodecErr.KeyMismatch(0),
+    7 => CodecErr.TranscriptEnd(0),
+    8 => CodecErr.InUse(0),
+    _ => CodecErr.Dead,
+  }
+}
+
+/// Construct a frame from `data` under the stated layout `l`: the bytes
+/// are the frame's from the moment it answers (the host copies them out;
+/// later edits to `data` never reach the frame). Every stated number is
+/// law: a non-positive canvas or a stride under its row bytes refuses
+/// with `ShortBytes(minStride, stride)`; a packed format carrying
+/// non-zero u/v strides refuses with `BadRequest`; a buffer smaller than
+/// `layoutBytes(l)` refuses with `ShortBytes(needed, given)`. Nothing
+/// traps either way.
+///
+/// # Params
+///
+/// - data: the pixel bytes, laid out as `l` spells
+/// - l: the stated layout — canvas, format, strides
+///
+/// # Returns
+///
+/// - the frame, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webcodecs";
+///
+/// fn main() -> i32 {
+///   // A stride under the row law refuses naming the numbers: 4-wide
+///   // rgba needs 16 bytes per row, the call gave 12.
+///   let tiny = Bytes.new(12 * 4, 0);
+///   match webcodecs.makeFrame(tiny, webcodecs.layoutRgba(4, 4, 12)) {
+///     Result.Err(e) => {
+///       println("refused ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}");
+///     },
+///     Result.Ok(_) => {
+///       println("made");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `refused not enough bytes need 16 given 12` — the row law's two
+/// numbers, named.
+pub fn makeFrame(data: Bytes, l: Layout) -> Result[VideoFrame, CodecErr] {
+  if l.width <= 0 || l.height <= 0 {
+    return Result.Err(CodecErr.BadRequest);
+  }
+  if isI420(l.format) {
+    let w2 = chromaW(l.width);
+    if l.strideY < l.width {
+      return Result.Err(CodecErr.ShortBytes(l.width, l.strideY));
+    }
+    if l.strideU < w2 {
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideU));
+    }
+    if l.strideV < w2 {
+      return Result.Err(CodecErr.ShortBytes(w2, l.strideV));
+    }
+  } else {
+    if l.strideU != 0 || l.strideV != 0 {
+      return Result.Err(CodecErr.BadRequest);
+    }
+    if l.strideY < l.width * 4 {
+      return Result.Err(CodecErr.ShortBytes(l.width * 4, l.strideY));
+    }
+  }
+  let needed = layoutBytes(l);
+  if data.len() < needed {
+    return Result.Err(CodecErr.ShortBytes(needed, data.len()));
+  }
+  let h = webcodecsFrameCreateHost(
+    data,
+    l.width,
+    l.height,
+    formatCode(l.format),
+    l.strideY,
+    l.strideU,
+    l.strideV,
+  );
+  if h > 0 {
+    Result.Ok(
+      VideoFrame {
+        h: h,
+        width: l.width,
+        height: l.height,
+        format: l.format,
+        strideY: l.strideY,
+        strideU: l.strideU,
+        strideV: l.strideV,
+        pool: 0,
+      },
+    )
+  } else if h == 0 - 4 {
+    Result.Err(CodecErr.ShortBytes(needed, data.len()))
+  } else {
+    Result.Err(fail(0 - h))
+  }
+}
+
+/// A frame pool: the strictly-owned recycler. Build one with `newPool` —
+/// it states ONE shape (canvas and format; pool frames pack, stride
+/// equals row bytes) — and `acquire` answers cleared frames of that
+/// shape, `release` takes them back. The ownership law is strict: a
+/// frame released twice refuses, a frame released to a pool that did not
+/// issue it refuses, a frame used after its pool closed refuses, and the
+/// explicit `close` refuses while frames are outstanding, naming the
+/// count. Copies share the ONE pool, and the pool's death — the drop
+/// hook — releases every frame it still held. HOLD THE POOL while its
+/// frames are out: rho values die when the program's last reference to
+/// them moves or drops, so a pool whose binding the program never
+/// touches after the acquire dies right there — its frames released with
+/// it (an `outstanding()` read is both the check and the hold).
+pub struct Pool {
+  h: i32,
+  width: i32,
+  height: i32,
+  format: PixelFormat,
+}
+
+/// The destructor hook: the pool closes wholesale, releasing every frame
+/// it still holds — the pool's death takes its frames.
+impl Drop for Pool {
+  fn drop(mut self) {
+    let _ = webcodecsPoolDropHost(self.h);
+  }
+}
+
+/// The pool methods: the acquire/release cycle, the outstanding count,
+/// and the strict close.
+impl Pool {
+  /// Acquire a cleared frame of the pool's stated shape: every byte 0,
+  /// the layout packed (stride equals row bytes), the frame registered
+  /// outstanding until `release` (or the pool's death) takes it back.
+  pub fn acquire(self) -> Result[VideoFrame, CodecErr] {
+    let h = webcodecsPoolAcquireHost(self.h);
+    if h > 0 {
+      Result.Ok(
+        VideoFrame {
+          h: h,
+          width: self.width,
+          height: self.height,
+          format: self.format,
+          strideY: packedStride(self.width, self.format, 0),
+          strideU: packedStride(self.width, self.format, 1),
+          strideV: packedStride(self.width, self.format, 2),
+          pool: self.h,
+        },
+      )
+    } else {
+      Result.Err(fail(0 - h))
+    }
+  }
+
+  /// Release a frame the pool issued: it stops being live, and the pool's
+  /// outstanding count drops by one — the count the release answers. A
+  /// frame the pool did not issue, or no longer holds (released twice),
+  /// refuses with `Dead`.
+  pub fn release(self, f: VideoFrame) -> Result[i32, CodecErr] {
+    if webcodecsPoolReleaseHost(self.h, f.h) == 0 {
+      Result.Ok(self.outstanding())
+    } else {
+      Result.Err(CodecErr.Dead)
+    }
+  }
+
+  /// The frames the pool issued and has not taken back — the number the
+  /// refused close's error names.
+  pub fn outstanding(self) -> i32 {
+    webcodecsPoolCountHost(self.h)
+  }
+
+  /// Close the pool now — legal only when every issued frame has come
+  /// home: frames outstanding refuse it with `InUse(count)`, the count
+  /// named. Answers `Ok` once; a second close answers `Dead`. The drop
+  /// hook closes too (releasing whatever is outstanding), so an explicit
+  /// close is about the discipline, not the necessity.
+  pub fn close(mut self) -> Result[unit, CodecErr] {
+    if webcodecsPoolCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      let n = self.outstanding();
+      if n > 0 {
+        Result.Err(CodecErr.InUse(n))
+      } else {
+        Result.Err(CodecErr.Dead)
+      }
+    }
+  }
+}
+
+// The packed stride a pool frame states: row bytes for its format's
+// planes (rgba/bgra carry plane 0 alone; i420's chroma planes pack at
+// half the width rounded up), 0 for a plane the format does not carry.
+fn packedStride(width: i32, f: PixelFormat, plane: i32) -> i32 {
+  if isI420(f) {
+    if plane == 0 {
+      width
+    } else if plane == 1 || plane == 2 {
+      chromaW(width)
+    } else {
+      0
+    }
+  } else if plane == 0 {
+    width * 4
+  } else {
+    0
+  }
+}
+
+/// Open a pool of the stated shape: `width` x `height` frames of `f`,
+/// packed (stride equals row bytes — the pool's stated law, so a pool
+/// frame's `strideBytes` answers exactly that). A non-positive canvas
+/// refuses with `BadRequest`. Nothing traps either way.
+///
+/// # Params
+///
+/// - width: the frames' canvas width in pixels (1 and up)
+/// - height: the frames' canvas height in pixels (1 and up)
+/// - f: the frames' pixel format
+///
+/// # Returns
+///
+/// - the pool, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webcodecs";
+///
+/// fn main() -> i32 {
+///   let mut p = match webcodecs.newPool(16, 16, webcodecs.PixelFormat.Rgba) {
+///     Result.Err(e) => {
+///       println("refused: ${webcodecs.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(pool) => pool,
+///   };
+///   let f = match p.acquire() {
+///     Result.Err(_) => return 1,
+///     Result.Ok(frame) => frame,
+///   };
+///   let held = match p.release(f) {
+///     Result.Err(_) => return 1,
+///     Result.Ok(n) => n,
+///   };
+///   println("released, outstanding ${held}");
+///   let _ = p.close();
+///   0
+/// }
+/// ```
+///
+/// Prints `released, outstanding 0` — the strict cycle's whole arc: one
+/// acquire, one release, the count back to zero, the close answers.
+pub fn newPool(width: i32, height: i32, f: PixelFormat) -> Result[Pool, CodecErr] {
+  if width <= 0 || height <= 0 {
+    return Result.Err(CodecErr.BadRequest);
+  }
+  let h = webcodecsPoolCreateHost(width, height, formatCode(f));
+  if h > 0 {
+    Result.Ok(Pool { h: h, width: width, height: height, format: f })
+  } else {
+    Result.Err(fail(0 - h))
+  }
+}
+
+/// The encode request's options: the key-frame flag. Build with
+/// `encodeOpts`; the field is the constructor's to spell.
+pub struct EncodeOpts {
+  keyFrame: bool,
+}
+
+/// The encode options at `key`: `true` asks the encoder for a key frame,
+/// `false` for a delta — the recorded chunk answers only its own flag,
+/// and a mismatching request refuses without consuming the chunk.
+///
+/// # Params
+///
+/// - key: the key-frame request
+///
+/// # Returns
+///
+/// - the options
+pub fn encodeOpts(key: bool) -> EncodeOpts {
+  EncodeOpts { keyFrame: key }
+}
+
+/// One encoded chunk as `Encoder.flush` answers it: the recorded bytes
+/// and the key flag the encode asked under (the chunk list's order is
+/// the encode order).
+pub struct Chunk {
+  data: Bytes,
+  key: bool,
+}
+
+/// An encoder over a recorded transcript: build one with `newEncoder` —
+/// the name binds a recorded device (codec string, canvas, chunk list),
+/// and the canvas must state the recording's own. Copies share the ONE
+/// encoder, the chunk cursor advances with every successful encode, and
+/// the host encoder closes when the value's strong count reaches zero.
+/// The fields are private by convention — the `impl Encoder` methods are
+/// the whole surface.
+pub struct Encoder {
+  h: i32,
+  width: i32,
+  height: i32,
+  pendingKeys: Array[bool],
+  total: i32,
+}
+
+/// The destructor hook: the host encoder releases when the value's
+/// strong count reaches zero — a dropped encoder closes the recorded
+/// device mid-stream, and the name frees for a fresh create.
+impl Drop for Encoder {
+  fn drop(mut self) {
+    let _ = webcodecsEncoderCloseHost(self.h);
+  }
+}
+
+/// The encoder methods: the encode/flush cycle over the recorded
+/// transcript.
+impl Encoder {
+  /// Encode `f` — the recorded canvas answers only its own shape, and a
+  /// frame of another stated canvas refuses with `CanvasMismatch(w, h)`
+  /// naming the frame's numbers, before the host is called. The encode
+  /// consumes the NEXT recorded chunk in transcript order under the
+  /// options' key-frame request: a flag the chunk was not recorded under
+  /// refuses with `KeyMismatch(at the cursor)` and consumes nothing; past
+  /// the transcript's end it refuses with `TranscriptEnd(at the cursor)`.
+  /// The answer is the chunk's index in the transcript.
+  pub fn encode(mut self, f: VideoFrame, opts: EncodeOpts) -> Result[i32, CodecErr] {
+    if f.width != self.width || f.height != self.height {
+      return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
+    }
+    let keyBit = if opts.keyFrame { 1 } else { 0 };
+    let r = webcodecsEncoderEncodeHost(self.h, f.h, keyBit);
+    if r < 0 {
+      let pos = self.total;
+      let code = 0 - r;
+      if code == 6 {
+        return Result.Err(CodecErr.KeyMismatch(pos));
+      }
+      if code == 7 {
+        return Result.Err(CodecErr.TranscriptEnd(pos));
+      }
+      if code == 5 {
+        return Result.Err(CodecErr.CanvasMismatch(f.width, f.height));
+      }
+      return Result.Err(fail(code));
+    }
+    self.pendingKeys.push(opts.keyFrame);
+    self.total += 1;
+    Result.Ok(r)
+  }
+
+  /// Flush: the chunks encoded since the last flush freeze into the
+  /// readable list, and the answer is that list — each chunk's recorded
+  /// bytes under the key flag its encode asked with. A flush with
+  /// nothing pending answers the empty list. The list stays readable
+  /// until the next flush re-arms it.
+  pub fn flush(mut self) -> Result[Array[Chunk], CodecErr] {
+    let count = webcodecsEncoderFlushHost(self.h);
+    if count < 0 {
+      return Result.Err(fail(0 - count));
+    }
+    let mut out: Array[Chunk] = Array.new();
+    let mut i = 0;
+    while i < count {
+      let len = webcodecsEncoderChunkLenHost(self.h, i);
+      if len < 0 {
+        return Result.Err(fail(0 - len));
+      }
+      let data = Bytes.new(len, 0);
+      let n = webcodecsEncoderChunkCopyHost(self.h, i, data, len);
+      if n < 0 {
+        return Result.Err(fail(0 - n));
+      }
+      out.push(Chunk { data: data, key: self.pendingKeys[i] });
+      i += 1;
+    }
+    self.pendingKeys = Array.new();
+    Result.Ok(out)
+  }
+
+  /// Close the encoder now: the host encoder releases, the name frees
+  /// for a fresh create. Answers `Ok` once; a second close answers
+  /// `Dead`. The drop hook closes too, so an explicit close is about the
+  /// timing, not the necessity.
+  pub fn close(mut self) -> Result[unit, CodecErr] {
+    if webcodecsEncoderCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(CodecErr.Dead)
+    }
+  }
+}
+
+/// Bind the recorded encoder `name` at the canvas `width` x `height` —
+/// the recording answers only its own canvas, so a create at another
+/// refuses with `CanvasMismatch(w, h)` naming the requested numbers (the
+/// recorded ones the fixture spells). A name in no transcript the host
+/// carries refuses with `NotFound` (the built-in group's empty default
+/// answers this for every name, until `--webcodecs-transcripts` names
+/// recordings); a non-positive canvas refuses with `BadRequest`. Nothing
+/// traps either way.
+///
+/// # Params
+///
+/// - name: the recorded encoder's name, exactly as the transcript spells it
+/// - width: the recorded canvas width in pixels
+/// - height: the recorded canvas height in pixels
+///
+/// # Returns
+///
+/// - the encoder, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webcodecs";
+///
+/// fn main() -> i32 {
+///   // A canvas the recording does not carry: the create refuses naming
+///   // the requested numbers.
+///   match webcodecs.newEncoder("/replay/avc-baseline", 32, 24) {
+///     Result.Err(e) => match e {
+///       webcodecs.CodecErr.CanvasMismatch(w, h) => {
+///         println("canvas law: want ${w}x${h}");
+///       },
+///       _ => {
+///         println("refused: ${webcodecs.errMsg(e)}");
+///       },
+///     },
+///     Result.Ok(_) => {
+///       println("opened");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `canvas law: want 32x24` under the built-in group with the
+/// fixture directory bound — the recorded encoder answers only its
+/// recorded canvas — and `refused: no such encoder` without it, the
+/// empty recorded farm's answer.
+pub fn newEncoder(name: string, width: i32, height: i32) -> Result[Encoder, CodecErr] {
+  if width <= 0 || height <= 0 {
+    return Result.Err(CodecErr.BadRequest);
+  }
+  let h = webcodecsEncoderCreateHost(name, width, height);
+  if h > 0 {
+    Result.Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
+  } else if h == 0 - 5 {
+    Result.Err(CodecErr.CanvasMismatch(width, height))
+  } else {
+    Result.Err(fail(0 - h))
+  }
+}

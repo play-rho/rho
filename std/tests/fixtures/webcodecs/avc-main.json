@@ -1,0 +1,9 @@
+{
+  "name": "/replay/avc-main",
+  "codec": "avc1.4d401f",
+  "width": 32,
+  "height": 24,
+  "chunks": [
+    { "hex": "02080812036b65791d2001010325180101054af0f3af00", "key": true }
+  ]
+}

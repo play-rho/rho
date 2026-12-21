@@ -47,13 +47,18 @@ import {
   RHO_DEBUG_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
+  RHO_WEBCODECS_NAMESPACE,
   parseSerialTranscript,
+  parseWebcodecsTranscript,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
+  rhoWebcodecsGroupFor,
   replayDeviceMaker,
+  replayEncoderMaker,
+  type EncoderTranscript,
   type SerialTranscript,
   readRhoAbiVersion,
   readSharedMemoryImport,
@@ -1386,6 +1391,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_CANVAS_NAMESPACE ||
           imp.module === RHO_WEBAUDIO_NAMESPACE ||
           imp.module === RHO_SERIAL_NAMESPACE ||
+          imp.module === RHO_WEBCODECS_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -1394,6 +1400,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
   const stepWanted = wanted.some((name) => name.startsWith(`${RHO_DEBUG_NAMESPACE}.`));
   const serialWanted = wanted.some((name) => name.startsWith(`${RHO_SERIAL_NAMESPACE}.`));
+  const webcodecsWanted = wanted.some((name) => name.startsWith(`${RHO_WEBCODECS_NAMESPACE}.`));
   const group = clockWanted
     ? "clock"
     : audioWanted
@@ -1402,7 +1409,9 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
         ? "step hook"
         : serialWanted
           ? "serial ports"
-          : "canvas";
+          : webcodecsWanted
+            ? "webcodecs frames and encoders"
+            : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -2048,7 +2057,11 @@ function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
  * carries the recorded serial transcripts `rho test --serial-transcripts`
  * loaded — the replay devices the rho_serial group answers opens with
  * (an absent set is the empty recorded farm: every open refuses with the
- * no-such-device condition).
+ * no-such-device condition). `webcodecs` carries the recorded encoder
+ * transcripts `rho test --webcodecs-transcripts` loaded — the replay
+ * devices the rho_webcodecs group answers creates with (frames and pools
+ * need no recordings; an absent set is the empty recorded farm: every
+ * create refuses with the no-such-encoder condition).
  */
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
@@ -2056,6 +2069,7 @@ async function runMainText(
   read: WasiRead,
   oomHook: boolean,
   serial?: SerialTranscript[],
+  webcodecs?: EncoderTranscript[],
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
@@ -2078,12 +2092,14 @@ async function runMainText(
   const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
   const audio = rhoWebAudioGroupFor(wasm);
   const serialGroup = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
+  const webcodecsGroup = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
     canvas !== undefined ||
     audio !== undefined ||
     serialGroup !== undefined ||
+    webcodecsGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
@@ -2091,6 +2107,7 @@ async function runMainText(
             ...(canvas?.imports ?? {}),
             ...(audio?.imports ?? {}),
             ...(serialGroup?.imports ?? {}),
+            ...(webcodecsGroup?.imports ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -2114,6 +2131,7 @@ async function runMainText(
     canvas?.attach(instance);
     audio?.attach(instance);
     serialGroup?.attach(instance);
+    webcodecsGroup?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2136,7 +2154,10 @@ async function runMainText(
  * replay ports bound HERE for exactly the modules that declare them (their
  * surfaces and engines are per-run state the binding attaches to the
  * instance; `serial` carries the recorded transcripts
- * `--serial-transcripts` loaded, the empty recorded farm without it), plus
+ * `--serial-transcripts` loaded, the empty recorded farm without it), the
+ * built-in `rho_webcodecs` frames-and-encoders group (the recorded
+ * encoder transcripts `--webcodecs-transcripts` loaded, the empty recorded
+ * farm without it — frames and pools need no recordings), plus
  * one group per `--extern` spec (see `externShims`); a caller-provided
  * namespace replaces the built-in group wholesale, the same law the clock
  * keeps. `externed` says whether the user named any
@@ -2152,6 +2173,7 @@ async function runMainBytes(
   afterMain?: (instance: WebAssembly.Instance) => void,
   serial?: SerialTranscript[],
   workers = 0,
+  webcodecs?: EncoderTranscript[],
 ): Promise<MainRun> {
   // The built-in canvas, audio and serial groups bind for exactly the
   // modules that declare them; a caller's own rho_canvas, rho_webaudio or
@@ -2179,14 +2201,22 @@ async function runMainBytes(
   const userProvidesSerial = externs?.[RHO_SERIAL_NAMESPACE] !== undefined;
   const serialAttach =
     serialBinding !== undefined && !userProvidesSerial ? serialBinding.attach : undefined;
+  const webcodecsBinding = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
+  const userProvidesWebcodecs = externs?.[RHO_WEBCODECS_NAMESPACE] !== undefined;
+  const webcodecsAttach =
+    webcodecsBinding !== undefined && !userProvidesWebcodecs ? webcodecsBinding.attach : undefined;
   const builtInHost =
-    canvasAttach === undefined && audioAttach === undefined && serialAttach === undefined
+    canvasAttach === undefined &&
+    audioAttach === undefined &&
+    serialAttach === undefined &&
+    webcodecsAttach === undefined
       ? undefined
       : {
           imports: {
             ...(canvasAttach !== undefined ? canvasBinding!.imports : {}),
             ...(audioAttach !== undefined ? audioBinding!.imports : {}),
             ...(serialAttach !== undefined ? serialBinding!.imports : {}),
+            ...(webcodecsAttach !== undefined ? webcodecsBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -2251,6 +2281,7 @@ async function runMainBytes(
   canvasAttach?.(instance);
   audioAttach?.(instance);
   serialAttach?.(instance);
+  webcodecsAttach?.(instance);
   // The threads tier's worker pool (the host glue — never rho source):
   // N worker threads, each instantiating the SAME module against the SAME
   // shared memory and running the designated `workerMain(workerId: i32)`
@@ -2527,7 +2558,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -2554,6 +2585,38 @@ function loadSerialTranscripts(dir: string): SerialTranscript[] {
     if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     const file = join(dir, entry.name);
     const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(1);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
+}
+
+/**
+ * Load the recorded webcodecs encoder transcripts `--webcodecs-transcripts
+ * <dir>` names: every `.json` file directly in the directory, parsed
+ * through the compiler's `parseWebcodecsTranscript` (the format the
+ * rho_webcodecs group's header spells). Any unreadable file or parse
+ * failure is a clean exit-1 error naming the file and the reason; an empty
+ * directory loads nothing (the group answers every create with the
+ * no-such-encoder condition — frames and pools are unaffected), and a
+ * path that is not a directory is the same clean error.
+ */
+function loadWebcodecsTranscripts(dir: string): EncoderTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --webcodecs-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const transcripts: EncoderTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseWebcodecsTranscript(readFileSync(file, "utf8"));
     if (!parsed.ok) {
       console.error(`error: ${displayPath(file)}: ${parsed.error}`);
       process.exit(1);
@@ -2843,9 +2906,11 @@ export async function runOneTest(
     hooks?: TestRunHooks;
     /** The recorded serial transcripts `--serial-transcripts` loaded. */
     serialTranscripts?: SerialTranscript[];
+    /** The recorded webcodecs encoder transcripts `--webcodecs-transcripts` loaded. */
+    webcodecsTranscripts?: EncoderTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -2960,6 +3025,7 @@ export async function runOneTest(
       () => null,
       build.oom === "hook",
       serialTranscripts,
+      webcodecsTranscripts,
     );
   } catch (err) {
     // A trapped run is a failed test carrying the trap's message.
@@ -3106,6 +3172,8 @@ interface TestTask {
   timeoutSec: number;
   /** The recorded serial transcripts `--serial-transcripts` loaded, shared by every task. */
   serialTranscripts?: SerialTranscript[];
+  /** The recorded webcodecs encoder transcripts `--webcodecs-transcripts` loaded, shared by every task. */
+  webcodecsTranscripts?: EncoderTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -3200,6 +3268,7 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
         scopes: task.scopes,
         timeoutSec: task.timeoutSec,
         serialTranscripts: task.serialTranscripts,
+        webcodecsTranscripts: task.webcodecsTranscripts,
       },
     });
   });
@@ -3862,9 +3931,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--serial-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -3922,6 +3991,20 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
+    // The recorded webcodecs encoders the rho_webcodecs group replays —
+    // the same law --serial-transcripts keeps: a directory of JSON
+    // transcripts loaded up front so a bad fixture is a clean error before
+    // any build. Without the flag the group replays the empty recorded
+    // farm (every create answers no-such-encoder; frames and pools are
+    // unaffected), and a webcodecs module still runs.
+    const webcodecsFlag = values.get("--webcodecs-transcripts");
+    if (useWasmtime && webcodecsFlag !== undefined) {
+      console.error(
+        "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
@@ -4143,6 +4226,7 @@ async function runCommand(): Promise<void> {
       afterMain,
       serialTranscripts,
       workers,
+      webcodecsTranscripts,
     );
     if (!run.ok) {
       if (run.kind === "result-err") {
@@ -4263,9 +4347,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -4316,6 +4400,19 @@ async function runCommand(): Promise<void> {
     }
     const serialFlag = values.get("--serial-transcripts");
     const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
+    // The recorded webcodecs encoders — the same law `rho run
+    // --webcodecs-transcripts` keeps, loaded once for the whole run and
+    // shared by every task (a bad fixture is a clean error before any
+    // file compiles). Without the flag the group replays the empty
+    // recorded farm; frames and pools are unaffected.
+    if (useWasmtime && values.get("--webcodecs-transcripts") !== undefined) {
+      console.error(
+        "error: --webcodecs-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const webcodecsFlag = values.get("--webcodecs-transcripts");
+    const webcodecsTranscripts = webcodecsFlag !== undefined ? loadWebcodecsTranscripts(webcodecsFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
 
     // 'rho test' stays a source command: a compiled module named as a path is
@@ -4483,6 +4580,7 @@ async function runCommand(): Promise<void> {
           ...(scopes !== undefined ? { scopes } : {}),
           timeoutSec,
           ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
+          ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
         });
       }
     }

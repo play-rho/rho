@@ -1123,6 +1123,8 @@ export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAME
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
 export { RHO_SERIAL_NAMESPACE, SERIAL_MIN_BAUD, PARITY_NONE, PARITY_EVEN, PARITY_ODD, FLOW_NONE, FLOW_HARDWARE, SERIAL_ENOENT, SERIAL_EBUSY, SERIAL_EBADF, SERIAL_EINVAL, SERIAL_EIO, SERIAL_EWOULDBLOCK, SerialReplay, rhoSerialGroupFor, replayDeviceMaker, emptyDeviceMaker, parseSerialTranscript, legalOpenRequest } from "./serial.js";
 export type { SerialExchange, SerialTranscript, SerialSettings, SerialDevice, SerialDeviceMaker } from "./serial.js";
+export { RHO_WEBCODECS_NAMESPACE, PIXELFORMAT_RGBA, PIXELFORMAT_BGRA, PIXELFORMAT_I420, WC_EBADF, WC_ENOENT, WC_EINVAL, WC_E2BIG, WC_ECANVAS, WC_EKEY, WC_EEOF, WC_EBUSY, rhoWebcodecsGroupFor, replayEncoderMaker, emptyEncoderMaker, parseWebcodecsTranscript, legalFrameLayout, packedLayout, frameLayoutBytes, framePlaneBytes, chromaSize } from "./webcodecs.js";
+export type { RecordedChunk, EncoderTranscript, FrameLayout, EncoderTranscriptMaker } from "./webcodecs.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
 export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName } from "./capabilities.js";

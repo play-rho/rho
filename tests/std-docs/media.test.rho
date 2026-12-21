@@ -1,4 +1,4 @@
-// title: std docs: media — audio, design, dsp, image, svg, video, wav
+// title: std docs: media — audio, design, dsp, image, svg, video, wav, webcodecs
 //
 // The std doc-comment examples' real checks for the media units. Each `ex*`
 // function rebuilds one doc example's exact stdout in code, the suite pins
@@ -6,15 +6,18 @@
 // in code, never in a comment header.
 
 import "std/audio";
+import "std/codec";
 import "std/color";
 import "std/design";
 import "std/dsp";
 import "std/geom";
 import "std/image";
+import "std/io";
 import "std/svg";
 import "std/test";
 import "std/video";
 import "std/wav";
+import "std/webcodecs";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
@@ -421,6 +424,135 @@ fn exWavRoundTrip() -> string {
   out
 }
 
+// The webcodecs doc examples, against the recorded encoders the fixture
+// farm carries (the suite runs with --webcodecs-transcripts).
+
+fn exWebcodecsFrame() -> string {
+  let stride = 64 * 4 + 1;
+  let mut data = Bytes.new(stride * 48, 0);
+  let mut i = 0;
+  while i < 64 * 48 {
+    data[i * 4] = (i % 251) as i32;
+    i += 1;
+  }
+  let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, stride)) {
+    Result.Err(e) => {
+      return "refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(frame) => frame,
+  };
+  let out = Bytes.new(64 * 48 * 4, 0);
+  match f.copyTo(out, 0) {
+    Result.Err(e) => {
+      return "copy refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(bytes) => {
+      return "frame ${f.width()}x${f.height()} fmt rgba copied ${bytes} first ${out[0]}\n";
+    },
+  }
+}
+
+fn exWebcodecsEncode() -> string {
+  let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(e) => {
+      return "create refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(e) => e,
+  };
+  let data = Bytes.new(64 * 48 * 4, 7);
+  let f1 = match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
+    Result.Err(_) => return "frame bad\n",
+    Result.Ok(frame) => frame,
+  };
+  let f2data = Bytes.new(64 * 48 * 4, 9);
+  let f2 = match webcodecs.makeFrame(f2data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
+    Result.Err(_) => return "frame bad\n",
+    Result.Ok(frame) => frame,
+  };
+  match enc.encode(f1, webcodecs.encodeOpts(true)) {
+    Result.Err(e) => {
+      return "encode refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.encode(f2, webcodecs.encodeOpts(false)) {
+    Result.Err(e) => {
+      return "encode refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(_) => {},
+  }
+  let chunks = match enc.flush() {
+    Result.Err(e) => {
+      return "flush refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(cs) => cs,
+  };
+  let first = chunks[0];
+  let payload = match codec.unframeCrc32(first.data) {
+    Result.Err(_) => return "chunk frame bad\n",
+    Result.Ok(pl) => pl,
+  };
+  let mut r = io.overBytes(payload);
+  let mut d = codec.decoder(r);
+  let seq = match d.uvarintField(1) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1i64,
+  };
+  let label = match d.bytesField(2) {
+    Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
+    Result.Err(_) => "?",
+  };
+  let want = if first.key { "key" } else { "delta" };
+  if label != want {
+    return "chunk label bad\n";
+  }
+  return "chunks ${chunks.len()} first seq ${seq} key ${first.key}\n";
+}
+
+fn exWebcodecsShortBytes() -> string {
+  let tiny = Bytes.new(12 * 4, 0);
+  match webcodecs.makeFrame(tiny, webcodecs.layoutRgba(4, 4, 12)) {
+    Result.Err(e) => {
+      return "refused ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}\n";
+    },
+    Result.Ok(_) => {
+      return "made\n";
+    },
+  }
+}
+
+fn exWebcodecsPool() -> string {
+  let mut p = match webcodecs.newPool(16, 16, webcodecs.PixelFormat.Rgba) {
+    Result.Err(e) => {
+      return "refused: ${webcodecs.errMsg(e)}\n";
+    },
+    Result.Ok(pool) => pool,
+  };
+  let f = match p.acquire() {
+    Result.Err(_) => return "acquire bad\n",
+    Result.Ok(frame) => frame,
+  };
+  let held = match p.release(f) {
+    Result.Err(_) => return "release bad\n",
+    Result.Ok(n) => n,
+  };
+  let closeOk = match p.close() {
+    Result.Err(_) => false,
+    Result.Ok(_) => true,
+  };
+  return "released, outstanding ${held} close ${closeOk}\n";
+}
+
+fn exWebcodecsCanvas() -> string {
+  match webcodecs.newEncoder("/replay/avc-baseline", 32, 24) {
+    Result.Err(e) => match e {
+      webcodecs.CodecErr.CanvasMismatch(w, h) => "canvas law: want ${w}x${h}\n",
+      _ => "refused: ${webcodecs.errMsg(e)}\n",
+    },
+    Result.Ok(_) => "opened\n",
+  }
+}
+
 fn main() -> i32 {
   let s = test.suiteNew();
   let s = check(s, "audio.mix", "1.0\n0.5\n", exAudioMix());
@@ -446,6 +578,21 @@ fn main() -> i32 {
   let s = check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
   let s = check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
   let s = check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
+  let s = check(
+    s,
+    "webcodecs.frame",
+    "frame 64x48 fmt rgba copied 12288 first 0\n",
+    exWebcodecsFrame(),
+  );
+  let s = check(s, "webcodecs.encode", "chunks 2 first seq 0 key true\n", exWebcodecsEncode());
+  let s = check(
+    s,
+    "webcodecs.short-bytes",
+    "refused not enough bytes need 16 given 12\n",
+    exWebcodecsShortBytes(),
+  );
+  let s = check(s, "webcodecs.pool", "released, outstanding 0 close true\n", exWebcodecsPool());
+  let s = check(s, "webcodecs.canvas", "canvas law: want 32x24\n", exWebcodecsCanvas());
   if test.failed(s) {
     println(test.report(s));
   }
