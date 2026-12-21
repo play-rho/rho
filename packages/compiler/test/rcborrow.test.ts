@@ -446,11 +446,16 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     // is the transfer the call consumes. The pass sits after inlining and
     // devirtualization, so the calls it sees here are final: the elision
     // must delete only the base pair and leave the call's argument
-    // machinery untouched.
+    // machinery untouched. The struct arrives from a call, not a constructor in main: the escape
+     // pass scalar-replaces a non-escaping constructor-built local into
+     // frame slots, and these windows exist only over heap-resident structs
+     // (a call-returned value is never a promotion candidate) — the file's
+     // established mk() idiom.
     const src = `
       struct Named { name: string }
+      fn mk() -> Named { Named { name: "abcd" } }
       fn main() -> i32 {
-        let n = Named { name: "abcd" };
+        let n = mk();
         let mut t = 0;
         let mut i = 0;
         while i < 3 {
@@ -483,11 +488,16 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     // source evaluation happened BEFORE the window opened (expression
     // evaluation lowers contiguously). The dropField is the OLD value's
     // release: semantics, not traffic — it must survive the elision
-    // unchanged, as must the new value's copy.
+    // unchanged, as must the new value's copy. The struct arrives from a call, not a constructor in main: the escape
+     // pass scalar-replaces a non-escaping constructor-built local into
+     // frame slots, and these windows exist only over heap-resident structs
+     // (a call-returned value is never a promotion candidate) — the file's
+     // established mk() idiom.
     const src = `
       struct Named { name: string }
+      fn mk() -> Named { Named { name: "abc" } }
       fn main() -> i32 {
-        let mut n = Named { name: "abc" };
+        let mut n = mk();
         let mut i = 0;
         while i < 3 {
           n.name = "x";
@@ -518,12 +528,18 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     // dropField + storeField span the whole right-hand side), and a's read
     // window opens inside it — the nested form the pass rewrites
     // outer-first. Both pairs go; the loaded string's copy (the stored
-    // transfer) stays.
+    // transfer) stays. The struct arrives from a call, not a constructor in main: the escape
+     // pass scalar-replaces a non-escaping constructor-built local into
+     // frame slots, and these windows exist only over heap-resident structs
+     // (a call-returned value is never a promotion candidate) — the file's
+     // established mk() idiom.
     const src = `
       struct Named { name: string }
+      fn mka() -> Named { Named { name: "aaa" } }
+      fn mkb() -> Named { Named { name: "bbb" } }
       fn main() -> i32 {
-        let a = Named { name: "aaa" };
-        let mut b = Named { name: "bbb" };
+        let a = mka();
+        let mut b = mkb();
         let mut i = 0;
         while i < 3 {
           b.name = a.name;
@@ -686,8 +702,9 @@ describe("borrow-sandwich elision: the off build", () => {
     // traffic and nothing else.
     const src = `
       struct P { x: i32, y: i32 }
+      fn mk() -> P { P { x: 10, y: 20 } }
       fn main() -> i32 {
-        let p = P { x: 10, y: 20 };
+        let p = mk();
         let mut t = 0;
         let mut i = 0;
         while i < 1000 {
@@ -697,6 +714,10 @@ describe("borrow-sandwich elision: the off build", () => {
         t
       }
     `;
+    // The struct arrives from a call (never an escape-promotion
+    // candidate): a constructor-built non-escaping local would be
+    // scalar-replaced into slots before rc-insert, and these pairs would
+    // not exist on either side — the file's established mk() idiom.
     const off = compile(src, { borrowSandwichOpt: false });
     assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
     assert.ok(off.rcVerify?.ok, `RC verify failed on the off build: ${JSON.stringify(off.rcVerify)}`);
