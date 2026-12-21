@@ -430,12 +430,29 @@ its hook, and the leak report (below) marks a stranded row's type `[Drop]` when
 that type carries a hook. A Drop-free program's release build is byte-identical
 to the pre-hook shape — every law above costs nothing where no `impl Drop` exists.
 
-### The leak report and the cycle lint
+### The leak report, the exit check and the cycle lint
 
 Reference counting frees an object exactly when its strong count reaches zero, so
 objects that reference one another in a cycle never die — the exit-time leak check
 (`__rho_live_objects`) says how many objects are stranded but nothing about which.
-The tooling half of the answer is two-fold.
+The tooling half of the answer is three-fold.
+
+**Leaks fail by default.** `rho run` and `rho test` read the live counter after a
+`main` that returned: a non-zero count fails the run — `rho test` marks the file
+failed (its verdict names the report's first allocation site as
+`at file:line:col`, the shape the editor's problem matcher turns into a
+diagnostic on the allocating line), `rho run` exits 1 — and the report below
+prints under the failing line. The check is the detector a silent leak needs: in
+an RC language without a collector, a run that exits 0 over stranded objects is
+the one failure a production team cannot afford to miss. The builds that leak on
+purpose — a daemon that never drops its state, a fixture that exercises a
+leaking shape — opt out with `allow-leaks = true` in `[build]`; the setting is
+recorded in the module's `rho_abi` section (the `allow-leaks` name in the
+capability list), so a prebuilt module keeps its opt-out wherever it runs. The
+external wasmtime engine exposes no counter, so its runs skip the check; the
+opt-out changes no emitted byte beyond the recorded name. `weak` is the
+documented way to break a cycle — store `Weak.new(x)`, read it back with
+`.upgrade()` — and the report's fix note names it.
 
 The **leak report** names the stranded objects. Under a build with the allocation
 log on — `alloc-log = true` in `[build]`, or `debug = true`, which implies it —
@@ -443,14 +460,17 @@ every heap allocation records `(type tag, allocation-site offset)` in a side tab
 keyed by the block's address, and the disposal walk removes the entry when the
 block dies, so the table holds exactly the objects the leak counter counts. The
 table costs nothing when off: a build without it is byte-identical to the plain
-shape. `rho run --leak-report` (which also turns the log on for the runs it
-compiles itself) walks the table after `main` returns and prints one line per
-leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` — the sites
-resolved against the composite source the same way a trap record's location is.
-A run that ends clean prints nothing; allocations inside shared runtime helpers
-record no site and report as `runtime helpers`; a prebuilt module without the log
-reports the live count and names the build flags. Types resolve by name for the
-modules the run compiled; `--wasmtime` cannot read the table, so the pair refuses.
+shape. The exit check and `rho run --leak-report` turn the log on for the runs
+they compile themselves, so the failing report names sites without a manifest
+key; `--leak-report` on an opted-out build keeps its report-and-pass shape. The
+report prints one line per leaked type — `2 × Node (allocated at main.rho:6,
+main.rho:7)` — the sites resolved against the composite source the same way a
+trap record's location is, and closes with the fix note (the `weak` spelling,
+the `[build] allow-leaks = true` opt-out). A run that ends clean prints nothing;
+allocations inside shared runtime helpers record no site and report as `runtime
+helpers`; a prebuilt module without the log reports the live count and names the
+build flags. Types resolve by name for the modules the run compiled;
+`--wasmtime` cannot read the table, so the pair refuses.
 
 The **cycle lint** (W0207) catches the shape at the declaration. The checker
 builds the struct field-type graph — an edge from struct `S` to struct `T` when

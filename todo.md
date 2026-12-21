@@ -59,7 +59,7 @@ column is the memory of the alternative, for the implementer only.
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
 | Derive | compiler-synthesized impls, as `Show` is: structural `Eq`/`Hash`, `ToJson`/`FromJson`; `#[derive]` only ever as a way to pin a synthesized impl (item 60 makes `derive` a reserved word — the lexer does not carry it today) | an expansion system — parser, expansion and LSP interplay for one use case |
-| Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** (item 91) | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
+| Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently (item 72) | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
@@ -267,30 +267,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 `Some("")` for an empty line; every `IoError` refusal is pinned with its
 position; `rho test` runs the file tests in a temporary directory it
 removes.
-
-### 91. Leaks fail by default
-
-**Why.** A program with a reference cycle runs to completion today, `rho
-run` exits 0, `rho test` prints passed, and the leaked objects surface only
-under `--leak-report`; W0207 sees a struct field's direct self-store and
-nothing through an `Option` payload or an `Array`. In an RC language
-without a collector, a silent leak is the one failure a production team
-cannot afford to miss.
-
-**Change.** `rho run` and `rho test` check live objects at exit by default:
-non-zero exit, and the report `--leak-report` already produces — the type
-and the allocation site per object — printed under the failing line.
-`[build] allow-leaks = true` turns the check off for the builds that mean
-it (a daemon that never exits, a test fixture that leaks on purpose), and
-the setting is recorded in `rho_abi`. W0207 keeps the direct self-store;
-the type graph is not linted (the decisions table says why). `weak` is the
-documented way to break a cycle, and the report's fix note names it.
-
-**Acceptance.** The cycle program fails `rho test` with two allocation
-sites named; the same program with `allow-leaks` passes and the record
-says so; every existing suite and example still exits clean (the suite's
-leak oracles already hold them to zero); the LSP shows the exit report as
-a diagnostic on `rho test` runs.
 
 ### 92. Out-of-memory carries its source
 
@@ -2205,7 +2181,7 @@ Wave 0 — the cleanup pass (after every in-flight lane has merged)
   link, one reader (before 78–88 add kinds)
 
 Wave 1 — the production floor
-  89 args/env · 90 IO traits (after 59) · 91 leaks fail · 92 OOM site ·
+  89 args/env · 90 IO traits (after 59) · 92 OOM site ·
   57 aggregate consts · 72 ergonomics · 60 Eq/Cmp · 71 diagnostics ·
   59 the borrowed-receiver surface ·
   111 LSP floor · 113 prettier · 86 --set and --build-id · 78 runtime pkg

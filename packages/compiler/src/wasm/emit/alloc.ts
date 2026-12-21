@@ -969,6 +969,15 @@ export function emitRhoAllocLogPutBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_LOCAL_GET).u32(6);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  // A tombstone is not a live entry: the walk skips it here, so the fresh
+  // array carries real addresses only — a copied tombstone would sit
+  // uncounted (the tomb cell resets below) and every later reuse of it
+  // would drop the tomb count below zero, under-firing the growth law
+  // until a probe ran past the last empty slot.
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMBSTONE);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_BR_IF).u32(0);
   // probe: j = hash(key, newCap); while *(newBase + j*12) != 0: j = (j+1) & (newCap-1)
   emitAllocLogHash(w, 6, 10, 4);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);

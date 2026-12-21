@@ -29,6 +29,7 @@ async function runWithLog(source: string): Promise<{
   live: number;
   used: number;
   tombs: number;
+  cap: number;
   entries: { ptr: number; tag: number; site: number }[];
   instance: WebAssembly.Instance;
 }> {
@@ -57,7 +58,7 @@ async function runWithLog(source: string): Promise<{
       });
     }
   }
-  return { live: liveExport(), used, tombs, entries, instance };
+  return { live: liveExport(), used, tombs, cap, entries, instance };
 }
 
 /** The type ids of a program's structs and enums, by name, from its IR. */
@@ -159,6 +160,36 @@ fn main() -> i32 {
     assert.equal(live, used, "the table's used count tracks __rho_live_objects exactly");
     assert.equal(live, 400, "each iteration strands one mutual pair");
     assert.ok(used > 64, "the run crossed the initial capacity and rehashed");
+  });
+
+  it("a rehash under churn carries live entries only — tombstones never ride a growth", async () => {
+    // The growth-with-tombstones shape: the holder keeps dying and being
+    // refilled while same-round junk keeps dying too, so the first rehash
+    // fires with tombstones in the table. The fresh array must carry real
+    // addresses only — a tombstone copied forward sits uncounted while its
+    // slot is occupied, the tomb count drifts negative on the first reuse,
+    // and the load law under-fires until a probe runs past the last empty
+    // slot (on regression this run spins).
+    const CHURN = `struct Item { v: i32 }
+fn main() -> i32 {
+  let mut keep = Item { v: -1 };
+  let mut i = 0;
+  while i < 300 {
+    keep = Item { v: i };
+    let junk = Item { v: i + 1 };
+    i += 1;
+  }
+  0
+}`;
+    const { live, used, tombs, cap, entries } = await runWithLog(CHURN);
+    assert.equal(live, 0, "every Item dies before main returns");
+    assert.equal(used, live, "the table's used count tracks the live set through every rehash");
+    assert.equal(entries.length, used, "the physical scan finds exactly the entries the counter counts");
+    // The honest tomb count: deaths since the last rehash. A negative drift
+    // reads back huge through the unsigned cell — this pin is what the
+    // ghost-tombstone bug broke.
+    assert.ok(tombs <= cap, `the tomb count stays inside the table: ${tombs} vs cap ${cap}`);
+    assert.ok(tombs + used <= cap, "used + tombs never exceed the capacity");
   });
 
   it("a build without the flag carries no table and compiles byte-identical to the default", async () => {
