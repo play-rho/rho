@@ -16,7 +16,7 @@ import {
   instantiateRho,
   readRhoAbi,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { testsDir, driverLines } from "./std-test-shared.mjs";
 
@@ -29,13 +29,10 @@ async function runSuite(source, entryPath) {
   const project = compileProject(source, {
     path: entryPath,
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The disk resolver: an entry probe answers the whole directory module
+    // (the module law; a bare string read would take a split unit's
+    // mod.rho as the whole module and drop its siblings).
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
