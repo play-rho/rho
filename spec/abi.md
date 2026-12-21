@@ -662,13 +662,20 @@ phases 4–5 owe this document.
   record it (phases 4–5); the refusal law binds from the moment the fields
   exist.
 
-*In flight:* core compiles under `wasi = "none"` (the placement law's own
-proof) — the runtime performs no environment I/O except through the WASI
-subset (leg (a)'s import-section assertion is the artifact-level form of
-that law today), but the `wasi = "none"` build tier itself and a
-core-only artifact to compile are later phases' landings ([host] is item
-52 C; the rho-source core is phase 3's core.builtins and phase 6's
-`no_core`). Phase 2 landed what this document's identity chapter states:
-`@play-rho/core` exists at the toolchain's version, the embedded runtime
-is its documented surface (`packages/core/SURFACE.md`, generated from the
-emitter's registry), and the extraction moved no byte.
+*In flight:* the `[host]` build tiers of chapter 8 (`wasi = "none"`
+making `print` a compile error naming the setting) have not landed; today
+the streams subset is implicit, and leg (a)'s import-section assertion is
+the artifact-level form of the placement law. What stands: `@play-rho/core`
+exists at the toolchain's version, the embedded runtime is its documented
+surface (`packages/core/SURFACE.md`, generated from the emitter's
+registry), the method surface's rho source rides every compile
+(`packages/core/builtins`), and the bootstrap core — the heap layer itself
+spelled in rho over the core route's raw vocabulary
+(`packages/core/no_core`: the address primitives, the trap vocabulary and
+the RC layer's own entry points, resolved only inside the core route) —
+compiles into an artifact that instantiates from plain JavaScript with
+the empty import object, nothing rho-specific on the page
+(`tools/core-no-core.test.mjs`). A rho program's own view of the wasm
+world is std's (`std/wasm`: the section grammar of chapter 2 as a reader,
+held to the compiler's own reader by the replay leg in
+`tools/std-tests-wasm.test.mjs`).

@@ -64,6 +64,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grandchild can no longer hang the run (the resolver reads `exit`, destroys
   the streams, and a settle failsafe backs it); the leg rides `test:all`
   between the browser legs and the soak pins.
+- **The bootstrap core in rho, `std/wasm` (todo 52, phase 6)** — the heap
+  layer itself moves into rho source and the wasm world gets its std unit:
+
+  - The **core route's raw vocabulary**: address primitives
+    (`raw_load32`/`raw_load64`/`raw_load8` and the `raw_store` twins,
+    `raw_mem_size`/`raw_mem_grow` — each one plain memory instruction at
+    the site, the atomic inlines' law), the allocator-entry primitives
+    (`rho_alloc`, `rho_raw_alloc`, `rho_dup`, `rho_drop` — the RC layer's
+    own bodies, callable where the RC pass will not insert them), and the
+    trap vocabulary (`raw_trap` — stage the record's kind/operands and
+    trap). The checker resolves them only inside the core route
+    (`CORE_ONLY_PRIMITIVES` behind `coreRanges`, the std-only law's
+    mechanism with no user-surface twin), everywhere else the name is
+    unknown with the route named. The instruction intrinsics need no new
+    surface: the scalar methods already are the one-wasm-instruction
+    vocabulary.
+
+  - **`packages/core/no_core/mod.rho`, the bootstrap core** — the block
+    law (header strong/weak/tag, payload +12), the 32-class ladder and its
+    inverse word for word, the free lists (exact-class pops, LIFO, the
+    block's first word as the link), the bump over `memory.grow` with the
+    emitted allocator's grow amortization, the release law (strong, then
+    the weak read, recycle onto the class list when the tag registry
+    recovers the capacity, abandon otherwise, the live counter honest),
+    the immortal law, and the kind-2 OOM record. The compiler carries it
+    embedded (`tools/gen-core-builtins.mjs` now folds both modules; drift
+    pins both sides). A module built on it instantiates from plain
+    JavaScript with NO import object and no rho package on the page
+    (`tools/core-no-core.test.mjs`: the plain-JS leg drives every heap law
+    through exported fns and holds both live counters to 0; the carried-
+    not-loaded law keeps ordinary compiles byte-invisible; the gate
+    negatives refuse the raw names outside the route).
+
+  - **`std/wasm`** — what a rho program itself needs about the wasm world:
+    the `rho_abi` section grammar as a reader (`readAbi`, `abiVersion`,
+    `abiSection`, `sectionNames`), the flat VALUE pool answering the
+    recursive grammar a rho type cannot mirror, strict UTF-8 names, and
+    the reading law whole (malformed, truncated, unknown kind, trailing
+    bytes, foreign versions all read as no section; the version-only fast
+    path reports what it finds). The suite
+    `std/tests/wasm_api.rho` builds the section's bytes by hand in rho and
+    holds 74 checks in-code (std/test Suite, exit status); the replay leg
+    (`tools/std-tests-wasm.test.mjs`) compiles a real `#[export]`
+    fixture, feeds the artifact to std/wasm inside rho, and holds every
+    field — exports, imports, the type table, the pool — to what the
+    compiler's own reader answers for the same bytes.
+
+  The spec retires what this landing proves (spec/abi.md's conformance
+  chapter names what stands; spec/internals/core-builtins.md records the
+  vocabulary and the bootstrap proof; the remaining in-flight is the
+  `[host]` build tiers).
 
 - **core.builtins in rho, `std = false` proven (todo 52, phase 3)** — the
   builtin method surface begins its move into rho source:

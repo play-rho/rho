@@ -47,6 +47,7 @@ tree disagree, so the page cannot drift from the sources.
 | `text` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `time` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `unicode` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `wasm` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 
 ## The @rho-libs packages
 

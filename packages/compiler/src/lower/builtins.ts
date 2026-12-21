@@ -304,6 +304,42 @@ return class extends Base {
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
+      // The core route's raw bootstrap vocabulary (the checker's core-only
+      // law gated the spelling). The address group lowers to the plan's raw
+      // inline names — each expands into its one wasm memory instruction at
+      // the site, the same law the atomic shapes keep. The allocator-entry
+      // group lowers to the runtime's own bodies by their registry names.
+      // The trap vocabulary stages the record through `__rho_trap` with the
+      // caller's four operands and zero message words; the callee ends in
+      // the `unreachable`, so the call never returns and the dead-value law
+      // below keeps the site well-formed when a value slot expected one.
+      case "raw_load32":
+      case "raw_load64":
+      case "raw_load8":
+      case "raw_store32":
+      case "raw_store64":
+      case "raw_store8":
+      case "raw_mem_size":
+      case "raw_mem_grow": {
+        const args = evalArgs();
+        emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      case "raw_trap": {
+        const args = evalArgs();
+        const zeroIndex = this.emitConstI32(0, "trap.zeroMsgPtr");
+        const zeroLength = this.emitConstI32(0, "trap.zeroMsgLen");
+        emitCall("__rho_trap", [...args.map((a) => a.index), zeroIndex.index, zeroLength.index]);
+        return;
+      }
+      case "rho_alloc":
+      case "rho_raw_alloc":
+      case "rho_dup":
+      case "rho_drop": {
+        const args = evalArgs();
+        emitCall(info.kind, args.map((a) => a.index));
+        return;
+      }
       case "weak_upgrade": {
         const args = evalArgs();
         const opt = info.optionType!;

@@ -118,8 +118,10 @@ export { moduleAtOffset } from "./project.js";
 // the web debug's module table) skip it — it rides the compiler embedded, no
 // file backs it, and until the dispatch flip it contributes no bytes. The
 // source text rides too, for the pins that read the composite's tail.
-export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, isCoreRoutePath } from "./core-builtins.js";
 export { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
+export { CORE_NO_CORE_ENTRY, CORE_NO_CORE_FILES } from "./core-no-core.js";
+export { CORE_NO_CORE_MOD_RHO } from "./core-no-core-src.js";
 
 /**
  * Type-check rho source code without emitting WebAssembly.
