@@ -7,8 +7,8 @@
 
 [keep.geom-crossings-edge-pairs]
 code = "W0210"
-path = "geom.rho"
-line = 1036
+path = "geom/fill.rho"
+line = 308
 reason = "the body writes the counter elsewhere and there is no trailing += 1: crossingsOf walks f64 edge records in pairs (edges[e+1..e+3]), stepping two per iteration mid-body"
 
 [keep.pdf-glyph-walk]

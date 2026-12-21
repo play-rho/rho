@@ -63,6 +63,8 @@ import {
 } from "@play-rho/compiler/builtins-doc";
 import { formatConstDefault, type FnDecl } from "@play-rho/compiler";
 import { type ResolvedBuiltinMethod } from "@play-rho/compiler/builtins-doc";
+import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
+import { join } from "node:path";
 
 // ---------------------------------------------------------------------------
 // The doc-comment convention
@@ -261,6 +263,8 @@ export interface ApiFnDoc {
   /** The full signature line, `pub` included. */
   signature: string;
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 export interface ApiStructDoc {
@@ -270,6 +274,8 @@ export interface ApiStructDoc {
   /** The fields, in declaration order. */
   fields: { name: string; type: string }[];
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 export interface ApiEnumDoc {
@@ -279,6 +285,8 @@ export interface ApiEnumDoc {
   /** The variants, in declaration order, each with its payload types. */
   variants: { name: string; payload: string[] }[];
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 export interface ApiTraitDoc {
@@ -288,6 +296,8 @@ export interface ApiTraitDoc {
   /** The required methods, in declaration order, with their signatures. */
   methods: { name: string; signature: string; doc?: string }[];
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 export interface ApiConstDoc {
@@ -296,6 +306,8 @@ export interface ApiConstDoc {
   /** `pub const NAME: T = INIT` — the contract line with the initializer's own value spelled. */
   signature: string;
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 export interface ApiImplDoc {
@@ -308,6 +320,8 @@ export interface ApiImplDoc {
   typeName: string;
   methods: { name: string; signature: string; doc?: string }[];
   doc?: string;
+  /** The file inside a multi-file module the item was parsed from. */
+  file?: string;
 }
 
 
@@ -338,6 +352,13 @@ export interface ApiModuleDoc {
   consts: ApiConstDoc[];
   /** Every impl block, in declaration order (impls have no visibility). */
   impls: ApiImplDoc[];
+  /**
+   * The module's sub-modules — the `s/` directories holding their own entry
+   * beside the sibling units — with the one-line summary each entry's module
+   * doc opens with. The caller enumerates them; a single-file document
+   * carries none.
+   */
+  submodules?: Array<{ name: string; summary: string }>;
 }
 
 export interface GenerateApiDocOptions {
@@ -345,6 +366,13 @@ export interface GenerateApiDocOptions {
   name?: string;
   /** The source path as written, carried into the document. */
   path?: string;
+  /**
+   * A directory module's files, entry first: each is parsed separately (its
+   * own imports, its own diagnostics), the items carry the file's name in
+   * their `file` field, and the ENTRY's leading doc run is the module doc.
+   * Absent: `source` documents as the one file it is.
+   */
+  files?: ReadonlyArray<{ path: string; source: string }>;
 }
 
 /**
@@ -356,6 +384,9 @@ export interface GenerateApiDocOptions {
  * file that carries any).
  */
 export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {}): ApiModuleDoc {
+  if (opts.files !== undefined) {
+    return generateModuleDoc(opts.files, opts);
+  }
   // Comments are not tokens: collect them through the lexer's onComment hook
   // (span comparisons only), then parse the same source for the AST. The two
   // passes see identical spans because both lex the identical text.
@@ -495,6 +526,190 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
     consts,
     impls,
   };
+}
+
+/**
+ * One directory module's document over its files, entry first: the ENTRY's
+ * leading doc run is the module doc, every file parses separately (its own
+ * imports and diagnostics — per-file positions, per-file names), and each
+ * item carries its file's name so the renderer can group by file. All
+ * diagnostics come back for the caller to refuse on.
+ */
+function generateModuleDoc(
+  files: ReadonlyArray<{ path: string; source: string }>,
+  opts: GenerateApiDocOptions,
+): ApiModuleDoc {
+  const stem = opts.name ?? (opts.path !== undefined ? stemOf(opts.path) : "module");
+  const out: ApiModuleDoc = {
+    name: stem,
+    ...(opts.path !== undefined ? { path: opts.path } : {}),
+    diagnostics: [],
+    functions: [],
+    structs: [],
+    enums: [],
+    traits: [],
+    consts: [],
+    impls: [],
+  };
+  files.forEach((file, at) => {
+    const name = file.path.split(/[\\/]/).pop() ?? file.path;
+    const doc = generateApiDoc(file.source, { name: stem });
+    if (at === 0 && doc.doc !== undefined) out.doc = doc.doc;
+    out.diagnostics.push(...doc.diagnostics);
+    for (const item of [...doc.functions, ...doc.structs, ...doc.enums, ...doc.traits, ...doc.consts, ...doc.impls]) {
+      (item as { file?: string }).file = name;
+    }
+    out.functions.push(...doc.functions);
+    out.structs.push(...doc.structs);
+    out.enums.push(...doc.enums);
+    out.traits.push(...doc.traits);
+    out.consts.push(...doc.consts);
+    out.impls.push(...doc.impls);
+  });
+  return out;
+}
+
+/**
+ * The one-line summary a module's entry opens with: the first line of its
+ * leading doc run, the `name — summary` line the module doc convention
+ * writes. Undefined when the entry opens with a documented item instead of a
+ * module doc.
+ */
+export function moduleSummaryOf(entrySource: string): string | undefined {
+  const comments: CommentToken[] = [];
+  tokenize(entrySource, (comment) => comments.push(comment));
+  const run = fileHeaderDocRun(entrySource, comments, firstItemStartOf(entrySource));
+  const first = run?.[0];
+  return first === undefined || first.trim() === "" ? undefined : first;
+}
+
+/** The offset where the source's first item starts (undefined for none). */
+function firstItemStartOf(source: string): number | undefined {
+  return parse(source).module.items[0]?.span.start;
+}
+
+/**
+ * The module-tree walk (Node-side; the doc command and the capability page
+ * read the disk). A module directory's own files: the entry `mod.rho` first,
+ * then the sibling units sorted, each `*.test.rho` driver excluded — the
+ * module page's per-file groups. Sub-modules (the `s/` directories holding
+ * their own entry) are NOT enumerated here: their items live on their own
+ * pages, and the parent page carries their one-line summaries.
+ */
+export function moduleFiles(dir: string): Array<{ path: string; source: string }> | undefined {
+  const entry = join(dir, "mod.rho");
+  let entryText: string;
+  try {
+    entryText = readFileSync(entry, "utf8");
+  } catch {
+    return undefined;
+  }
+  const files = [{ path: entry, source: entryText }];
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return files;
+  }
+  for (const name of entries.filter((e) => e.isFile() && e.name.endsWith(".rho") && e.name !== "mod.rho" && !e.name.endsWith(".test.rho")).map((e) => e.name).sort()) {
+    try {
+      files.push({ path: join(dir, name), source: readFileSync(join(dir, name), "utf8") });
+    } catch {
+      // An unreadable sibling is the resolver's null, not a doc refusal.
+    }
+  }
+  return files;
+}
+
+/**
+ * The sub-modules a module directory holds, each with the one-line summary
+ * its entry opens with — the parent page's Sub-modules section.
+ */
+export function submodulesOf(dir: string): Array<{ name: string; summary: string }> {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: Array<{ name: string; summary: string }> = [];
+  for (const item of entries.filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
+    const entry = join(dir, item, "mod.rho");
+    let source: string;
+    try {
+      source = readFileSync(entry, "utf8");
+    } catch {
+      continue; // a plain folder contributes no sub-module
+    }
+    out.push({ name: item, summary: moduleSummaryOf(source) ?? item });
+  }
+  return out;
+}
+
+/**
+ * One module tree's whole source: the module's own files (the entry first,
+ * then the siblings) and, recursively, each sub-module's — the capability
+ * row's maximal source reading, so a directory module's row unions its
+ * whole tree exactly as the capability page's composite walk does.
+ */
+export function moduleTreeSource(dir: string): string {
+  const parts: string[] = [];
+  const walk = (d: string) => {
+    for (const file of moduleFiles(d) ?? []) parts.push(file.source);
+    for (const sub of submodulesOf(d)) walk(join(d, sub.name));
+  };
+  walk(dir);
+  return parts.join("\n");
+}
+
+/**
+ * The modules a package-like directory holds, sorted: the file modules (the
+ * `.rho` stems) and the directory modules (the `x/` folders holding
+ * `mod.rho` — their entry's summary rides along). A directory without
+ * `mod.rho` is a plain folder and appears only as the path segment of the
+ * file modules it holds, exactly the import law's words.
+ */
+export function modulesUnder(
+  dir: string,
+): Array<{ name: string; path: string; files: Array<{ path: string; source: string }> }> {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: Array<{ name: string; path: string; files: Array<{ path: string; source: string }> }> = [];
+  for (const item of entries) {
+    if (item.isFile() && item.name.endsWith(".rho")) {
+      const path = join(dir, item.name);
+      out.push({ name: item.name.slice(0, -".rho".length), path, files: [{ path, source: readFileSync(path, "utf8") }] });
+    } else if (item.isDirectory() && existsSync(join(dir, item.name, "mod.rho"))) {
+      const files = moduleFiles(join(dir, item.name));
+      if (files !== undefined) out.push({ name: item.name, path: join(dir, item.name), files });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The package-tree page: one bullet per module with its one-line summary —
+ * the package level of the package → module → sub-module tree.
+ */
+export function renderModuleTreeMarkdown(name: string, modules: Array<{ name: string; summary: string; path: string }>): string {
+  const out: string[] = [`# ${name}`, ""];
+  for (const mod of modules) {
+    out.push(`- **${mod.name}** — ${summaryWithoutName(mod.name, mod.summary)}`, "");
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}
+
+/**
+ * The summary without the `name — ` opening the module doc convention puts
+ * on its first line: the bullet already names the module.
+ */
+function summaryWithoutName(name: string, summary: string): string {
+  const head = `${name} — `;
+  return summary.startsWith(head) ? summary.slice(head.length) : summary;
 }
 
 /** Attach an optional `doc` field without tripping `exactOptionalPropertyTypes`. */
@@ -647,6 +862,51 @@ function methodBullets(methods: { signature: string; doc?: string }[]): string[]
  * Declaration order everywhere; byte-identical output for identical input.
  */
 export function renderApiMarkdown(module: ApiModuleDoc): string {
+  const multiFile =
+    (module.submodules !== undefined && module.submodules.length > 0) ||
+    new Set(
+      [...module.functions, ...module.structs, ...module.enums, ...module.traits, ...module.consts, ...module.impls]
+        .map((i) => (i as { file?: string }).file)
+        .filter((f) => f !== undefined),
+    ).size > 1;
+  if (!multiFile) return renderSingleFileMarkdown(module);
+  // The module tree: the module doc, then one section per file holding that
+  // file's items in the kind order above, then the sub-modules with their
+  // one-line summaries each.
+  const out: string[] = [`# ${module.name}`, ""];
+  if (module.doc !== undefined && module.doc !== "") {
+    out.push(renderDocMarkdown(module.doc, (title) => `## ${title}`), "");
+  }
+  const byFile = new Map<string, ApiModuleDoc>();
+  const partOf = (file: string): ApiModuleDoc => {
+    let part = byFile.get(file);
+    if (part === undefined) {
+      byFile.set(file, (part = { name: module.name, diagnostics: [], functions: [], structs: [], enums: [], traits: [], consts: [], impls: [] }));
+    }
+    return part;
+  };
+  for (const fn of module.functions) partOf(fn.file ?? "").functions.push(fn);
+  for (const s of module.structs) partOf(s.file ?? "").structs.push(s);
+  for (const e of module.enums) partOf(e.file ?? "").enums.push(e);
+  for (const t of module.traits) partOf(t.file ?? "").traits.push(t);
+  for (const c of module.consts) partOf(c.file ?? "").consts.push(c);
+  for (const impl of module.impls) partOf(impl.file ?? "").impls.push(impl);
+  for (const [file, part] of byFile) {
+    out.push(`## ${file === "" ? module.name : file}`, "");
+    // The part renders without its own title line: the file heading is the
+    // grouping, the kind sections follow it.
+    out.push(renderSingleFileMarkdown(part).split("\n").slice(2).join("\n").trimStart(), "");
+  }
+  if (module.submodules !== undefined && module.submodules.length > 0) {
+    out.push("## Sub-modules", "");
+    for (const sub of module.submodules) {
+      out.push(`- **${sub.name}** — ${summaryWithoutName(sub.name, sub.summary)}`, "");
+    }
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}
+
+function renderSingleFileMarkdown(module: ApiModuleDoc): string {
   const out: string[] = [`# ${module.name}`, ""];
   if (module.doc !== undefined && module.doc !== "") {
     out.push(renderDocMarkdown(module.doc, (title) => `## ${title}`), "");

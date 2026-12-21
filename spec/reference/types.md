@@ -950,19 +950,29 @@ cannot end while the callee runs (the same by-construction outlives
 argument the slices design makes).
 
 The place law: the receiver of a mut call must be a mutable place — a
-`let mut` binding or a field chain over one (`c.bump()`, `p.inner.grow()`
-with the root `let mut`); a field step borrows in place, the field slot
-living at its layout-computed offset in the caller's allocation. Every
-other shape is refused (below): call results and literals (`make().grow()`
-— the temp's only reference dies at statement end, so the mutation would
-be silently lost), immutable roots, and paths through index or
-method-call steps (`arr.get(0).grow()` — an element read hands back a
-fresh owned reference; borrowing it is the named follow-up). Aliasing and
-the move law: a mut call moves nothing — the receiver binding stays fully
-usable, as immutable calls leave it — and mutations through the
-receiver are visible through every alias, the documented aliasing law user
-structs already follow (a plain `let` takes a second owning reference; a
-write through the `let mut` alias is visible through the immutable one).
+`let mut` binding or a chain of steps over one, where a step is a field
+read (`p.inner.grow()`), a heap-array index read (`arr[0].bump()`), or an
+element read through the array's own `get` (`items.get(i).bump()`), and
+the steps compose (`grid.rows[r].cells.get(c).bump()`). The checker
+resolves the whole chain to its root binding and the step path — the one
+heap slot the place names — and the lowerer borrows that slot, walks the
+steps as borrowed reads, and hands the callee the pointer; writes land in
+the caller's allocation because the steps read in place, never own. The
+refusals keep the law honest: a receiver whose chain has no root binding
+(`make().grow()` — the fresh value's only reference dies at statement
+end, so the mutation would be silently lost; the fix names the binding:
+`let mut it = ...; it.grow();`), a step through a slice view's element
+read (`s[i].grow()` — a view hands out fresh references into a region the
+view's owner freezes; bind the element first), a step into a moved value,
+and an immutable root. Aliasing and the move law: a mut call moves
+nothing — the receiver binding stays fully usable, as immutable calls
+leave it — and mutations through the receiver are visible through every
+alias, the documented aliasing law user structs already follow (a plain
+`let` takes a second owning reference; a write through the `let mut`
+alias is visible through the immutable one). Two places over one slot —
+`a[0].bump()` and `b[0].value()` with `let b = a;` — observe each other's
+writes, and a chain re-resolves at every call, so a write to a sibling
+between two calls through the same chain changes nothing.
 
 The body law. Inside a mut method, `self` is a mutable, non-moveable
 binding: field reads and writes work, a mut call on `self` or on a field
@@ -970,12 +980,37 @@ of `self` reborrows, and every other mention of `self` is a READ — the
 borrowed slot is never consumed, so passing `self` to an immutable method
 or returning `self` dups, handing the other party its own owning reference
 (`return self` returns a fresh owner — the receiver object gains one more
-alias). The two consuming spellings are refused: capturing `self` in
-a closure (struct captures move — the
-statements section), and taking a method value of a mut
-method (`let f = c.bump;` — a method value is a closure over a COPY of the
-receiver, so the mutation would be lost; the `mval$` thunk loads that copy
-from env+16).
+alias). Capturing `self` in a closure is refused (struct captures move —
+the statements section). A method value of a mut method (`let m = c.bump;`)
+is allowed over exactly the same place law as a call: the receiver's root
+must be a `let mut` binding, and the value's environment captures the
+binding's shared cell — the ordinary `let mut` capture — so every later
+call through the value reads the cell as a borrowed view and the mutation
+lands where the binding still points. Every other root refuses with the
+lost-write diagnosis, and a group receiver (below) refuses: its members
+have no cell to capture.
+
+The group receivers. A value struct's `mut self` rides the group ABI: the
+members come in as flat wasm locals, the body mutates them, and the final
+members return as extra results the caller writes back through the place
+it called on — `p.scale(4)` on a `let mut p` multiplies the binding's own
+members; a field chain over a heap object reads and writes the members at
+their absolute offsets. An inline enum is the same group (a tag word plus
+the payload words), so its `mut self` works the same way — and an inline
+enum's body may reassign the whole `self`.
+
+The whole-variant replace. An enum's mut method may assign `self` a new
+variant of the same enum: `self = Lamp.Lit(7);` inside `fn turn(mut self)`.
+On the boxed layout the assignment constructs the new payload values
+first, releases the old variant's heap-carrying payloads, then writes the
+new payload words and the packed tag into the borrowed slot in place —
+the caller's binding switches variants, and the old payloads' drops ride
+the ordinary field-release order. The assignment must be a constructor
+form spelled in the method's own body: a computed value (`self =
+other;` with `other` a variable) refuses on the boxed layout, because the
+borrowed pointer must never move. On the inline layout the assignment is
+the group store, and the writeback returns the new tag and payload words
+through the place like any group receiver's.
 
 RC discipline. What the balance checker must see: the receiver enters the
 callee as a borrowed slot and leaves as it entered — zero drops in the
@@ -1000,6 +1035,43 @@ struct pointer, and `call $Counter__bump(c)` — the pointer as the first
 wasm argument, no `rho_dup`, and nothing returned: the callee cannot
 consume or drop the receiver, so the caller's allocation stays live
 before, during and after the call.
+
+Dispatch through a bound. A trait requirement may spell the mutating
+receiver (`fn stamp(mut self);`), and a generic body's `x.stamp()` over
+`T: Stamp` dispatches statically through the bound — the impl hands the
+borrowed place back, so the caller's binding moves. The receiver
+mutability is part of the requirement's contract and the impl must
+agree: an impl declaring a plain `self` where the requirement spells
+`mut self` refuses (the dispatcher would hand an owned copy whose
+mutation is lost), and the mirror refuses too.
+
+Dispatch through dyn. A mut requirement keeps the trait-object form
+object-safe: the vtable entry's thunk receives the box as a borrowed
+view (`borrowedRecv`, the payload read borrowed), dispatches the impl
+call with the borrowed receiver, and never touches the box's counts —
+`let mut d: dyn Writer = l; d.write("b");` mutates the box the binding
+`l` still owns, visible through every alias. A plain (immutable)
+requirement keeps the consumed-box thunk; the two entry shapes never
+mix, because the requirement's own spelling picks the thunk's ABI.
+
+The read-only user call. Inside a mut body, a call whose argument is the
+borrowed receiver itself — `self.report()` with `fn report(self) -> i32`
+on the same type — used to cost a dup-plus-drop pair: the callee's owned
+parameter ABI retained at the site and released at the callee's frame
+end. The borrow-sandwich pass now proves the callee read-only (its
+receiver parameter is heap-typed, never borrowed already, every mention
+of it in the body a borrow-shaped read, no store of the parameter
+anywhere) and rewrites every direct call site to the borrowed ABI: the
+parameter enters `borrowedRecv`, the site's dup deletes, the frame-end
+drop deletes — `self.report()` costs zero RC operations, the same
+accounting a builtin's `_b` variant banks. The proof is all-or-nothing
+per callee and per module: every site must convert (a site whose window
+holds a call, a re-slice or a conversion refuses the callee), and a body
+reachable through the function-reference table keeps its owned ABI — an
+indirect entry (`call_indirect`) hands the callee an owned reference no
+static index can rewrite, so deleting the callee's release would strand
+the caller's retain. The trap-parity and RC-balance verifiers judge the
+rewrite like every other one in the pass.
 Inside, `self.n = self.n + 1` is the ordinary field path — `i32.load` at
 the field's `layoutStructFields` offset, `i32.add`, `i32.store` — the same
 pair any `let mut` field write lowers to; the frame emits no `rho_drop`

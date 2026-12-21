@@ -73,6 +73,7 @@ import {
   type WebglTranscript,
   type WebgpuTranscript,
   readRhoAbiVersion,
+  readMemoryLimits,
   readSharedMemoryImport,
   rhoTsNames,
   TRAP_KIND_ASSERT,
@@ -110,7 +111,22 @@ import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
-import { generateApiDoc, generateBuiltinsDoc, inferUnitsCapabilities, renderApiMarkdown, renderBuiltinsMarkdown, renderCapabilitiesMarkdown, stemOf, type CapabilitiesUnit } from "./doc.js";
+import {
+  generateApiDoc,
+  generateBuiltinsDoc,
+  inferUnitsCapabilities,
+  moduleFiles,
+  modulesUnder,
+  moduleSummaryOf,
+  moduleTreeSource,
+  renderApiMarkdown,
+  renderBuiltinsMarkdown,
+  renderCapabilitiesMarkdown,
+  renderModuleTreeMarkdown,
+  stemOf,
+  submodulesOf,
+  type CapabilitiesUnit,
+} from "./doc.js";
 import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
 import { lineStartsOf, refusingStdResolver, RhoEmbedError } from "./embed.js";
 import {
@@ -697,6 +713,24 @@ function importableImport(path: string): string | undefined {
   const base = basename(path);
   const stem = base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
   return stem.includes('"') || stem.includes("\\") ? undefined : stem;
+}
+
+/**
+ * The topmost directory module containing `dir`, or null: walk up while the
+ * parent holds an entry `mod.rho` (the sub-module law's climb), and answer
+ * the highest directory that itself holds `mod.rho`. A file under it is one
+ * of the module's files — linted through a root beside this directory.
+ */
+function topmostModuleDirOf(dir: string): string | null {
+  let top: string | null = null;
+  let cur = dir;
+  for (;;) {
+    if (existsSync(join(cur, "mod.rho"))) top = cur;
+    const parent = dirname(cur);
+    if (parent === cur || !existsSync(join(parent, "mod.rho"))) break;
+    cur = parent;
+  }
+  return top;
 }
 
 /**
@@ -1820,7 +1854,16 @@ function stdinSource(): () => Uint8Array | null {
  * `imports` failure never instantiated, so it carries none). */
 type MainRun =
   | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
-  | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
+  | { ok: false; kind: "no-main"; reason: string; instance: WebAssembly.Instance }
+  | {
+      ok: false;
+      kind: "oom";
+      reason: string;
+      /** The refused byte count and the allocation site the rho.oom hook passed (a pre-hook module's throw carries neither). */
+      bytes?: number;
+      site?: number;
+      instance: WebAssembly.Instance;
+    }
   | { ok: false; kind: "imports"; reason: string }
   | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
   | {
@@ -1940,8 +1983,9 @@ function trapWhat(trap: TrapRecord): string {
  * The message a checked runtime failure reports: the record's own text, plus
  * the file:line:col the compiler stamped into the record, resolved against the
  * project's composite source the same way compile diagnostics are. A record
- * with no resolvable offset — an out-of-memory record always reads that way,
- * since an allocation has no source site — reports no position at all.
+ * with no resolvable offset — an allocation that rode a shared runtime
+ * helper (raw buffer growth, string building) reads that way, the same 0-law
+ * the alloc-log's site column keeps — reports no position at all.
  */
 function trapMessage(
   trap: TrapRecord,
@@ -1964,6 +2008,24 @@ function trapMessage(
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
+
+/**
+ * The ` (pages X/Y)` suffix an out-of-memory report carries: X, the pages the
+ * run's memory reached when the failure surfaced; Y, the module's declared
+ * maximum — or wasm32's 65,536-page ceiling when the build declared none,
+ * which is the law the manifest docs state: an unset `max-pages` runs until
+ * the program exhausts the whole 4 GiB wasm32 space.
+ */
+function oomPagesSuffix(
+  instance: WebAssembly.Instance | undefined,
+  limits: { initial: number; maximum?: number } | undefined,
+): string {
+  const memory = instance?.exports["memory"];
+  const current =
+    memory instanceof WebAssembly.Memory ? memory.buffer.byteLength / 65536 : (limits?.initial ?? 1);
+  const max = limits?.maximum ?? 65536;
+  return ` (pages ${current}/${max})`;
 }
 
 /** The runtime type tags the host names without the compile result's tables. */
@@ -2253,8 +2315,18 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
   } catch (err) {
     if (err instanceof RhoOOM) {
       // The program allocated beyond the memory limit; a clean runtime
-      // error instead of a bare trap.
-      return { ok: false, kind: "oom", reason: "out of memory", instance };
+      // error instead of a bare trap. The module's hook call passed the
+      // refused byte count and the allocation site — the same two facts the
+      // trap-mode record carries — and the reason names the size so every
+      // reporter reads one shape.
+      return {
+        ok: false,
+        kind: "oom",
+        reason: err.bytes !== undefined ? `out of memory (${err.bytes} bytes)` : "out of memory",
+        ...(err.bytes !== undefined ? { bytes: err.bytes } : {}),
+        ...(err.site !== undefined ? { site: err.site } : {}),
+        instance,
+      };
     }
     if (err instanceof WebAssembly.RuntimeError) {
       // The record is write-on-trap and main's entry cleared it, so a
@@ -4166,29 +4238,40 @@ async function runCommand(): Promise<void> {
         })();
       if (inputIsDir && (basename(input) === "rho.toml" || existsSync(join(input, "rho.toml")))) {
         const manifest = manifestFromInput(cmd, input);
-        listDir = join(manifest.dir, dirname(manifest.entry));
+        const src = join(manifest.dir, dirname(manifest.entry));
+        // A program project lists its `src/`; a library package (rho.toml at
+        // the package root, the sources beside it, no entry file) lists the
+        // package root — the npm law's layout — so `--capabilities` answers
+        // for the package's modules instead of refusing a missing `src/`.
+        listDir = existsSync(src) ? src : manifest.dir;
       } else if (inputIsDir) {
         listDir = input;
       }
-      if (listDir !== undefined) {
-        let entries: Dirent[];
-        try {
-          entries = readdirSync(listDir, { withFileTypes: true });
-        } catch {
-          console.error(`error: cannot read directory '${displayPath(listDir)}'`);
-          process.exit(1);
-        }
-        const stems = entries
-          .filter((e) => e.isFile() && e.name.endsWith(".rho"))
-          .map((e) => e.name.slice(0, -".rho".length))
-          .sort();
-        if (stems.length === 0) {
+      if (listDir !== undefined && inputIsDir && existsSync(join(listDir, "mod.rho"))) {
+        // A module directory is ONE module: one row named after it, its
+        // capability set the maximal source reading — the union over its
+        // whole tree (the entry, the siblings, the sub-modules), exactly
+        // the capability page's composite walk.
+        units.push({ name: basename(listDir), source: moduleTreeSource(listDir) });
+      } else if (listDir !== undefined) {
+        // One row per MODULE, either shape: the file modules (the `.rho`
+        // stems) and the directory modules (the `x/` folders holding an
+        // entry, their set the union over their tree). A directory without
+        // `mod.rho` is a plain folder of file modules — its files carry
+        // their own rows under the path segments they live at.
+        const mods = modulesUnder(listDir);
+        if (mods.length === 0) {
           console.error(`error: no .rho units directly under '${displayPath(listDir)}'`);
           process.exit(1);
         }
-        for (const stem of stems) {
-          const path = join(listDir, `${stem}.rho`);
-          units.push({ name: stem, source: readSource(path) });
+        for (const mod of mods) {
+          units.push({
+            name: mod.name,
+            source:
+              existsSync(join(mod.path, "mod.rho"))
+                ? moduleTreeSource(mod.path)
+                : mod.files.map((f) => f.source).join("\n"),
+          });
         }
       } else {
         if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
@@ -4210,6 +4293,66 @@ async function runCommand(): Promise<void> {
       // root-incompatible (std units carry `pub struct` and rich results,
       // which only a root module's export boundary would reject).
       if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
+      // A directory argument documents the module tree: a directory holding
+      // `mod.rho` is one module page (the module doc, the items grouped by
+      // file, the sub-modules with a one-line summary each); a manifest
+      // project — rho.toml at or above the directory — stays the entry
+      // walk's, exactly the pre-tree law (`rho doc examples/app` names the
+      // project's entry module, and a manifest-less directory is refused
+      // naming the directory); a directory that is neither is a
+      // package-like folder, and the page lists the modules it holds — the
+      // package level of package → module → sub-module.
+      const inputIsDir2 =
+        input !== "" &&
+        (() => {
+          try {
+            return statSync(input).isDirectory();
+          } catch {
+            return false;
+          }
+        })();
+      const dirModuleFiles = inputIsDir2 ? moduleFiles(input) : undefined;
+      // A manifest makes the directory a project — unless the manifest is a
+      // library package's (the npm law's layout: rho.toml at the package
+      // root, the sources beside it, no entry file), which documents as the
+      // package tree the same way the capability page lists it.
+      const dirManifest =
+        inputIsDir2 && dirModuleFiles === undefined
+          ? findManifest(resolve(process.cwd(), input))
+          : null;
+      const dirIsProject =
+        dirManifest !== null &&
+        existsSync(join(dirname(dirManifest), manifestFromInput(cmd, input).entry));
+      if (inputIsDir2 && dirModuleFiles !== undefined) {
+        const files = dirModuleFiles;
+        const module = generateApiDoc("", {
+          name: basename(input),
+          path: input,
+          files,
+        });
+        module.submodules = submodulesOf(input);
+        if (module.diagnostics.length > 0) {
+          for (const file of files) {
+            const perFile = generateApiDoc(file.source, { name: basename(input) });
+            if (perFile.diagnostics.length > 0) {
+              printDiagnostics(file.source, perFile.diagnostics, displayPath(file.path));
+            }
+          }
+          process.exit(1);
+        }
+        console.error(`doc: ${module.functions.length} pub fns over ${files.length} files`);
+        markdown = renderApiMarkdown(module);
+      } else if (inputIsDir2 && !dirIsProject && modulesUnder(input).length > 0) {
+        const mods = modulesUnder(input);
+        markdown = renderModuleTreeMarkdown(
+          basename(input),
+          mods.map((mod) => ({
+            name: mod.name,
+            path: mod.path,
+            summary: moduleSummaryOf(mod.files[0]!.source) ?? mod.name,
+          })),
+        );
+      } else {
       const manifest = projectInput(cmd, input);
       let source: string;
       let docPath: string;
@@ -4239,6 +4382,7 @@ async function runCommand(): Promise<void> {
       const pct = total === 0 ? 100 : Math.round((withExample / total) * 100);
       console.error(`doc: ${withExample}/${total} pub fns with an example (${pct}%)`);
       markdown = renderApiMarkdown(module);
+      }
     }
     if (out !== undefined) {
       try {
@@ -4925,6 +5069,10 @@ async function runCommand(): Promise<void> {
             runReportText = renderRunReport(label, liveObjects, { funcs, counts });
           }
         : undefined;
+    // The module's declared memory ceiling, read once: an out-of-memory
+    // report prints the pages the run reached against it (an uncapped
+    // module's ceiling is wasm32's own).
+    const memLimits = readMemoryLimits(wasm);
     const run = await runMainBytes(
       wasm.slice(),
       writeRaw,
@@ -4958,8 +5106,13 @@ async function runCommand(): Promise<void> {
       } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
         // memory the trap record reports (hook-less trap mode) — names its
-        // kind and, when the record carries an offset, the source position.
-        console.error(`error: ${trapMessage(run.trap, project, label)}`);
+        // kind and, when the record carries an offset, the source position;
+        // an out-of-memory report adds the pages the run reached against the
+        // maximum, the two numbers a sized `max-pages` asks about.
+        const line = trapMessage(run.trap, project, label);
+        console.error(
+          `error: ${run.trap.kind === TRAP_KIND_OOM ? `${line}${oomPagesSuffix(run.instance, memLimits)}` : line}`,
+        );
         // Under it, the debug build's shadow call stack: the frames that were
         // in flight when the trap fired, innermost first. A release module
         // pushes no entries, so ordinary runs print nothing here.
@@ -4969,9 +5122,18 @@ async function runCommand(): Promise<void> {
         }
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "oom") {
-        // The hook path: the module's allocator called rho.oom and the shim
-        // threw RhoOOM — no record, no size, just the failure.
-        console.error(`error: ${run.reason}`);
+        // The hook path: the module's allocator called rho.oom(bytes, site)
+        // and the shim threw RhoOOM. The error carries what the trap-mode
+        // record carries, so the report reads the same shape — the size, the
+        // allocating site when the allocation rode a sited call, and the
+        // pages the run reached — under the shadow call stack a debug build
+        // kept.
+        const oomTrap: TrapRecord = { kind: TRAP_KIND_OOM, index: run.bytes ?? 0, length: 0, offset: run.site ?? 0 };
+        console.error(`error: ${trapMessage(oomTrap, project, label, run.reason)}${oomPagesSuffix(run.instance, memLimits)}`);
+        const trace = traceLine(run.instance, project, label);
+        if (trace !== undefined) {
+          console.error(trace);
+        }
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
@@ -6248,7 +6410,18 @@ async function runCommand(): Promise<void> {
       // manifest-aware command.
       let lintedManifest: Manifest | undefined;
       const isProgram = isTestSource(file) || /(^|\n)\s*(pub\s+)?fn\s+main\s*\(/.test(source);
-      const base = isProgram ? undefined : importableImport(file);
+      // The file's module: a file inside a directory module (a `mod.rho` at
+      // some ancestor level) is not importable on its own — the files of a
+      // module are not modules — so the synthetic root sits beside the
+      // topmost module directory and imports the module, checking the file
+      // exactly the way an import of it compiles: the whole namespace
+      // merged, the lints still aimed at this one file through `targets`.
+      const moduleDir = topmostModuleDirOf(dirname(abs));
+      const base = isProgram
+        ? undefined
+        : moduleDir !== null
+          ? basename(moduleDir)
+          : importableImport(file);
       if (found !== null) {
         const manifest = withManifestErrors(() => loadManifest(found));
         scopes = compilerScopes(manifest);
@@ -6260,7 +6433,12 @@ async function runCommand(): Promise<void> {
       // dependencies at the source trees (see repoLibraryRootsFor).
       const repoLib = repoLibraryRootsFor(absDisplay);
       if (repoLib !== null) scopes = scopesAtRepoLibrary(scopes, repoLib);
-      if (base !== undefined) {
+      if (base !== undefined && moduleDir !== null) {
+        root = {
+          path: join(dirname(moduleDir), ".rho-lint.rho").split(sep).join("/"),
+          source: `import "${base}";`,
+        };
+      } else if (base !== undefined) {
         root = {
           path: join(dirname(abs), ".rho-lint.rho").split(sep).join("/"),
           source: `import "${base}";`,

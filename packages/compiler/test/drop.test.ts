@@ -424,23 +424,27 @@ fn main() -> i32 { 0 }
     );
   });
 
-  it("refuses `dyn Drop` — a mut requirement has no trait-object form", () => {
-    const errs = errorsOf(`struct S { n: i32 }
+  it("boxes `dyn Drop` — the mut requirement keeps the trait-object form", () => {
+    // A mut requirement's dispatch is the borrowed shape (the box is read,
+    // the thunk hands the hook the borrowed receiver it declares), so the
+    // trait-object form exists — and the dispatching binding is a mutable
+    // place, the one mutability law's root. The explicit call and the
+    // walk's own release stay the object's life paths — the box drops at
+    // scope end, the hook fires once, nothing leaks.
+    const source = `struct S { n: i32 }
 impl Drop for S {
   fn drop(mut self) {
-    println("\${self.n}");
+    println("drop \${self.n}");
   }
 }
 fn main() -> i32 {
-  let d: dyn Drop = S { n: 1 } as dyn Drop;
+  let mut d: dyn Drop = S { n: 1 } as dyn Drop;
+  d.drop();
   0
 }
-`);
-    assert.ok(errs.length >= 1);
-    for (const err of errs) {
-      assert.equal(err.code, "E0206");
-      assert.match(err.message, /'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self'/);
-    }
+`;
+    const compiled = compile(source, { path: "t-dyn-drop.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("accepts a concrete impl of a generic struct instance and runs it", async () => {
@@ -493,7 +497,20 @@ describe("drop hooks: the byte-identity law", () => {
   // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
   // more push sites) — each pin's code delta is the guard's own bytes, the
   // hashes recomputed over the same sources. trivial stays byte-exact (no
-  // helper, no push).
+  // helper, no push). The OOM-site landing moved every pin whose module
+  // allocates: rho_alloc's site argument becomes universal (an i32.const
+  // at every call site where the alloc-log build used to be the only
+  // emitter of one, and the two-argument type leaves the type table where
+  // nothing else holds it), so the deltas are that signature's own
+  // arithmetic — structs +1 (5346 → 5347), weak −2 (3935 → 3933, the
+  // dropped two-argument type outweighs its one call's constant), strings
+  // +8 (7515 → 7523) — the hashes recomputed over the same sources.
+  // trivial stays byte-exact: the module allocates nothing, so no alloc
+  // call or signature ever reaches it. The ergonomics batch's
+  // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
+  // module is the one that sets an existing key, so rho_map_set's
+  // modification-counter bump sequence leaves it; the other pins never
+  // overwrite and hold.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
@@ -515,8 +532,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5346,
-      sha256: "4985d2d009069e122b7d2a48f808ad1861f6a55bde679bce5b46607a1ff92c85",
+      bytes: 5347,
+      sha256: "2091ba3d68e3b2b1cdff580b27185ad95308e65e6ef3540788fb961cccdbb821",
     },
     {
       name: "weak",
@@ -530,19 +547,19 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3935,
-      sha256: "4ff5f7f9a9bf4929fb23d338a8717f88934f668b07a796ad0853be865497711d",
+      bytes: 3933,
+      sha256: "6c4532ad9f4fc913cd6520b782645828f82bc072f176ef8acd7e8c1e78fa7849",
     },
     {
       name: "strings",
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). The overwrite-is-not-a-mutation law moved it again: the
+      // compiler). The aggregate-constants landing moved it once more. The
+      // ergonomics batch's replace-in-place law moved it again: the
       // found-key path of rho_map_set no longer bumps the modification
-      // counter, and the counter's bump sequence leaves the module (7293
-      // bytes on the pre-law compiler). The aggregate-constants landing
-      // moved it once more. Every other pin stays at its pre-hook bytes.
+      // counter and the counter's bump sequence leaves the module (−13,
+      // 7523 → 7510). Every other pin stays at its pre-hook bytes.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -561,8 +578,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7502,
-      sha256: "4e8241965876846451bbdc9020d8ece3d51b140e395af428c3eee379d0efa93e",
+      bytes: 7510,
+      sha256: "ade1099cf27fb0388697fe51b985c1271f4293422f9d56939cbba4a8ea520f67",
     },
   ];
 

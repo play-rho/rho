@@ -365,7 +365,10 @@ fn main() -> i32 {
   ["drop/enum-refused", 'enum E {\n  A,\n  B,\n}\nimpl Drop for E {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook" }],
   ["drop/plain-self-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns" }],
   ["drop/redeclare-refused", 'trait Drop {\n  fn drop(mut self);\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared" }],
-  ["drop/dyn-drop-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(mut self) {\n    println("${self.n}");\n  }\n}\nfn main() -> i32 {\n  let d: dyn Drop = S { n: 1 } as dyn Drop;\n  0\n}\n', "DIAG", { message: "'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self', and the dyn vtable forwards the payload by value" }],
+  // A mutating requirement keeps the trait-object form: the vtable's thunk
+  // takes the box as a borrowed view, the drop hook runs at the box's own
+  // disposal, and the printed line is the hook's proof it ran exactly once.
+  ["drop/dyn-drop-borrowed-dispatch", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(mut self) {\n    println("${self.n}");\n  }\n}\nfn main() -> i32 {\n  let d: dyn Drop = S { n: 1 } as dyn Drop;\n  0\n}\n', "1\n", 0],
 
   // ---- adversarial audit: ranges ----
   ["range/i64-bottom-edge", 'fn main() -> i64 {\n  let min = -9223372036854775807i64 - 1;\n  let mut count: i64 = 0;\n  for i in min..=(min + 2) {\n    count += 1;\n  }\n  return count;\n}\n', "", 3n],

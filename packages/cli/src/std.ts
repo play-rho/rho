@@ -31,7 +31,8 @@
  * every package's table costs nothing for a program that names none.
  */
 
-import { readdirSync, statSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, statSync, realpathSync, type Dirent } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { installedStdRoot, nodeModulesPackageRoot } from "@play-rho/compiler/node";
@@ -115,10 +116,17 @@ export function resolvedPackageDependencies(fromDir: string): ProjectDependency[
   return deps;
 }
 
-/** True when `dir` directly holds at least one `.rho` unit. */
+/**
+ * True when `dir` directly holds at least one module in either shape — a
+ * `.rho` file or a directory holding an entry `mod.rho`.
+ */
 function hasRhoUnit(dir: string): boolean {
   try {
-    return readdirSync(dir).some((entry) => entry.endsWith(".rho"));
+    return readdirSync(dir, { withFileTypes: true }).some(
+      (entry) =>
+        (entry.isFile() && entry.name.endsWith(".rho")) ||
+        (entry.isDirectory() && existsSync(join(dir, entry.name, "mod.rho"))),
+    );
   } catch {
     return false;
   }
@@ -190,7 +198,10 @@ export function withBuiltinPackages(scopes: ProjectScope[]): ProjectScope[] {
  * the one that routes the project's own files (the builtin `std` included),
  * so its dependencies are the imports a missing-qualifier diagnostic can
  * honestly name; a dependency root that cannot be read contributes nothing.
- * The values are the `.rho` stems directly under the root, in readdir order.
+ * The values are the units directly under the root, in readdir order — the
+ * `.rho` stems and, the module law's second shape, the `x/` directories
+ * holding an entry `mod.rho` (a directory without one is a plain folder of
+ * file modules and contributes its files, never its own name).
  */
 export function dependencyUnitsFor(scopes: ProjectScope[]): ReadonlyMap<string, string[]> {
   const table = new Map<string, string[]>();
@@ -198,16 +209,21 @@ export function dependencyUnitsFor(scopes: ProjectScope[]): ReadonlyMap<string, 
   if (root === undefined) return table;
   for (const dep of root.dependencies) {
     if (table.has(dep.name)) continue;
-    let entries: string[];
+    let entries: Dirent[];
     try {
-      entries = readdirSync(dep.root);
+      entries = readdirSync(dep.root, { withFileTypes: true });
     } catch {
       continue;
     }
-    table.set(
-      dep.name,
-      entries.filter((entry) => entry.endsWith(".rho")).map((entry) => entry.slice(0, -".rho".length)),
-    );
+    const units: string[] = [];
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith(".rho")) {
+        units.push(entry.name.slice(0, -".rho".length));
+      } else if (entry.isDirectory() && existsSync(join(dep.root, entry.name, "mod.rho"))) {
+        units.push(entry.name);
+      }
+    }
+    table.set(dep.name, units);
   }
   return table;
 }

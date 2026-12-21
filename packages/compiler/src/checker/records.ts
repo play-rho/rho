@@ -338,6 +338,14 @@ export interface MethodValueInfo {
   fnType: FnType;
   /** Static type of the receiver, captured at creation. */
   recvType: RhoType;
+  /**
+   * A mut method's value form: the capture slot holds the receiver's CELL
+   * (the `let mut` binding's shared box), not a copy of the value — the
+   * thunk reads the cell as a borrowed view and dispatches under the
+   * borrowed-receiver ABI, so every call mutates the object the binding
+   * still names.
+   */
+  mut?: boolean;
 }
 
 /**
@@ -373,6 +381,15 @@ export interface DynVtableEntry {
   /** Static signature the thunk forwards: the impl method's concrete types. */
   paramTypes: RhoType[];
   returnType: RhoType;
+  /**
+   * A `mut self` requirement: the thunk reads the box's payload as a
+   * BORROWED view and forwards it under the borrowed-receiver ABI (the
+   * impl method's own `mut self` marking), the box itself kept alive — its
+   * parameter is borrowed and the payload reference belongs to the box.
+   * The plain entries keep the consumed law: the payload forwards by value
+   * and the box's release at frame end matches.
+   */
+  mutRecv?: boolean;
 }
 
 /**
@@ -400,6 +417,17 @@ export interface DynMethodInfo {
   /** Parameter types after the receiver, in declaration order. */
   paramTypes: RhoType[];
   returnType: RhoType;
+  /**
+   * A `mut self` requirement: the dispatch is BORROWED — the call reads the
+   * box instead of consuming it (`borrowRecv` on the callIndirect), the box
+   * keeps its value and its binding stays fully usable, and the vtable
+   * thunk hands the impl method a borrowed view of the payload (the
+   * mutation lands in the shared payload object, visible through the box
+   * afterwards). The plain requirement keeps the consumed-box law: the
+   * dispatch forwards the payload's ownership out of the box, which the
+   * call site then drops.
+   */
+  mutDispatch?: boolean;
 }
 
 /**

@@ -1,0 +1,376 @@
+/// quat — the quaternion: the rotation carrier that never gimbal-locks,
+/// its operators, and the identity and axis-angle constructors.
+
+import "std/math";
+
+/// A quaternion over any float: `(x, y, z, w)` — the rotation carrier that
+/// never gimbal-locks. THE UNIT LAW: every function here that ANSWERS a
+/// rotation (`quatFromAxisAngle`, `slerp`, `normalize`, `toQuat`) answers a
+/// unit quaternion; the caller stores the unit and composes it (`*`, the
+/// Hamilton product). A quaternion built by hand carries whatever the hand
+/// wrote — `length()` reads it back. Identity is `(0, 0, 0, 1)`.
+pub value struct Quat[T] {
+  x: T,
+  y: T,
+  z: T,
+  w: T,
+}
+
+/// The Hamilton product: `q1 * q2` is the rotation that applies `q2` first
+/// and `q1` second —
+/// `(w1*x2 + x1*w2 + y1*z2 - z1*y2, w1*y2 - x1*z2 + y1*w2 + z1*x2,
+/// w1*z2 + x1*y2 - y1*x2 + z1*w2, w1*w2 - x1*x2 - y1*y2 - z1*z2)`.
+/// Two unit quaternions multiply to a unit quaternion (up to the
+/// rounding); identity is the two-sided exact unit: `q * identity == q ==
+/// identity * q` bit-for-bit for every q.
+impl Mul for Quat[T] {
+  fn mul(self, b: Quat[T]) -> Quat[T] {
+    Quat[T] {
+      x: self.w * b.x + self.x * b.w + self.y * b.z - self.z * b.y,
+      y: self.w * b.y - self.x * b.z + self.y * b.w + self.z * b.x,
+      z: self.w * b.z + self.x * b.y - self.y * b.x + self.z * b.w,
+      w: self.w * b.w - self.x * b.x - self.y * b.y - self.z * b.z,
+    }
+  }
+}
+
+/// Componentwise negation — the double-cover twin: `(-q).rotate(p) ==
+/// q.rotate(p)` for every p (the SAME rotation, the other unit), so `==`
+/// distinguishes them and `rotate` does not.
+impl Neg for Quat[T] {
+  fn neg(self) -> Quat[T] {
+    Quat[T] { x: -self.x, y: -self.y, z: -self.z, w: -self.w }
+  }
+}
+
+/// Field-wise equality under IEEE, all four components. (The double-cover
+/// law means `q == -q` is false while the rotations agree — compare
+/// rotations through `rotate` or `toMat3`, not `==`.)
+impl Eq for Quat[T] {
+  fn eq(self, other: Quat[T]) -> bool {
+    self.x == other.x && self.y == other.y && self.z == other.z && self.w == other.w
+  }
+}
+
+/// The quaternion methods: the sandwich product that rotates, the length
+/// family, the inverse and the spherical blend.
+impl Quat[T] {
+  /// The conjugate `(x', y', z', w') = (-x, -y, -z, w)` — the inverse's
+  /// unit case, exact, and its own inverse: `q.conjugate().conjugate() ==
+  /// q` bit-for-bit.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let c = q.conjugate();
+  ///   println("${c.x} ${c.y} ${c.z} ${c.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `-1 -2 -3 4`.
+  fn conjugate(self) -> Quat[T] {
+    Quat[T] { x: -self.x, y: -self.y, z: -self.z, w: self.w }
+  }
+
+  /// The squared length `x*x + y*y + z*z + w*w` — the unit test's exact
+  /// form (`q.lengthSq() == 1` for a unit quaternion whose squares and sum
+  /// are exact).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   println("${q.lengthSq()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `30`.
+  fn lengthSq(self) -> T {
+    self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w
+  }
+
+  /// The length — one correctly rounded sqrt over the squared length.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   println("${q.length()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3`.
+  fn length(self) -> T {
+    self.lengthSq().sqrt()
+  }
+
+  /// The unit quaternion in `self`'s direction; a zero-length quaternion
+  /// answers itself (THE ZERO LAW).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  ///   println("${q.z} ${q.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.6 0.8`.
+  fn normalize(self) -> Quat[T] {
+    let l = self.length();
+    if l == 0.0 {
+      return self;
+    }
+    Quat[T] { x: self.x / l, y: self.y / l, z: self.z / l, w: self.w / l }
+  }
+
+  /// The inverse `conjugate / lengthSq`: for a unit quaternion the
+  /// lengthSq is 1 and the divide is exact — the conjugate bit-for-bit.
+  /// THE ZERO LAW: `lengthSq() == 0` answers `fallback` unchanged.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let i = q.inverseOr(linalg.quatIdentity[f64]());
+  ///   println("${i.x} ${i.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `-0.1 0.4` — the conjugate over 30, exact.
+  fn inverseOr(self, fallback: Quat[T]) -> Quat[T] {
+    let ls = self.lengthSq();
+    if ls == 0.0 {
+      return fallback;
+    }
+    let invLs = 1.0 / ls;
+    Quat[T] { x: -self.x * invLs, y: -self.y * invLs, z: -self.z * invLs, w: self.w * invLs }
+  }
+
+  /// Rotates the vector `p` by `self` — the sandwich `q * p * q*` spelled
+  /// as the doubled crossing the textbooks expand it to:
+  /// `t = 2 * cross(q.xyz, p); p' = p + q.w * t + cross(q.xyz, t)`. THE
+  /// UNIT LAW's reading side: a unit q rotates; a non-unit q applies its
+  /// own scale as the sandwich spells it. Identity rotates every p to
+  /// itself bit-exactly (`(0, 0, 0, 1)` — the t cross is exactly zero).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let p = q.rotate(linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3` — identity rotates nothing, exact.
+  fn rotate(self, p: Vec3[T]) -> Vec3[T] {
+    let t = Vec3[T] {
+      x: 2.0 * (self.y * p.z - self.z * p.y),
+      y: 2.0 * (self.z * p.x - self.x * p.z),
+      z: 2.0 * (self.x * p.y - self.y * p.x),
+    };
+    Vec3[T] {
+      x: p.x + self.w * t.x + (self.y * t.z - self.z * t.y),
+      y: p.y + self.w * t.y + (self.z * t.x - self.x * t.z),
+      z: p.z + self.w * t.z + (self.x * t.y - self.y * t.x),
+    }
+  }
+
+  /// The spherical blend — the rotation between two unit quaternions,
+  /// `(sin((1-t)*omega) * self + sin(t*omega) * b) / sin(omega)` with
+  /// `omega = acos(dot)` computed in f64 (THE PRECISION's widen-and-round
+  /// law) and the sine ratio rounded to T once. THE SHORTEST-PATH LAW: a
+  /// negative dot flips b first (the pair q, -q is one rotation — the path
+  /// takes the short half), so t = 1 answers b, or -b when the dot was
+  /// negative. THE ENDPOINT LAW holds through the flip: t = 0 answers
+  /// `self` bit-exactly, t = 1 answers b (or the flipped b) bit-exactly —
+  /// the sine ratios are exactly 1 and 0 there. THE PARALLEL LAW: a dot
+  /// within 0.0005 of 1 (the angle the float cannot separate from zero) is
+  /// the normalized lerp — the same limit the blend's own rounding makes
+  /// unobservable. Non-unit inputs blend by the same formula; the unit
+  /// answer is the caller's storage discipline.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let r = linalg.quatFromAxisAngle(
+  ///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+  ///     3.141592653589793,
+  ///   );
+  ///   let s = q.slerp(r, 0.5);
+  ///   println("${s.x} ${s.y} ${s.z} ${s.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 0.7071067811865476 0.7071067811865476` — the half-way
+  /// quaternion of a 180-degree z turn, the correctly rounded sin of a
+  /// quarter pi.
+  fn slerp(self, b: Quat[T], t: T) -> Quat[T] {
+    let d = self.x * b.x + self.y * b.y + self.z * b.z + self.w * b.w;
+    // The shortest path: a negative dot means the far half; flip b and
+    // read the angle off the flipped pair.
+    let flip = d < 0.0;
+    let cosOmega = if flip {
+      0.0 - d
+    } else {
+      d
+    };
+    if cosOmega > 0.9995 {
+      // The parallel law: the angle is below the blend's own resolution —
+      // the normalized lerp IS the slerp there. (Field-wise: the `*`
+      // operator on a quaternion is the Hamilton product, never a scale.)
+      let l = Quat[T] {
+        x: self.x * (1.0 - t) + b.x * t,
+        y: self.y * (1.0 - t) + b.y * t,
+        z: self.z * (1.0 - t) + b.z * t,
+        w: self.w * (1.0 - t) + b.w * t,
+      };
+      return l.normalize();
+    }
+    let omega = math.acos(cosOmega as f64);
+    let so = math.sin(omega);
+    let w0 = (math.sin((1.0 - t) as f64 * omega) / so) as T;
+    let w1 = (math.sin(t as f64 * omega) / so) as T;
+    let bb = if flip {
+      -b
+    } else {
+      b
+    };
+    Quat[T] {
+      x: self.x * w0 + bb.x * w1,
+      y: self.y * w0 + bb.y * w1,
+      z: self.z * w0 + bb.z * w1,
+      w: self.w * w0 + bb.w * w1,
+    }
+  }
+
+  /// The rotation as a 3x3 matrix — the expanded sandwich, exact where
+  /// the squares are:
+  /// row 0 `(1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w))`, row 1
+  /// `(2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w))`, row 2
+  /// `(2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y))`. Identity answers
+  /// the identity matrix bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }.toMat3();
+  ///   println("${m.m00} ${m.m11} ${m.m22}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 1 1` — the identity rotation's matrix, exact.
+  fn toMat3(self) -> Mat3[T] {
+    let xx = self.x * self.x;
+    let yy = self.y * self.y;
+    let zz = self.z * self.z;
+    let xy = self.x * self.y;
+    let xz = self.x * self.z;
+    let yz = self.y * self.z;
+    let zw = self.z * self.w;
+    let xw = self.x * self.w;
+    let yw = self.y * self.w;
+    Mat3[T] {
+      m00: 1.0 - 2.0 * (yy + zz),
+      m01: 2.0 * (xy - zw),
+      m02: 2.0 * (xz + yw),
+      m10: 2.0 * (xy + zw),
+      m11: 1.0 - 2.0 * (xx + zz),
+      m12: 2.0 * (yz - xw),
+      m20: 2.0 * (xz - yw),
+      m21: 2.0 * (yz + xw),
+      m22: 1.0 - 2.0 * (xx + yy),
+    }
+  }
+}
+
+// ---------------------------------------------------- matrix constructors --
+
+/// The identity quaternion `(0, 0, 0, 1)` — rotates everything to itself,
+/// exact, and the two-sided exact unit of `*`.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let q = linalg.quatIdentity[f64]();
+///   println("${q.x} ${q.y} ${q.z} ${q.w}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0 0 1`.
+pub fn quatIdentity[T]() -> Quat[T] {
+  Quat[T] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+}
+
+/// The rotation about `axis` by `rad` radians as a unit quaternion:
+/// `(axis * sin(rad/2), cos(rad/2))`, the axis normalized here, the half
+/// angle widened to f64 for the trig under THE PRECISION's law. THE AXIS
+/// LAW: a zero axis answers the identity — no direction, no rotation, no
+/// NaN.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let q = linalg.quatFromAxisAngle(
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+///     0.0,
+///   );
+///   println("${q.x} ${q.w}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 1` — the zero-angle turn is the identity, exact.
+pub fn quatFromAxisAngle[T](axis: Vec3[T], rad: T) -> Quat[T] {
+  let n = axis.normalize();
+  if n.x == 0.0 && n.y == 0.0 && n.z == 0.0 {
+    return quatIdentity[T]();
+  }
+  let half = rad / 2.0;
+  let s = math.sin(half as f64) as T;
+  let c = math.cos(half as f64) as T;
+  Quat[T] { x: n.x * s, y: n.y * s, z: n.z * s, w: c }
+}
+// ---------------------------------------------------- bounds and rays --

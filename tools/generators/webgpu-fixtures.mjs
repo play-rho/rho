@@ -29,6 +29,7 @@ import {
   parseWebgpuTranscript,
 } from "../../packages/compiler/dist/src/index.js";
 import { repoDependencyTable } from "../package-catalog.mjs";
+import { diskResolver } from "../import-resolver.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVER = join(HERE, "webgpu-fixture.rho");
@@ -123,14 +124,10 @@ function runDriver() {
   const project = compileProject(source, {
     path: DRIVER,
     scopes: [{ dir: HERE, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The disk resolver: an entry probe answers the whole directory module,
+    // the split std/text included — a bare string read would take
+    // `std/text/mod.rho` as the whole module and drop its siblings.
+    resolve: diskResolver(),
   });
   if (!project.result.ok) {
     throw new Error(

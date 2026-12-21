@@ -1,9 +1,12 @@
 # std — working conventions
 
-This directory is @play-rho/std's source tree: one `.rho` file per unit,
-imported as `import "std/<unit>";`. The units beyond this set — the
-ordered containers, the byte-level kit, graphics, audio, the web bindings
-and the rest — live in their own packages under `packages/rho-libs/<name>/`
+This directory is @play-rho/std's source tree: one module per unit — a
+`.rho` file, or a directory holding the `mod.rho` entry beside its files
+(the module law, `spec/reference/modules.md`; `json`, `text`, `regex` and
+`iter` are directories) — imported as `import "std/<unit>";`. The units
+beyond this set — the ordered containers, the byte-level kit, graphics,
+audio, the web bindings and the rest — live in their own packages under
+`packages/rho-libs/<name>/`
 (the packages law, todo 55's catalog, pinned by `tools/packages.test.mjs`);
 their working conventions are the ones below. The language and release laws live in
 `spec/style.md` (naming) and `spec/versions.md` (versioning, deprecation);

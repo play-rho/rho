@@ -288,7 +288,7 @@ operands and the message pointer/length pair:
 | Kind | Meaning | index | length | offset | msgPtr/msgLen |
 | --- | --- | --- | --- | --- | --- |
 | 1 | index out of bounds | the offending index | the collection length | the access site | 0 |
-| 2 | out of memory | the size that did not fit | 0 | 0 | 0 |
+| 2 | out of memory | the size that did not fit | 0 | the allocating expression's site (0 where a shared runtime helper allocated) | 0 |
 | 3 | integer division fault | the divisor's low 32 bits | the dividend's low 32 bits | the division site | 0 |
 | 4 | stack budget exceeded | the budget in bytes | the bytes charged so far | the entry function's declaration | 0 |
 | 5 | assertion failure | 0 | 0 | the call site | the message bytes' address and length |

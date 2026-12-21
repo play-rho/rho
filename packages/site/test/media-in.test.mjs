@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
+import { diskResolver } from "../../../tools/import-resolver.mjs";
 import { repoDependencyTable } from "../../../tools/package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compile } from "@play-rho/compiler";
+import { compile, compileProject } from "@play-rho/compiler";
 
 /**
  * The stdin strip's file transport, end to end: the base64 wrapper the page
@@ -26,17 +27,12 @@ const { base64Transport, sniffMediaKind, STDIN_FILE_MAX_BYTES } = await import(
   "../src/assets/stdin-file.ts"
 );
 
-/** The disk resolver examples.test.mjs compiles with, plus the builtin std. */
-function resolveImport(path, importingFile) {
-  try {
-    return readFileSync(resolve(dirname(resolve(importingFile)), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+/** The shared disk resolver the repo's harnesses compile with: both module
+    shapes answer (a directory module's whole tree, sub-modules included). */
+const resolveImport = diskResolver();
 
 function compileSource(text, label = join(EXAMPLES, "stdin-source.rho")) {
-  const compiled = compile(text, {
+  const project = compileProject(text, {
     path: label,
     resolve: resolveImport,
     scopes: [
@@ -47,11 +43,11 @@ function compileSource(text, label = join(EXAMPLES, "stdin-source.rho")) {
     ],
   });
   assert.equal(
-    compiled.ok,
+    project.result.ok,
     true,
-    `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
-  return compiled.wasm;
+  return project.result.wasm;
 }
 
 function compileExample(file) {

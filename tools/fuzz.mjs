@@ -128,10 +128,11 @@
 //        print each tracked surface's emission rate per 1000 (no compilation)
 // Any violation is written to tools/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
-import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import zlib from "node:zlib";
 import { join, dirname } from "node:path";
+import { unitComposite } from "./package-catalog.mjs";
 import { fileURLToPath } from "node:url";
 import {
   compile,
@@ -3713,8 +3714,18 @@ function genExternProgram(r) {
 // unit's own source, so a new documented tag needs no list edit here, and
 // an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
 // waved through) is a failure with the failing stream in the dump.
+// The unit's composite (the module law's directory shape): every file's
+// string literals feed the whitelist.
+// The unit's composite: every file's string literals feed the whitelist,
+// so a new documented tag needs no list edit here and an undocumented one
+// (or a trap, or a leak, or a Node-accepted stream rho waved through) is a
+// failure with the failing stream in the dump.
 const INFLATE_MSGS = new Set(
-  [...readFileSync(join(repo, "packages", "rho-libs", "binary", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+  [
+    ...unitComposite(join(repo, "packages", "rho-libs", "binary"), "inflate").matchAll(
+      /"([a-z][a-z0-9 ,/-]{3,60})"/g,
+    ),
+  ].map((m) => m[1]),
 );
 
 // A payload whose compression exercises different deflate shapes: plain
@@ -4784,18 +4795,33 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
 
 /**
  * The std-unit resolver for gen programs that import std sources
- * ("../math.rho"): serves the repo's std file bodies by bare unit name,
- * the same shape the inflate drivers resolve through.
+ * ("../math"): serves the repo's std sources by unit name under the module
+ * law's two shapes — a file module answers under its `.rho` name, a
+ * directory module under its entry probe (`iter/mod.rho`) with the whole
+ * folder (entry first, then the siblings), exactly what a disk host
+ * enumerates. The lookup strips only the leading climb, so both shapes
+ * answer and no two units' entries can collide.
  */
 const STD_GEN_UNITS = ["math", "arrays", "iter", "text", "sort"];
 let stdGenCache;
 function stdResolver() {
   if (stdGenCache === undefined) {
+    const stdDir = join(repo, "std");
     stdGenCache = new Map(
-      STD_GEN_UNITS.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]),
+      STD_GEN_UNITS.flatMap((u) => {
+        const file = join(stdDir, `${u}.rho`);
+        if (existsSync(file)) return [[`${u}.rho`, readFileSync(file, "utf8")]];
+        const entry = join(stdDir, u, "mod.rho");
+        const files = [entry, ...readdirSync(join(stdDir, u))
+          .filter((n) => n.endsWith(".rho") && n !== "mod.rho" && !n.endsWith(".test.rho"))
+          .sort()
+          .map((n) => join(stdDir, u, n))]
+          .map((f) => ({ path: f.slice(stdDir.length + 1), source: readFileSync(f, "utf8") }));
+        return [[`${u}/mod.rho`, { entry: `${u}/mod.rho`, files }]];
+      }),
     );
   }
-  return (p) => stdGenCache.get(p.replace(/^.*\//, "")) ?? null;
+  return (p) => stdGenCache.get(p.replace(/^\.\.?\//, "")) ?? null;
 }
 
 async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
@@ -5105,7 +5131,23 @@ async function fuzzSeed(r, seed, mode, label) {
     // resolver serves them from the repo's std sources, exactly like the
     // gen mode's stdResolver and the inflate drivers do.
     const stdTable = gen.stdUnits !== undefined
-      ? new Map(gen.stdUnits.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]))
+      ? new Map(
+          gen.stdUnits.flatMap((u) => {
+            // The module law's two shapes: a file module keyed by its name,
+            // a directory module keyed by its entry probe, answered whole.
+            const unitFile = join(repo, "std", `${u}.rho`);
+            if (existsSync(unitFile)) return [[`${u}.rho`, readFileSync(unitFile, "utf8")]];
+            const unitDir = join(repo, "std", u);
+            const files = [
+              join(unitDir, "mod.rho"),
+              ...readdirSync(unitDir)
+                .filter((n) => n.endsWith(".rho") && n !== "mod.rho" && !n.endsWith(".test.rho"))
+                .sort()
+                .map((n) => join(unitDir, n)),
+            ].map((f) => ({ path: f.slice(join(repo, "std").length + 1), source: readFileSync(f, "utf8") }));
+            return [[`${u}/mod.rho`, { entry: `${u}/mod.rho`, files }]];
+          }),
+        )
       : null;
     // The dependency-scoped project's files are keyed by rooted display
     // paths and compile with the scopes the generator built; the resolver
@@ -5115,7 +5157,10 @@ async function fuzzSeed(r, seed, mode, label) {
     const root = table.get(mainPath);
     const resolveFor = (t) => depProject
       ? depResolver(t)
-      : (p) => t.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null);
+      : (p) => {
+        const asWritten = p.replace(/^\.\.?\//, "");
+        return t.get(asWritten) ?? (stdTable !== null ? stdTable.get(asWritten) ?? null : null);
+      };
     try {
       const pc = compileProject(root, {
         path: mainPath,
@@ -5190,12 +5235,17 @@ async function fuzzSeed(r, seed, mode, label) {
     // case file sits at "case.rho" and its "../<unit>.rho" spellings, and
     // the units' own sibling imports (inflate -> bytesio/hash, hash ->
     // hex/text), answer the repo's std sources.
-    const units = new Map(
-      ["inflate", "bytesio", "hash", "base64", "hex", "text"].map((u) => [
-        `${u}.rho`,
-        readFileSync(join(repo, "std", `${u}.rho`), "utf8"),
-      ]),
-    );
+    // The unit map carries both key forms the stripped spellings land on
+    // (`<stem>` and `<stem>.rho`) and both module shapes (inflate lives in
+    // @rho-libs/binary as a directory module; the rest are std units).
+    const units = new Map();
+    for (const u of ["inflate", "bytesio", "hash", "base64", "hex", "text"]) {
+      const text = u === "inflate"
+        ? unitComposite(join(repo, "packages", "rho-libs", "binary"), u)
+        : unitComposite(join(repo, "std"), u);
+      units.set(`${u}.rho`, text);
+      units.set(u, text);
+    }
     const pc = compileProject(gen.src, {
       path: "case.rho",
       resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,

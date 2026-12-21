@@ -557,6 +557,20 @@ export type IrInstr =
        */
       resultBorrowsArg?: number[];
       /**
+       * The writeback destination of a value-struct `mut self` call: a group
+       * local of the receiver's own type collecting the EXTRA results the
+       * callee's flattened signature appends after the declared ones — the
+       * method's final `self` members, one wasm value per scalar, pushed by
+       * every return path (IrFunc.extraResult names the parameter the words
+       * come from). The caller then writes the group back through the
+       * receiver place member-wise (groupSet / storeField), the field-wise
+       * in-and-out the pointer-less receiver rides. Group locals are
+       * untracked scalars, so the RC pass and the balance verifier see
+       * nothing new; the planner never defers or folds a call that carries
+       * `dst2` (the extra results must land in their slots at the site).
+       */
+      dst2?: number;
+      /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
@@ -718,6 +732,19 @@ export interface IrFunc {
    */
   wasmRet: WasmVal | "none";
   body: IrInstr[];
+  /**
+   * The extra-result channel of a value-struct `mut self` method: the index
+   * of the `self` parameter whose FINAL member values the body must push
+   * after the declared result at every `return` — the flattened extra
+   * results the signature appends (module.ts reads the parameter's member
+   * widths into the function type) and the writeback source every call
+   * site's `dst2` collects. Group members are untracked scalars, so the RC
+   * pass, the balance verifier and the tail's operand-stack accounting see
+   * an ordinary function; only the signature builder, the return emission
+   * and the call-result collection read the channel. The tail-call fold and
+   * the inliner refuse every function and site that carries it.
+   */
+  extraResult?: number;
   /**
    * True for a root-module function that is one of the compiled module's
    * exports (the default mode's `pub fn`s, or the `#[export]`-annotated ones
@@ -1030,9 +1057,13 @@ export const STRING_POOL_BASE = 4096;
  *               frame that would have passed it is never charged)
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
- *               programs); 0 = the compiler did not know the site's span
- *               (kind 2 always reads that way — allocation sites live in
- *               shared runtime helpers)
+ *               programs); 0 = the compiler did not know the site's span.
+ *               Kind 2 reads 0 exactly where the allocation rode a shared
+ *               runtime helper with no source site of its own (the raw
+ *               buffer growth behind a push, the string builders) — an
+ *               allocation whose call site stamps one (a heap struct, enum,
+ *               closure or trait-object construction) carries its site, the
+ *               same 0-law the alloc-log's site column keeps
  *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
  *               failed assertion's message bytes (inside the static string
  *               pool, so they stay valid after the trap); 0 for every other
@@ -1055,8 +1086,12 @@ export const TRAP_KIND_INDEX_OOB = 1;
 /**
  * Out of memory: the allocator's grow path filled the record just before
  * trapping. The record's `index` field carries the allocation size that did
- * not fit, in bytes; `length` and `offset` stay 0 (an allocation has no
- * source position today — the trap sites live in shared runtime helpers).
+ * not fit, in bytes; `length` stays 0; `offset` carries the allocation
+ * site's source offset when the allocation rode a sited call (a heap
+ * struct/enum/closure construction — every `rho_alloc` call carries the site
+ * as its third argument) and 0 where a shared runtime helper allocated (raw
+ * buffer growth, string building) — the same 0-law the alloc-log's site
+ * column keeps.
  */
 export const TRAP_KIND_OOM = 2;
 /**

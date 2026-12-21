@@ -126,6 +126,7 @@ any of the three surfaces.
 | --- | --- | --- |
 | the one mutability law — every write through a binding needs a mutable root | `let mut xs` `for mut x in xs` | `tests/syntax/mutability.rho` |
 | mut self — a method whose receiver binding is mutable | `fn bump(mut self)` | `tests/syntax/mut-self.rho` |
+| mut self through a place — field paths, index steps, get steps and chains | `holder[1].bump()` `items.get(i).bump()` `grid.rows[r].cells[c].bump()` `fn scale(mut self)` `self = Lamp.Lit(7)` `fn stampTwice[T: Stamp](mut x: T)` `let mut d: dyn Writer = l` `let m = mc.bump` | `tests/syntax/mut-self-places.rho` |
 | weak references — observing without keeping alive | `Weak[T]` `weak_new(x)` `weak_upgrade(w)` | `tests/syntax/weak.rho` |
 | the drop hook — impl Drop for S runs fn drop(mut self) when the strong count reaches zero | `impl Drop for S` `fn drop(mut self)` | `tests/syntax/drop.rho` |
 

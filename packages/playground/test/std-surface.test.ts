@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import * as api from "@play-rho/compiler";
 import { createLanguageService } from "../src/lang.js";
 
@@ -83,10 +83,18 @@ describe("module-surface completions from sibling tabs", () => {
   });
 
   it("a fetched std unit (a `std/json.rho` tab) surfaces through the same path", () => {
-    const real = readFileSync(
-      new URL("../../../cli/std/json.rho", import.meta.url),
-      "utf8",
-    );
+    // The shipped unit reads as its composite — the entry first, then its
+    // sibling units sorted — the one text carrying the namespace the import
+    // merges (json's serializer lives in a sibling file). The same reading
+    // the site's fetched payloads use.
+    const jsonDir = new URL("../../../cli/std/json/", import.meta.url);
+    const parts = [readFileSync(new URL("mod.rho", jsonDir), "utf8")];
+    for (const name of readdirSync(jsonDir).sort()) {
+      if (name.endsWith(".rho") && name !== "mod.rho" && !name.endsWith(".test.rho")) {
+        parts.push(readFileSync(new URL(name, jsonDir), "utf8"));
+      }
+    }
+    const real = parts.join("\n");
     const source = ['import "std/json";', "", "fn main() -> i32 {", "  json.", "}", ""].join("\n");
     const at = after(source, "json.");
     const items = service.completions(source, at.line, at.col, [

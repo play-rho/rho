@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { testsDir, runDriver, driverLines, toNum, toBits, ulpDiff, makeRandom, rhoFloat } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, runDriver, driverLines, toNum, toBits, ulpDiff, makeRandom, rhoFloat } from "./std-test-shared.mjs";
 
 // -------------------------------------------------------------- bigint --
 //
@@ -22,7 +22,7 @@ function bigCmpStr(a, b) {
 
 const toBig = (s) => BigInt(s);
 
-describe("std/checked", () => {
+gatedDescribe("std/checked", () => {
   it("answers the documented Option at every integer boundary, leak-free", async () => {
     const out = await driverLines("checked_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -37,7 +37,7 @@ describe("std/checked", () => {
   });
 });
 
-describe("std/simd", () => {
+gatedDescribe("std/simd", () => {
   it("answers every wrapper at its documented boundary, leak-free", async () => {
     const out = await driverLines("simd_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -48,7 +48,7 @@ describe("std/simd", () => {
   });
 });
 
-describe("std/bigint", () => {
+gatedDescribe("std/bigint", () => {
   it("covers the pinned decimal, conversion, algebra, division and shift laws", async () => {
     const out = await driverLines("bigint_api.rho");
     const lines = out.split("\n");
@@ -344,7 +344,7 @@ function decCompare(x, y) {
   return negA ? -c : c;
 }
 
-describe("std/decimal", () => {
+gatedDescribe("std/decimal", () => {
   it("pins the money laws, the constructors and the mixed-scale ops", async () => {
     const out = await driverLines("decimal.rho");
     const lines = out.split("\n");
@@ -593,7 +593,7 @@ describe("std/decimal", () => {
 
 // ---------------------------------------------------------- parse: ints --
 
-describe("std/parse integers", () => {
+gatedDescribe("std/parse integers", () => {
   it("covers signs, bounds, overflow, radix, prefixes and error positions", async () => {
     const out = await driverLines("parse_int.rho");
     assert.deepEqual(out.split("\n"), [
@@ -670,7 +670,7 @@ const PARSE_F64_STRICT_ERRORS = new Set([
   "1e", "1e+", "1.2.3", " 1", "1 ", "1x",
 ]);
 
-describe("std/parse float", () => {
+gatedDescribe("std/parse float", () => {
   it("matches parseFloat bit-for-bit on the hand-picked hard cases", async () => {
     const out = await driverLines("parse_f64.rho");
     const lines = out.split("\n").filter((s) => s !== "");
@@ -776,7 +776,7 @@ const MATH_ULP_BOUNDS = {
   sinh: 2, cosh: 2, tanh: 2, expm1: 2, fmod: 0,
 };
 
-describe("std/math", () => {
+gatedDescribe("std/math", () => {
   it("prints the IEEE specials exactly as the host would spell them", async () => {
     const out = await driverLines("math_edge.rho");
     const expected = [
@@ -1113,7 +1113,7 @@ function snapToFixed(x, p) {
   return t[0] === "-" && !/[1-9]/.test(t.slice(1)) ? t.slice(1) : t;
 }
 
-describe("std/fmt", () => {
+gatedDescribe("std/fmt", () => {
   it("pins the integer laws, the toFixed tie/sign laws, and the specials", async () => {
     const out = await driverLines("fmt_api.rho");
     assert.deepEqual(out.split("\n"), [

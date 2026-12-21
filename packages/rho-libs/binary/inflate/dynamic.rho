@@ -1,0 +1,525 @@
+// The compressor's second half: the huffman length limiter, the code
+// maps, the fixed and dynamic block encoders and the deflate API.
+
+import "std/bytesio";
+import "std/hash";
+
+// ---------------------------------------------------- huffman lengths --
+
+// Code lengths for a complete, length-limited prefix code over `freqs`:
+// classic Huffman by repeated min-scan (at most 286 active symbols, so the
+// quadratic scan is microseconds), rebuilt with halved frequencies (round
+// up, minimum 1) whenever the optimal tree exceeds `limit`. All-equal
+// weights cap the depth at ceil(log2(286)) = 9, so the loop terminates.
+// All-zero frequencies answer all zeros; exactly one active symbol answers
+// a single length-1 code (zlib's one-code escape, which the decoder
+// accepts for the literal/length and distance tables).
+fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(0);
+    i += 1;
+  }
+  let mut work: Array[i64] = Array.new();
+  i = 0;
+  while i < n {
+    work.push(freqs[i]);
+    i += 1;
+  }
+  let mut running = true;
+  while running {
+    let mut active = 0;
+    i = 0;
+    while i < n {
+      if work[i] > 0 {
+        active += 1;
+      }
+      i += 1;
+    }
+    if active == 0 {
+      running = false;
+    } else {
+      if active == 1 {
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            out[i] = 1;
+          }
+          i += 1;
+        }
+        running = false;
+      } else {
+        // Nodes: the active symbols first, internal nodes appended.
+        let mut w: Array[i64] = Array.new();
+        let mut leafOf: Array[i32] = Array.new();
+        let mut fill = 0;
+        while fill < n {
+          leafOf.push(-1);
+          fill += 1;
+        }
+        let mut used: Array[bool] = Array.new();
+        let mut par: Array[i32] = Array.new();
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            leafOf[i] = w.len();
+            w.push(work[i]);
+            used.push(false);
+            par.push(-1);
+          }
+          i += 1;
+        }
+        let mut remaining = active;
+        while remaining > 1 {
+          let mut a = -1;
+          let mut b = -1;
+          for j in 0..w.len() {
+            if !used[j] {
+              if a < 0 || w[j] < w[a] {
+                b = a;
+                a = j;
+              } else {
+                if b < 0 || w[j] < w[b] {
+                  b = j;
+                }
+              }
+            }
+          }
+          let p = w.len();
+          w.push(w[a] + w[b]);
+          used.push(false);
+          par.push(-1);
+          used[a] = true;
+          used[b] = true;
+          par[a] = p;
+          par[b] = p;
+          remaining -= 1;
+        }
+        // Depths; a leaf's depth is its code length.
+        let mut maxLen = 0;
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            let mut cur = leafOf[i];
+            let mut d = 0;
+            while par[cur] >= 0 {
+              cur = par[cur];
+              d += 1;
+            }
+            out[i] = d;
+            if d > maxLen {
+              maxLen = d;
+            }
+          }
+          i += 1;
+        }
+        if maxLen <= limit {
+          running = false;
+        } else {
+          i = 0;
+          while i < n {
+            if work[i] > 0 {
+              work[i] = work[i] + 1 >> 1;
+            }
+            i += 1;
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+// ------------------------------------------------- length/distance maps --
+
+// The length code (257 + the returned index) whose base is the largest one
+// not exceeding `ml` (3..258; 258 is code 28 with no extra bits).
+fn lenCodeOf(ml: i32) -> i32 {
+  let lb = lenBase();
+  let mut i = 0;
+  while i < 28 && ml >= lb[i + 1] {
+    i += 1;
+  }
+  i
+}
+
+// The distance code whose base is the largest one not exceeding `d`
+// (1..32768; 32768 is code 29 with 13 extra bits).
+fn distCodeOf(d: i32) -> i32 {
+  let db = distBase();
+  let mut i = 0;
+  while i < 29 && d >= db[i + 1] {
+    i += 1;
+  }
+  i
+}
+
+// The fixed literal/length code lengths (RFC 1951 3.2.6): 0..143 are 8
+// bits, 144..255 are 9, 256..279 are 7, 280..285 (and the two unused codes
+// to 287) are 8.
+fn fixedLitLengths() -> Array[i32] {
+  let mut a: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 144 {
+    a.push(8);
+    s += 1;
+  }
+  while s < 256 {
+    a.push(9);
+    s += 1;
+  }
+  while s < 280 {
+    a.push(7);
+    s += 1;
+  }
+  while s < 288 {
+    a.push(8);
+    s += 1;
+  }
+  a
+}
+
+// The fixed distance lengths: 32 codes of 5 bits.
+fn fixedDistLengths() -> Array[i32] {
+  let mut a: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 32 {
+    a.push(5);
+    s += 1;
+  }
+  a
+}
+
+// One symbol's canonical code, MSB first.
+fn emitCode(w: BitW, codes: Array[i32], lens: Array[i32], sym: i32) -> BitW {
+  let len = lens[sym];
+  wPut(w, revBits(codes[sym], len), len)
+}
+
+// The whole LZ symbol stream under any table pair: literals, then for each
+// match the length extra bits, the distance code and its extra bits.
+fn emitSymbols(
+  w0: BitW,
+  lz: Lz,
+  litCodes: Array[i32],
+  litLens: Array[i32],
+  distCodes: Array[i32],
+  distLens: Array[i32],
+) -> BitW {
+  let lb = lenBase();
+  let le = lenExtra();
+  let db = distBase();
+  let de = distExtra();
+  let mut w = w0;
+  let mut i = 0;
+  let n = lz.syms.len();
+  while i < n {
+    let s = lz.syms[i];
+    w = emitCode(w, litCodes, litLens, s);
+    if s >= 257 {
+      let li = s - 257;
+      let eb = le[li];
+      if eb > 0 {
+        w = wPut(w, lz.lens[i] - lb[li], eb);
+      }
+      let d = lz.dists[i];
+      let di = distCodeOf(d);
+      w = emitCode(w, distCodes, distLens, di);
+      let deb = de[di];
+      if deb > 0 {
+        w = wPut(w, d - db[di], deb);
+      }
+    }
+    i += 1;
+  }
+  w
+}
+
+// One fixed-Huffman block carrying the whole scan: BFINAL 1, BTYPE 01, the
+// RFC's two tables, the symbols, end of block.
+fn fixedFrom(lz: Lz) -> Bytes {
+  let litLens = fixedLitLengths();
+  let litCodes = canonCodes(litLens, 288);
+  let distLens = fixedDistLengths();
+  let distCodes = canonCodes(distLens, 32);
+  let w0 = wNew();
+  let w = wPut(wPut(w0, 1, 1), 1, 2);
+  let w2 = emitSymbols(w, lz, litCodes, litLens, distCodes, distLens);
+  wFinish(w2)
+}
+
+// The run-length spelling of a code-length array (RFC 1951 3.2.7): runs of
+// zeros through 17 (3-10) and 18 (11-138), runs of a repeated nonzero
+// value through 16 (3-6). The first value of every run is sent literally,
+// so code 16 never dangles without a predecessor. The three parallel
+// arrays travel together: symbol, extra-bit value, extra-bit count.
+struct Rle {
+  syms: Array[i32],
+  extraVal: Array[i32],
+  extraBits: Array[i32],
+}
+
+fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
+  let mut syms: Array[i32] = Array.new();
+  let mut extraVal: Array[i32] = Array.new();
+  let mut extraBits: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let v = lengths[i];
+    let mut run = 1;
+    while i + run < n && lengths[i + run] == v {
+      run += 1;
+    }
+    i += run;
+    if v == 0 {
+      while run >= 11 {
+        let take = if run > 138 {
+          138
+        } else {
+          run
+        };
+        syms.push(18);
+        extraVal.push(take - 11);
+        extraBits.push(7);
+        run -= take;
+      }
+      while run >= 3 {
+        let take = if run > 10 {
+          10
+        } else {
+          run
+        };
+        syms.push(17);
+        extraVal.push(take - 3);
+        extraBits.push(3);
+        run -= take;
+      }
+      let mut k = 0;
+      while k < run {
+        syms.push(0);
+        extraVal.push(0);
+        extraBits.push(0);
+        k += 1;
+      }
+    } else {
+      syms.push(v);
+      extraVal.push(0);
+      extraBits.push(0);
+      run -= 1;
+      while run >= 3 {
+        let take = if run > 6 {
+          6
+        } else {
+          run
+        };
+        syms.push(16);
+        extraVal.push(take - 3);
+        extraBits.push(2);
+        run -= take;
+      }
+      let mut k = 0;
+      while k < run {
+        syms.push(v);
+        extraVal.push(0);
+        extraBits.push(0);
+        k += 1;
+      }
+    }
+  }
+  Rle { syms: syms, extraVal: extraVal, extraBits: extraBits }
+}
+
+// One dynamic-Huffman block carrying the whole scan: frequencies, the two
+// length-limited complete codes, their run-length header, the symbol
+// stream, end of block. A block with no matches sends a single one-bit
+// distance code (zlib's escape) that nothing ever references.
+fn dynamicFrom(lz: Lz) -> Bytes {
+  let mut litFreq: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 286 {
+    litFreq.push(0);
+    i += 1;
+  }
+  let mut distFreq: Array[i32] = Array.new();
+  i = 0;
+  while i < 30 {
+    distFreq.push(0);
+    i += 1;
+  }
+  i = 0;
+  let n = lz.syms.len();
+  while i < n {
+    let s = lz.syms[i];
+    if s < 286 {
+      litFreq[s] += 1;
+    }
+    if s >= 257 {
+      distFreq[distCodeOf(lz.dists[i])] += 1;
+    }
+    i += 1;
+  }
+  let litLens = huffLengths(litFreq, 286, 15);
+  let mut distLens = huffLengths(distFreq, 30, 15);
+  let mut anyDist = false;
+  i = 0;
+  while i < 30 {
+    if distFreq[i] > 0 {
+      anyDist = true;
+    }
+    i += 1;
+  }
+  if !anyDist {
+    distLens[0] = 1;
+  }
+  // Trim the tables to their last used symbol (HLIT at least 257 for the
+  // end-of-block code, HDIST at least 1).
+  let mut hlit = 286;
+  while hlit > 257 && litLens[hlit - 1] == 0 {
+    hlit -= 1;
+  }
+  let mut hdist = 30;
+  while hdist > 1 && distLens[hdist - 1] == 0 {
+    hdist -= 1;
+  }
+  // One combined length array, run-length encoded, so code 16 may reach
+  // across the literal/distance boundary exactly as the RFC allows.
+  let mut all: Array[i32] = Array.new();
+  i = 0;
+  while i < hlit {
+    all.push(litLens[i]);
+    i += 1;
+  }
+  i = 0;
+  while i < hdist {
+    all.push(distLens[i]);
+    i += 1;
+  }
+  let rle = rleEncode(all, all.len());
+  // The code-length code over the run-length symbols.
+  let mut clcFreq: Array[i32] = Array.new();
+  i = 0;
+  while i < 19 {
+    clcFreq.push(0);
+    i += 1;
+  }
+  i = 0;
+  while i < rle.syms.len() {
+    clcFreq[rle.syms[i]] += 1;
+    i += 1;
+  }
+  let clcLens = huffLengths(clcFreq, 19, 7);
+  let clcCodes = canonCodes(clcLens, 19);
+  let order = clcOrder();
+  let mut hclen = 19;
+  while hclen > 4 && clcLens[order[hclen - 1]] == 0 {
+    hclen -= 1;
+  }
+  let w0 = wNew();
+  let mut w = wPut(wPut(w0, 1, 1), 2, 2);
+  w = wPut(w, hlit - 257, 5);
+  w = wPut(w, hdist - 1, 5);
+  w = wPut(w, hclen - 4, 4);
+  i = 0;
+  while i < hclen {
+    w = wPut(w, clcLens[order[i]], 3);
+    i += 1;
+  }
+  i = 0;
+  let rn = rle.syms.len();
+  while i < rn {
+    w = emitCode(w, clcCodes, clcLens, rle.syms[i]);
+    if rle.extraBits[i] > 0 {
+      w = wPut(w, rle.extraVal[i], rle.extraBits[i]);
+    }
+    i += 1;
+  }
+  let litCodes = canonCodes(litLens, 286);
+  let distCodes = canonCodes(distLens, 30);
+  let w2 = emitSymbols(w, lz, litCodes, litLens, distCodes, distLens);
+  wFinish(w2)
+}
+
+/// Raw DEFLATE (RFC 1951) of the whole input: one LZ77 scan, then the
+/// smallest of the stored, fixed-Huffman and dynamic-Huffman encodings
+/// (ties prefer stored, then fixed, then dynamic). Pure and total — the
+/// same bytes in, the same bytes out, for every input.
+pub fn deflateRaw(data: Bytes) -> Bytes {
+  let lz = lzScan(data);
+  let stored = deflateStoreRaw(data);
+  let fixed = fixedFrom(lz);
+  if fixed.len() < stored.len() {
+    let dynamic = dynamicFrom(lz);
+    if dynamic.len() < fixed.len() {
+      dynamic
+    } else {
+      fixed
+    }
+  } else {
+    let dynamic = dynamicFrom(lz);
+    if dynamic.len() < stored.len() {
+      dynamic
+    } else {
+      stored
+    }
+  }
+}
+
+/// Raw DEFLATE with every block FIXED-Huffman: one LZ77 scan, one block.
+/// The smallest choice for very short inputs; kept public because the
+/// format distinguishes the two Huffman modes and the tests exercise both.
+pub fn deflateFixedRaw(data: Bytes) -> Bytes {
+  fixedFrom(lzScan(data))
+}
+
+/// Raw DEFLATE with one DYNAMIC-Huffman block: one LZ77 scan, the block's
+/// own two complete codes and their run-length header.
+pub fn deflateDynamicRaw(data: Bytes) -> Bytes {
+  dynamicFrom(lzScan(data))
+}
+
+/// zlib (RFC 1950) with real compression: CMF 0x78, FLG 0x01, the best
+/// raw DEFLATE body (`deflateRaw`'s size law), big-endian Adler-32.
+pub fn zlibCompress(data: Bytes) -> Bytes {
+  let body = deflateRaw(data);
+  let mut out: Bytes = Bytes.new(body.len() + 6);
+  out.push(0x78);
+  out.push(0x01);
+  bytesio.extendFrom(out, body);
+  let a = hash.adler32(data);
+  out.push((a as u32 >> 24) as i32);
+  out.push((a as u32 >> 16) as i32);
+  out.push((a as u32 >> 8) as i32);
+  out.push(a & 0xFF);
+  out
+}
+
+/// gzip (RFC 1952) with real compression: the same header as the stored
+/// wrapper (MTIME 0, XFL 0, OS 255), the best raw DEFLATE body,
+/// little-endian CRC-32 and ISIZE.
+pub fn gzipCompress(data: Bytes) -> Bytes {
+  let body = deflateRaw(data);
+  let mut out: Bytes = Bytes.new(body.len() + 18);
+  out.push(0x1F);
+  out.push(0x8B);
+  out.push(8);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0xFF);
+  bytesio.extendFrom(out, body);
+  let c = hash.crc32Bytes(data);
+  out.push(c & 0xFF);
+  out.push((c as u32 >> 8) as i32);
+  out.push((c as u32 >> 16) as i32);
+  out.push((c as u32 >> 24) as i32);
+  let n = data.len();
+  out.push(n & 0xFF);
+  out.push((n as u32 >> 8) as i32);
+  out.push((n as u32 >> 16) as i32);
+  out.push((n as u32 >> 24) as i32);
+  out
+}

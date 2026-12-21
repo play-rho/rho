@@ -1,0 +1,435 @@
+// The scanline fill: the winding and even-odd rules over flattened
+// rings, painted onto a graphics/image Image or a coverage Mask.
+
+import "image";
+import "std/math";
+
+// --------------------------------------------------------------- fill --
+
+/// The two winding rules a fill can walk its crossings by. `Nonzero` is
+/// SVG's default (inside = the winding counter is not zero), `EvenOdd`
+/// paints the crossings in pairs (inside = an odd crossing count to the
+/// left).
+pub enum FillRule {
+  Nonzero,
+  EvenOdd,
+}
+
+/// Equality of the two rules: two `Nonzero`s or two `EvenOdd`s are equal,
+/// the mixed pairs are not (the law `fillRings` dispatches on).
+impl Eq for FillRule {
+  fn eq(self, other: FillRule) -> bool {
+    match self {
+      FillRule.Nonzero => {
+        match other {
+          FillRule.Nonzero => true,
+          FillRule.EvenOdd => false,
+        }
+      },
+      FillRule.EvenOdd => {
+        match other {
+          FillRule.Nonzero => false,
+          FillRule.EvenOdd => true,
+        }
+      },
+    }
+  }
+}
+
+/// A multi-ring polygon: `xy` holds every ring's points interleaved in one
+/// run, and `ringEnds[k]` is ring k's cumulative END point index — ring k
+/// owns points `ringEnds[k-1] .. ringEnds[k]`, each ring implicitly closed
+/// last-point-to-first. An end beyond the point count clamps to it; points
+/// no end claims close one trailing implicit ring (THE FILL law). Built by
+/// hand or by graphics/svg's path walk.
+pub struct Poly {
+  xy: Array[f64],
+  ringEnds: Array[i32],
+}
+
+/// Paint one closed ring — the flat interleaved list `xy`, the last point
+/// implicitly joined back to the first — onto `img` in place, and answer
+/// the number of pixels written. THE FILL law in the module header carries
+/// the rasterization rules — pixel centers, the half-open span seam, the
+/// degenerate-paints-nothing cases — and the refusals: a zero-sided image,
+/// an odd-length list or a non-finite coordinate is `BadArgs` (refused
+/// before the first pixel moves), and the color channels clamp into
+/// 0..255.
+pub fn fillPolygon(
+  mut img: image.Image,
+  xy: Array[f64],
+  rule: FillRule,
+  r: i32,
+  g: i32,
+  b: i32,
+) -> Result[i32, GeomErr] {
+  let mut ends: Array[i32] = [xy.len() / 2];
+  fillRings(img, Poly { xy: xy, ringEnds: ends }, rule, r, g, b)
+}
+
+/// Paint a `Poly` — one ring per subpath, the shape a path with holes
+/// composes into — onto `img` in place and answer the number of pixels
+/// written. Each ring closes implicitly (last point back to first); rings
+/// never bridge. See `fillPolygon` and THE FILL law for the rasterization
+/// rules and refusals.
+pub fn fillRings(
+  mut img: image.Image,
+  poly: Poly,
+  rule: FillRule,
+  r: i32,
+  g: i32,
+  b: i32,
+) -> Result[i32, GeomErr] {
+  if img.width < 1 || img.height < 1 {
+    return Result.Err(GeomErr.BadArgs("fill needs a non-empty image"));
+  }
+  let edges = polyEdges(poly)?;
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  // The per-scanline crossing and span buffers, reused across scanlines
+  // (no per-scanline allocation).
+  let xs: Array[f64] = Array.new(16);
+  let dirs: Array[i32] = Array.new(16);
+  let spans: Array[f64] = Array.new(8);
+  let mut painted = 0;
+  let mut y = 0;
+  while y < img.height {
+    let nc = crossingsOf(edges, y as f64 + 0.5, xs, dirs);
+    sortCrossings(xs, dirs, nc);
+    let ns = spansOf(rule, xs, dirs, nc, spans);
+    // Paint each inside span half-open [xa, xb): a center exactly on xa
+    // paints, one exactly on xb does not (THE FILL's seam law).
+    let mut s = 0;
+    while s < ns {
+      painted += paintSpan(img, spans[s * 2], spans[s * 2 + 1], y, rr, gg, bb);
+      s += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(painted)
+}
+
+/// Paint a `Poly`'s exact coverage into `mask` in place and answer the
+/// number of pixels written — the fill's anti-aliased twin (THE COVERAGE
+/// law in the module header: the same ring walk, quarter-weight vertical
+/// supersampling, the exact horizontal overlap integral, round-half-up
+/// coverage bytes; a pixel whose quantized coverage is 0 writes nothing).
+/// The refusals are the fill's own — a zero-sided mask, an odd-length
+/// point run, a non-finite coordinate — every one before a byte moves.
+pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[i32, GeomErr] {
+  if mask.w < 1 || mask.h < 1 {
+    return Result.Err(GeomErr.BadArgs("coverage fill needs a non-empty mask"));
+  }
+  let mut edges = polyEdges(poly)?;
+  let xs: Array[f64] = Array.new(16);
+  let dirs: Array[i32] = Array.new(16);
+  let spans: Array[f64] = Array.new(8);
+  // The row accumulator, reused across rows (no per-row allocation):
+  // each pixel gathers its four sub-scanline overlaps before the row
+  // quantizes. (Array.new sizes the buffer, the length fills by push —
+  // the known-size-builder law.)
+  let mut rowAcc: Array[f64] = Array.new(mask.w);
+  let mut f = 0;
+  while f < mask.w {
+    rowAcc.push(0.0);
+    f += 1;
+  }
+  let mut painted = 0;
+  let mut y = 0;
+  while y < mask.h {
+    let mut x = 0;
+    while x < mask.w {
+      rowAcc[x] = 0.0;
+      x += 1;
+    }
+    // The four sub-scanlines: y + 1/8, 3/8, 5/8, 7/8 (THE COVERAGE).
+    let mut q = 0;
+    while q < 4 {
+      let sy = y as f64 + (2 * q + 1) as f64 * 0.125;
+      let nc = crossingsOf(edges, sy, xs, dirs);
+      sortCrossings(xs, dirs, nc);
+      let ns = spansOf(rule, xs, dirs, nc, spans);
+      let mut s = 0;
+      while s < ns {
+        // The span [xa, xb) the rule walk answers is already the span's
+        // own geometric interval (the same continuous space the edges
+        // live in); pixel x covers [x, x+1) and accumulates the exact
+        // overlap. The hard fill's -0.5 walk exists to convert a span to
+        // pixel INDICES through the centers; the area integral needs no
+        // such shift.
+        let ga = spans[s * 2];
+        let gb = spans[s * 2 + 1];
+        if gb > ga {
+          let mut x0 = (ga - 1.0).ceil() as i32;
+          let x1 = gb.ceil() as i32;
+          if x0 < 0 {
+            x0 = 0;
+          }
+          let mut x1c = x1;
+          if x1c > mask.w {
+            x1c = mask.w;
+          }
+          let mut xi = x0;
+          while xi < x1c {
+            let left = if xi as f64 > ga {
+              xi as f64
+            } else {
+              ga
+            };
+            let right = if xi as f64 + 1.0 < gb {
+              xi as f64 + 1.0
+            } else {
+              gb
+            };
+            let mut ov = right - left;
+            if ov < 0.0 {
+              ov = 0.0;
+            }
+            if ov > 1.0 {
+              ov = 1.0;
+            }
+            rowAcc[xi] += ov;
+            xi += 1;
+          }
+        }
+        s += 1;
+      }
+      q += 1;
+    }
+    // Quantize the row: coverage = sum / 4, the byte round-half-up —
+    // floor((sum * 255 + 2) / 4) — clamped for the law's cleanliness (the
+    // arithmetic cannot leave 0..255). A 0 byte writes nothing.
+    x = 0;
+    while x < mask.w {
+      let mut byte = ((rowAcc[x] * 255.0 + 2.0) / 4.0).floor() as i32;
+      if byte > 255 {
+        byte = 255;
+      }
+      if byte > 0 {
+        mask.cov[y * mask.w + x] = byte;
+        painted += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(painted)
+}
+
+// The validated edge table both fills share: THE REFUSAL LAW's up-front
+// checks — an odd-length point run, a non-finite coordinate, refused
+// before one pixel moves — then the ring walk, x0 y0 x1 y1 per
+// non-horizontal edge in ring order. Ring ends clamp to the point count,
+// a sub-3-point ring contributes nothing, the implicit closure joins ring
+// k's last point to ring k's FIRST (never across the ring boundary — THE
+// FILL law: no bridging edge exists between rings), and trailing points
+// no ringEnd claims close one more implicit ring.
+fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
+  if poly.xy.len() % 2 != 0 {
+    return Result.Err(GeomErr.BadArgs("odd-length point run"));
+  }
+  let mut i = 0;
+  while i < poly.xy.len() {
+    if !math.isFin(poly.xy[i]) {
+      return Result.Err(GeomErr.BadArgs("non-finite coordinate"));
+    }
+    i += 1;
+  }
+  let nPts = poly.xy.len() / 2;
+  let mut edges: Array[f64] = Array.new(4 * nPts);
+  let mut ringStart = 0;
+  let mut k = 0;
+  while k < poly.ringEnds.len() {
+    let ringEndRaw = poly.ringEnds[k];
+    let ringEnd = if ringEndRaw < 0 {
+      ringStart
+    } else {
+      if ringEndRaw > nPts {
+        nPts
+      } else {
+        ringEndRaw
+      }
+    };
+    if ringEnd - ringStart >= 3 {
+      let mut i2 = ringStart;
+      while i2 < ringEnd {
+        let a = i2;
+        let bpt = if i2 + 1 == ringEnd {
+          ringStart
+        } else {
+          i2 + 1
+        };
+        let y0 = poly.xy[a * 2 + 1];
+        let y1 = poly.xy[bpt * 2 + 1];
+        if y0 != y1 {
+          edges.push(poly.xy[a * 2]);
+          edges.push(y0);
+          edges.push(poly.xy[bpt * 2]);
+          edges.push(y1);
+        }
+        i2 += 1;
+      }
+    }
+    if ringEnd > ringStart {
+      ringStart = ringEnd;
+    }
+    k += 1;
+  }
+  if nPts - ringStart >= 3 {
+    let mut i2 = ringStart;
+    while i2 < nPts {
+      let a = i2;
+      let bpt = if i2 + 1 == nPts {
+        ringStart
+      } else {
+        i2 + 1
+      };
+      let y0 = poly.xy[a * 2 + 1];
+      let y1 = poly.xy[bpt * 2 + 1];
+      if y0 != y1 {
+        edges.push(poly.xy[a * 2]);
+        edges.push(y0);
+        edges.push(poly.xy[bpt * 2]);
+        edges.push(y1);
+      }
+      i2 += 1;
+    }
+  }
+  Result.Ok(edges)
+}
+
+// The crossings of one scanline into the reused xs/dirs buffers, answering
+// the count (THE FILL's half-open vertex law: min <= sy < max counts each
+// shared vertex exactly once, so every closed ring crosses an even number
+// of times per scanline).
+fn crossingsOf(edges: Array[f64], sy: f64, mut xs: Array[f64], mut dirs: Array[i32]) -> i32 {
+  let mut nc = 0;
+  let mut e = 0;
+  while e < edges.len() {
+    let x0 = edges[e];
+    let y0 = edges[e + 1];
+    let x1 = edges[e + 2];
+    let y1 = edges[e + 3];
+    let inside = if y0 < y1 {
+      sy >= y0 && sy < y1
+    } else {
+      sy >= y1 && sy < y0
+    };
+    if inside {
+      let t = (sy - y0) / (y1 - y0);
+      let x = x0 + t * (x1 - x0);
+      let dir = if y1 > y0 {
+        1
+      } else {
+        -1
+      };
+      if nc < xs.len() {
+        xs[nc] = x;
+        dirs[nc] = dir;
+      } else {
+        xs.push(x);
+        dirs.push(dir);
+      }
+      nc += 1;
+    }
+    e += 4;
+  }
+  nc
+}
+
+// Insertion sort of the first `nc` crossings by x, stable — ties keep edge
+// order and every run sorts identically (THE FILL's sort law).
+fn sortCrossings(mut xs: Array[f64], mut dirs: Array[i32], nc: i32) {
+  let mut i3 = 1;
+  while i3 < nc {
+    let xv = xs[i3];
+    let dv = dirs[i3];
+    let mut j = i3;
+    while j > 0 && xs[j - 1] > xv {
+      xs[j] = xs[j - 1];
+      dirs[j] = dirs[j - 1];
+      j -= 1;
+    }
+    xs[j] = xv;
+    dirs[j] = dv;
+    i3 += 1;
+  }
+}
+
+// The inside spans of one sorted crossing run under `rule`, pushed as
+// (xa, xb) pairs into the reused `spans` buffer, answering the span count.
+// Nonzero walks the crossings with a winding counter (SVG's default rule),
+// even-odd paints them in pairs.
+fn spansOf(rule: FillRule, xs: Array[f64], dirs: Array[i32], nc: i32, mut spans: Array[f64]) -> i32 {
+  let mut ns = 0;
+  if nc >= 2 {
+    if rule == FillRule.Nonzero {
+      let mut w = 0;
+      let mut spanStart = 0.0;
+      let mut i3 = 0;
+      while i3 < nc {
+        let after = w + dirs[i3];
+        if w == 0 && after != 0 {
+          spanStart = xs[i3];
+        } else {
+          if w != 0 && after == 0 {
+            if ns < spans.len() / 2 {
+              spans[ns * 2] = spanStart;
+              spans[ns * 2 + 1] = xs[i3];
+            } else {
+              spans.push(spanStart);
+              spans.push(xs[i3]);
+            }
+            ns += 1;
+          }
+        }
+        w = after;
+        i3 += 1;
+      }
+    } else {
+      let mut i3 = 0;
+      while i3 + 1 < nc {
+        if ns < spans.len() / 2 {
+          spans[ns * 2] = xs[i3];
+          spans[ns * 2 + 1] = xs[i3 + 1];
+        } else {
+          spans.push(xs[i3]);
+          spans.push(xs[i3 + 1]);
+        }
+        ns += 1;
+        i3 += 2;
+      }
+    }
+  }
+  ns
+}
+
+// Paint the pixels whose centers sit in [xa, xb) on scanline `y`, and
+// answer how many wrote. The span is clamped to the image; empty spans
+// paint nothing.
+fn paintSpan(mut img: image.Image, xa: f64, xb: f64, y: i32, r: i32, g: i32, b: i32) -> i32 {
+  let startF = (xa - 0.5).ceil();
+  let endF = (xb - 0.5).ceil() - 1.0;
+  let mut start = startF as i32;
+  let mut end = endF as i32;
+  if start < 0 {
+    start = 0;
+  }
+  if end > img.width - 1 {
+    end = img.width - 1;
+  }
+  if start > end {
+    return 0;
+  }
+  let row = y * img.width * 3;
+  let mut x = start;
+  while x <= end {
+    let at = row + x * 3;
+    img.pixels[at] = r;
+    img.pixels[at + 1] = g;
+    img.pixels[at + 2] = b;
+    x += 1;
+  }
+  end - start + 1
+}

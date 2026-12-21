@@ -34,6 +34,7 @@ import * as osMod from "node:os";
 import { performance } from "node:perf_hooks";
 import { compile, compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { STD_ROOT } from "./common.mjs";
+import { repoDependencyTable } from "../tools/package-catalog.mjs";
 
 const LAB = fileURLToPath(new URL(".", import.meta.url));
 const REPO = resolve(LAB, "..");
@@ -117,9 +118,64 @@ const JSON_SOURCE = readFileSync(join(LAB, "kernels", "json.rho"), "utf8").repla
   "8388608",
 );
 
+// report@4M: the read-only user call — a mut method whose body calls a fat
+// read-only sibling (`self.score()`) once per iteration. With the pass off
+// the call pays rc-insert's dup-plus-frame-end-drop pair per iteration; the
+// read-only rewrite marks the callee's parameter `borrowedRecv`, deletes the
+// site's dup and the callee's drop, and the loop runs with zero RC
+// operations on the receiver.
+const REPORT = `
+struct Gauge { a: i64, b: i64, c: i64, d: i64 }
+impl Gauge {
+  fn score(self) -> i64 {
+    let s0 = self.a;
+    let s1 = self.b + s0;
+    let s2 = self.c + s1;
+    let s3 = self.d + s2;
+    let s4 = s3 ^ (s1 * 3);
+    let s5 = s4 + s2 - s0;
+    let s6 = s5 ^ (s3 + 7);
+    let s7 = s6 + s1 - s4;
+    let s8 = s7 * 2 - s5;
+    let s9 = s8 + s6 - s2;
+    let s10 = s9 ^ (s7 + 11);
+    let s11 = s10 + s8 - s6;
+    let s12 = s11 + s9 - s0;
+    let s13 = s12 ^ (s10 + 13);
+    let s14 = s13 + s11 - s7;
+    let s15 = s14 * 3 - s12;
+    let s16 = s15 + s13 - s8;
+    let s17 = s16 ^ (s14 + 17);
+    let s18 = s17 + s15 - s9;
+    let s19 = s18 + s16 - s10;
+    let s20 = s19 ^ (s17 + 19);
+    s20 + s18 - s11
+  }
+
+  fn accrue(mut self, iters: i64) -> i64 {
+    let mut total: i64 = 0;
+    let mut i: i64 = 0;
+    while i < iters {
+      self.a = i;
+      total += self.score();
+      i += 1;
+    }
+    total
+  }
+}
+
+fn main() -> i32 {
+  let mut g = Gauge { a: 0, b: 1, c: 2, d: 3 };
+  let total = g.accrue(4000000);
+  println("checksum \${total}");
+  0
+}
+`;
+
 const KERNELS = [
-  { name: "particles@2M", source: PARTICLES, options: undefined },
-  { name: "structChurn@2M", source: STRUCT_CHURN, options: undefined },
+  { name: "particles@2M", source: PARTICLES, options: undefined, lever: "borrowSandwichOpt" },
+  { name: "structChurn@2M", source: STRUCT_CHURN, options: undefined, lever: "borrowSandwichOpt" },
+  { name: "report@4M", source: REPORT, options: undefined, lever: "readOnlyCallOpt" },
   {
     name: "json@8MiB",
     source: JSON_SOURCE,
@@ -137,9 +193,10 @@ const KERNELS = [
             return null;
           }
         },
-        scopes: [{ dir: kernelsDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+        scopes: [{ dir: kernelsDir, dependencies: repoDependencyTable() }],
       };
     })(),
+    lever: "readOnlyCallOpt",
   },
 ];
 
@@ -163,9 +220,10 @@ for (const name of ["40-image-pipeline.rho", "48-compress.rho"]) {
           return null;
         }
       },
-      scopes: [{ dir: EXAMPLES_DIR, dependencies: [{ name: "std", root: STD_ROOT }] }],
+      scopes: [{ dir: EXAMPLES_DIR, dependencies: repoDependencyTable() }],
     },
     staticOnly: true,
+    lever: "readOnlyCallOpt",
   });
 }
 
@@ -190,7 +248,7 @@ function rcCounts(ir) {
 }
 
 function compileSide(kernel, passOn) {
-  const options = { ...(kernel.options ?? {}), borrowSandwichOpt: passOn };
+  const options = { ...(kernel.options ?? {}), [kernel.lever]: passOn };
   const r = kernel.options
     ? compileProject(kernel.source, options).result
     : compile(kernel.source, options);
@@ -311,9 +369,9 @@ const load1 = osMod.loadavg();
 // --- Record ------------------------------------------------------------------
 
 const record = {
-  record: "borrow-sandwich A/B: the paired increment/decrement elision (rcborrow.ts) measured through its own off switch — one compiler, both sides",
+  record: "rcborrow A/B: the paired increment/decrement elision and the read-only user call (rcborrow.ts), each measured through its own off switch — one compiler, both sides",
   date: new Date().toISOString(),
-  lever: "item 20's Allocation and RC row — the borrow-sandwich pass landed default-on",
+  lever: "the borrow-sandwich pass landed default-on; the read-only user-call rewrite rides the same pass file behind readOnlyCallOpt — each kernel names its lever",
   method: `House timing per leg: ${WARMUPS} warm-ups, min of ${TIMED} timed runs in one process, ${CHURN}-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and ${ROUNDS} rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.`,
   machine: {
     node: process.version,
@@ -323,13 +381,14 @@ const record = {
     load_1m_end: Math.round(load1[0] * 100) / 100,
     load_note: "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims",
   },
-  switch: "compile(source, { borrowSandwichOpt: false }) keeps rc-insert's full read discipline; the default build runs the pass (verified by packages/compiler/test/rcborrow.test.ts's off-build pin)",
+  switch: "compile(source, { lever: false }) keeps rc-insert's full read discipline (the lever is borrowSandwichOpt or readOnlyCallOpt per kernel); the default build runs both passes (the off-build pins ride packages/compiler/test/rcborrow.test.ts and mut-methods.test.ts)",
   static_traffic_final_ir: {
-    note: "whole-module dup/drop/dupReg counts, off -> on, the elision's direct evidence (compile-only legs; balance verifier green on both sides)",
+    note: "whole-module dup/drop/dupReg counts, off -> on, the elision's direct evidence (compile-only legs; balance verifier green on both sides); each kernel's lever names the switch measured",
     per_kernel: Object.fromEntries(
       KERNELS.map((k) => [
         k.name,
         {
+          lever: k.lever,
           off: SIDES.get(k.name).off.counts,
           on: SIDES.get(k.name).on.counts,
           off_module_bytes: SIDES.get(k.name).off.bytes,

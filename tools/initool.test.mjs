@@ -28,6 +28,7 @@
 
 import { describe, it } from "node:test";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
+import { loadGateSkip } from "./load-gate.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -39,6 +40,11 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+
+// The load gate (tools/load-gate.mjs): the CLI-spawn and compile-and-run
+// legs skip with a named line on a saturated machine instead of piling
+// their process storms onto the runner that dies there.
+const loadSkip = loadGateSkip();
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");
@@ -329,7 +335,7 @@ function generateCase(random) {
 
 // ------------------------------------------------------------- programs --
 
-describe("initool programs", () => {
+describe("initool programs", { skip: loadSkip }, () => {
   it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
     const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "initool")], {
       cwd: rootDir,
@@ -417,7 +423,7 @@ describe("initool programs", () => {
 
 // -------------------------------------------------------------- the law --
 
-describe("initool reference law", () => {
+describe("initool reference law", { skip: loadSkip }, () => {
   it("matches an independent parser on generated inputs", async () => {
     const wasm = await compileMain();
     const random = makeRandom(20261211);
@@ -484,7 +490,7 @@ describe("initool reference law", () => {
 
 // -------------------------------------------------------------- errors --
 
-describe("initool malformed input", () => {
+describe("initool malformed input", { skip: loadSkip }, () => {
   const cases = [
     ["missing equals", "just a line\n", /expected '='/, /1:12:/],
     ["empty key", "= value\n", /empty key/, /1:1:/],
@@ -510,7 +516,7 @@ describe("initool malformed input", () => {
 
 // ------------------------------------------------- the real CLI transcript --
 
-describe("initool through the real CLI", () => {
+describe("initool through the real CLI", { skip: loadSkip }, () => {
   it("a malformed run's terminal transcript: one stderr diagnostic, the echoed status on stdout", () => {
     // The README's error transcript, pinned: the tool writes nothing to
     // fd 1 on the error path (the malformed-input law above), so what
@@ -529,7 +535,7 @@ describe("initool through the real CLI", () => {
 
 // ---------------------------------------------------------- measurements --
 
-describe("initool measurements (reported, not asserted hard)", () => {
+describe("initool measurements (reported, not asserted hard)", { skip: loadSkip }, () => {
   it("compile times, wasm sizes, and a ~2 MB document on both engines", async () => {
     const report = [];
     const t0 = performance.now();

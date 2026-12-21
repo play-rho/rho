@@ -2,6 +2,7 @@
 
 import {
   ArrayLitExpr,
+  CallExpr,
   Expr,
   FieldExpr,
   IdentExpr,
@@ -12,6 +13,7 @@ import {
   TupleExpr,
 } from "../ast.js";
 import { KeyHelperSet } from "../checker.js";
+import type { Span } from "../span.js";
 import {
   IrArgConv,
   IrFieldInit,
@@ -135,21 +137,40 @@ return class extends Base {
 
   /**
    * Evaluate the receiver of a mut call as a BORROWED place: the root binding
-   * (plain local, boxed cell, or boxed capture) and every field step each
-   * emit one `borrowed` load, so rc-insert inserts no dup, homes no temp, and
-   * the call receives the caller's own pointer with zero RC operations — the
-   * two-fewer-RC-ops law the design pins (no retain at the site, no drop in
-   * the callee). Returns the IR local holding the borrowed pointer, or
-   * undefined when the shape is not a plain root binding plus field steps
-   * (the checker's place law admits only those; the undefined path makes the
-   * call fall back to the ordinary owned receiver so nothing unsound emits).
+   * (plain local, boxed cell, or boxed capture) and every step of the path —
+   * field hops, heap-`Array` index steps, and the array's `get` spelled as a
+   * method call — each emit one borrowed read, so rc-insert inserts no dup,
+   * homes no temp, and the call receives the caller's own pointer with zero
+   * RC operations — the two-fewer-RC-ops law the design pins (no retain at
+   * the site, no drop in the callee). An index or get step lowers exactly
+   * like the indexed place's element read: the ordinary bounds-checked
+   * `rho_array_get` site flagged `borrowRecv` + `borrowResult`, its trap
+   * record carrying the step's own span. Returns the IR local holding the
+   * borrowed pointer, or undefined when the shape is not a place the
+   * checker's law admits (the undefined path makes the call fall back to the
+   * ordinary owned receiver, semantically identical for a heap type and only
+   * costing the dup/drop pair, so nothing unsound emits).
    */
   evalBorrowedReceiver(expr: Expr): number | undefined {
-    const steps: FieldExpr[] = [];
+    const steps: Expr[] = [];
     let object = expr;
-    while (object.kind === "FieldExpr") {
-      steps.unshift(object as FieldExpr);
-      object = (object as FieldExpr).object;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        steps.unshift(object);
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        steps.unshift(object);
+        object = (object as IndexExpr).object;
+        continue;
+      }
+      if (object.kind === "CallExpr" && this.getStepIndexOf(object as CallExpr) !== undefined) {
+        steps.unshift(object);
+        object = ((object as CallExpr).callee as FieldExpr).object;
+        continue;
+      }
+      break;
     }
     let current: number | undefined;
     if (object.kind === "IdentExpr") {
@@ -211,23 +232,76 @@ return class extends Base {
       return undefined;
     }
     for (const step of steps) {
-      const objType = this.typeOf(step.object);
-      if (objType.kind !== "struct") return undefined;
-      const field = objType.def.fields.find((f) => f.name === step.field);
-      if (field === undefined || field.size === 0) return undefined;
-      const temp = this.newTemp(field.type, "mutRecvStep");
-      this.emit({
-        k: "loadField",
-        dst: temp.index,
-        local: current!,
-        offset: field.offset,
-        wasm: wasmOf(field.type) as WasmVal,
-        heap: field.heap,
-        borrowed: true,
-      });
-      current = temp.index;
+      if (step.kind === "FieldExpr") {
+        const objType = this.typeOf(step.object);
+        if (objType.kind !== "struct" || objType.def.value === true) return undefined;
+        const field = objType.def.fields.find((f) => f.name === step.field);
+        if (field === undefined || field.size === 0) return undefined;
+        const temp = this.newTemp(field.type, "mutRecvStep");
+        this.emit({
+          k: "loadField",
+          dst: temp.index,
+          local: current!,
+          offset: field.offset,
+          wasm: wasmOf(field.type) as WasmVal,
+          heap: field.heap,
+          borrowed: true,
+        });
+        current = temp.index;
+        continue;
+      }
+      // An index step or the array's `get` spelled as a method call: one
+      // borrowed element read over the chain so far. The element type rides
+      // the step expression's own recorded type.
+      const elem = this.typeOf(step);
+      if (!isHeap(elem)) return undefined;
+      const indexExpr = step.kind === "IndexExpr" ? (step as IndexExpr).index : (step as CallExpr).args[0]!;
+      const next = this.emitBorrowedElementRead(current!, indexExpr, elem, step.span);
+      if (next === undefined) return undefined;
+      current = next.index;
     }
     return current;
+  }
+
+  /**
+   * Whether a call expression is the array's element read spelled as a
+   * method (`items.get(i)` on a heap-`Array` receiver) — the mirror of the
+   * checker's step law, keyed on the receiver's own recorded type so a user
+   * method of the same name never rides this walk.
+   */
+  getStepIndexOf(call: CallExpr): number | undefined {
+    if (call.callee.kind !== "FieldExpr") return undefined;
+    if ((call.callee as FieldExpr).field !== "get") return undefined;
+    if (call.args.length !== 1) return undefined;
+    const objType = this.typeOf((call.callee as FieldExpr).object);
+    if (objType.kind !== "array" || !isHeap(objType.elem)) return undefined;
+    return 0;
+  }
+
+  /**
+   * One borrowed element read over a borrowed chain pointer — the indexed
+   * place's exact site: the bounds-checked `rho_array_get` call with the
+   * receiver borrowed (`borrowRecv`, the chain is never consumed) and the
+   * result borrowed (`borrowResult`, the slot's own word, no dup). The trap
+   * record carries `span`, so a failing bounds check reports the step's own
+   * source position like every element read does.
+   */
+  emitBorrowedElementRead(base: number, indexExpr: Expr, elem: RhoType, span: Span): IrLocal | undefined {
+    const idx = this.evalToTemp(indexExpr, "elemPlaceIdx");
+    if (idx === undefined) return undefined;
+    const temp = this.newTemp(elem, "mutRecvElem");
+    const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemPlaceHeap");
+    this.emit({
+      k: "call",
+      dst: temp.index,
+      func: `rho_array_get${arrayElemSuffix(elem)}`,
+      args: [base, idx.index, heapFlag.index],
+      borrowRecv: true,
+      borrowResult: true,
+      resultConv: this.f32ResultConv(elem),
+      span,
+    });
+    return temp;
   }
 
   /**

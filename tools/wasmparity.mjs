@@ -71,6 +71,7 @@
 
 import { spawnSync } from "node:child_process";
 import { repoDependencyTable } from "./package-catalog.mjs";
+import { diskResolver as sharedDiskResolver } from "./import-resolver.mjs";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -384,30 +385,21 @@ export function inlineProgram(label, source) {
   return {
     label,
     compile() {
-      const compiled = compile(source, {
+      const compiled = compileProject(source, {
         path: join(ROOT, "tools", ".wasmparity-inline.rho"),
         resolve: diskResolver(),
         scopes: builtinStdScope(ROOT),
       });
-      return { ok: compiled.ok === true, wasm: compiled.wasm, diagnostics: compiled.diagnostics ?? [] };
+      return { ok: compiled.result.ok === true, wasm: compiled.result.wasm, diagnostics: compiled.result.diagnostics ?? [] };
     },
   };
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; null when unread.
+ * The disk resolver the CLI compiles with — the shared one (both module
+ * shapes answer: a directory module's whole tree, sub-modules included).
  */
-function diskResolver() {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
+const diskResolver = sharedDiskResolver;
 
 /** The builtin `std` scope every standalone compile gets, exactly as the CLI registers it. */
 function builtinStdScope(dir) {
@@ -421,12 +413,12 @@ function standalone(label, file) {
     label,
     compile() {
       const source = readFileSync(file, "utf8");
-      const compiled = compile(source, {
+      const compiled = compileProject(source, {
         path: file,
         resolve: diskResolver(),
         scopes: builtinStdScope(dirname(file)),
       });
-      return { ok: compiled.ok === true, wasm: compiled.wasm, diagnostics: compiled.diagnostics ?? [] };
+      return { ok: compiled.result.ok === true, wasm: compiled.result.wasm, diagnostics: compiled.result.diagnostics ?? [] };
     },
   };
 }
@@ -534,7 +526,7 @@ export function collectCorpus() {
   const stdTestsDir = join(ROOT, "std", "tests");
   for (const name of readdirSync(stdTestsDir).sort()) {
     if (name.endsWith(".rho")) {
-      // The std drivers import their units relatively (../arrays.rho), so
+      // The std drivers import their units dependency-routed (std/json), so
       // the compile needs only the disk resolver — the shape claimcheck's
       // PROJECT probes use.
       const file = join(stdTestsDir, name);

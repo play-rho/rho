@@ -1,0 +1,515 @@
+// The scan half: the byte primitives and the string, key and literal
+// scanners under the parser.
+
+import "bytesio";
+import "text";
+
+// ------------------------------------------------------------ primitives --
+
+// The scanner walks BYTES: the read is the cached-length form below (an
+// unchecked load behind the loop's own range proof, EOF spelled as the
+// position), and the digit/whitespace tests are std/text's char
+// predicates, so every predicate call converts its read byte with
+// `as byte as char` — the Latin-1 law puts each byte on its own code
+// point and any stray -1 (peekAt's out-of-range answer) lands on U+00FF,
+// which no accepted set contains. hexVal stays local ON PURPOSE: its
+// contract differs from std/hex.digitVal — every caller has already
+// passed an isAsciiHex check, so hexVal has no not-a-digit answer (a
+// non-digit would fall into the last arm and compute garbage) — and
+// importing the strict helper would either lie about that precondition
+// or duplicate the check.
+fn hexVal(c: i32) -> i32 {
+  if c >= 0x30 && c <= 0x39 {
+    c - 0x30
+  } else {
+    if c >= 0x41 && c <= 0x46 {
+      c - 0x41 + 10
+    } else {
+      c - 0x61 + 10
+    }
+  }
+}
+
+// Read four hex digits at `i`; -1 if any is missing or not hex. A run
+// past the end answers -1 like a non-digit does, so the \u error sites
+// cannot tell the two apart — the historical behavior.
+fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
+  let mut v = 0;
+  let mut k = 0;
+  while k < 4 {
+    if i + k >= n {
+      return -1;
+    }
+    let c = b.getUnchecked(i + k);
+    if !text.isAsciiHex(c as byte as char) {
+      return -1;
+    }
+    v = v * 16 + hexVal(c);
+    k += 1;
+  }
+  v
+}
+
+// The scanners read the document through a length taken ONCE per parse
+// (`n`): the loop bounds carry the range proof, so the per-byte reads are
+// unchecked loads, and EOF is the position itself (`i == n`) — the same
+// answers bytesio.peek's -1 produced, without the per-byte bounds work.
+fn skipWs(b: Bytes, pos: i32, n: i32) -> i32 {
+  let mut p = pos;
+  while p < n && text.isAsciiWhitespace(b.getUnchecked(p) as byte as char) {
+    p += 1;
+  }
+  p
+}
+
+// The one true look-ahead (an index that may pass the end): the -1 answer
+// bytesio.peek gave, off the cached length.
+fn peekAt(b: Bytes, i: i32, n: i32) -> i32 {
+  if i < n {
+    b.getUnchecked(i)
+  } else {
+    -1
+  }
+}
+
+// UTF-8 encode one scalar into `out`.
+fn utf8Encode(mut out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+/// Byte-wise lexicographic compare; -1, 0 or 1.
+///
+/// # Deprecated
+///
+/// The language's own `Bytes` ordering carries this law as a builtin —
+/// `<`, `<=`, `>`, `>=` and `==` compare lexicographically by unsigned
+/// byte, the shorter buffer ordering first on a prefix tie — so the
+/// three-way answer reads straight off the operators and this fn adds
+/// nothing but a name. Deprecated in json 1.4.0; kept working for the
+/// callers that import it, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own member walks
+/// read the operators directly.
+pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
+  if a < b {
+    return -1;
+  }
+  if a == b {
+    return 0;
+  }
+  1
+}
+
+/// Byte-for-byte equality of two buffers.
+///
+/// # Deprecated
+///
+/// The language's own `==`/`!=` on `Bytes` carry the same law as a
+/// builtin — structural equality, length gate then bytewise walk,
+/// capacity and construction history not compared — so an operator call
+/// site needs neither this fn nor an import. Deprecated in json 1.4.0;
+/// kept working for the boundary code that reads
+/// `bytesEqual(want, got)` as a claim, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own key checks read
+/// the operators directly.
+pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  for i in 0..a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+  }
+  true
+}
+
+// ---------------------------------------------------------------- parser --
+//
+// The parse reads the document through ONE pass of cursor scanners. Every
+// token-level helper takes a position and answers a `value struct` — plain
+// i32/i64 words riding wasm locals (the multi-value return ABI), no heap
+// allocation, no RC — so a token costs allocations only when it becomes
+// tree: the Json enum, the Member, the string's Bytes, the container's
+// array. The tree build itself runs on two shared arena arrays (pending
+// array elements, pending object members) with the open containers as
+// parallel i32 stacks (the frames' fields are scalars, so the frames ride
+// the stacks inline; a heap Frame would be four allocations per container).
+// When a container closes, its slice of the arena is copied into the fresh
+// tree array and the arena truncates back to the frame's mark.
+//
+// Errors ride the cursor as a code + the position the code names; errJErr
+// maps them to the JErr the pub surface answers. The codes and positions
+// mirror the scanner's historical behavior exactly (the driver pins every
+// message and offset). The scanner layer:
+//
+//   StrTok — one scanned string: position past the closing quote, the raw
+//            content span, and the DECODED byte length (escapes folded
+//            in), so materializeStr presizes its buffer exactly.
+//   KeyTok — one `"key" :` head: the key's span plus the position just
+//            past the colon and following whitespace.
+//   NumTok — one scanned number: the shape (isFloat, sign), the digit run
+//            accumulated NEGATED into an i64 with its fit flag (the int
+//            path's own guard constants), and the scale pieces
+//            (sigCount, trailZeros, fracCount, expVal) the float fast
+//            path gates on.
+//
+// Laws this shape keeps byte for byte: the key-sorted member array with
+// duplicates collapsed (first position, last value — the close-time stable
+// insertion sort plus run-dedup lands where the incremental binary-search
+// insert did), escape normalization and surrogate pairing, the number law
+// (exact i64 ints, correctly-rounded doubles through the same
+// exactDecimalToDouble the serializer shares), and the positioned errors.
+
+/// Parse a complete JSON document: one value plus optional whitespace.
+///
+/// # Example
+///
+/// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
+pub fn parse(doc: Bytes) -> Result[Json, JErr] {
+  let n = doc.len();
+  let start = skipWs(doc, 0, n);
+  let p = parseValue(doc, start, n)?;
+  let tail = skipWs(doc, p.pos, n);
+  if tail != doc.len() {
+    return Result.Err(JErr { msg: "trailing characters after value", pos: tail });
+  }
+  Result.Ok(p.val)
+}
+
+/// Parse a document and decode it straight into `T` — the reading entry
+/// point the synthesized FromJson impls are reached through.
+/// `json.parseAs[Point](text)` is `parse` plus the conversion, one call:
+/// the parse's own positioned error rides through unchanged, and the
+/// decode's member-named error answers `pos` -1 (the tree carries no
+/// document offsets — the header's tree ↔ types law).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// struct Point {
+///   x: i64,
+///   y: i64,
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   let p: Point = json.parseAs[Point]("{\"x\":3,\"y\":4}".intoBytes())
+///     .mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
+///   println("${p.x},${p.y}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `3,4` — parsed and decoded in one call, the impl the compiler
+/// wrote.
+pub fn parseAs[T: FromJson](doc: Bytes) -> Result[T, JErr] {
+  let tree = parse(doc)?;
+  T.fromJson(tree)
+}
+
+// The JErr a scanner error code names. One arm per code, the message and
+// offset semantics the driver pins (code 9 carries the surrogate law's two
+// positions from its call sites; 21 is the array comma arm's default).
+fn errJErr(code: i32, pos: i32) -> JErr {
+  match code {
+    1 => JErr { msg: "unexpected end of input", pos: pos },
+    2 => JErr { msg: "unexpected character", pos: pos },
+    4 => JErr { msg: "expected object key string", pos: pos },
+    5 => JErr { msg: "expected ':' after object key", pos: pos },
+    6 => JErr { msg: "unescaped control character in string", pos: pos },
+    7 => JErr { msg: "invalid escape sequence", pos: pos },
+    8 => JErr { msg: "bad \\u escape", pos: pos },
+    9 => JErr { msg: "high surrogate not followed by low surrogate", pos: pos },
+    11 => JErr { msg: "lone low surrogate escape", pos: pos },
+    12 => JErr { msg: "unterminated string", pos: pos },
+    13 => JErr { msg: "invalid literal", pos: pos },
+    14 => JErr { msg: "expected a digit in number", pos: pos },
+    15 => JErr { msg: "leading zero in number", pos: pos },
+    16 => JErr { msg: "expected a digit after '.'", pos: pos },
+    17 => JErr { msg: "expected a digit in exponent", pos: pos },
+    18 => JErr { msg: "unterminated object", pos: pos },
+    19 => JErr { msg: "expected ',' or '}' in object", pos: pos },
+    20 => JErr { msg: "unterminated array", pos: pos },
+    _ => JErr { msg: "expected ',' or ']' in array", pos: pos },
+  }
+}
+
+// ---------------------------------------------------- scanner primitives --
+
+// One scanned string body: the cursor (position past the closing quote,
+// or the error), the raw content span [a, bEnd) and the decoded byte
+// length (escapes folded in).
+value struct StrTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
+}
+
+fn strErr(i: i32, code: i32, errPos: i32) -> StrTok {
+  StrTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0 }
+}
+
+// UTF-8 length of one scalar.
+fn utf8Len(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// Scan one string body; the opening quote is at `pos`. This pass walks the
+// content once, validating exactly what the historical decode walk checked
+// (control bytes, the escape dispatch, surrogate pairing) and folding each
+// escape's UTF-8 length into decLen — it materializes nothing. Escapes are
+// decoded by materializeStr; \uXXXX surrogate pairs combine to one astral
+// scalar (four UTF-8 bytes); lone surrogates are rejected (strict UTF-8
+// law). Raw bytes >= 0x20 pass through unvalidated: the document is
+// expected to be valid UTF-8 already.
+fn scanStr(b: Bytes, pos: i32, n: i32) -> StrTok {
+  let mut i = pos + 1;
+  let mut decLen = 0;
+  while i < n {
+    let c = b.getUnchecked(i);
+    if c == 0x22 {
+      return StrTok { i: i + 1, err: 0, errPos: 0, a: pos + 1, bEnd: i, decLen: decLen };
+    }
+    if c < 0x20 {
+      return strErr(i, 6, i);
+    }
+    if c == 0x5C {
+      let e = peekAt(b, i + 1, n);
+      if e == 0x75 {
+        // \uXXXX: four hex digits, then the surrogate law.
+        let cp = hex4(b, i + 2, n);
+        if cp < 0 {
+          return strErr(i, 8, i + 2);
+        }
+        if cp >= 0xD800 && cp <= 0xDBFF {
+          let isPair = peekAt(b, i + 6, n) == 0x5C && peekAt(b, i + 7, n) == 0x75;
+          if !isPair {
+            return strErr(i, 9, i);
+          }
+          let lo = hex4(b, i + 8, n);
+          if lo < 0xDC00 || lo > 0xDFFF {
+            return strErr(i, 9, i + 6);
+          }
+          let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+          decLen += utf8Len(scalar);
+          i += 12;
+        } else {
+          if cp >= 0xDC00 && cp <= 0xDFFF {
+            return strErr(i, 11, i);
+          }
+          decLen += utf8Len(cp);
+          i += 6;
+        }
+      } else {
+        // The one-byte escapes: " \ / b f n r t.
+        match e {
+          0x22 => {},
+          0x5C => {},
+          0x2F => {},
+          0x62 => {},
+          0x66 => {},
+          0x6E => {},
+          0x72 => {},
+          0x74 => {},
+          _ => return strErr(i, 7, i),
+        }
+        decLen += 1;
+        i += 2;
+      }
+    } else {
+      decLen += 1;
+      i += 1;
+    }
+  }
+  // The end of the document came first: unterminated.
+  strErr(i, 12, i)
+}
+
+// Decode one escape sequence whose backslash is at `i`, appending its bytes
+// to `out`; returns the position just past the escape. The scan phase has
+// already validated the sequence and measured its length — this walk only
+// writes, and the two agree because they read the same grammar.
+fn decodeEscapeInto(b: Bytes, i: i32, mut out: Bytes, n: i32) -> i32 {
+  match bytesio.peek(b, i + 1) {
+    0x22 => {
+      out.push(0x22);
+      i + 2
+    },
+    0x5C => {
+      out.push(0x5C);
+      i + 2
+    },
+    0x2F => {
+      out.push(0x2F);
+      i + 2
+    },
+    0x62 => {
+      out.push(0x08);
+      i + 2
+    },
+    0x66 => {
+      out.push(0x0C);
+      i + 2
+    },
+    0x6E => {
+      out.push(0x0A);
+      i + 2
+    },
+    0x72 => {
+      out.push(0x0D);
+      i + 2
+    },
+    0x74 => {
+      out.push(0x09);
+      i + 2
+    },
+    _ => decodeUnicodeInto(b, i, out, n),
+  }
+}
+
+// Decode \uXXXX at backslash `i`, combining surrogate pairs (validated —
+// a high surrogate here is always followed by a low one). Astral code
+// points encode as four UTF-8 bytes.
+fn decodeUnicodeInto(b: Bytes, i: i32, out: Bytes, n: i32) -> i32 {
+  let cp = hex4(b, i + 2, n);
+  if cp >= 0xD800 && cp <= 0xDBFF {
+    let lo = hex4(b, i + 8, n);
+    let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+    utf8Encode(out, scalar);
+    i + 12
+  } else {
+    utf8Encode(out, cp);
+    i + 6
+  }
+}
+
+// Materialize one scanned string's value: a fresh Bytes holding the
+// decoded content. Escape-free content (the common body and nearly every
+// key) is a raw copy of the span — the scan proved every index inside the
+// document, so the reads are unchecked; the buffer is presized to the
+// decoded length, so no push ever grows it.
+fn materializeStr(b: Bytes, a: i32, bEnd: i32, decLen: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(decLen);
+  if decLen == bEnd - a {
+    let mut j = a;
+    while j < bEnd {
+      out.push(b.getUnchecked(j));
+      j += 1;
+    }
+  } else {
+    let mut j = a;
+    while j < bEnd {
+      let c = b.getUnchecked(j);
+      if c == 0x5C {
+        j = decodeEscapeInto(b, j, out, n);
+      } else {
+        out.push(c);
+        j += 1;
+      }
+    }
+  }
+  out
+}
+
+// One `"key" :` pair head: the key's raw span (materialize on demand), the
+// position just past the colon and following whitespace, and the cursor.
+// Leading whitespace is part of the head, so `{ "a" : 1 , "b" : 2 }`
+// parses like its compact spelling.
+value struct KeyTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
+  pos: i32,
+}
+
+fn keyErr(i: i32, code: i32, errPos: i32) -> KeyTok {
+  KeyTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 }
+}
+
+fn scanKeyColon(b: Bytes, pos: i32, n: i32) -> KeyTok {
+  let start = skipWs(b, pos, n);
+  if start >= n || b.getUnchecked(start) != 0x22 {
+    return keyErr(start, 4, start);
+  }
+  let t = scanStr(b, start, n);
+  if t.err != 0 {
+    return KeyTok { i: t.i, err: t.err, errPos: t.errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 };
+  }
+  let ci = skipWs(b, t.i, n);
+  if ci >= n || b.getUnchecked(ci) != 0x3A {
+    return keyErr(ci, 5, ci);
+  }
+  KeyTok {
+    i: ci,
+    err: 0,
+    errPos: 0,
+    a: t.a,
+    bEnd: t.bEnd,
+    decLen: t.decLen,
+    pos: skipWs(b, ci + 1, n),
+  }
+}
+
+// Match a four-character literal word ("true", "null"): the position past
+// it, or -1 on a mismatch.
+fn lit4(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
+  let ok = pos + 4 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32;
+  if ok {
+    pos + 4
+  } else {
+    -1
+  }
+}
+
+// The five-character literal "false" — the same name, one argument longer:
+// arity picks the member.
+fn lit5(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char, f: char) -> i32 {
+  let ok = pos + 5 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32 &&
+    b.getUnchecked(pos + 4) == f as i32;
+  if ok {
+    pos + 5
+  } else {
+    -1
+  }
+}

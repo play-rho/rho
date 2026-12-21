@@ -1370,7 +1370,13 @@ fn main() -> i32 {
             <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile);
             <code>oom = "hook"</code> under <code>--wasmtime</code>, which cannot provide the host
             hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every
-            call site fails with <code>E0213</code>, pointing at the line.
+            call site fails with <code>E0213</code>, pointing at the line. Set
+            <code>max-pages</code> deliberately: an unset maximum pins nothing, and a program that
+            allocates in a loop runs until it exhausts wasm32's whole 4 GiB (65,536-page) space.
+            When a capped build does run out, the report names the diagnosis — the refused size,
+            the allocating expression's <code>file:line:col</code> where one exists, and
+            <code>(pages X/Y)</code>, the pages the run reached against the maximum — and a debug
+            build adds the call stack under it.
           </p>
           <p data-i18n-html="guide.profiles.mode">
             The host's mode decides debug: <code>rho run</code> and <code>rho test</code> select

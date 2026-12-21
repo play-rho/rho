@@ -23,7 +23,7 @@
  */
 
 import { describe, it } from "node:test";
-import { LIBRARIES } from "./package-catalog.mjs";
+import { LIBRARIES, unitComposite, unitNames } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,8 +47,10 @@ function stdCorpus() {
     trees.push({ dir, label: (n) => n });
   }
   for (const tree of trees) {
-    for (const name of readdirSync(tree.dir).filter((n) => n.endsWith(".rho"))) {
-      const text = readFileSync(join(tree.dir, name), "utf8");
+    // The module law's both shapes: a file module's own text, a directory
+    // module's composite — the names rho doc documents and the LSP serves.
+    for (const name of unitNames(tree.dir)) {
+      const text = unitComposite(tree.dir, name);
       const parsed = parse(text);
       assert.deepEqual(
         parsed.diagnostics,
@@ -100,15 +102,15 @@ describe("fn signature drift: rho doc vs the language server", () => {
     }
     // A unit-returning fn: the absent return stays absent (no invented
     // `-> unit` — the author never wrote one).
-    const growTo = byName.get("bitset.rho#growTo");
-    assert.ok(growTo !== undefined, "collections/bitset.rho lost fn growTo");
+    const growTo = byName.get("bitset#growTo");
+    assert.ok(growTo !== undefined, "collections/bitset lost fn growTo");
     // growTo writes through its `s` parameter, so the one mutability law
     // spells it `mut s` — and both printers carry the modifier.
     assert.equal(fnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
     assert.equal(formatFnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
     // A generic fn: the written `[K, V]` list is kept.
-    const omapInsert = byName.get("omap.rho#omapInsert");
-    assert.ok(omapInsert !== undefined, "collections/omap.rho lost fn omapInsert");
+    const omapInsert = byName.get("omap#omapInsert");
+    assert.ok(omapInsert !== undefined, "collections/omap lost fn omapInsert");
     assert.equal(
       fnSignature(omapInsert),
       "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
