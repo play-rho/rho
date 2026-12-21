@@ -189,17 +189,18 @@ fn main() -> i32 {
   });
 
   it("the alloc-log build compiles byte-stable across runs", async () => {
-    const first = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`, {
-      build: { allocLog: true },
-    });
-    const second = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`, {
-      build: { allocLog: true },
-    });
+    // The node escapes into `sink`, so the allocation survives escape
+    // promotion and the log table has a site to file — an unused
+    // constructor would dissolve into frame slots and both builds would go
+    // alloc-free, identical.
+    const source = `struct Node { n: i32 }\nfn sink(n: Node) -> i32 { n.n }\nfn main() -> i32 { let a = Node { n: 1 }; sink(a) }`;
+    const first = compile(source, { build: { allocLog: true } });
+    const second = compile(source, { build: { allocLog: true } });
     assert.equal(first.ok, true);
     assert.equal(second.ok, true);
     assert.deepEqual([...first.wasm!], [...second.wasm!]);
     // And the log build is NOT the release build: the table code is there.
-    const plain = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`);
+    const plain = compile(source);
     assert.notDeepEqual([...first.wasm!], [...plain.wasm!]);
   });
 });

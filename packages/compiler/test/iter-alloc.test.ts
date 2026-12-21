@@ -7,10 +7,13 @@ import type { IrModule } from "../src/ir.js";
  * The no-snapshot iteration law, white-box: a `for` over a string, a Set or
  * a Map's flat `(k, v)` pattern allocates NOTHING — the loop walks the
  * string's own bytes or the table's own slots, so the pay-for-what-you-use
- * rule holds for the most common loops. The whole-pair `for kv in m` form is
- * the one honest exception: the loop variable IS a heap tuple, so each
- * iteration allocates exactly the one pair the binding owns (and releases it
- * at the iteration's end).
+ * rule holds for the most common loops. The whole-pair `for kv in m` form
+ * used to be the one honest exception — the loop variable was a heap tuple,
+ * one allocation per iteration — but escape promotion dissolves the pair
+ * into frame slots when it never escapes the body, so today every
+ * iteration-only form allocates nothing, and the pinned exception is the
+ * ESCAPING one: a body that hands the pair on (an array push) keeps
+ * exactly the one heap tuple per iteration.
  */
 
 /** Every heap allocation shape an iteration lane must never emit. */
@@ -153,7 +156,7 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
     await runMain(src, 105);
   });
 
-  it("the whole-pair kv form allocates exactly the one pair per iteration", async () => {
+  it("the whole-pair kv form allocates nothing (the pair dissolves into frame slots)", async () => {
     const src = `
       fn count(m: Map[string, i32]) -> i32 {
         let mut n = 0;
@@ -172,13 +175,42 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.ir !== undefined);
-    // One allocStruct in the loop function: the pair the binding owns. (The
-    // program-level count in main adds the map itself; this pin is per-fn.)
-    assert.equal(heapAllocations(result.ir, "count"), 1, "the kv pair is the one allocation");
+    // The binding never escapes the body (the only mentions are the `kv.1`
+    // read temp's bases), so escape promotion dissolves the pair: zero
+    // allocations in the loop function. (The program-level count in main
+    // adds the map itself; this pin is per-fn.)
+    assert.equal(heapAllocations(result.ir, "count"), 0, "the non-escaping pair is dissolved");
     await runMain(src, 10);
   });
 
-  it("a nested-pattern pair loop still allocates just the pair per iteration", async () => {
+  it("an escaping pair body keeps exactly the one pair per iteration", async () => {
+    const src = `
+      fn collect(m: Map[string, i32]) -> i32 {
+        let mut n = 0;
+        let mut xs: Array[(string, i32)] = [];
+        for kv in m {
+          xs.push(kv);
+          n += kv.1;
+        }
+        return n;
+      }
+      fn main() -> i32 {
+        let mut m: Map[string, i32] = Map.new();
+        m.set("a", 3);
+        m.set("bb", 7);
+        collect(m)
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    // The push consumes the pair — an escape the analysis refuses — so the
+    // heap tuple stays and the body allocates exactly it per iteration.
+    assert.equal(heapAllocations(result.ir, "collect"), 1, "the escaping pair is the one allocation");
+    await runMain(src, 10);
+  });
+
+  it("a nested-pattern pair loop allocates nothing (both tuples dissolve)", async () => {
     const src = `
       fn count(m: Map[i32, (i32, i32)]) -> i32 {
         let mut n = 0;
@@ -197,7 +229,9 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.ir !== undefined);
-    assert.equal(heapAllocations(result.ir, "count"), 1);
+    // The outer pair and the inner value tuple both die with the iteration
+    // and never leave the body, so escape promotion takes both.
+    assert.equal(heapAllocations(result.ir, "count"), 0);
     await runMain(src, 38);
   });
 

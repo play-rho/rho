@@ -475,6 +475,11 @@ describe("drop hooks: the byte-identity law", () => {
   // `dup`/`drop` pair around the `b.label`/`b.items.len()` reads and the
   // `a.n` read is gone, and `rho_dup`'s body drops out of demand); the
   // weak/strings/trivial shapes already rode borrowed paths and stayed.
+  // Escape promotion then moved the structs pin again (−259 B: `a` and `b`
+  // are both non-escaping constructors — `b`'s every mention is a field
+  // base — so both allocations dissolve into frame slots and the allocator
+  // itself falls out of demand); the weak pin stays byte-exact: its `s`
+  // escapes into `Weak.new` and the refusal leaves no trace in the module.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 455, sha256: "8ceb35857a7910b0baa7f2acd5b0eb01c4585ad053de99d07772c88e5fe3796c" },
     {
@@ -496,8 +501,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5404,
-      sha256: "19f36fdefb4a390e1786e9e8fa1d61811eed150c05b4cc9e51eff2e0dd521685",
+      bytes: 5145,
+      sha256: "cd1cb3a6524dcbe7b8ca3fc42f59c5c09c25deac444b3230330c6ee5a8b45d63",
     },
     {
       name: "weak",

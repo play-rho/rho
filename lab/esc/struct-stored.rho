@@ -1,0 +1,24 @@
+// title: structStored(200_000) — the escaping shape: each node is stored into an array (today's heap path)
+
+struct Node {
+  id: i32,
+  weight: i32,
+}
+
+fn structStored(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut xs: Array[Node] = [];
+  let mut i = 1;
+  while i <= n {
+    xs.push(Node { id: i, weight: i * 2 });
+    i += 1;
+  }
+  for node in xs {
+    acc += node.weight;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  structStored(200_000)
+}

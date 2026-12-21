@@ -94,17 +94,27 @@ describe("emit: demand-driven runtime", () => {
     assert.ok(bodyCount(wasm) < 20, `float module has ${bodyCount(wasm)} bodies`);
   });
 
-  it("structs pull the disposal walk but no collection runtime", () => {
+  it("an escaping struct pulls the disposal walk but no collection runtime", () => {
+    // The constructor feeds a call argument, so escape promotion refuses it
+    // and the heap path stays: alloc + the disposal walk (drop, push, child)
+    // + __rho_trap (the walk's drop stack can grow) + the class-size/index
+    // helpers behind the recycle law + the leak counter + sink + main +
+    // _start. No collection runtime: the parameter's field reads borrow.
+    const wasm = compileOk(
+      `struct P { x: i32, y: i32 } fn sink(p: P) -> i32 { p.x } fn main() -> i32 { return sink(P { x: 1, y: 2 }); }`,
+    );
+    assert.equal(bodyCount(wasm), 10);
+  });
+
+  it("a non-escaping struct pulls no allocator at all", () => {
+    // The constructor pairs with its binding and every mention is a field
+    // base, so escape promotion dissolves it into frame slots: no alloc, no
+    // disposal walk, no allocator body in the module — the leak counter,
+    // __rho_trap, main and _start is the whole runtime.
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
-    // alloc + the disposal walk (drop, push, child) + __rho_trap (the walk's
-    // drop stack can grow) + the class-size/index helpers behind the recycle
-    // law + the leak counter + main + _start. The field reads borrow their
-    // base (the borrow-sandwich pass deletes the dup/drop pair around them),
-    // so `rho_dup`'s body is out of demand — one body fewer than the
-    // pre-elision 11.
-    assert.equal(bodyCount(wasm), 10);
+    assert.equal(bodyCount(wasm), 4);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {

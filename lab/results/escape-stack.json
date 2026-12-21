@@ -1,0 +1,673 @@
+{
+  "date": "2026-12-21",
+  "lever": "item 20's Allocation and RC row — the stack-allocation half: escape promotion dissolves non-escaping struct constructors into frame slots (packages/compiler/src/escape.ts)",
+  "base": "master 9de5d4ad (no pass), built at /tmp/escape-base",
+  "post": "this lane (lane-escape20), the escape-promotion pass wired before rc-insert",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "TEN parallel agent lanes ran on this machine during measurement. The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
+    "loadavg_start": [
+      84.56,
+      82.31,
+      66.37
+    ],
+    "loadavg_mid": [
+      84.56,
+      82.31,
+      66.37
+    ],
+    "loadavg_end": [
+      73.09,
+      79.9,
+      66.14
+    ]
+  },
+  "method": "Era compilers (master base vs this lane), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (boxed-enum churn, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
+  "kernels": {
+    "churn-2m": {
+      "shape": "Node { id, weight } built and read every iteration, loop-carried `mut` binding (the standing struct-churn benchmark at 2M)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 3691,
+        "post": 3617
+      }
+    },
+    "vec3-2m": {
+      "shape": "Vec3 { x, y, z } (f64 fields) built per iteration inside the loop body, dot-read on the spot (2M)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 3725,
+        "post": 3685
+      }
+    },
+    "named-500k": {
+      "shape": "Named { id, name: string } (a heap field) built and read per iteration; the field slot keeps its per-iteration release, the container alloc/drop goes (500k)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 3772,
+        "post": 3690
+      }
+    },
+    "enum-500k": {
+      "shape": "boxed enum built and matched per iteration (500k) — refusal control: allocEnum is not this landing's shape",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 3998,
+        "post": 3998
+      }
+    },
+    "stored-200k": {
+      "shape": "Node stored into an Array per iteration (200k) — refusal control: the constructor feeds a call argument",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 4393,
+        "post": 4393
+      }
+    },
+    "control-sum": {
+      "shape": "a pure-arithmetic loop, no struct at all — the trivial parity control",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 3609,
+        "post": 3609
+      }
+    }
+  },
+  "traffic": {
+    "churn-2m": {
+      "base": {
+        "allocs": 2000002,
+        "dups": 0,
+        "drops": 2000001,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    },
+    "vec3-2m": {
+      "base": {
+        "allocs": 2000001,
+        "dups": 0,
+        "drops": 2000000,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    },
+    "named-500k": {
+      "base": {
+        "allocs": 500001,
+        "dups": 500000,
+        "drops": 500000,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 500000,
+        "live": 0
+      }
+    },
+    "enum-500k": {
+      "base": {
+        "allocs": 500001,
+        "dups": 750000,
+        "drops": 1500000,
+        "live": 0
+      },
+      "post": {
+        "allocs": 500001,
+        "dups": 750000,
+        "drops": 1500000,
+        "live": 0
+      }
+    },
+    "stored-200k": {
+      "base": {
+        "allocs": 400002,
+        "dups": 200001,
+        "drops": 200002,
+        "live": 0
+      },
+      "post": {
+        "allocs": 400002,
+        "dups": 200001,
+        "drops": 200002,
+        "live": 0
+      }
+    },
+    "control-sum": {
+      "base": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    }
+  },
+  "v8": {
+    "churn-2m": {
+      "checksum": "-1449759936",
+      "base": {
+        "min_ms": 21.571,
+        "re_min_ms": 22.656,
+        "churn_ok": true,
+        "all": [
+          295.769,
+          243.24,
+          162.826,
+          261.725,
+          320.549,
+          350.887,
+          21.571,
+          182.961,
+          212.28,
+          155.809,
+          124.236,
+          158.089,
+          169.095,
+          22.656,
+          234.198,
+          230.167,
+          353.095,
+          57.62,
+          103.625,
+          95.435
+        ]
+      },
+      "post": {
+        "min_ms": 0.621,
+        "re_min_ms": 0.639,
+        "churn_ok": true,
+        "all": [
+          0.648,
+          14.148,
+          0.685,
+          29.501,
+          1.364,
+          0.621,
+          0.649,
+          0.692,
+          16.943,
+          0.691,
+          6.75,
+          0.661,
+          34.69,
+          0.661,
+          0.677,
+          0.639,
+          1.686,
+          0.668,
+          0.661,
+          0.661
+        ]
+      },
+      "ratio": 0.029
+    },
+    "vec3-2m": {
+      "checksum": "5333343",
+      "base": {
+        "min_ms": 23.861,
+        "re_min_ms": 24.817,
+        "churn_ok": true,
+        "all": [
+          146.248,
+          168.601,
+          151.772,
+          107.771,
+          23.861,
+          99.613,
+          63.211,
+          156.734,
+          121.158,
+          84.891,
+          25.974,
+          238.01,
+          140.936,
+          24.817,
+          153.184,
+          24.823,
+          189.545,
+          180.355,
+          111.286,
+          266.021
+        ]
+      },
+      "post": {
+        "min_ms": 1.433,
+        "re_min_ms": 1.435,
+        "churn_ok": true,
+        "all": [
+          18.621,
+          1.433,
+          1.565,
+          72.513,
+          1.565,
+          27.335,
+          82.66,
+          1.699,
+          1.572,
+          3.361,
+          1.633,
+          1.994,
+          1.489,
+          1.633,
+          1.507,
+          92.769,
+          1.564,
+          1.488,
+          1.435,
+          25.07
+        ]
+      },
+      "ratio": 0.06
+    },
+    "named-500k": {
+      "checksum": "448198416",
+      "base": {
+        "min_ms": 5.114,
+        "re_min_ms": 4.691,
+        "churn_ok": true,
+        "all": [
+          5.217,
+          127.624,
+          7.779,
+          80.014,
+          34.427,
+          10.946,
+          5.219,
+          91.763,
+          60.739,
+          7.059,
+          47.611,
+          5.114,
+          132.315,
+          54.481,
+          15.798,
+          66.454,
+          16.622,
+          4.691,
+          40.639,
+          29.063
+        ]
+      },
+      "post": {
+        "min_ms": 0.768,
+        "re_min_ms": 0.74,
+        "churn_ok": true,
+        "all": [
+          0.804,
+          1.393,
+          0.772,
+          0.768,
+          0.78,
+          0.803,
+          0.845,
+          0.77,
+          6.63,
+          0.829,
+          1.403,
+          0.779,
+          4.258,
+          1.434,
+          0.75,
+          1.422,
+          57.813,
+          0.74,
+          0.796,
+          0.894
+        ]
+      },
+      "ratio": 0.15
+    },
+    "enum-500k": {
+      "checksum": "447198416",
+      "base": {
+        "min_ms": 6.357,
+        "re_min_ms": 6.516,
+        "churn_ok": true,
+        "all": [
+          12.315,
+          6.505,
+          6.734,
+          54.426,
+          6.357,
+          59.445,
+          66.534,
+          95.553,
+          59.118,
+          6.699,
+          6.793,
+          78.125,
+          58.509,
+          6.911,
+          7.003,
+          6.713,
+          6.516,
+          6.603,
+          54.998,
+          7.04
+        ]
+      },
+      "post": {
+        "min_ms": 6.5,
+        "re_min_ms": 6.537,
+        "churn_ok": true,
+        "all": [
+          96.04,
+          106.934,
+          26.303,
+          12.463,
+          6.536,
+          6.938,
+          6.935,
+          6.764,
+          6.943,
+          109.809,
+          6.626,
+          6.5,
+          7.047,
+          95.926,
+          6.677,
+          6.71,
+          6.537,
+          133.35,
+          9.86,
+          14.706
+        ]
+      },
+      "ratio": 1.022
+    },
+    "stored-200k": {
+      "checksum": "1345494336",
+      "base": {
+        "min_ms": 3.362,
+        "re_min_ms": 3.375,
+        "churn_ok": true,
+        "all": [
+          10.115,
+          3.948,
+          21.486,
+          3.453,
+          3.521,
+          24.747,
+          3.398,
+          3.362,
+          3.636,
+          122.035,
+          3.667,
+          3.522,
+          78.301,
+          3.435,
+          65.688,
+          3.62,
+          3.486,
+          3.487,
+          3.375,
+          3.479
+        ]
+      },
+      "post": {
+        "min_ms": 3.363,
+        "re_min_ms": 3.453,
+        "churn_ok": true,
+        "all": [
+          5.524,
+          42.351,
+          3.434,
+          3.448,
+          3.47,
+          3.493,
+          3.363,
+          3.552,
+          3.426,
+          40.611,
+          3.616,
+          3.492,
+          16.153,
+          3.454,
+          3.817,
+          3.477,
+          54.204,
+          3.453,
+          108.335,
+          3.476
+        ]
+      },
+      "ratio": 1
+    },
+    "control-sum": {
+      "checksum": "14000007000000",
+      "base": {
+        "min_ms": 0.618,
+        "re_min_ms": 0.63,
+        "churn_ok": true,
+        "all": [
+          0.64,
+          0.656,
+          9.273,
+          0.651,
+          1.42,
+          5.059,
+          2.151,
+          0.628,
+          0.618,
+          0.619,
+          0.619,
+          0.626,
+          56.981,
+          1.608,
+          0.746,
+          0.631,
+          0.631,
+          0.63,
+          0.631,
+          0.63
+        ]
+      },
+      "post": {
+        "min_ms": 0.619,
+        "re_min_ms": 0.624,
+        "churn_ok": true,
+        "all": [
+          0.64,
+          0.648,
+          0.653,
+          0.652,
+          1.742,
+          2.615,
+          0.699,
+          0.626,
+          0.619,
+          0.619,
+          0.637,
+          0.622,
+          1.759,
+          1.069,
+          0.741,
+          0.624,
+          0.63,
+          0.63,
+          0.625,
+          2.749
+        ]
+      },
+      "ratio": 1.002
+    }
+  },
+  "wasmtime": {
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "churn-2m": {
+      "base": {
+        "min_ms": 50.56,
+        "all": [
+          59.932,
+          61.512,
+          59.242,
+          61.578,
+          50.56
+        ]
+      },
+      "post": {
+        "min_ms": 7.429,
+        "all": [
+          8.14,
+          8.109,
+          11.411,
+          7.429,
+          11.065
+        ]
+      },
+      "ratio": 0.147
+    },
+    "vec3-2m": {
+      "base": {
+        "min_ms": 37.754,
+        "all": [
+          41.863,
+          37.754,
+          134.221,
+          55.684,
+          44.303
+        ]
+      },
+      "post": {
+        "min_ms": 9.292,
+        "all": [
+          9.292,
+          19.613,
+          15.378,
+          16.856,
+          14.385
+        ]
+      },
+      "ratio": 0.246
+    },
+    "named-500k": {
+      "base": {
+        "min_ms": 19.688,
+        "all": [
+          38.07,
+          25.903,
+          19.982,
+          32.073,
+          19.688
+        ]
+      },
+      "post": {
+        "min_ms": 11.45,
+        "all": [
+          12.241,
+          13.531,
+          11.45,
+          13.775,
+          12.582
+        ]
+      },
+      "ratio": 0.582
+    },
+    "enum-500k": {
+      "base": {
+        "min_ms": 23.904,
+        "all": [
+          33.873,
+          32.22,
+          32.534,
+          23.904,
+          26.497
+        ]
+      },
+      "post": {
+        "min_ms": 26.141,
+        "all": [
+          26.141,
+          28.791,
+          29.117,
+          29.215,
+          40.843
+        ]
+      },
+      "ratio": 1.094
+    },
+    "stored-200k": {
+      "base": {
+        "min_ms": 15.305,
+        "all": [
+          15.305,
+          15.521,
+          15.887,
+          16.304,
+          19.799
+        ]
+      },
+      "post": {
+        "min_ms": 11.907,
+        "all": [
+          18.119,
+          12.619,
+          11.907,
+          16.937,
+          14.907
+        ]
+      },
+      "ratio": 0.778
+    },
+    "control-sum": {
+      "base": {
+        "min_ms": 9.489,
+        "all": [
+          14.068,
+          11.289,
+          11.004,
+          9.489,
+          11.992
+        ]
+      },
+      "post": {
+        "min_ms": 8.916,
+        "all": [
+          11.693,
+          9.521,
+          8.916,
+          10.856,
+          10.988
+        ]
+      },
+      "ratio": 0.94
+    }
+  },
+  "compile_speed": {
+    "base": {
+      "min_ms": 1493.505,
+      "all": [
+        3767.472,
+        3143.243,
+        1493.505
+      ]
+    },
+    "post": {
+      "min_ms": 1468.661,
+      "all": [
+        2975.707,
+        1992.49,
+        1468.661
+      ]
+    },
+    "ratio": 0.983
+  }
+}

@@ -20,6 +20,8 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
      pre-sizing, LCG-group and 2x unrolling, access hoisting, address
      strength reduction, temp coalescing)
+  -> Escape Promotion (non-escaping struct constructors dissolve into
+     frame slots — spec/internals/memory.md)
   -> RC Insertion Pass (dup/drop) + IR Balance Verifier
   -> Wasm Binary Emitter (.wasm)
 ```

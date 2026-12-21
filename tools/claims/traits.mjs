@@ -69,8 +69,11 @@ export const traits = [
   ["alloclog/cycle-leak-shape", 'struct Node { next: Option[Node] }\nfn main() -> i32 {\n  let mut a = Node { next: None };\n  let mut b = Node { next: None };\n  a.next = Some(b);\n  b.next = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 4, sites: [68, 103, 135, 155] }],
   // A clean run files and removes its entries: zero live, zero table entries,
   // and the zero-cost-when-off law — a build without the flag is
-  // byte-identical to the default and leaves the state cells zeroed.
-  ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn main() -> i32 {\n  let i = Item { v: 1 };\n  if i.v != 1 {\n    return 1;\n  }\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
+  // byte-identical to the default and leaves the state cells zeroed. The
+  // item escapes into `sink` so the allocation survives escape promotion
+  // (an unused constructor dissolves into frame slots and there is no table
+  // to reserve) and still dies at main's scope end.
+  ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn sink(n: Item) -> i32 { n.v }\nfn main() -> i32 {\n  let i = Item { v: 1 };\n  if i.v != 1 {\n    return 1;\n  }\n  sink(i);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.

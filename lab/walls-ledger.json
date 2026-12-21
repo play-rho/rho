@@ -1,5 +1,5 @@
 {
-  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes — date, machine, method, gate, kernels.<name>.best_ms — with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) — the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
+  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
   "rows": [
     {
       "record": "baseline.json",
@@ -813,6 +813,35 @@
         ]
       },
       "note": "the borrow-sandwich lever's landed record (lane-rcelide20b): particles@2M (the get/mutate/set dance), structChurn@2M (allocate-then-read — carries the honest regression the prototype pinned, mechanism in lab/notes/escape-analysis.md) and json@8MiB, plus the static_traffic_final_ir dup/drop table over the same kernels and the two std-heavy examples; both sides re-run on the current tree through the pass's off switch, no era worktree"
+    },
+    {
+      "record": "escape-stack.json",
+      "kind": "absolute",
+      "harness": "lab/escape-stack.mjs",
+      "engines": "rho on V8 (min-of-12 interleaved, churn-guarded) and wasmtime (min-of-5 spawns, stdout/exit equality per round); the counters leg reads separate instrumented builds, the compile-speed leg interleaves 2000 six-line functions whole-compile A/B/A/B",
+      "retake": {
+        "command": [
+          "node",
+          "lab/escape-stack.mjs",
+          "--base",
+          "{era:escape-base}/packages/compiler/dist",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime",
+          "compile_speed"
+        ],
+        "eras": [
+          {
+            "name": "escape-base",
+            "commit": "9de5d4ad"
+          }
+        ]
+      },
+      "note": "the escape-promotion lever's record (the lever landed with it); the v8/wasmtime blocks carry the per-kernel churn/vec3/named ratios, the three refusal controls (boxed-enum churn, array-stored structs, the no-struct control) are byte-identical across the compilers and read as the parity band, the traffic block carries the per-run allocation/dup/drop counts each side's module moves, and the compile_speed block the many-instances whole-compile ratio"
     }
   ]
 }

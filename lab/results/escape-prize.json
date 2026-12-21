@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-21",
+  "lever": "item 20's Allocation and RC row — the stack-allocation half: the prize probe (allocation traffic in the hot-loop struct/enum shapes), measured BEFORE any compiler change through the real pipeline's counters instrumentation (EmitOptions.counters, `rho run --report`)",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "TEN parallel agent lanes ran on this machine. The counters are exact (per-run instrumentation reads, not walls), so the load does not touch these numbers."
+  },
+  "method": "Each kernel compiled with `counters: true`, run once, the per-function counter table (allocations, dups, drops) summed over the module. `rho run --report` prints the same numbers; the probe scripts used the compiler API directly. Allocation counts are deterministic per kernel.",
+  "kernels": {
+    "struct-churn@50k (lab/kernels/bench/struct-churn.rho)": {
+      "shape": "Node { id, weight } built and read every iteration, loop-carried mut binding",
+      "allocs": 50001,
+      "dups": 0,
+      "drops": 50001,
+      "verdict": "one alloc + one drop per iteration — the container's whole life is the prize (the borrow-sandwich pass had already removed the field-read dup/drop pairs)"
+    },
+    "vec3-churn@2M (lab/esc/vec3-churn.rho)": {
+      "shape": "Vec3 { x, y, z } (f64 fields) built per iteration inside the loop body",
+      "allocs": 2000000,
+      "dups": 0,
+      "drops": 2000000,
+      "verdict": "2 rho_alloc + 2 rho_drop calls per 2M iterations sit on the loop's critical path"
+    },
+    "named-churn@500k (lab/esc/named-churn.rho)": {
+      "shape": "Named { id, name: string } (a heap-typed field) built and read per iteration",
+      "allocs": 500000,
+      "dups": 500000,
+      "drops": 500000,
+      "verdict": "the container alloc/drop is the prize; the field read's dup rides the receiver-borrow fold and stays either way"
+    },
+    "enum-churn@500k (lab/esc/enum-churn.rho)": {
+      "shape": "a BOXED enum (a string payload keeps it boxed) built and matched per iteration",
+      "allocs": 500000,
+      "dups": 750000,
+      "drops": 1500000,
+      "verdict": "real traffic, but allocEnum is NOT this landing's shape — the widening path's prize, recorded honestly as untouched"
+    },
+    "struct-stored@200k (lab/esc/struct-stored.rho)": {
+      "shape": "Node stored into an Array per iteration (the escaping shape)",
+      "allocs": 400001,
+      "dups": 200001,
+      "drops": 200002,
+      "verdict": "escapes by construction (the constructor feeds rho_array_push) — the heap path is correct here; the pass must never touch it"
+    }
+  },
+  "scope_census": {
+    "note": "the shipped examples barely allocate in loops (the table-heavy shapes run 0-4k allocations per program), so the lever's value is kernel-shaped: object churn inside hot loops — physics/particle steps, per-iteration math structs, per-iteration parse nodes. The churn kernels above are that pattern dialed to visibility.",
+    "examples_checked": ["32-constructor-sugar (main 4102 allocs)", "34-pendulum-table (quiet)", "37-seeded-darts (quiet)", "43-mlp-xor (main 22)", "45-nn-train (quiet)"]
+  },
+  "verdict": "the prize is real at realistic shapes: 1-2 rho_alloc calls plus 1-2 rho_drop calls per iteration sit on the hot loop's critical path, and the allocator cycle was ALREADY proven to be the struct-churn shape's dominant cost by the borrow-sandwich prototype's regression analysis (lab/results/escape-proto.json: removing the dup/drop pairs alone regressed 9.3% because the removed calls had hidden the alloc->stores->drop->load exposure). Landing: packages/compiler/src/escape.ts (the escape-promotion pass); the A/B is lab/results/escape-stack.json."
+}

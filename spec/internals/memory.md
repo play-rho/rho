@@ -39,6 +39,43 @@ so the module stays a plain WASI command (the abort law — every runtime
 allocation happens before the state changes it enables, and the abort ends
 the call — is `spec/reference/modules.md`'s, under Runtime failures).
 
+## Escape promotion: non-escaping constructors never allocate
+
+A heap struct whose every use stays inside its function does not need to be
+a heap object at all, and the compiler proves it: the escape-promotion pass
+(a pipeline stage, `spec/internals/pipeline.md`) qualifies a constructor
+binding whose every write is the constructor's own pairing and whose every
+other mention is a field access, then dissolves the object into plain frame
+slots — the fields become ordinary locals and the allocation, the header
+and the container's `rho_drop` never exist. A scalar field rides an
+untracked slot; a heap-typed field (a string, an array, a nested struct)
+rides an owned slot with exactly the discipline any user local has — reads
+dup, overwrites release the old value, and the scope-end, `break` and
+`continue` walks release it exactly where the object's own disposal walk
+used to release its fields. The rewrite obeys a positional mirror: every
+value-carrying mention of the binding is replaced at the same instruction
+position by the matching slot mention, so the balance verifier's frame
+homing treats the slots as the binding it replaced (the case that matters
+is the inliner's early-return carrier, whose allocation sits inside the
+synthesized block while the binding's declaration sits before it).
+
+The refusals are the soundness fence, and each keeps today's heap path
+unchanged: a return, a call argument (a collection push, `Weak.new`, any
+user call), a store into another object's field, a closure capture, a
+whole-struct copy, a mut-method receiver (direct or through a borrowed
+field read), a branch-select merge, a user `Drop` hook on the struct or a
+direct field (the hook fires at the object's count-zero moment and reads
+the dying fields, which per-slot drops cannot do — and sibling hooks would
+fire in the opposite order), a weak field, and a group-typed (value
+struct, fixed array, inline enum) or V128 field. A refused constructor
+compiles byte-identically to the no-pass shape; nothing observable about a
+promoted one changes — `__rho_live_objects` never counts the object (it
+never existed), the allocation counters never see a site, and `weak`
+timing is untouched because no reference to the object ever escapes the
+frame. Boxed enums and tuples: tuples already ride the zero-heap group
+shapes; boxed `allocEnum` values are the widening path, not this pass's
+shape.
+
 ## The cycle collector and the whole-heap reset
 
 The **cycle collector** is the opt-in safety net for the shapes RC cannot reach.
