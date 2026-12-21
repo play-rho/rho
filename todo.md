@@ -1385,37 +1385,6 @@ row; a throughput benchmark on a real device where the owner has one.
 
 ## Toolchain, site and documentation
 
-### 111. The LSP's production floor
-
-**Why.** Every keystroke runs a full-project synchronous check on the
-server's thread with no `$/cancelRequest` (explicitly ignored) and no
-worker — a large project's hover waits behind a re-typecheck; the
-importer's check reads the disk, so an unsaved edit in another open file
-is invisible to the file that imports it (the code's own comment says
-so); and the VS Code extension registers no `implementation` or
-`callHierarchy` provider (the server answers both) and marks every code
-action `QuickFix`, so refactors and `organizeImports` never appear in the
-Refactor and Source menus and `source.fixAll` cannot work.
-
-**Change.** (1) Cancellation and asynchrony: `$/cancelRequest` honoured
-at the analysis checkpoints; the analysis runs in a worker thread with
-the main thread doing I/O only; a per-file parse/check cache invalidated
-by text diff so a change re-checks the changed file and its dependents,
-not the project. (2) The open-documents overlay: the project check sees
-every open buffer's current text before it reads the disk. (3) The
-extension registers `ImplementationProvider` and `CallHierarchyProvider`,
-maps LSP `CodeActionKind` to `vscode.CodeActionKind` (refactor and source
-actions in their menus), passes `context.only`, and declares the editor
-context menus and keybindings.
-
-**Acceptance.** A 200-file project's hover answers under the debounce
-window during typing (the LSP suite's timing pin, wall-clock-free: an
-instrumented count of re-checked files per keystroke equals the changed
-file plus its importers); a cancelled request produces no diagnostics for
-the stale text; an unsaved edit in an imported file shows its diagnostic
-in the importer; the VS Code integration tests show Refactor → Inline,
-Source → Organize Imports, Go to Implementation and Call Hierarchy.
-
 ### 112. The LSP's expected surface
 
 **Why.** The server has hover, completion, signature help, definition,
@@ -2055,9 +2024,8 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  72 ergonomics (ergo72) · 111 the LSP floor
-  (lspfloor111) · 78 the runtime package (runtime78) · 86 --set and
-  --build-id (setbuild86)
+  72 ergonomics (ergo72) · 78 the runtime package (runtime78) ·
+  86 --set and --build-id (setbuild86)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·

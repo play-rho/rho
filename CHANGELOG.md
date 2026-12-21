@@ -93,6 +93,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capability row rides `rho doc --capabilities` and the capability page's
   `env` column.
 
+- **the LSP's production floor** — every parse and type check of the
+  language server runs in a worker thread: the server thread does only
+  I/O and protocol, a job's file universe travels with it (the import
+  walk answers `need` rounds by reading the misses on the server
+  thread), and `$/cancelRequest` lands at the analysis checkpoints — a
+  superseded or cancelled run dies there instead of finishing in the
+  queue's order, a request that races an in-flight analysis defers and
+  answers RequestCancelled or from the freshest state, and a lost
+  worker degrades to inline analysis with a log line. The per-document
+  memo validates each served file by the law of where its text came
+  from (the disk file's mtime, the open buffer's exact text, the
+  recorded absence of a failed candidate), so a change re-checks the
+  changed file and the open documents whose check served it — the
+  instrumented re-check count per keystroke is exactly the changed file
+  plus its importers — while a same-text publish answers from the memo
+  without a job. The open-documents overlay sits in the one resolver
+  every check shares: an open buffer's current text answers before the
+  disk is touched, so an unsaved edit in an imported file shows its
+  diagnostic in the importer without a save. The extension registers
+  `ImplementationProvider` and `CallHierarchyProvider`, maps LSP code
+  action kinds onto `vscode.CodeActionKind` (the refactorings reach the
+  Refactor menu, organize imports the Source menu), passes
+  `context.only` through, and declares the editor context menu entries
+  and the Refactor/Source Action keybindings. `rho-lsp` runs the worker
+  by default (`RHO_LSP_INLINE=1` pins the inline mode), and the checker
+  tables a job returns revive across the worker boundary
+  (`reviveCheckResult`).
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
