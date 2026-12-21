@@ -124,15 +124,39 @@ describe("feature tiers: the section records what the module needs", () => {
     assert.deepEqual(readRhoAbi(twice.wasm!)!.features, []);
   });
 
-  it("reserved tiers record in the canonical tier order, whatever the build spelled", () => {
+  it("reserved tiers record in the canonical tier order; the per-byte tail-call tier records only when a byte went out", () => {
     const result = compile(`fn main() -> i32 { 0 }`, {
       build: { features: ["memory64", "tail-call", "threads", "relaxed-simd"] },
     });
     assert.equal(result.ok, true);
     const abi = readRhoAbi(result.wasm!);
     assert.ok(abi);
-    assert.deepEqual(abi.features, ["relaxed-simd", "threads", "tail-call", "memory64"]);
+    // tail-call is a codegen tier now, and its shape is per-byte exactly
+    // like simd's: a program with no eligible tail site records nothing
+    // even when the build declares the tier — the emitted return_call is
+    // the mark, and this module carries none.
+    assert.deepEqual(abi.features, ["relaxed-simd", "threads", "memory64"]);
     assert.deepEqual(readRhoAbiFeatures(result.wasm!), abi.features, "the fast walk agrees");
+    // A module whose code DOES carry a return_call records the tier.
+    const tail = compile(`
+fn even(n: i64) -> bool {
+  if n == 0 { true } else { return odd(n - 1); }
+}
+fn odd(n: i64) -> bool {
+  if n == 0 { false } else {
+    let anchor = even(0);
+    if n < 0 && anchor { return false; }
+    return even(n - 1);
+  }
+}
+fn main() -> i32 { if even(6) { 1 } else { 0 } }
+`, { build: { features: ["memory64", "tail-call"] } });
+    assert.equal(tail.ok, true);
+    assert.deepEqual(
+      readRhoAbiFeatures(tail.wasm!),
+      ["tail-call", "memory64"],
+      "the fired site records the tier (memory64 is a declared reserved tier and records itself), in canonical order",
+    );
   });
 
   it("an unknown feature name is refused with the known set named", () => {

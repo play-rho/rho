@@ -19,7 +19,7 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
@@ -174,6 +174,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       heapStart = closurePoolBase + poolBytes;
     }
   }
+  // The tail-call tier's codegen switch (features.ts): a declared build lets
+  // the lowered tail-call shapes emit return_call; every other build keeps
+  // the plain call-then-return bytes.
+  setTailCallEmit(opts?.features?.includes("tail-call") === true);
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -1541,6 +1545,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // signatures are the whole truth; a dead SIMD function the tree-shaking
   // dropped records nothing.
   let usedV128 = types.sigs.some((s) => s.params.includes(ValType.V128) || s.results.includes(ValType.V128));
+  // The tail-call tier's mark: true once any kept function emitted a
+  // return_call (the per-site detection the `rho_abi` section records —
+  // features.ts's used-tier law).
+  let usedTailCall = false;
   // scanBodyMaxStack walks the bytes for the peak operand-stack depth, the
   // frame size folds that with the frame slots and the fixed overhead, and the
   // prologue/epilogue placeholders are patched in place. The runtime helpers
@@ -1561,6 +1569,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitter.slotRemap = slotRemap;
     const body = emitter.emit();
     if (emitter.usesV128) usedV128 = true;
+    if (emitter.usesReturnCall) usedTailCall = true;
     if (stackEmit.on) {
       const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
       const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
@@ -1915,6 +1924,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     keptExterns,
     keptFuncs,
     usedV128,
+    usedTailCall,
     ...(opts !== undefined ? { opts } : {}),
     exportedTypes,
   });

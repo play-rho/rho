@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the `tail-call` tier's codegen: the emitter's `return_call` at the
+  lowered direct tail shapes (todo 20, the Codegen row)** — `tail-call`
+  moves out of the reserved tiers into an opt-in codegen tier: a build
+  that declares it lets the emitter answer a lowered tail call — the RC
+  pass's adjacent `call` + `return` pair, the form `return f(...)`, a
+  trailing call and an `if`/match arm's explicit tail return lower to —
+  with the tail-call proposal's `return_call` instead of
+  call-then-return, so the caller's frame does not survive the call.
+  These are the edges the tail-recursion pass leaves plain: a tail call
+  into a function that does not close a cycle back, a cycle the pass
+  disqualified (a non-tail cross edge, a captured parameter, a body past
+  the size bound), and the hidden trampoline's own entry wrappers. The
+  shape's safety is stated twice by the IR itself (the call transfers its
+  heap arguments, the return transfers its source out), adjacency is the
+  conservative filter (rc-insert's frame-end drops for any live tail
+  reference break the match, so a firing site owns nothing but the value
+  it hands on), the callee's flattened result widths must equal the
+  caller's (wasm validates `return_call` against the caller's own
+  results), and the stack-budget discharge and debug shadow-stack pop run
+  before the opcode so both accounting views stay exact through any
+  length of chain. The recording follows the per-byte tier law (a fired
+  site is the emitter's mark, read like `usesV128`; a declared build with
+  no eligible site stays baseline and records nothing; the off build is
+  byte-identical to the pre-tier emitter — proven against a master-era
+  compiler across five program shapes). The honest wall is the indirect
+  form: every lowered fn-value and trait-object dispatch holds at least
+  one owned reference alive at the tail (the let-bound value's own
+  release, or the method receiver's), so its release always sits between
+  the dispatch and the return and the plain bytes keep every such site —
+  a deep fn-value cycle still traps at the budget with the tier on, and
+  lifting the wall needs an rc-insert-level tail law that lands with its
+  own proposal. Probes first, both engines, hand-assembled modules:
+  Node 26.15.0 validates and runs a 10,000,000-call `return_call`
+  ping-pong (and the indirect form); wasmtime 40.0.0 compiles and runs
+  both. The proofs (`tailcall.test.ts`, the fast suite): a 2,000,000-call
+  disqualified mutual cycle completes where the off build traps with the
+  stack-budget record's kind 4; a heap-RESULT chain crosses 400,000 tail
+  frames with the returned object released exactly once
+  (`__rho_live_objects` == 0); answers are bit-identical across the gate
+  at depths both builds run; unit-returning cycles reach constant depth
+  the same way. Records: `lab/results/tailcall.json` +
+  `lab/notes/tailcall.md`; `spec/internals/pipeline.md` gains the tier's
+  section; the capabilities vocabulary reads `tail-call` as a body-inferred
+  tier.
+
 - **`[build].static-closures` — non-capturing closures as static immortal
   pool objects (todo 20's codegen lever, the half the engines carry)** —
   the on build folds every non-capturing closure creation to one

@@ -24,7 +24,17 @@
  *   byte-identical to the plain shape. Declaring the tier IS the codegen
  *   switch: the memory's shape is module-wide, so a declared tier records
  *   even when no atomic byte made it into this module.
- * - *Reserved* — `"relaxed-simd"`, `"tail-call"`, `"memory64"`,
+ * - *Tail calls* (`"tail-call"`) — the tail-call proposal (`return_call` /
+ *   `return_call_indirect`). An opt-in tier with codegen: a build that
+ *   declares it lets the emitter answer a lowered tail call — the RC pass's
+ *   adjacent `call` + `return` pair — with the proposal's opcode instead of
+ *   call-then-return, so the caller's frame does not survive the call
+ *   (spec/internals/pipeline.md's tail-call section). The shape is
+ *   per-byte exactly like SIMD's, so the recording is per-byte too: a
+ *   declared build whose emitted code carries no return_call stays baseline
+ *   and records nothing. The off build never meets the tail form — its
+ *   bytes are the plain shapes, byte-identical to the pre-tier emitter.
+ * - *Reserved* — `"relaxed-simd"`, `"memory64"`,
  *   `"js-promise-integration"`: the manifest and the `rho_abi` section
  *   accept and record the names today, no codegen lowers to them yet, and
  *   each lands with its own codegen path later. A build that spells a
@@ -65,14 +75,14 @@ export function isWasmFeatureName(name: string): name is WasmFeatureName {
   return (WASM_FEATURES as readonly string[]).includes(name);
 }
 
-/** The tier a feature sits in: a codegen tier (the SIMD default surface, or the opt-in threads tier), or a reserved future one. */
-export type WasmFeatureTier = "simd" | "threads" | "reserved";
+/** The tier a feature sits in: a codegen tier (the SIMD default surface, or the opt-in threads / tail-call tiers), or a reserved future one. */
+export type WasmFeatureTier = "simd" | "threads" | "tail-call" | "reserved";
 
 const FEATURE_TIERS: Readonly<Record<WasmFeatureName, WasmFeatureTier>> = {
   simd: "simd",
   "relaxed-simd": "reserved",
   threads: "threads",
-  "tail-call": "reserved",
+  "tail-call": "tail-call",
   memory64: "reserved",
   "js-promise-integration": "reserved",
 };
@@ -271,24 +281,28 @@ export function simdSurfaceEnabled(build?: { features?: string[]; simd?: boolean
 
 /**
  * The feature names a module's section records for a build: the features
- * the emitted code USES (v128 bytes mean `simd`, detected by the emitter)
- * unioned with the RESERVED tiers the build declared and the wasm tiers the
- * module's `#[requires(...)]` / `#![requires(...)]` contracts state
- * (`stated` — the parser validated the names, and a stated contract must
- * hold at instantiate even when the body's own bytes stay baseline, so a
- * host probes for it exactly as for a declared tier). Declared-but-unused
- * `simd` records nothing — the section carries what the module NEEDS, so a
- * baseline engine refuses only modules that truly require more. Unknown
- * names are refused here, loudly, naming the known set — a build never
- * records a name the tier law does not define.
+ * the emitted code USES (`simd` for v128 bytes, `tail-call` for a
+ * return_call — both detected by the emitter, the per-byte tiers) unioned
+ * with the tiers the build declared whose presence is module-wide
+ * (`threads`, and every reserved tier) and the wasm tiers the module's
+ * `#[requires(...)]` / `#![requires(...)]` contracts state (`stated` — the
+ * parser validated the names, and a stated contract must hold at
+ * instantiate even when the body's own bytes stay baseline, so a host
+ * probes for it exactly as for a declared tier). Declared-but-unused
+ * `simd` and `tail-call` record nothing — the section carries what the
+ * module NEEDS, so a baseline engine refuses only modules that truly
+ * require more. Unknown names are refused here, loudly, naming the known
+ * set — a build never records a name the tier law does not define.
  */
 export function recordedWasmFeatures(
   usedSimd: boolean,
+  usedTailCall: boolean,
   declared: readonly string[] | undefined,
   stated: readonly string[] = [],
 ): string[] {
   const recorded = new Set<string>();
   if (usedSimd) recorded.add("simd");
+  if (usedTailCall) recorded.add("tail-call");
   if (declared !== undefined) {
     for (const feature of declared) {
       if (!isWasmFeatureName(feature)) {
@@ -299,9 +313,9 @@ export function recordedWasmFeatures(
       // Declared codegen tiers with module-wide shapes record even when this
       // module's bodies stayed baseline: threads swaps the memory for a
       // shared import the host must provide, exactly like a reserved tier's
-      // recorded promise. SIMD — whose presence is purely per-byte — records
-      // only when the emitted code carries v128.
-      if (FEATURE_TIERS[feature] !== "simd") recorded.add(feature);
+      // recorded promise. The per-byte tiers — SIMD, tail calls — record
+      // only when the emitted code actually carries their bytes.
+      if (FEATURE_TIERS[feature] !== "simd" && FEATURE_TIERS[feature] !== "tail-call") recorded.add(feature);
     }
   }
   for (const feature of stated) {

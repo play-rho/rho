@@ -6,15 +6,16 @@
  * Three word-groups, one flat name space:
  *
  * - *The wasm feature tiers* (`features.ts`'s `WASM_FEATURES`): `simd`, the
- *   opt-in `threads` tier, and the reserved tiers (`relaxed-simd`,
- *   `tail-call`, `memory64`, `js-promise-integration`). These are the names
- *   the manifest's `[build].features` list spells, the names `#[cfg(...)]`
- *   and `#[requires(...)]` carry, and the names the `rho_abi` section
- *   records. The body-inferred member today is `simd` (the emitted v128
- *   bytes say so); `threads` records when the build declares it (the shared
- *   memory is module-wide) or a `requires` contract states it; `memory64`
- *   is inferred only when its codegen lands or a contract states it — the
- *   reserved-tier declare+probe law.
+ *   opt-in `threads` and `tail-call` tiers, and the reserved tiers
+ *   (`relaxed-simd`, `memory64`, `js-promise-integration`). These are the
+ *   names the manifest's `[build].features` list spells, the names
+ *   `#[cfg(...)]` and `#[requires(...)]` carry, and the names the
+ *   `rho_abi` section records. The body-inferred members today are `simd`
+ *   (the emitted v128 bytes say so) and `tail-call` (an emitted
+ *   return_call says so); `threads` records when the build declares it
+ *   (the shared memory is module-wide) or a `requires` contract states it;
+ *   `memory64` is inferred only when its codegen lands or a contract
+ *   states it — the reserved-tier declare+probe law.
  * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and

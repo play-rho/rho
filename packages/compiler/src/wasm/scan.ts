@@ -20,6 +20,9 @@ const OP_IF = 0x04;
 const OP_END = 0x0b;
 const OP_CALL = 0x10;
 const OP_CALL_INDIRECT = 0x11;
+/** The tail-call proposal's two opcodes: a call whose caller frame does not survive. */
+const OP_RETURN_CALL = 0x12;
+const OP_RETURN_CALL_INDIRECT = 0x13;
 const OP_LOCAL_GET = 0x20;
 const OP_LOCAL_SET = 0x21;
 const OP_LOCAL_TEE = 0x22;
@@ -118,6 +121,19 @@ export function scanBodyCalls(body: Uint8Array): number[] {
     } else if (op === OP_CALL_INDIRECT) {
       const [, afterType] = readU32(b, pc);
       pc = afterType + 1; // type index LEB, then table index byte
+    } else if (op === OP_RETURN_CALL) {
+      // The tail form names a target exactly like `call` — a helper the
+      // emitter tail-called still needs its inclusion edge discovered.
+      const [target, next] = readU32(b, pc);
+      pc = next;
+      calls.push(target);
+    } else if (op === OP_RETURN_CALL_INDIRECT) {
+      // The tier's other opcode: dispatches through the table like
+      // `call_indirect` (a type index LEB then the table byte, no function
+      // index to record). No lowered shape reaches it today — the walker
+      // decodes it so the tier's full vocabulary is known.
+      const [, afterType] = readU32(b, pc);
+      pc = afterType + 1;
     } else if (op >= FIRST_MEMARG && op <= LAST_MEMARG) {
       // loads and stores: align + offset
       const [, afterAlign] = readU32(b, pc);
@@ -466,6 +482,24 @@ export function scanBodyMaxStack(
       for (const p of sig.params) height -= weightOf(p);
       for (const r of sig.results) height += weightOf(r);
       note();
+    } else if (op === 0x12) {
+      // return_call: the params pop (their push already noted) and control
+      // LEAVES this body — the callee's results are the caller's, delivered
+      // after this frame is gone, so no result height is credited here. The
+      // bytes that follow are unreachable until the block markers restore;
+      // the pops cannot raise the peak.
+      const [target, next] = readU32(b, pc);
+      pc = next;
+      const sig = callSig(target);
+      for (const p of sig.params) height -= weightOf(p);
+    } else if (op === 0x13) {
+      // return_call_indirect: the same leave-the-frame law over the
+      // call_indirect encoding (type index LEB, then the table byte).
+      const [typeIdx, afterType] = readU32(b, pc);
+      pc = afterType + 1;
+      const sig = indirectSig(typeIdx);
+      height -= 1; // the table slot index
+      for (const p of sig.params) height -= weightOf(p);
     } else if (op === OP_DROP) {
       height -= 1; // one slot at least — under-shooting the pop keeps the walk conservative
     } else if (op === OP_SELECT) {

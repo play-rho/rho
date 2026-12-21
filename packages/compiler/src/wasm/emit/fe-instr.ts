@@ -1,14 +1,14 @@
 // FuncEmitter's instruction dispatcher (emitInstr) as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts; the SIMD narrowing helpers ride it as module-level functions.
 
-import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_ABS, SUB_F32X4_EXTRACT_LANE, SUB_F32X4_NEG, SUB_F32X4_REPLACE_LANE, SUB_F32X4_SPLAT, SUB_F32X4_SQRT, SUB_I32X4_EXTRACT_LANE, SUB_I32X4_REPLACE_LANE, SUB_I32X4_SPLAT, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, binOpOpcode, loadOp, simdBinOpEnc, storeOp } from "./ops.js";
+import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_RETURN_CALL_INDIRECT, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_ABS, SUB_F32X4_EXTRACT_LANE, SUB_F32X4_NEG, SUB_F32X4_REPLACE_LANE, SUB_F32X4_SPLAT, SUB_F32X4_SQRT, SUB_I32X4_EXTRACT_LANE, SUB_I32X4_REPLACE_LANE, SUB_I32X4_SPLAT, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, binOpOpcode, loadOp, simdBinOpEnc, storeOp } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
+import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResults, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
-import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, traceEmit } from "./state.js";
+import { closurePoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
@@ -92,6 +92,152 @@ export function mask16(w: ByteWriter): void {
 
 export function WithInstr<TBase extends FuncEmitterCtor>(Base: TBase) {
 return class extends Base {
+  /**
+   * The tail-call tier's emit shape (`tailCallEmit` on): a `call` whose
+   * result feeds the IMMEDIATELY following `return` of that same local —
+   * the lowered form of `return f(...)`, a trailing call expression, or an
+   * `if`/match arm's explicit tail return — emits the tail-call proposal's
+   * `return_call` instead of call-then-return, so this frame does not
+   * survive the call. These are the shapes the tail-recursion pass leaves
+   * plain: a tail edge into a function that does not close a cycle back
+   * (today it burns one frame per link), a cycle the pass disqualified
+   * (a non-tail cross edge, a captured parameter, a body past the size
+   * bound), and the trampoline's own entry wrappers.
+   *
+   * Why the shape is exactly safe here:
+   *
+   * - OWNERSHIP is untouched. The IR `call` already transfers its heap
+   *   arguments into the callee and the IR `return` already transfers its
+   *   source out of the function; the adjacent pair is the tail call's
+   *   contract stated twice. The result never round-trips through a local
+   *   at all — it rides the operand stack from callee to the original
+   *   caller — so the RC discipline sees strictly fewer moves than the
+   *   plain form and `__rho_live_objects` answers identically.
+   * - ADJACENCY is the conservative filter. rc-insert emits nothing
+   *   between a `call` and a `return` except the frame-end drops it puts
+   *   in front of every return — and a live reference at the tail (a heap
+   *   parameter or local still owned) puts exactly those drops between the
+   *   pair, breaking the match. A site that fires therefore owns nothing
+   *   but the value it is handing on; a site that does not keeps the
+   *   plain bytes. That filter is also the landing's honest wall for the
+   *   INDIRECT forms: every lowered fn-value and trait-object dispatch
+   *   keeps at least one owned reference alive at the tail — the let-bound
+   *   value's own release, or the method receiver's — so its release
+   *   always sits between the dispatch and the return, and the plain form
+   *   keeps every such site (return_call_indirect's machinery stays in
+   *   the proposal's space, scanner included, until a lowered shape can
+   *   reach it — lifting the wall needs an rc-insert-level tail law).
+   * - TYPES must match exactly: wasm validates `return_call` only against
+   *   the caller's own result types, so the callee's flattened result
+   *   widths are checked element-wise against this function's (and a
+   *   site whose widths differ cannot fire — the plain form keeps it).
+   * - THE ACCOUNTING moves with the frame: the stack-budget discharge
+   *   and the shadow-stack pop run here, before the opcode — the callee's
+   *   prologue charges its own frame and its return paths pop the entry
+   *   pushed at this site — so both debug views stay exact through any
+   *   length of tail chain.
+   *
+   * Everything else bails to the plain emission: an extern or runtime
+   * helper target (a rich extern result's zero-check trap path cannot
+   * ride a tail call), an argument conversion, an inlined element access,
+   * a coverage or step stamp, a group result (this landing keeps scalar
+   * and unit results), or any intervening instruction between the call
+   * and the return. The emission-plan fold composes rather than bails: a
+   * deferred call set (its result left on the operand stack for the
+   * paired return's skipped push) is exactly the tail form's own stack
+   * discipline — the value rides from callee to the original caller with
+   * no local round-trip either way — and a folded argument push skips
+   * just like the plain path skips it. Returns whether the tail form
+   * fired; when it did, the caller MUST skip the paired `return` (the
+   * returned `true` says `list[retIndex]` is consumed).
+   */
+  tryEmitTailCall(list: IrInstr[], retIndex: number, instr: IrInstr): boolean {
+    const w = this.w;
+    if (!tailCallEmit) return false;
+    if (instr.k !== "call") return false;
+    const ret = list[retIndex];
+    if (ret === undefined || ret.k !== "return") return false;
+    if (this.plan.skipInstr.has(ret)) return false;
+    if (ret.src !== instr.dst) return false;
+    // The plan's stack carry composes with the tail form (see above), but
+    // only in the shapes the planner itself produces: an arg-fold's
+    // producer law keys the skipped push to the deferred set, so a folded
+    // arg without the deferred producer — or a second fold on an
+    // instruction that reads one — is a shape the plain path cannot even
+    // emit; bail rather than guess.
+    if (this.folds(instr).second !== -1) return false;
+    const deferred = this.plan.deferSet.has(instr);
+    // Every expansion the plain call path can take instead of the bare
+    // call is out of scope here.
+    if (this.plan.elementInline.has(instr)) return false;
+    if (instr.covSlot !== undefined && covEmitBase >= 0) return false;
+    if (instr.debugStep !== undefined && debugStepEmit !== undefined) return false;
+    if (instr.borrowArgs === true) return false;
+    if (instr.argConv !== undefined && instr.argConv.some((c) => c !== undefined)) return false;
+    if (instr.resultConv !== undefined) return false;
+    const calleeIdx = this.funcIndices.get(instr.func);
+    if (calleeIdx === undefined) return false;
+    // The target must be a defined rho function: an extern's import index
+    // has no rho frame to account (and a rich extern result carries a
+    // zero-check this form cannot run), a runtime helper is not in the
+    // module's own function table at all.
+    const callee = this.allFuncs?.get(instr.func);
+    if (callee === undefined || callee.extern !== undefined) return false;
+    const fnResults = flattenWasmResults(this.fn.retType);
+    const calleeResults = flattenWasmResults(callee.retType);
+    if (
+      calleeResults.length !== fnResults.length ||
+      !calleeResults.every((x, i) => x === fnResults[i])
+    ) {
+      return false;
+    }
+    if (fnResults.length > 0) {
+      // A scalar result only (this landing): the destination must be a
+      // plain non-group local with a slot.
+      if (instr.dst === undefined || this.wIdx(instr.dst) === undefined) return false;
+      if (this.groupMembers(instr.dst) !== undefined) return false;
+    } else if (instr.dst !== undefined) {
+      return false;
+    }
+    const retFold = this.folds(ret).first;
+    const dstSlot = instr.dst !== undefined ? this.wIdx(instr.dst) : undefined;
+    if (retFold !== -1 && !(deferred && retFold === dstSlot)) return false;
+    if (ret.src !== undefined && this.constAt(ret, ret.src) !== undefined) return false;
+    const foldArg = this.folds(instr).first;
+
+    if (stackEmit.on) this.popStackBytes();
+    if (traceEmit) {
+      // The frame this invocation entered stops being this function: its
+      // entry pops, and the tail frame's entry names the callee at this
+      // site — the entry the callee's return paths pop.
+      this.popTraceEntry();
+      const name = traceNamesEmit?.get(instr.func);
+      this.pushTraceEntryWords(name?.ptr ?? 0, name?.len ?? 0, instr.span?.start ?? 0);
+    }
+    for (let i = 0; i < instr.args.length; i++) {
+      const idx = this.wIdx(instr.args[i]!);
+      // The plan's folded arg ride: its producer left the value on the
+      // operand stack (the same pairing the plain path skips the push
+      // for) — the tail call consumes it exactly where the plain call
+      // would.
+      if (idx === undefined || idx === foldArg) continue;
+      const argUse = this.constAt(instr, instr.args[i]!);
+      if (argUse !== undefined) {
+        this.emitConstBytes(argUse.constInstr);
+        continue;
+      }
+      w.byte(OP_LOCAL_GET).u32(idx);
+    }
+    // Borrowed args bailed above; a borrowed receiver stays with the
+    // caller exactly as the plain path's skip says.
+    for (let i = instr.borrowRecv === true ? 1 : 0; i < instr.args.length; i++) {
+      this.zeroIfHeap(instr.args[i]!);
+    }
+    w.byte(OP_RETURN_CALL).u32(calleeIdx);
+    this.usesReturnCall = true;
+    return true;
+  }
+
   emitInstr(instr: IrInstr): void {
     const w = this.w;
     switch (instr.k) {

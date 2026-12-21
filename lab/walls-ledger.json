@@ -928,6 +928,28 @@
     ]
    },
    "note": "item 20's static-closures lever: the off columns are the era-neutral yardstick (byte-identical to master), the on columns isolate the immortal-pool fold; ARG is the churn prize (2M creations+calls through a barrier), SORT and LOOP name the dispatch-dominated shapes the lever does not touch"
+  },
+  {
+   "record": "tailcall.json",
+   "kind": "absolute",
+   "harness": "lab/tailcall-bench.mjs",
+   "engines": "rho on V8 (in-process instantiateRho); the era leg hex-compares the off build against a master-era compiler at a detached worktree",
+   "retake": {
+    "command": [
+     "node",
+     "lab/tailcall-bench.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/tailcall.json",
+    "headlines": [
+     "legs_ms.handloop_min",
+     "legs_ms.trampoline_min",
+     "legs_ms.tailcall_min"
+    ]
+   },
+   "note": "todo 20's tail-call tier record: three interleaved constant-depth parity legs (the hand while, the qualified cycle's trampoline, the disqualified cycle under the tier) with a calibration kernel per round, a churn re-check, the off-build era identity over five program shapes, the off wall's trap record, and the per-engine probe verdicts; taken under load (the record's load_note names it) \u2014 the only claims are the within-record ratios between interleaved legs, and a quiet re-take precedes quoting absolute walls"
   }
  ]
 }

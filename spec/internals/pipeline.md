@@ -107,8 +107,9 @@ drop walk.
 
 ### Tail-recursion elimination (self and mutual)
 
-Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
-tail call can only become a loop. After lowering, a dedicated pass rewrites
+Because the default build targets the wasm baseline, a tail call can only
+become a loop (the opt-in `tail-call` tier's engine form is its own section
+below). After lowering, a dedicated pass rewrites
 every function whose recursive calls are ALL tail calls: the body is wrapped in
 one `while` loop and each self call is replaced by binding its arguments to the
 parameter locals followed by a jump back to the function entry. A run of N tail
@@ -149,6 +150,57 @@ depth bound everywhere. That is the honest wall of the 0.1.x lowering: the
 fallback stays correct, and a run that needs unbounded depth through such a
 component traps at the configured stack budget rather than misexecuting, while
 self-recursion inside its members still eliminates through the singleton path.
+
+### Tail calls to the engine (`return_call`, the `tail-call` tier)
+
+*Landed 2026-12-21 (todo 20's codegen row: the emitter emitted none). The
+compiler suite's `tailcall.test.ts` holds the pins below; the engine probes
+and the off-build byte-identity record live in `lab/results/tailcall.json`
+with `lab/notes/tailcall.md`.*
+
+Where the loop rewrite cannot or does not go, the declared tier
+(`features: ["tail-call"]`) lets the EMITTER answer a lowered tail call
+with the proposal's opcode instead of call-then-return, so the caller's
+frame does not survive the call. The shape the emitter matches is the RC
+pass's own output: a `call` immediately followed by the `return` of the
+call's result local — the lowered form of `return f(...)`, a trailing call,
+or an `if`/match arm's explicit tail return. These are the edges the
+tail-recursion pass leaves plain: a tail call into a function that does not
+close a cycle back, a cycle the pass disqualified (a non-tail cross edge, a
+captured parameter, a body past the size bound), and the hidden
+`$tco` trampoline's own entry wrappers.
+
+Why the shape is exactly safe: the IR `call` already transfers its heap
+arguments into the callee and the IR `return` already transfers its source
+out of the function, so the adjacent pair states the tail call's ownership
+contract twice; the result rides the operand stack from callee to the
+original caller with no local round-trip, and `__rho_live_objects` answers
+identically. Adjacency is the conservative filter — rc-insert emits nothing
+between a call and its return except the frame-end drops it puts in front
+of every return, and a live reference at the tail (a heap parameter or
+local still owned) puts exactly those drops between the pair, breaking the
+match. A site that fires therefore owns nothing but the value it is handing
+on; a site that does not keeps the plain bytes. The callee's flattened
+result widths must equal the caller's (wasm validates `return_call` only
+against the caller's own result types), and the stack-budget discharge and
+the debug shadow-stack pop run before the opcode, so both accounting views
+stay exact through any length of tail chain.
+
+The honest wall of this landing is the INDIRECT form: every lowered
+fn-value and trait-object dispatch holds at least one owned reference alive
+at the tail — the let-bound value's own release, or the method receiver's —
+so its release always sits between the dispatch and the return, the
+adjacency match never fires there, and the plain bytes keep every such
+site. A deep fn-value cycle therefore still traps at the budget with the
+tier on (what does fire under the gate are the statically-known `fnref`
+wrapper bodies, whose own direct tail pairs are adjacent). Lifting the wall
+needs an rc-insert-level tail law and lands with its own proposal.
+
+The gate follows the tier law: the shape is per-byte exactly like SIMD's,
+so a declared build whose emitted code carries no `return_call` stays
+baseline and records nothing, the off build's bytes are byte-identical to
+the pre-tier emitter, and a host probes the recorded tier with the tiny
+`return_call` module in `features.ts` before instantiating.
 
 The pass bails — leaving plain, correct recursion in place — when a
 parameter's value is captured by any closure created inside the function

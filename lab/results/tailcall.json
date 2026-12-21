@@ -1,0 +1,105 @@
+{
+ "date": "2026-12-21",
+ "machine": "Darwin arm64",
+ "node": "v26.15.0",
+ "wasmtime": "40.0.0 (probe legs recorded in the notes; not re-run here)",
+ "method": "per leg: 2 untimed pilots (answers pinned against the JS replica), then 8 interleaved timed in-process rounds (min reported), then 3 churn rounds whose mins must stay within 1.5x of the batch min; a fixed calibration kernel rides every round; the timed unit is main() alone on a prebuilt module",
+ "load_1m": 30.5,
+ "quiet": false,
+ "load_note": "TAKEN UNDER LOAD (a shared 12-core machine with parallel lanes active) — the ONLY claims are the within-record ratio fields between interleaved legs of the same run; a quiet re-take should precede quoting any absolute wall",
+ "calibration": {
+  "kernel": "20M-iteration i64 mod-sum loop",
+  "samples_ms": [
+   20.714166999999975,
+   19.11775,
+   19.135334000000057,
+   19.230500000000006,
+   19.049166000000014,
+   87.61324999999988,
+   98.55183399999987,
+   35.37583300000006
+  ],
+  "min_ms": 19.049166000000014
+ },
+ "churn_guard": {
+  "within_1_5x": true,
+  "mins": {
+   "calib": 18.958542000000307,
+   "handloop": 12.676749999999629,
+   "trampoline": 13.175750000000335,
+   "tailcall": 159.00887499999953
+  }
+ },
+ "legs_ms": {
+  "handloop_min": 12.770208000000025,
+  "trampoline_min": 12.797207999999955,
+  "tailcall_min": 150.05941600000006
+ },
+ "ratio_vs_handloop": {
+  "trampoline": 1.0021142960239904,
+  "tailcall": 11.750741726368103
+ },
+ "ratio_vs_trampoline": {
+  "tailcall": 11.725949597756056
+ },
+ "reading": "the lever's value is AUTOMATIC constant depth (a disqualified cycle needs no hand rewrite), not raw speed: the hand while-loop is the floor, the trampoline pays one selector dispatch per iteration, and the return_call chain pays neither — the honest comparison is tailcall vs trampoline (same source-level shape, different constant-depth mechanism)",
+ "off_wall_depth_1m": {
+  "trapped": true,
+  "trap_kind": 4,
+  "budget": 524288,
+  "charged": 523968
+ },
+ "compile_ms_per_run": {
+  "off": 1.6468918000000485,
+  "on": 5.1523665999999135,
+  "note": "5 compiles each, mean"
+ },
+ "era_off_build_identity": {
+  "available": true,
+  "all_identical": true,
+  "shapes": {
+   "disq": {
+    "identical": true,
+    "bytes": 796
+   },
+   "qualified": {
+    "identical": true,
+    "bytes": 740
+   },
+   "fnval": {
+    "identical": true,
+    "bytes": 3689
+   },
+   "plainTail": {
+    "identical": true,
+    "bytes": 507
+   }
+  }
+ },
+ "probes": {
+  "node": {
+   "version": "v26.15.0",
+   "repo_probe_validates": true,
+   "deep_return_call_10m": {
+    "answer": 42,
+    "ms_first_run": 5.3,
+    "note": "hand-assembled module, /tmp scratch, see lab/notes/tailcall.md"
+   },
+   "return_call_indirect_10m": {
+    "answer": 7
+   }
+  },
+  "wasmtime": {
+   "version": "40.0.0",
+   "repo_probe_compiles": true,
+   "deep_return_call_10m": {
+    "answer": 42,
+    "via": "wasmtime run --invoke run"
+   },
+   "return_call_indirect_10m": {
+    "answer": 7,
+    "via": "wasmtime run --invoke run"
+   }
+  }
+ }
+}
