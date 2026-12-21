@@ -33,10 +33,19 @@ import {
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
+import { Worker } from "node:worker_threads";
 import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
+import {
+  runAnalysis,
+  reviveAnalysisState,
+  type AnalysisSpec,
+  type ImportedGroup,
+  type ServedEntry,
+} from "./analysisJob.js";
+import type { UniverseFile, WorkerOutbound } from "./analysisWorker.js";
 import {
   applyContentChanges,
   collectProjectReferences,
@@ -459,17 +468,28 @@ interface DocumentState extends AnalysisDoc {
 }
 
 /**
+ * What one memoized check recorded about a file it served: the disk file's
+ * mtime, an open buffer's exact text (the overlay entry), or the recorded
+ * absence of a failed candidate. Validation is per entry — a disk file
+ * revalidates by mtime, a buffer entry by the open document's current text,
+ * an absence by the file still being missing — so one file's invalidation
+ * never forces a re-check of the files whose served state still holds.
+ */
+type SnapshotEntry = { mtimeMs: number } | { bufferText: string } | { absent: true };
+
+/**
  * One memoized analysis of an open document: the exact text it was computed
- * from, the scopes key it resolved with, and the (path, mtime) snapshot of
- * every project file its check served. All three must still hold before the
- * snapshot is reusable — so a changed text, a touched import, or a manifest
- * edit forces the fresh path, and a cached snapshot can never publish
- * diagnostics for stale text. `state.version` is replaced on reuse.
+ * from, the scopes key it resolved with, and the per-file snapshot of every
+ * project file its check served. All three must still hold before the
+ * snapshot is reusable — so a changed text, a touched import (disk mtime or
+ * an open buffer's text), or a manifest edit forces the fresh path, and a
+ * cached snapshot can never publish diagnostics for stale text.
+ * `state.version` is replaced on reuse.
  */
 interface AnalyzedSnapshot {
   text: string;
   scopesKey: string;
-  snapshot: Map<string, number>;
+  snapshot: Map<string, SnapshotEntry>;
   published: Diagnostic[];
   importedPublished: ImportedPublished[];
   state: DocumentState;
@@ -490,38 +510,38 @@ interface ImportedPublished {
  * One memoized project check of a candidate importer (references and rename
  * reach several importers per request). Same validity law as
  * `AnalyzedSnapshot`: the candidate's disk text, its scopes key, and every
- * served file's mtime must still hold, else the check reruns.
+ * served file's snapshot entry must still hold, else the check reruns.
  */
 interface CandidateCheck {
   text: string;
   scopesKey: string;
-  snapshot: Map<string, number>;
+  snapshot: Map<string, SnapshotEntry>;
   checked: ProjectCheck;
 }
 
 /**
- * The snapshot mtime recorded for a FAILED resolution candidate (an import
- * whose file did not exist when the check ran). A real file never carries a
- * negative mtime, so the sentinel is unambiguous: the memo stays valid while
- * the file is still missing, and its creation (any successful stat) breaks
- * the match and forces a fresh analysis.
+ * One in-flight document analysis in worker mode: the generation it claims
+ * (a newer dispatch supersedes it), its worker sequence once started, and
+ * the promise every waiter (a deferred request, `whenSettled`) resolves
+ * on. A queued job whose dispatch is superseded is dropped before it ever
+ * reaches the worker; a running one is cancelled through the shared cells
+ * and dies at its next checkpoint.
  */
-const ABSENT_MTIME = -1;
-
-/** Whether every file a memoized check served still has its snapshot mtime. */
-function snapshotMatches(snapshot: Map<string, number>): boolean {
-  for (const [path, mtimeMs] of snapshot) {
-    let current: number;
-    try {
-      current = statSync(path).mtimeMs;
-    } catch {
-      if (mtimeMs === ABSENT_MTIME) continue; // still missing, as the check saw it
-      return false;
-    }
-    if (mtimeMs === ABSENT_MTIME) return false; // the missing file appeared
-    if (current !== mtimeMs) return false;
-  }
-  return true;
+interface AnalysisJobHandle {
+  uri: string;
+  generation: number;
+  version: number;
+  text: string;
+  spec: AnalysisSpec;
+  universe: Map<string, UniverseFile>;
+  dirs: Map<string, string[]>;
+  attempts: number;
+  seq: number | undefined;
+  started: boolean;
+  /** Why the job left the queue without publishing, when it did. */
+  dropReason: "superseded" | "request-cancel" | undefined;
+  promise: Promise<void>;
+  resolve: () => void;
 }
 
 /** The file path behind a `file:` URI, or null for other schemes. */
@@ -585,69 +605,50 @@ function readProjectFile(
 const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
 
 /**
- * Best-effort disk resolver for one open document: import candidates —
- * always file paths (`x.rho`, or a directory module's entry `x/mod.rho`) —
- * resolve relative to the importing file's directory; an unreadable
- * candidate resolves to null and surfaces as a diagnostic on the import
- * line. Reads go through the mtime-keyed project file cache, so unchanged
- * imports are not re-read. A directory-entry probe answers the whole
- * directory module (the entry plus its sorted sibling units, each read
- * through the same cache so every file joins the caller's snapshot); the
- * `*.test.rho` test drivers stay outside the module's namespace, exactly
- * like the loaders' shared resolver spells it.
+ * The sibling unit names a directory module's enumeration reads: the `.rho`
+ * files beside a `mod.rho` entry, the entry itself and the `*.test.rho`
+ * test drivers excluded — exactly the loaders' shared resolver law. An
+ * unreadable directory enumerates nothing.
  */
-function diskResolverFor(
-  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
-): ImportResolver {
-  return (path, importingFile) => {
-    if (importingFile === "<root>") return null;
-    const baseDir = dirname(resolvePath(importingFile));
-    const candidate = resolvePath(baseDir, path);
-    const read = readProjectFile(candidate, onServe);
-    if (read === undefined) {
-      // The failed candidate joins the caller's snapshot as ABSENT_MTIME:
-      // the memo stays valid while the file stays missing, and its creation
-      // breaks the match (snapshotMatches), so a same-text publish can never
-      // serve stale cannot-resolve diagnostics. fromCache is true — nothing
-      // was read, so the read counters must not count it.
-      onServe?.(candidate, ABSENT_MTIME, true);
-      return null;
-    }
-    // The entry probe is the candidate whose FILE NAME is the entry —
-    // `mod.rho`, exact; a suffix test would read a unit whose stem ends in
-    // "mod" (`lonemod.rho`) as an entry and enumerate its whole directory.
-    // The located answer carries the display path actually read, so one file
-    // answering under two candidate spellings counts as the one module.
-    if (basename(candidate) !== "mod.rho") {
-      return { source: read.text, display: candidate.split(sep).join("/") };
-    }
-    const dir = dirname(candidate);
-    let siblings: string[];
-    try {
-      siblings = readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isFile() &&
-            entry.name.endsWith(".rho") &&
-            entry.name !== "mod.rho" &&
-            !entry.name.endsWith(".test.rho"),
-        )
-        .map((entry) => entry.name)
-        .sort();
-    } catch {
-      siblings = [];
-    }
-    const files: Array<{ path: string; source: string }> = [
-      { path: candidate.split(sep).join("/"), source: read.text },
-    ];
-    for (const name of siblings) {
-      const sibling = readProjectFile(resolvePath(dir, name), onServe);
-      if (sibling !== undefined) {
-        files.push({ path: resolvePath(dir, name).split(sep).join("/"), source: sibling.text });
-      }
-    }
-    return { entry: candidate.split(sep).join("/"), files };
-  };
+function rhoDirListing(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith(".rho") &&
+          entry.name !== "mod.rho" &&
+          !entry.name.endsWith(".test.rho"),
+      )
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The directory listing of `dir`, cached by the directory's mtime: the
+ * worker dispatch reads several project directories per keystroke and an
+ * unchanged directory must not be re-enumerated each time. */
+const dirListingCache = new Map<string, { mtimeMs: number; names: string[] }>();
+
+function cachedDirListing(dir: string): string[] {
+  let mtimeMs: number;
+  try {
+    mtimeMs = statSync(dir).mtimeMs;
+  } catch {
+    dirListingCache.delete(dir);
+    return [];
+  }
+  const cached = dirListingCache.get(dir);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.names;
+  const names = rhoDirListing(dir);
+  dirListingCache.set(dir, { mtimeMs, names });
+  if (dirListingCache.size > 256) {
+    const oldest = dirListingCache.keys().next();
+    if (!oldest.done) dirListingCache.delete(oldest.value);
+  }
+  return names;
 }
 
 /** The module name behind an import path: the file's stem (project.ts rule). */
@@ -677,6 +678,24 @@ function filePathToUri(filePath: string): string {
   return `file://${encoded}`;
 }
 
+/** A request whose answer must wait for its document's in-flight analysis. */
+interface DeferredRequest {
+  job: AnalysisJobHandle;
+  promise: Promise<JsonRpcResponse>;
+}
+
+/** The LSP `RequestCancelled` answer a cancelled request settles with. */
+function cancelledResponse(id: string | number): JsonRpcResponse {
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: {
+      code: JSON_RPC_ERROR_CODES.REQUEST_CANCELLED,
+      message: "Request cancelled",
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // LSP Server Implementation
 // ---------------------------------------------------------------------------
@@ -691,6 +710,25 @@ export interface LspServerOptions {
    * telemetry.
    */
   onProjectFileRead?: (path: string) => void;
+  /**
+   * The re-check instrument: fires once per COMPLETED fresh document
+   * analysis, with the analyzed file's path. Memo-served publishes,
+   * cancelled runs and runs superseded before completion never fire it, so
+   * a host (or a test) counting calls per change counts exactly the files
+   * whose analysis was recomputed — the changed file plus the open
+   * documents whose last check served it.
+   */
+  onFileRechecked?: (filePath: string) => void;
+  /**
+   * Run the analysis in a worker thread: document sync and all disk I/O
+   * stay on the server thread, and every parse and type check runs in
+   * `analysisWorker.js`. Requests that race an in-flight analysis answer
+   * through `handleMessageAsync`, which defers them until the document's
+   * current analysis settles (and answers `RequestCancelled` once
+   * `$/cancelRequest` names them); the synchronous `handleMessage` stays
+   * the inline mode's surface.
+   */
+  workerAnalysis?: boolean;
 }
 
 export class LspServer {
@@ -721,21 +759,96 @@ export class LspServer {
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private readonly onProjectFileRead: ((path: string) => void) | undefined;
+  private readonly onFileRechecked: ((filePath: string) => void) | undefined;
+  /** The worker-analysis mode: parse/check off the server thread (see the option). */
+  private readonly workerAnalysis: boolean;
+  /**
+   * The synchronous text layer: every open document's CURRENT text and
+   * version, updated the moment a sync notification lands — ahead of the
+   * analysis, which may be a queued worker job. The overlay reads this, so
+   * a dependent's re-check always sees the newest buffer even while the
+   * changed file's own analysis is still in flight.
+   */
+  private readonly liveDocuments = new Map<string, { text: string; version: number }>();
+  /** Open document paths (resolved) → their URIs: the overlay index. */
+  private readonly overlayPaths = new Map<string, string>();
+  /** Request ids `$/cancelRequest` has cancelled, bounded (answers the gate). */
+  private readonly cancelledIds = new Set<string | number>();
+  /** Request id → the analysis job the deferred request is waiting on. */
+  private readonly requestJobs = new Map<string | number, AnalysisJobHandle>();
+  /** Worker mode: the analysis job per document (queued or running). */
+  private readonly jobs = new Map<string, AnalysisJobHandle>();
+  /** Worker mode: the worker thread plus its control cells. */
+  private workerThread: { worker: Worker; cells: Int32Array; nextSeq: number } | undefined;
+  private readonly workerJobs = new Map<number, AnalysisJobHandle>();
+  /** Jobs waiting for a free worker, in dispatch order. */
+  private readonly jobQueue: AnalysisJobHandle[] = [];
+  private workerRunning = false;
+  /** Worker mode: the uri whose next job parks at its checkpoints. */
+  private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
     this.onExit = options.onExit;
     this.onProjectFileRead = options.onProjectFileRead;
+    this.onFileRechecked = options.onFileRechecked;
+    this.workerAnalysis = options.workerAnalysis === true;
   }
 
   /**
    * Dispatch an incoming JSON-RPC 2.0 message and return a response if it was
-   * a request (notifications return undefined).
+   * a request (notifications return undefined). The synchronous surface:
+   * inline analysis answers every request immediately; in worker analysis
+   * mode a request racing an in-flight analysis of its document needs
+   * `handleMessageAsync`, and calling this throws rather than answer stale.
    */
   handleMessage(message: JsonRpcMessage): JsonRpcResponse | undefined {
     if (isJsonRpcRequest(message)) {
-      return this.handleRequest(message);
+      if (this.cancelledIds.has(message.id)) {
+        this.cancelledIds.delete(message.id);
+        return cancelledResponse(message.id);
+      }
+      const dispatch = this.dispatchRequest(message);
+      if (dispatch !== undefined && "promise" in dispatch) {
+        throw new Error(
+          `${message.method} must wait for an in-flight analysis: a worker-analysis server answers through handleMessageAsync`,
+        );
+      }
+      return dispatch as JsonRpcResponse | undefined;
+    }
+    if (isJsonRpcNotification(message)) {
+      this.handleNotification(message);
+      return undefined;
+    }
+    return undefined;
+  }
+
+  /**
+   * The asynchronous surface, and the one a worker-analysis host drives:
+   * same dispatch as `handleMessage`, except a request whose document has
+   * an analysis in flight returns a promise that settles once the
+   * document's current analysis does — so the answer is computed from the
+   * freshest state, never from the text a superseded job was checking.
+   * `$/cancelRequest` on a deferred request cancels the job it waits on
+   * and settles the promise with the standard RequestCancelled error.
+   */
+  handleMessageAsync(message: JsonRpcMessage): JsonRpcResponse | undefined | Promise<JsonRpcResponse | undefined> {
+    if (isJsonRpcRequest(message)) {
+      if (this.cancelledIds.has(message.id)) {
+        this.cancelledIds.delete(message.id);
+        return cancelledResponse(message.id);
+      }
+      const dispatch = this.dispatchRequest(message);
+      if (dispatch === undefined || !("promise" in dispatch)) {
+        return dispatch as JsonRpcResponse | undefined;
+      }
+      const id = message.id;
+      this.requestJobs.set(id, dispatch.job);
+      return dispatch.promise.finally(() => {
+        this.requestJobs.delete(id);
+        this.cancelledIds.delete(id);
+      });
     }
     if (isJsonRpcNotification(message)) {
       this.handleNotification(message);
@@ -748,7 +861,48 @@ export class LspServer {
     return this.documents.get(uri);
   }
 
-  private handleRequest(request: JsonRpcRequest): JsonRpcResponse {
+  /**
+   * The document a request addresses, when its answer must reflect a
+   * possibly-in-flight analysis: every `textDocument/*` query carries the
+   * URI, and the call-hierarchy calls carry it on the item.
+   */
+  private docUriOfRequest(method: string, params: unknown): string | undefined {
+    const p = params as { textDocument?: { uri?: string }; item?: { uri?: string } } | undefined;
+    if (p === undefined || typeof p !== "object") return undefined;
+    if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
+      return typeof p.item?.uri === "string" ? p.item.uri : undefined;
+    }
+    return typeof p.textDocument?.uri === "string" ? p.textDocument.uri : undefined;
+  }
+
+  /** A request's answer, or the job it must wait out first (worker mode). */
+  private dispatchRequest(request: JsonRpcRequest): JsonRpcResponse | DeferredRequest | undefined {
+    const uri = this.workerAnalysis ? this.docUriOfRequest(request.method, request.params) : undefined;
+    if (uri === undefined) {
+      return this.runRequestHandler(request);
+    }
+    const job = this.jobs.get(uri);
+    if (job === undefined) {
+      return this.runRequestHandler(request);
+    }
+    // Deferred: wait out the document's analysis — and any newer dispatch
+    // that supersedes it while waiting — then run the handler against the
+    // settled state, unless the request was cancelled meanwhile.
+    const promise = (async (): Promise<JsonRpcResponse> => {
+      for (;;) {
+        const current = this.jobs.get(uri);
+        if (current === undefined) break;
+        await current.promise;
+      }
+      if (this.cancelledIds.has(request.id)) {
+        return cancelledResponse(request.id);
+      }
+      return this.runRequestHandler(request);
+    })();
+    return { job, promise };
+  }
+
+  private runRequestHandler(request: JsonRpcRequest): JsonRpcResponse {
     try {
       switch (request.method) {
         case "initialize":
@@ -998,8 +1152,30 @@ export class LspServer {
             notification.params as DidChangeWatchedFilesParams,
           );
           return;
+        case "$/cancelRequest": {
+          // The cancellation the protocol names: the id is answered
+          // RequestCancelled if it has not been answered yet, and when it
+          // is waiting on a document's in-flight analysis, that analysis
+          // is cancelled at its next checkpoint — no response and no
+          // diagnostics publish for it. Bounded: a client that cancels
+          // ids that never existed cannot grow the set without end.
+          const id = (notification.params as { id?: string | number } | undefined)?.id;
+          if (id === undefined) return;
+          this.cancelledIds.add(id);
+          if (this.cancelledIds.size > 256) {
+            const oldest = this.cancelledIds.values().next();
+            if (!oldest.done) this.cancelledIds.delete(oldest.value);
+          }
+          const job = this.requestJobs.get(id);
+          this.requestJobs.delete(id);
+          if (job !== undefined) {
+            job.dropReason = "request-cancel";
+            this.cancelJob(job);
+          }
+          return;
+        }
         default:
-          // Ignore unknown notifications (e.g. $/cancelRequest, $/setTrace) per LSP spec.
+          // Unknown notifications (e.g. $/setTrace) carry no work: ignored per LSP spec.
           return;
       }
     } catch (err) {

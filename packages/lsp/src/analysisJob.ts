@@ -1,0 +1,289 @@
+/**
+ * One document analysis as a self-contained job: the project check, the
+ * imported-file diagnostic grouping, and the single-file query analysis,
+ * assembled into the exact shape the server's publish path consumes.
+ *
+ * The module is Node-free: it runs unchanged in the analysis worker thread
+ * and inline on the server thread. It never touches the filesystem or the
+ * protocol — the import resolution arrives as the caller's `resolve` hook
+ * (the worker's snapshot resolver, the inline server's overlay-and-disk
+ * resolver), the cancellation decision arrives as the `checkpoint` hook,
+ * and everything the worker boundary must survive structured clone is
+ * plain data plus the two class instances `reviveAnalysisState` rebuilds.
+ */
+
+import {
+  checkProject,
+  locateDiagnostic,
+  scanComments,
+  parse,
+  check,
+  tokenize,
+  reviveCheckResult,
+  type CheckResult,
+  type Diagnostic,
+  type ProjectCheck,
+  type ProjectOptions,
+  type ProjectScope,
+} from "@play-rho/compiler";
+import {
+  createAnalysisDoc,
+  diagnosticToLsp,
+  isLintDiagnostic,
+  type AnalysisCompiler,
+  type AnalysisDoc,
+  type LspDiagnostic,
+  type ProjectTables,
+} from "./analysis/index.js";
+
+/** The compiler entry points the single-file analysis needs. */
+const COMPILER: AnalysisCompiler = { tokenize, check, parse, scanComments };
+
+/** What one analysis run is asked about: the root file and its project facts. */
+export interface AnalysisSpec {
+  /** The root file's absolute path (null-path documents never reach a job). */
+  rootPath: string;
+  /** The root text: the open buffer's current text, never the disk's. */
+  rootText: string;
+  /** The manifest scopes the walk resolves imports against (may be empty). */
+  scopes?: ProjectScope[];
+  /** The dependency unit names the forgotten-import diagnostic reads. */
+  dependencyUnits?: ReadonlyMap<string, readonly string[]>;
+  /** The lint targets: the open buffer, exactly like `rho lint` names it. */
+  lintAll?: boolean;
+}
+
+/** The I/O and interruption hooks one run runs with. */
+export interface AnalysisIo {
+  /** The import resolver: the compiler's own callback shape. */
+  resolve: NonNullable<ProjectOptions["resolve"]>;
+  /**
+   * The serve observer: fires once per import resolution with the file's
+   * identity and where its text came from — the caller builds its
+   * invalidation snapshot from these. `absent` records a failed candidate
+   * so a same-text re-analysis can trust the absence until the file
+   * appears; `buffer` records an open-document overlay entry, validated by
+   * text; `disk` carries the mtime the text was read at.
+   */
+  onServe: (path: string, serve: ServedEntry) => void;
+  /**
+   * The cancellation checkpoint: the analysis abandons itself when this
+   * throws (a superseding change landed, or the request that awaited this
+   * run was cancelled). Called at the phase boundaries — before the project
+   * check, between its module loads, before the query analysis — so an
+   * abandoned run costs at most one module load past its supersede.
+   */
+  checkpoint: () => void;
+}
+
+/** Where one served file's text came from, as the snapshot validates it. */
+export type ServedEntry =
+  | { kind: "disk"; mtimeMs: number }
+  | { kind: "buffer" }
+  | { kind: "absent" };
+
+/** One imported file's diagnostics, in that file's own coordinates. */
+export interface ImportedGroup {
+  /** The module's absolute path; the caller maps it to a URI. */
+  path: string;
+  /** The module's own source (the coordinates the diagnostics address). */
+  source: string;
+  diagnostics: LspDiagnostic[];
+}
+
+/** A completed run: everything the publish path needs, transfer-ready. */
+export interface AnalysisJobOk {
+  status: "ok";
+  /** The root file's publish: its own findings, the import-line remaps, the lints. */
+  published: Diagnostic[];
+  /** The imported files' own diagnostics, per file. */
+  importedGroups: ImportedGroup[];
+  /** The query state: tokens, AST, checker tables (classes revived on arrival). */
+  state: AnalysisDoc;
+  /**
+   * True when the project check threw and the publish fell back to the
+   * single-file analysis: the run publishes (the fallback's view) but the
+   * caller memoizes nothing — the fresh path reruns a throwing check until
+   * the compiler stops throwing.
+   */
+  projectCheckThrew: boolean;
+}
+
+/** The compiler threw inside the run: nothing is memoized, nothing publishes. */
+export interface AnalysisJobFailed {
+  status: "failed";
+}
+
+export type AnalysisJobResult = AnalysisJobOk | AnalysisJobFailed;
+
+/**
+ * Run one document analysis: the multi-file project check (its imports
+ * through `io.resolve`), the imported diagnostics split into the root's
+ * publish and the per-file groups, and the query analysis. The assembly is
+ * the server's publish law, extracted whole — the inline path and the
+ * worker path run this same function, so one behavior has one home.
+ */
+export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResult {
+  try {
+    io.checkpoint();
+    let published: Diagnostic[] = [];
+    let importedGroups: ImportedGroup[] = [];
+    let project: ProjectTables | undefined;
+    let projectCheckThrew = false;
+
+    try {
+      const projectCheck: ProjectCheck = checkProject(spec.rootText, {
+        path: spec.rootPath,
+        resolve: io.resolve,
+        ...(spec.scopes !== undefined && spec.scopes.length > 0 ? { scopes: spec.scopes } : {}),
+        ...(spec.dependencyUnits !== undefined && spec.dependencyUnits.size > 0
+          ? { dependencyUnits: spec.dependencyUnits }
+          : {}),
+        // The open buffer is the lint target here too, matching the
+        // single-file analysis below: the documentation and style lints
+        // publish with the checker's own diagnostics.
+        lints: { targets: [spec.rootPath] },
+      });
+      published = projectCheck.diagnostics.filter(
+        (d) => d.file === undefined || d.file === spec.rootPath,
+      );
+      const imported = projectCheck.diagnostics.filter(
+        (d) => d.file !== undefined && d.file !== spec.rootPath,
+      );
+      // Per-imported-file groups, in the owning module's own coordinates:
+      // locateDiagnostic maps the composite span back into the module's
+      // file, and the group publishes under that file's own URI (the caller
+      // maps `path` to it).
+      const importedByPath = new Map<string, { source: string; diagnostics: LspDiagnostic[] }>();
+      for (const d of imported) {
+        const { module, local } = locateDiagnostic(d, projectCheck.modules);
+        if (module.rootImportSpan !== undefined) {
+          const remapped: Diagnostic = {
+            severity: d.severity,
+            message: `${module.path}: ${d.message}`,
+            start: module.rootImportSpan.start,
+            end: module.rootImportSpan.end,
+          };
+          if (d.code !== undefined) remapped.code = d.code;
+          published.push(remapped);
+        }
+        if (module === projectCheck.modules[0]) continue;
+        const group = importedByPath.get(module.path);
+        if (group !== undefined) {
+          group.diagnostics.push(diagnosticToLsp(module.source, local));
+        } else {
+          importedByPath.set(module.path, {
+            source: module.source,
+            diagnostics: [diagnosticToLsp(module.source, local)],
+          });
+        }
+      }
+      importedGroups = [...importedByPath].map(([path, group]) => ({
+        path,
+        source: group.source,
+        diagnostics: group.diagnostics.sort(
+          (a, b) =>
+            a.range.start.line - b.range.start.line ||
+            a.range.start.character - b.range.start.character,
+        ),
+      }));
+      project = {
+        modules: projectCheck.modules,
+        functions: projectCheck.check.functions,
+        overloads: projectCheck.check.overloads,
+        consts: projectCheck.check.consts,
+        ctx: projectCheck.check.ctx,
+      };
+    } catch {
+      // A check that threw is not memoized: the fresh path reruns it until
+      // the compiler stops throwing. The query analysis below still runs —
+      // the single-file fallback fills the publish from its diagnostics.
+      published = [];
+      importedGroups = [];
+      project = undefined;
+      projectCheckThrew = true;
+    }
+
+    io.checkpoint();
+
+    // The single-file analysis keeps powering hover, go-to-definition,
+    // completion and document symbols — through the same import resolution
+    // the project check ran, so a resolved document's tables carry the
+    // merged program's types. Its "imports are a single file" rejection is
+    // never published; the project check decides.
+    const state = createAnalysisDoc(COMPILER, spec.rootText, {
+      path: spec.rootPath,
+      resolve: io.resolve,
+      ...(spec.scopes !== undefined && spec.scopes.length > 0 ? { scopes: spec.scopes } : {}),
+      ...(spec.dependencyUnits !== undefined && spec.dependencyUnits.size > 0
+        ? { dependencyUnits: spec.dependencyUnits }
+        : {}),
+      lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
+    });
+
+    // The language server's own lints (W0203 camelCase, W0204 discarded
+    // results, W0205 float equality, W0206 direct reference cycles) are the
+    // server's warning voice, computed over the open document's source
+    // inside `createAnalysisDoc` — the checker's diagnostics above carry
+    // none of them. Every publish joins the lints' warnings (they are
+    // always this file's own) onto the phase's diagnostics; the
+    // single-file fallback's list already holds them, so it is stripped
+    // there first and joined back once below. A resolved analysis walks the
+    // merged module, so both filters keep only diagnostics whose span is
+    // inside the open file's text — an imported file's own findings publish
+    // on their import line from the project check's mapping, never as
+    // phantom positions here.
+    const ownText = (d: Diagnostic): boolean =>
+      d.start < spec.rootText.length && d.end <= spec.rootText.length;
+    if (published.length === 0 && project === undefined) {
+      published = state.diagnostics.filter((d) => !isLintDiagnostic(d.code) && ownText(d));
+    }
+    published = [
+      ...published,
+      ...state.diagnostics.filter((d) => isLintDiagnostic(d.code) && ownText(d)),
+    ];
+
+    return {
+      status: "ok",
+      published,
+      importedGroups,
+      state: { ...state, project },
+      projectCheckThrew,
+    };
+  } catch (err) {
+    // A checkpoint abort carries its own marker and is not a failure — the
+    // caller dropped this run on purpose. Anything else is the failed shape.
+    if (err instanceof AnalysisAborted) {
+      throw err;
+    }
+    return { status: "failed" };
+  }
+}
+
+/** Thrown by a checkpoint when the run is to be abandoned. Never escapes
+ * `runAnalysis` to a caller that did not ask for it — the runner sees it
+ * through `AnalysisAborted` rethrow. */
+export class AnalysisAborted extends Error {
+  constructor() {
+    super("analysis aborted at a checkpoint");
+    this.name = "AnalysisAborted";
+  }
+}
+
+/**
+ * Rebuild the two class instances a structured clone flattens after the
+ * state crossed the worker boundary: the checker context and the
+ * definite-assignment table. The clone preserves cross-references (the
+ * project tables' context IS the analysis' context), so reviving the
+ * analysis' tables once and re-pointing the project tables at them keeps
+ * the graph's identity intact.
+ */
+export function reviveAnalysisState(state: AnalysisDoc): AnalysisDoc {
+  if (state.analysis === undefined) return state;
+  const revived: CheckResult = reviveCheckResult(state.analysis);
+  state.analysis = revived;
+  if (state.project !== undefined) {
+    state.project.ctx = revived.ctx;
+  }
+  return state;
+}

@@ -1176,6 +1176,7 @@ export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
+export { reviveCheckResult } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
