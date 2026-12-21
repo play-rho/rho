@@ -2763,8 +2763,11 @@ fn main() -&gt; i32 {
             <li>
               <strong>Reference cycles leak.</strong> Reference counting cannot free a cycle, and
               there is no cycle collector; a cycle is counted live by
-              <code>__rho_live_objects</code> forever. The leak check is the detector: end
-              interactive scenarios at zero live objects.
+              <code>__rho_live_objects</code> forever. The leak check is the detector, and the
+              CLI hosts run it by default: a <code>rho run</code> or <code>rho test</code> that
+              leaves objects alive at exit fails, printing the per-type report with the
+              allocation sites, and <code>[build] allow-leaks = true</code> turns the check
+              off for the builds that mean it. End interactive scenarios at zero live objects.
             </li>
             <li>
               <strong>Use after release is undefined.</strong> The move rules turn most

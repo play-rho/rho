@@ -579,14 +579,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "top-level constants",
     summary:
-      "a top-level `const` declaration breaks the constant law: the initializer is not a scalar literal (a number, bool, char or string literal, or a number with a leading '-' — the same compile-time-value notion the fixed-array index law evaluates), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
+      "a top-level `const` declaration breaks the constant law: the initializer is not a literal of the declared type (a number, bool, char or string literal, an array, struct, enum or tuple literal — nested — or a constant expression over constants of scalar type: the arithmetic and bitwise operators, a leading '-', a numeric `as` cast), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
     cause:
-      "a top-level `const` initializer is not a compile-time scalar literal (a constant is inlined at every use site), or the constant's name breaks the naming law — a function collision, a duplicate, or the reserved `rho_` prefix",
-    fix: "initialize the constant with a literal of its annotated type; compute derived values in a zero-arg function or a local binding instead",
+      "a top-level `const` initializer names no compile-time value the checker can evaluate once (a call, a condition, an alias of an aggregate constant — anything the literal-and-constant-expression family does not accept), or the constant's name breaks the naming law — a function collision, a duplicate, or the reserved `rho_` prefix",
+    fix: "initialize the constant with a literal of its annotated type or a constant expression over constants of scalar type; compute derived values in a zero-arg function or a local binding instead",
     example:
-      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
     repro: {
-      source: "const N = 1 + 1;\nfn main() -> i32 { N }",
+      source: "fn one() -> i32 { 1 }\nconst N: i32 = one();\nfn main() -> i32 { N }",
     },
   },
   {

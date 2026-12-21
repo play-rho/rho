@@ -629,8 +629,11 @@ describe("corpus: one diagnostic per root cause", () => {
     // The E0217 names the initializer; the declaration still registers under
     // its annotation, so every use site reads 'X' as an i32 and checks on.
     // Before the registration the sites re-reported the refusal as
-    // `undefined variable 'X'` — two diagnostics per root cause.
-    const source = "const X: i32 = 1 + 2;\nfn main() -> i32 { X }\n";
+    // `undefined variable 'X'` — two diagnostics per root cause. (A
+    // constant expression like `1 + 2` is inside the law since aggregate
+    // constants landed — the fold evaluates it once — so the refused shape
+    // here is a call.)
+    const source = "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { X }\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const shape = result.diagnostics.filter((d) => d.code === "E0217");

@@ -1,0 +1,103 @@
+// title: aggregate constants — const NAME: T = [ ... ], nested literals and constant expressions, one static segment
+
+import "modules/syntaxlib";
+import "std/test";
+
+struct Span {
+  lo: i32,
+  hi: i32,
+}
+
+enum Mark {
+  Word(i32),
+  Sep,
+}
+
+// The aggregate family: any literal of the declared type, nested to any
+// depth. The checker evaluates each initializer once; every mention reads
+// the one static object, so a table read in a loop allocates nothing.
+const TABLE: Array[i32] = [10, 20, 30];
+
+const WORDS: Array[string] = ["alpha", "beta"];
+
+const SPAN: Span = Span { lo: 1, hi: 2 };
+
+const PAIR: (i32, string) = (7, "tup");
+
+const MARK: Mark = Mark.Word(42);
+
+const GRID: Array[Array[i32]] = [[1, 2], [3, 4, 5]];
+
+const ROW: [i32; 2] = [4, 5];
+
+// The constant-expression family: arithmetic, bitwise and casts over
+// constants of scalar type declared before the use.
+const N: i32 = 5;
+
+const M: i32 = N * 2 + 1;
+
+const NEG: i32 = -N;
+
+const MASK: i32 = 0xFF & (3 | 4);
+
+const WRAP: byte = (200 + 100) as byte;
+
+fn take(xs: Array[i32]) -> i32 {
+  let mut sum = 0;
+  for v in xs {
+    sum += v;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let mut sum = 0;
+  for v in TABLE {
+    sum += v;
+  }
+  let s = test.eqI32(s, "an array const iterates without rebuilding", 60, sum);
+  let s = test.eqI32(s, "the same object crosses a call boundary", 60, take(TABLE));
+  let s = test.eqStr(s, "string elements ride the string pool", "beta", WORDS[1]);
+  let s = test.eqI32(s, "a struct const's fields read back", 3, SPAN.lo + SPAN.hi);
+  let s = test.eqI32(s, "a tuple const is a real tuple value", 7, PAIR.0);
+  let s = test.eqStr(s, "the tuple's string member rides too", "tup", PAIR.1);
+  let s = test.eqI32(s, "an enum const matches with its payload", 42, match MARK {
+    Mark.Word(n) => n,
+    Mark.Sep => 0,
+  });
+  let mut flat = 0;
+  for row in GRID {
+    for v in row {
+      flat += v;
+    }
+  }
+  let s = test.eqI32(s, "nested literals iterate depth-first", 15, flat);
+  let s = test.eqI32(s, "a fixed-array const rides its group", 9, ROW[0] + ROW[1]);
+
+  let s = test.eqI32(s, "a constant expression evaluates once", 11, M);
+  let s = test.eqI32(s, "negation folds", -5, NEG);
+  let s = test.eqI32(s, "bitwise operators fold", 7, MASK);
+  let s = test.eqI32(s, "a cast folds like the runtime's wrap", 44, WRAP as i32);
+
+  // Another module's aggregate constant reads through the qualified name,
+  // and its constant expression folds the same way the local ones do.
+  let s = test.eqI32(
+    s,
+    "an imported aggregate const reads qualified",
+    12,
+    syntaxlib.LIB_TABLE[0] + syntaxlib.LIB_TABLE[2],
+  );
+  let s = test.eqI32(s, "an imported constant expression folds", 20, syntaxlib.LIB_SPAN);
+
+  // A closure body mentions the constants: the hoisted body reads the same
+  // static object, no per-closure copy exists.
+  let f = fn(x: i32) -> i32 {
+    x + TABLE[2] + M
+  };
+  let s = test.eqI32(s, "a closure body reads the constant's static object", 51, f(10));
+
+  println(test.report(s));
+  test.exitCode(s)
+}

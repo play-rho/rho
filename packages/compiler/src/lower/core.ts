@@ -165,6 +165,23 @@ export class Lowerer {
   readonly displayPath: string | undefined;
   readonly poolBytes: number[] = [];
   readonly poolEntries = new Map<string, { offset: number; len: number }>();
+  /**
+   * Aggregate-constant mentions awaiting their static addresses. A mention
+   * of a heap-shaped constant (an array, heap struct or boxed enum declared
+   * `const`) emits an `i32.const` placeholder; after every body lowers,
+   * `buildConstPool` lays the objects out below the heap start, assigns the
+   * absolute addresses and patches the placeholders in place. The pending
+   * list is the deterministic build order: first mention first, so the
+   * segment's layout follows the program's own reading order.
+   */
+  readonly pendingConstMentions: { instr: IrInstr; name: string }[] = [];
+  /**
+   * The assigned static addresses of the mentioned heap-shaped constants,
+   * keyed by the constant's merged name. Filled by `buildConstPool`; the
+   * build runs at the end of `lowerModule`, after every body (hoisted
+   * closure bodies included), so every pending mention finds its entry.
+   */
+  readonly constPoolAddrs = new Map<string, number>();
 
   // Per-function state
   locals: IrLocal[] = [];

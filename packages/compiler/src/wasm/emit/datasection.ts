@@ -36,6 +36,10 @@ export interface DataSectionInput {
   closurePoolBytes?: number[];
   /** The closure pool's base. */
   closurePoolBase: number;
+  /** The aggregate-constant pool's pruned runs, one per maximal live run at
+   * the builder's original offsets; empty writes nothing (the tree shaking
+   * pruned every heap-shaped constant, or none existed). */
+  constPoolSegments?: DataSegment[];
 }
 
 /** The section's segments, in address-independent assembly order. */
@@ -95,6 +99,13 @@ export function buildDataSegments(input: DataSectionInput): DataSegment[] {
   // or the program had no non-capturing site).
   if (input.closurePoolBytes !== undefined) {
     segments.push({ addr: input.closurePoolBase, bytes: input.closurePoolBytes });
+  }
+  // The aggregate-constant pool's pruned runs (see constpool.ts on the emit
+  // side): one segment per maximal run of live objects at their original
+  // offsets. Absent when nothing survives: the module stays byte-identical
+  // to the no-pool shape.
+  if (input.constPoolSegments !== undefined) {
+    segments.push(...input.constPoolSegments);
   }
   return segments;
 }
