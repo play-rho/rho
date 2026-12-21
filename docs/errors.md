@@ -1288,7 +1288,7 @@ main.rho:4:8: error[E0226]: 'g' and 'f' both export as 'run' — one JavaScript 
 
 ### E0227 — export-closure-privacy
 
-`E0227` · type checker · the export closure
+`E0227` · type checker · the export closure (privacy)
 
 a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not `pub`: every type the export closure crosses the host ABI with is named and shaped there (the section's records, the .d.ts and the glue spell it), so the private-in-public law holds on the whole path
 
@@ -1318,7 +1318,7 @@ main.rho:1:8: error[E0227]: exported function 'decode' returns a 'Image' whose e
 
 ### E0228 — export-closure-boundary
 
-`E0228` · type checker · the export closure
+`E0228` · type checker · the export closure (the boundary)
 
 a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])
 

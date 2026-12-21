@@ -87,7 +87,7 @@ function makeApp(dir, tarballs) {
 
 const GEOMLIB = [
   "// The geometry library of the pair: no main, three pub exports.",
-  "struct Vec2 {",
+  "pub struct Vec2 {",
   "  x: f64,",
   "  y: f64,",
   "}",

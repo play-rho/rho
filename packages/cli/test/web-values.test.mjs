@@ -53,16 +53,16 @@ async function buildAndLoad(dir, source) {
 }
 
 const VALUES_SOURCE = [
-  "struct Point {",
+  "pub struct Point {",
   "  x: f64,",
   "  y: f64,",
   "  label: string,",
   "}",
-  "struct Line {",
+  "pub struct Line {",
   "  a: Point,",
   "  b: Point,",
   "}",
-  "enum Shape {",
+  "pub enum Shape {",
   "  Circle(f64),",
   "  Pigment(string, i32),",
   "  Bare,",
@@ -307,7 +307,7 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(build.status, 0, build.stderr);
       const { readRhoAbi } = await import("@play-rho/compiler");
       const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
-      assert.equal(abi.version, 6, "rho_abi version 6 (v3 recorded the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set)");
+      assert.equal(abi.version, 7, "rho_abi version 7 (v3 recorded the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table)");
       const swap = abi.exports.find((e) => e.name === "swap");
       assert.deepEqual(swap.paramNames, ["p"], "the ABI source names ride the section");
       assert.equal(swap.params[0].kind, "struct");
@@ -329,9 +329,10 @@ describe("web glue: the composite mappings through load()", () => {
       // A struct whose field is outside the boundary set (a heap-element
       // array — the typed scalar arrays cross by copy, but Array[string]'s
       // elements are heap objects with no element kind) cannot cross: the
-      // checker refuses the export with the boundary wording.
+      // checker refuses the export through the export closure's member law
+      // (E0228), naming the path and the element law.
       const source = [
-        "struct Bag {",
+        "pub struct Bag {",
         "  items: Array[string],",
         "}",
         "fn main() -> i32 { 0 }",
@@ -344,8 +345,8 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(build.status, 1, "the export is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /takes a 'Bag' parameter.*exported parameters support/,
-        "the refusal names the type and the supported set",
+        /takes a 'Bag' whose export closure carries a member that cannot cross the host boundary: Bag\.items → Array\[string\]/,
+        "the refusal names the path and the member law",
       );
     });
   });
@@ -398,7 +399,7 @@ describe("web glue: the composite mappings through load()", () => {
     // alongside the value round-trips so the two cannot drift.
     await inScratch(async (dir) => {
       const source = [
-        "enum Wide {",
+        "pub enum Wide {",
         "  A(i64, f64, byte),",
         "  B(string),",
         "  C,",

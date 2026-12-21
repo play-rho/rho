@@ -3061,14 +3061,14 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "dts/pointer-law";
   const src2 = [
-    "struct Point {",
+    "pub struct Point {",
     "  x: i32,",
     "  y: i32,",
     "}",
     "",
     "// The payload keeps the enum boxed: an inline enum is a group of words",
     "// the host ABI does not carry, so the export row would refuse it.",
-    "enum Shape {",
+    "pub enum Shape {",
     "  Unit(string),",
     "}",
     "",

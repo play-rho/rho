@@ -190,16 +190,16 @@ const MODULE_SOURCE = [
   // The composite leg (rho_abi v1): the interop SOURCE shapes (packages/
   // compiler/test/interop-values.test.ts) as exported PARAMETERS, so the
   // fuzzer hammers the glue's recursive validator, not only its leaf kinds.
-  "struct Point {",
+  "pub struct Point {",
   "  x: f64,",
   "  y: f64,",
   "  label: string,",
   "}",
-  "struct Line {",
+  "pub struct Line {",
   "  a: Point,",
   "  b: Point,",
   "}",
-  "enum Shape {",
+  "pub enum Shape {",
   "  Circle(f64),",
   "  Pigment(string, i32),",
   "  Bare,",
