@@ -1,0 +1,40 @@
+{
+  "name": "@play-rho/realhw",
+  "version": "0.1.0",
+  "description": "The real-hardware embedders behind rho's host replay groups: a WebGLRenderingContext behind rho_webgl, the Web Serial API's USB half behind rho_serial, and the real WebCodecs encoder/decoder circuit behind rho_webcodecs. Each implements the same host interface the recorded replay engine implements, so a binding's replay contract — the round-trip and lifetime-law answers — runs unchanged against real hardware and must meet the replay engine's answers byte for byte. The browser test leg rides the repo's headless-Chrome harness; without a browser it skips and says so.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/realhw"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "private": true,
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "dependencies": {
+    "@play-rho/compiler": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.0"
+  },
+  "scripts": {
+    "build": "tsc -b && node build-page.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/browser.test.mjs",
+    "test:browser": "node --test test/browser.test.mjs",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

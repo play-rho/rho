@@ -69,7 +69,7 @@ fn main() -> i32 {
 const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
 
 /** packages that must never ship to the npm registry. */
-const PRIVATE = ["site", "vscode"];
+const PRIVATE = ["site", "vscode", "realhw"];
 
 /** compiler version from its source — every package's version must match. */
 function compilerVersion() {
