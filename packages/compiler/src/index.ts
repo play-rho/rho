@@ -22,7 +22,7 @@ import { vectorizeElementwiseLoops } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
-import { elideBorrowSandwiches } from "./rcborrow.js";
+import { elideBorrowSandwiches, elideIndexedElementRetains } from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
@@ -355,6 +355,14 @@ function compileChecked(
   opts: {
     tailCallOpt?: boolean;
     borrowSandwichOpt?: boolean;
+    /**
+     * Internal switch for the indexed-element read's retained-window elision
+     * (default on): the element get marked `borrowResult` and the read temp's
+     * drop deleted where the window law pins the array slot (rcborrow.ts).
+     * Test code and the lab A/B harness pass false to keep the get's
+     * retain/release pair, so both sides of the record ride one compiler.
+     */
+    elementGetBorrowOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
@@ -455,6 +463,15 @@ function compileChecked(
   // off-build pin (rcborrow.test.ts), not as a user feature.
   if (opts?.borrowSandwichOpt !== false) {
     elideBorrowSandwiches(ir);
+  }
+  // The indexed-element read's retained window (the sandwich's shape over
+  // the element slot) rides the same position: the get call is marked
+  // borrowResult and the read temp's drop is deleted where the window law
+  // pins the array slot. Default on; the off switch exists for the lab A/B
+  // harness and the byte-identity pins (element-read-elision.test.ts), not
+  // as a user feature.
+  if (opts?.elementGetBorrowOpt !== false) {
+    elideIndexedElementRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 

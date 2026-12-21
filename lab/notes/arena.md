@@ -1,9 +1,9 @@
 # Arena scopes that reset per frame — the probe, and why the lane landed report-only
 
-Item 20's Layout row names the lever: an arena is a region allocator whose
-whole scope frees at once — a game frame's vectors, one render pass's
-intermediates pay zero per-object RC traffic and one scope reset instead of
-N release walks. This lane's law was PROBE FIRST: measure what
+The lever: an arena is a region allocator whose whole scope frees at once —
+a game frame's vectors, one render pass's intermediates pay zero per-object
+RC traffic and one scope reset instead of N release walks. This lane's law
+was PROBE FIRST: measure what
 escaping-but-frame-bounded allocation actually costs through today's
 pipeline before building anything, because the escape-promotion pass
 (`packages/compiler/src/escape.ts`, `lab/results/escape-stack.json`) already
@@ -175,3 +175,61 @@ state (banked: x0.43), and the string/map frames' prize stays uncollected.
   added).
 - `lab/arena/*.rho` — the seven kernels; `lab/arena-probe.mjs` — the
   harness (`--smoke` compiles and checks without timing; `--rounds N`).
+- `lab/results/rcidx-ab.json` — the indexed-element read's A/B record
+  (below); `lab/rcidx-ab.mjs` — its harness; the lever landed in
+  `packages/compiler/src/rcborrow.ts` (`elideIndexedElementRetains`).
+
+## Fact 4 landed: the indexed-element read's RC elision
+
+The adjacent lever this probe surfaced folded into the borrow-sandwich
+pass's module (`packages/compiler/src/rcborrow.ts`,
+`elideIndexedElementRetains`): the window opens at a retained heap-word
+element get with a borrowed receiver (`rho_array_get`, its `_b` and both
+`_unchecked` spellings), closes at the read temp's drop, and every mention
+between must be a borrow read — the same mention law the dup-opened
+sandwich applies to `t`. Two laws the dup-opened window does not need pin
+the element slot while the view borrows it: NO call of any kind inside the
+window (the element slot is released only by the array's own runtime
+operations — pop/set/remove/clear — and the disposal walk, all calls; a
+call could reach the array through an alias a static walk cannot name, and
+the retained window survives exactly that because the bump IS the
+element's life support), and the array binding never written or consumed
+(a move or a drop of the binding frees the array and every element slot
+with it). The rewrite marks the call `borrowResult` — the flag the
+indexed-place writes already lower with directly, so the emitter's
+expansion skips the element's `rho_dup` with no new emitter machinery —
+and deletes the drop; the balance verifier needs no new rule (the
+borrowed-destination law the indexed-place shape already carries). In
+source terms each read costs zero RC operations instead of two; refusal
+shapes (a move into a binding, a consuming call argument, a returned
+element, a match scrutinee, an owned receiver, a nested-array step) compile
+byte-identical to the off build, pinned by the compiler suite's
+element-read-elision tests, and the window law's no-call clause is pinned
+on raw IR (no current source shape can place a call inside the window —
+each read's expression completes before the next operand evaluates).
+
+The A/B (`lab/rcidx-ab.mjs`, one compiler, the lever's
+`elementGetBorrowOpt` switch, the borrow-sandwich pass on for both sides,
+the off build asserted to carry zero IR dups so no other pass's traffic
+rides the delta; sides alternate inside every phase, 3 warm-ups,
+min-of-12 timed + 8-round churn re-check at 1.5x, 3 rounds; every run
+asserts leak-freedom and byte-identical stdout across the sides — the
+checksum is the bit-identity proof):
+
+| kernel | off (ms) | on (ms) | ratio | dups/run | drops/run |
+|---|---|---|---|---|---|
+| census-today (`lab/arena/today-structs.rho`) | 1.136 | 0.832 | 0.732 | 256,000 -> 0 | 257,000 -> 1,000 |
+| census-reuse (`lab/arena/reuse-structs.rho`) | 0.504 | 0.136 | 0.270 | 256,000 -> 0 | 256,001 -> 1 |
+
+Recorded 2026-12-22 (Apple M4 Pro, node v26, load_1m 8.3 — parallel lanes
+on the box, so absolute walls are provisional and the within-record ratios
+are the claims; every round's own verdict read on-faster on both kernels).
+The 256k retains + 256k releases per run the probe named are gone on both
+shapes; the frame's own array release is the only drop traffic left. Within
+the record the promoted reuse leg rides x0.120 of the churn leg's off wall
+— under the bump-model ceiling the probe measured for the same shape
+(x0.150) — the read residual is collected, and the structs family's honest
+guidance from the verdict above now reads: hoist fixed-size frame state,
+and the reads cost nothing on either shape. The strings/map frames' prize
+(staged conditions a-b) is unchanged: it still needs arena-backed string
+values.

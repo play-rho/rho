@@ -81,33 +81,6 @@ column is the memory of the alternative, for the implementer only.
 | Source maps and DWARF | see Debugging | — |
 | The Deno target | not a target; the engines the matrix measures are Chrome, Firefox, Safari, Node, wasmtime (and JSC/SpiderMonkey in the lab) | a sixth host to shim, test and publish before five are measured |
 
-## 20. Performance program — what remains
-
-**Why.** The levers of this program that are not in the tree yet are the
-subjects of items 96–104 (instruction coverage, instruction scheduling,
-interprocedural devirtualization, the pass widenings, the numeric and
-optimization-level levers, the reserved tiers, threads phases 2.5–4, the
-real-time/atomics/queue/SIMD-lane rows, tree-shaking's remainder) and one
-in flight: the indexed-element read's get-internal bump + per-read drop
-(lane `idxelide20`), which the escape and arena probes named as the cheaper
-adjacent RC-elision lever (`lab/notes/arena.md`).
-
-**Change.** Land the indexed-element elision: a read `a[i]` of a heap
-element through an indexed path retains the element for the read and
-releases it after, where the borrow law's receiver analysis can prove the
-read consumes nothing — the sandwich pass's shape applied to the element
-slot, under the RC balance verifier.
-
-**Acceptance.** The A/B record on the particle-frame census kernel the
-arena probe measured (256k retains + 256k releases per 64k-element frame
-set → zero on the promoted shape), results bit-identical, the refusal
-shapes byte-identical, the compile-speed pin holding. Every lever of this
-program lands with a kernel or micro-benchmark in `lab/` showing the delta
-on the committed record, results bit-identical where the law says so.
-Not to do: engine-specific tricks in the language, a GC, exceptions,
-auto-vectorizing loops whose aliasing is unknown, relaxed SIMD — each
-trades a pillar for speed.
-
 ## 35. Host bindings — the real-hardware halves
 
 **Why.** Every host binding (canvas, webaudio, serial, webcodecs, webgl,

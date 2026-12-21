@@ -193,6 +193,14 @@ export interface ProjectOptions {
    */
   borrowSandwichOpt?: boolean;
   /**
+   * Internal switch for the indexed-element read's retained-window elision
+   * (default on): the element get marked `borrowResult` and the read temp's
+   * drop deleted where the window law pins the array slot (rcborrow.ts).
+   * Test code and the lab A/B harness pass false to keep the get's
+   * retain/release pair, so both sides of the record ride one compiler.
+   */
+  elementGetBorrowOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and
