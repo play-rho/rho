@@ -579,6 +579,13 @@ return class extends Base {
       // the owner's frame entirely).
       return;
     }
+    // A mutable binding with no `let` statement (a `mut` parameter, a `for
+    // mut` element, a `let mut` destructure) captures as a plain value here
+    // — reads through the capture see the moved value, exactly the
+    // struct-capture law. The WRITE through such a capture is the refused
+    // shape: `boxBinding` has no lowerer key without the declaring let, so
+    // the write path (placeMutabilityError) refuses it instead of silently
+    // losing it.
     this.boxBinding(binding);
 
     const capture = this.captureOf(binding, name);
@@ -674,6 +681,29 @@ return class extends Base {
     if (!binding.mutable || binding.boxed || binding.letStmt === undefined) return;
     binding.boxed = true;
     this.boxedLocals.set(binding.letStmt, this.ctx.cellDef(binding.type));
+  }
+
+  /**
+   * Whether a WRITE through `binding` from inside a capturing closure is
+   * REFUSED with the error already on the tape: a mutable binding with no
+   * `let` statement — a `let mut` destructured element, a `mut` parameter, a
+   * `for mut` destructure — has no lowerer key to box with (`boxedLocals`
+   * hangs off the declaring statement), so the closure would write its own
+   * copy and the mutation would be silently lost. Read-only captures stay
+   * legal: the value capture moves the value into the env like any struct
+   * capture, and the graphics unit passes `mut` receivers through closures
+   * that way.
+   */
+  refuseUnboxableMutableCapture(binding: LocalVar, name: string, span: Span): boolean {
+    if (!binding.mutable || binding.letStmt !== undefined) return false;
+    if (binding.captureRefused === true) return true;
+    binding.captureRefused = true;
+    this.error(
+      `cannot write through captured variable '${name}': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = ${name};')`,
+      span,
+      "E0218",
+    );
+    return true;
   }
 
 };

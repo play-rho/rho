@@ -1,0 +1,180 @@
+// The box blur: the separable running-sum pass and its O(1) window.
+
+// The one division at the very end of the blur's two passes: round-half-up
+// of the exact box sum over the kernel count, in integers — the same +1/2
+// the clampByte cast applies, spelled before the divide. `count` is an odd
+// square (k * k with k = 2 * radius + 1), so the half-integer boundary can
+// never land on the divisor.
+fn boxRound(sum: i64, count: i64) -> i32 {
+  ((sum * 2 + count) / (count * 2)) as i32
+}
+
+/// Box blur, the separable two pass: a `(2 * radius + 1)`-square average
+/// over edge-clamped samples. The horizontal pass slides the row window
+/// (exact i32 sums — at most 255 * k per channel), the vertical pass
+/// slides the column window over those (exact i64 sums) and divides ONCE,
+/// at the end, by the kernel count — `boxRound`'s round-half-up. The
+/// deferred division is the separability law: the two-pass answer is the
+/// DIRECT 2D box sum divided once, bit for bit, because no intermediate
+/// rounding exists to lose a step. Edge samples clamp (`convolve3x3`'s
+/// own window law), so the count is the same odd square everywhere,
+/// corners included. `radius` must sit in 0..23169 — 0 answers the
+/// fresh-copy identity, anything outside is a BadArgs refusal (pos 0; the
+/// cap is where the kernel count would leave i32). Fresh image; the
+/// argument's pixels are untouched; the slides make the work O(1) per
+/// pixel per pass with nothing allocated per pixel.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // A 1x1 image under radius 1: all nine window samples clamp to the
+///   // pixel itself, so the exact sum is 9 * 200 and the average is the
+///   // pixel back — the degenerate window never moves a value.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 200;
+///   img.pixels[1] = 200;
+///   img.pixels[2] = 200;
+///   match image.blurBox(img, 1) {
+///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `200 200 200` — the clamped window is the pixel alone, nine
+/// times.
+pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
+  if radius < 0 || radius > 23169 {
+    return Result.Err(ImageErr.BadArgs("blur radius must sit in 0..23169", 0));
+  }
+  if radius == 0 {
+    let mut out = blankImage(img.width, img.height);
+    let n = img.width * img.height * 3;
+    let mut i = 0;
+    while i < n {
+      out.pixels.push(img.pixels[i]);
+      i += 1;
+    }
+    return Result.Ok(out);
+  }
+  let w = img.width;
+  let h = img.height;
+  let k = 2 * radius + 1;
+  let count: i64 = k * k as i64;
+  // The horizontal pass: row-window sums, exact i32 (a row window holds
+  // at most 255 * k). The x = 0 window seeds from the clamped range, then
+  // every slide adds the entering sample at x + radius (clamped) and
+  // drops the leaving one at x - radius (clamped) — the multiset of
+  // clamped samples moves exactly one step, so the sums stay the direct
+  // window's own.
+  let mut sums: Array[i32] = Array.new(w * h * 3);
+  let mut y = 0;
+  while y < h {
+    let row = y * w * 3;
+    let mut s0 = 0;
+    let mut s1 = 0;
+    let mut s2 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sx = if d < 0 {
+        0
+      } else {
+        if d >= w {
+          w - 1
+        } else {
+          d
+        }
+      } * 3;
+      s0 += img.pixels[row + sx];
+      s1 += img.pixels[row + sx + 1];
+      s2 += img.pixels[row + sx + 2];
+      d += 1;
+    }
+    sums.push(s0);
+    sums.push(s1);
+    sums.push(s2);
+    let mut x = 1;
+    while x < w {
+      // The window at x rebuilds from the window at x - 1: one sample
+      // ENTERS at x + radius (clamped), one LEAVES at x - 1 - radius
+      // (clamped) — the previous window's own leading edge.
+      let enter = if x + radius >= w {
+        w - 1
+      } else {
+        x + radius
+      } * 3;
+      let leave = if x - radius - 1 < 0 {
+        0
+      } else {
+        x - radius - 1
+      } * 3;
+      // The byte reads widen BEFORE the subtraction: a byte-byte
+      // difference would wrap through byte's own range.
+      s0 += img.pixels[row + enter] as i32 - img.pixels[row + leave] as i32;
+      s1 += img.pixels[row + enter + 1] as i32 - img.pixels[row + leave + 1] as i32;
+      s2 += img.pixels[row + enter + 2] as i32 - img.pixels[row + leave + 2] as i32;
+      sums.push(s0);
+      sums.push(s1);
+      sums.push(s2);
+      x += 1;
+    }
+    y += 1;
+  }
+  // The vertical pass: per column, the same slide down the row sums,
+  // divided once at the end. `out` is the zero-filled twin because the
+  // answers write by index (the column walk is not the push order).
+  let mut out = newImage(w, h);
+  let mut x = 0;
+  while x < w {
+    let mut v0: i64 = 0;
+    let mut v1: i64 = 0;
+    let mut v2: i64 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sy = if d < 0 {
+        0
+      } else {
+        if d >= h {
+          h - 1
+        } else {
+          d
+        }
+      } * w * 3;
+      v0 += sums[sy + x * 3];
+      v1 += sums[sy + x * 3 + 1];
+      v2 += sums[sy + x * 3 + 2];
+      d += 1;
+    }
+    out.pixels[x * 3] = boxRound(v0, count);
+    out.pixels[x * 3 + 1] = boxRound(v1, count);
+    out.pixels[x * 3 + 2] = boxRound(v2, count);
+    let mut yy = 1;
+    while yy < h {
+      // The vertical slide, the horizontal's own law: enter at
+      // yy + radius (clamped), leave at yy - 1 - radius (clamped).
+      let enter = if yy + radius >= h {
+        h - 1
+      } else {
+        yy + radius
+      } * w * 3;
+      let leave = if yy - radius - 1 < 0 {
+        0
+      } else {
+        yy - radius - 1
+      } * w * 3;
+      v0 += sums[enter + x * 3] - sums[leave + x * 3];
+      v1 += sums[enter + x * 3 + 1] - sums[leave + x * 3 + 1];
+      v2 += sums[enter + x * 3 + 2] - sums[leave + x * 3 + 2];
+      out.pixels[yy * w * 3 + x * 3] = boxRound(v0, count);
+      out.pixels[yy * w * 3 + x * 3 + 1] = boxRound(v1, count);
+      out.pixels[yy * w * 3 + x * 3 + 2] = boxRound(v2, count);
+      yy += 1;
+    }
+    x += 1;
+  }
+  Result.Ok(out)
+}

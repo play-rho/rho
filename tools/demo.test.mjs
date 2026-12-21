@@ -1,19 +1,19 @@
 /**
  * Integration tests for the JSON demo under `demo/`.
  *
- * The engine lives in std/json.rho since the std promotion; the demo
+ * The engine lives in std/json since the std promotion; the demo
  * programs are its CLI shells.
  *
  * Covers, in order:
  * 1. `demo/tools/json/main.rho` and `demo/tools/json/json.test.rho`
- *    compile as multi-file projects (over std/json.rho) and leave no
+ *    compile as multi-file projects (over std/json) and leave no
  *    heap objects behind. The fixture suite (`json.test.rho`) asserts
  *    its own expectations in code — its verdict is its run's exit
  *    status — and `rho test demo/tools/json` judges it; the showcase
  *    drivers (`demo/std/`, the JSON entry) print their unit's headline
  *    laws, the exit status judges (0), and the printed lines are pinned
  *    in code below (comments carry prose, never machine expectations).
- * 2. Every `.rho` source under `demo/` (std/json.rho included) is
+ * 2. Every `.rho` source under `demo/` (std/json included) is
  *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
  * 4. A seeded number fuzz: 235 generated and hand-picked numeric inputs
@@ -28,7 +28,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -44,7 +44,21 @@ const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "std");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 
-const jsonSource = () => readFileSync(join(stdDir, "json.rho"), "utf8");
+// The json module's files: the unit list's directory shape, entry first.
+const jsonFiles = () => {
+  const flat = join(stdDir, "json.rho");
+  if (existsSync(flat)) return [flat];
+  const walk = (dir, prefix = []) => {
+    const found = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = join(dir, entry.name);
+      if (entry.isDirectory()) found.push(...walk(p, [...prefix, entry.name]));
+      else if (entry.name.endsWith(".rho")) found.push(p);
+    }
+    return found;
+  };
+  return walk(join(stdDir, "json"));
+};
 
 /**
  * The showcase roots: the JSON demo's entry and the std-exercise drivers
@@ -178,14 +192,14 @@ describe("demo programs", () => {
     });
   }
 
-  it("every demo .rho source and std/json.rho is formatter-clean", () => {
+  it("every demo .rho source and std/json is formatter-clean", () => {
     // formatResult, not format: a plain `format(x) === x` holds also when
     // the printer REFUSED the file (unplaced comments make it return the
     // input untouched), which is exactly the drift this leg must catch —
     // a source `rho fmt --check` warns about. Every .rho file under
     // demo/ (tools, std drivers, interop, the desktop demo) is checked,
     // so the tree-wide claim `rho fmt --check demo` makes stays pinned.
-    const files = [join(stdDir, "json.rho")];
+    const files = jsonFiles();
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, entry.name);
@@ -391,7 +405,7 @@ describe("json number fuzz vs Node", () => {
   const cases = fuzzCases();
 
   it(`parses and re-serializes ${cases.length} cases bit-exactly`, async () => {
-    // The generated driver is the root program and imports std/json.rho;
+    // The generated driver is the root program and imports std/json;
     // the library's `pub` stays inert there (public-surface notation), the
     // way every consumer of the unit compiles it.
     const driver = 'import "json";\n\n' + pushCaseLines(cases) + "\n";
@@ -537,7 +551,7 @@ fn main() -> i32 {
         .join("\n")}`,
     );
     report.push(
-      `compile std/json.rho (touch-all driver): ${compileMs.toFixed(1)} ms`,
+      `compile std/json (touch-all driver): ${compileMs.toFixed(1)} ms`,
     );
     report.push(
       `wasm size (full public API): ${api.result.wasm.length.toLocaleString("en-US")} bytes`,

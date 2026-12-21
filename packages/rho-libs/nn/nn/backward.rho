@@ -1,0 +1,279 @@
+// The backward passes: the dense and convolution gradients and the
+// maxpool's routing.
+
+// The unit's capability, selected: under a build whose features list omits
+// `simd` the import never loads (the unit compiles pure — every accelerated
+// kernel below carries its baseline arm), and under the default it binds
+// std/simd for the accelerated arms. Identical results under both arms are
+// pinned in tools/capabilities.test.mjs.
+#[cfg(simd)]
+import "std/simd";
+
+// ----------------------------------------------------------- backward --
+
+/// The dense layer's backward pass: from the upstream gradient dL/dY
+/// (shape n x out, what dense's output feeds) answer the parameter
+/// gradients (dW: in x out, db: out) and the input gradient (dX: n x in)
+/// of Y = X x W + b. The three products carry matmul's own accumulation
+/// law (each output cell sums k ascending): dW = transpose(X) x dY, dX =
+/// dY x transpose(W), and db is each column of dY summed left to right
+/// over the rows — the sum law. The shapes must bridge exactly (X's
+/// against W's, dY's against the documented output shape), anything else
+/// is a `ShapeMismatch`. All three answers are fresh allocations; the
+/// arguments are never touched.
+///
+/// The db loop walks FOUR columns at a time through std/simd: each lane
+/// accumulates its own column over the same ascending rows, so every lane
+/// lands the scalar left-to-right order bit for bit. The last cols % 4
+/// columns stay scalar; the Unchecked window spelling is dead-checked by
+/// j + 4 <= cols (every row window sits inside gradOut.data). The
+/// accelerated arm of the capability pair: the body is one call into the
+/// private `denseBackwardImpl` pair — the baseline the same walk with the
+/// db loop scalar only (the dW and dX legs call the paired `matmul`
+/// either way).
+pub fn denseBackward(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  denseBackwardImpl(input, weights, gradOut)
+}
+
+// The accelerated/baseline pair behind `denseBackward` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn denseBackwardImpl(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let mut db: Array[f32] = Array.new();
+  // The db walk: FOUR columns at a time, each lane accumulating its OWN
+  // column over the same ascending rows as the scalar loop — the sum law
+  // per lane, bit-exact. The Unchecked window spelling carries it:
+  // j + 4 <= cols puts every row window inside gradOut.data, so the width
+  // check the row loop keeps is dead. (Measured: the win is small at
+  // 1.1x — the accumulator chain, not the loads, sets the pace — but it
+  // never regresses: short column counts run the scalar tail only.)
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
+  let mut j = 0;
+  while j + 4 <= cols {
+    let mut acc = simd.f32x4Splat(0.0);
+    let mut idx = j;
+    let mut r = 0;
+    while r < rows {
+      acc = simd.f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx));
+      idx += cols;
+      r += 1;
+    }
+    db.push(acc.f32x4ExtractLane(0));
+    db.push(acc.f32x4ExtractLane(1));
+    db.push(acc.f32x4ExtractLane(2));
+    db.push(acc.f32x4ExtractLane(3));
+    j += 4;
+  }
+  while j < cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result.Ok((dW, db, dX))
+}
+
+// The baseline arm of the `denseBackward` pair: under a build whose
+// features list omits `simd` this is the `denseBackward` the unit offers —
+// the same shapes-and-errors law, the dW and dX legs through the paired
+// `matmul`, and the db walk scalar per column over the same ascending
+// rows.
+#[cfg(not(simd))]
+fn denseBackwardImpl(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let mut db: Array[f32] = Array.new();
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
+  let mut j = 0;
+  while j < cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result.Ok((dW, db, dX))
+}
+
+/// The conv2dValid backward pass: from the upstream gradient over the
+/// forward's (H-k+1) x (W-k+1) output answer the kernel gradient (k x k)
+/// and the input gradient (H x W, the input's own shape).
+///
+/// THE KERNEL LAW: dKernel is the transpose correlation — each kernel
+/// weight (ky, kx) sums input[y+ky][x+kx] * gradOut[y][x] over the output
+/// cells, walked in ascending row-major order (the sum law), the
+/// convolution transposed: the input plays the sliding role and the
+/// upstream the weights.
+///
+/// THE PADDING LAW: dInput is the full convolution of the upstream
+/// gradient with the kernel rotated 180 degrees — equivalently (the form
+/// this implementation scatters in) every upstream cell sprinkles its
+/// gradient back through the forward kernel onto the input cells its
+/// window touched: dInput[y+ky][x+kx] += gradOut[y][x] * kernel[ky][kx],
+/// cells that fall outside the input are skipped. Restated as a gather,
+/// dInput equals the valid convolution of gradOut zero-padded with k-1
+/// zeros on EVERY side against the kernel rotated 180 degrees — either
+/// statement, honestly executed, is bit for bit the other, because both
+/// walks land the same products on each input cell in the same
+/// ky-then-kx-ascending order. The shapes must bridge exactly (the kernel
+/// square and fitting its input through checkKernel, the upstream exactly
+/// the forward output's shape), anything else is a `ShapeMismatch` or a
+/// `BadKernel`. Both answers are fresh allocations; the arguments are
+/// never touched.
+pub fn conv2dBackward(
+  input: Matrix,
+  kernel: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Matrix), NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let oh = input.rows - k + 1;
+  let ow = input.cols - k + 1;
+  if gradOut.rows != oh || gradOut.cols != ow {
+    return shapeDD("upstream gradient does not match the output shape");
+  }
+  let mut dKernel = built(k, k);
+  let mut ky = 0;
+  while ky < k {
+    let mut kx = 0;
+    while kx < k {
+      let mut acc: f32 = 0.0;
+      let mut y = 0;
+      while y < oh {
+        let iBase = (y + ky) * input.cols + kx;
+        let gBase = y * ow;
+        let mut x = 0;
+        while x < ow {
+          acc += input.data[iBase + x] * gradOut.data[gBase + x];
+          x += 1;
+        }
+        y += 1;
+      }
+      dKernel.data[ky * k + kx] = acc;
+      kx += 1;
+    }
+    ky += 1;
+  }
+  let mut dInput = built(input.rows, input.cols);
+  let mut y = 0;
+  while y < oh {
+    let gBase = y * ow;
+    let mut x = 0;
+    while x < ow {
+      let g = gradOut.data[gBase + x];
+      let mut ky = 0;
+      while ky < k {
+        let dv = y + ky;
+        if dv < input.rows {
+          let oBase = dv * input.cols;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let du = x + kx;
+            if du < input.cols {
+              dInput.data[oBase + du] += g * kernel.data[kBase + kx];
+            }
+            kx += 1;
+          }
+        }
+        ky += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok((dKernel, dInput))
+}
+
+/// The 2x2 max pool's backward pass: every window's upstream gradient
+/// travels whole to the window's maximum — no spreading, the other three
+/// cells take 0. THE TIE LAW: a window whose maximum is tied hands the
+/// gradient to the FIRST position in row-major window order (top-left,
+/// top-right, bottom-left, bottom-right), the same strict-`>` first-index
+/// law argmax keeps. The input dimensions must be even and the upstream
+/// exactly the pooled (H/2) x (W/2) shape (`ShapeMismatch`). The answer is
+/// a fresh H x W matrix of zeros with the routed gradient placed; the
+/// arguments are never touched.
+pub fn maxpool2x2Backward(input: Matrix, gradOut: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  if gradOut.rows != input.rows / 2 || gradOut.cols != input.cols / 2 {
+    return shapeM("upstream gradient does not match the pooled shape");
+  }
+  let mut out = built(input.rows, input.cols);
+  let w = input.cols;
+  let mut y = 0;
+  while y < gradOut.rows {
+    let mut x = 0;
+    while x < gradOut.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let mut bestR = r;
+      let mut bestC = c;
+      let mut best = a;
+      if b > best {
+        best = b;
+        bestR = r;
+        bestC = c + 1;
+      }
+      if cc > best {
+        best = cc;
+        bestR = r + 1;
+        bestC = c;
+      }
+      if d > best {
+        best = d;
+        bestR = r + 1;
+        bestC = c + 1;
+      }
+      out.data[bestR * w + bestC] = gradOut.data[y * gradOut.cols + x];
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}

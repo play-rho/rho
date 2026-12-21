@@ -11,9 +11,10 @@ import { RhoAbiMismatch } from "./errors.js";
 /**
  * The `rho_abi` format version this runtime implements — the wire protocol
  * the generated wrappers bake in (lengths at +12, data at +20, the section's
- * own recorded offsets). The runtime package's major tracks this number.
+ * own recorded offsets, v9's build id among them). The runtime package's
+ * major tracks this number.
  */
-export const RHO_ABI_VERSION = 8;
+export const RHO_ABI_VERSION = 9;
 
 /**
  * The `rho_abi` format version a compiled module carries, or undefined when

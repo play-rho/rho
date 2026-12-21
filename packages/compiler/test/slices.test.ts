@@ -536,7 +536,7 @@ describe("slices: the source law", () => {
       "cannot slice a value of type 'string'",
     );
     expectE0216(
-      "fn main() -> i32 {\n  let mut m = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
+      "fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
       "cannot slice a value of type",
     );
     // A literal has no owner either.
@@ -1606,13 +1606,15 @@ describe("slices: returns through the phase-2 parameter law", () => {
     );
   });
 
-  it("the call marks its owner argument and the RC pass dups instead of moving", () => {
+  it("the call marks its owner argument, and a read-only callee borrows it", () => {
     // A body fat enough to escape the inliner, so the direct call survives
-    // to rc-insert with its marks. The pinned shape: the call names its
-    // owner argument (`resultBorrowsArg`), and the argument temp is fed by
-    // a `dup` off the owner binding — the last-use move would rename the
-    // call's argument to the binding's own local and free the region the
-    // returned view borrows at the callee's frame-end drop.
+    // to rc-insert with its marks. `row` never stores, returns or drops its
+    // array parameter (the view roots at the caller's region, not at an
+    // owned copy), so the read-only call's rewrite marks the parameter
+    // `borrowedRecv` and the site names the owner binding's own local under
+    // `borrowRecv` — the region's one reference stays with the caller, the
+    // returned view's outlives requirement satisfied with zero RC
+    // operations instead of the dup-plus-callee-drop pair.
     const src = `
       fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
         let base = xs[i * w..i * w + w];
@@ -1646,11 +1648,9 @@ describe("slices: returns through the phase-2 parameter law", () => {
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
     assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
     const calls: Extract<IrInstr, { k: "call" }>[] = [];
-    const dupPairs: Extract<IrInstr, { k: "dup" }>[] = [];
     const walk = (instrs: IrInstr[]): void => {
       for (const instr of instrs) {
         if (instr.k === "call" && instr.func === "row") calls.push(instr);
-        else if (instr.k === "dup") dupPairs.push(instr);
         else if (instr.k === "if") {
           walk(instr.then);
           walk(instr.else);
@@ -1665,15 +1665,17 @@ describe("slices: returns through the phase-2 parameter law", () => {
     for (const f of compiled.ir!.funcs) walk(f.body);
     assert.equal(calls.length, 1, `one surviving call to row: ${JSON.stringify(calls)}`);
     assert.deepEqual(calls[0]!.resultBorrowsArg, [0]);
-    // The argument temp rides a dup (the owner keeps its own reference),
-    // never the move rewrite (whose shape names the owner local directly
-    // in the call's argument list).
-    const argTemp = calls[0]!.args[0]!;
+    // The read-only callee's borrowed parameter: the site reads the owner
+    // binding's own local (no dup temp, no move rewrite) under borrowRecv,
+    // and the callee's frame-end drop of the parameter is gone.
+    assert.equal(calls[0]!.borrowRecv, true, `the site rides the borrowed ABI: ${calls[0]!.func}`);
+    assert.equal(calls[0]!.args[0], 0, "the owner binding's own local rides the call");
+    const row = compiled.ir!.funcs.find((f) => f.name === "row")!;
+    assert.equal(row.params[0]!.borrowedRecv, true, "the read-only array parameter enters borrowedRecv");
     assert.ok(
-      dupPairs.some((d) => d.dst === argTemp),
-      `the call's owner argument must be a dup'd temp: ${JSON.stringify({ calls, dupPairs })}`,
+      !row.body.some((i) => i.k === "drop" && i.local === row.params[0]!.index),
+      "the borrowed parameter is never dropped in the callee",
     );
-    assert.ok(!calls[0]!.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
   });
 
   /** Every `call` to `func`, plus every instr defining a temp, through nesting. */
@@ -1829,13 +1831,14 @@ describe("slices: returns through the phase-2 parameter law", () => {
     );
   });
 
-  it("the owning-receiver call marks the receiver argument like any owner argument", () => {
+  it("the owning-receiver call marks the receiver argument, borrowed through a read-only callee", () => {
     // The plain method path's slice-return shape: the view roots at the
-    // receiver parameter (self.data), so `resultBorrowsArg` names parameter
-    // 0 and the call carries no borrowRecv flag — the receiver is an
-    // ordinary owner argument whose temp the RC pass dups (the caller keeps
-    // its own reference across the callee's frame-end drop), never the move
-    // rewrite.
+    // receiver parameter (self.data). `win` never stores, returns or drops
+    // its receiver, so the read-only rewrite marks the parameter
+    // `borrowedRecv` and the site names the receiver binding's own local
+    // under `borrowRecv` — the caller keeps its one reference, the view's
+    // region outlives the call, and the pair the owned ABI banked (the dup
+    // at the site, the callee's frame-end drop) is gone.
     const src = `
       struct Img { w: i32, data: Array[i32] }
       impl Img {
@@ -1867,16 +1870,13 @@ describe("slices: returns through the phase-2 parameter law", () => {
     const compiled = compile(src, { path: "t-slice-return-owning.rho" });
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
     assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
-    const { calls, defs } = callsWithDefs(compiled.ir!, "Img__win");
+    const { calls } = callsWithDefs(compiled.ir!, "Img__win");
     assert.equal(calls.length, 1, `one surviving call to Img__win: ${calls.map(callShape).join("; ")}`);
-    assert.equal(calls[0]!.borrowRecv, undefined, "an owning-receiver call is not a borrowed-receiver call");
+    assert.equal(calls[0]!.borrowRecv, true, "the read-only receiver rides the borrowed ABI");
     assert.deepEqual(calls[0]!.resultBorrowsArg, [0], "the receiver parameter carries the borrow mark");
-    const recvTemp = calls[0]!.args[0]!;
-    assert.ok(
-      defs.some((d) => d.k === "dup" && d.dst === recvTemp),
-      `the receiver temp is a dup'd owner argument: ${defsShape(defs)}`,
-    );
-    assert.ok(!calls[0]!.args.some((a) => a === 0), "the receiver binding's own local must not ride the call");
+    assert.equal(calls[0]!.args[0], 0, "the receiver binding's own local rides the call");
+    const win = compiled.ir!.funcs.find((f) => f.name === "Img__win")!;
+    assert.equal(win.params[0]!.borrowedRecv, true, "the read-only receiver enters borrowedRecv");
   });
 
   it("a generic-instance call with a defaulted argument carries the mark and the fill", async () => {
@@ -1929,11 +1929,15 @@ describe("slices: returns through the phase-2 parameter law", () => {
         `the instance's array parameter carries the mark: ${callShape(call)}`,
       );
       assert.equal(call.args.length, 2, `the omitted default filled at the site: ${callShape(call)}`);
+      // The instance's array parameter is read-only (the view roots at the
+      // caller's region), so the site names the owner binding's own local
+      // under borrowRecv — no dup temp rides the call.
+      assert.equal(call.borrowRecv, true, `the read-only site rides the borrowed ABI: ${callShape(call)}`);
       assert.ok(
-        defs.some((d) => d.k === "dup" && d.dst === call.args[0]),
-        `the owner argument's temp is a dup: ${callShape(call)} defs ${defsShape(defs)}`,
+        !defs.some((d) => d.k === "dup" && d.dst === call.args[0]),
+        `no dup temp feeds the owner argument: ${callShape(call)} defs ${defsShape(defs)}`,
       );
-      assert.ok(!call.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
+      assert.ok(!calls.some((c2) => c2 !== call && c2.args[0] === call.args[0]), "each site names its own owner binding");
     }
   });
 

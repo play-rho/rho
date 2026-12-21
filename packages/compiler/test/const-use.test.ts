@@ -226,7 +226,12 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4642);
+    // +9 on the OOM-site landing (4642 → 4651), the same law the set-fill
+    // probe's note carries: the universal site argument rides every
+    // rho_alloc call, and the push/get bodies this module pulls carry the
+    // extra constant. +1 when ABI v9 appended the build identity, an
+    // empty name being one length byte.
+    assert.equal(wasm.length, 4652);
   });
 });
 
@@ -479,7 +484,9 @@ describe("set-value reposition: the measured size pin", () => {
     // measured on the ABI v8 composite (4126 → 4313): the static-immortal
     // guard (a pointer below the heap base never enters the free lists —
     // one compare per push) rides the push and drop bodies this module
-    // pulls.
+    // pulls. +9 on the OOM-site landing (4313 → 4322): rho_alloc's site
+    // argument becomes universal — one more i32.const at every call site,
+    // and the push/get bodies this module pulls carry the extra constant.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -502,7 +509,9 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4313);
+    // +1 again when ABI v9 appended the build identity, an empty name
+    // being one length byte.
+    assert.equal(wasm.length, 4323);
   });
 });
 

@@ -511,5 +511,22 @@ fn main() -> i32 {
   ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
   ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let mut s = newStack[i64]();\n  s.items.push(3i64);\n  let mut m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result.Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result.Ok(v) => {\n      total += v;\n    }\n    Result.Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option.Some(v) => {\n      total += v;\n    }\n    Option.None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
+
+  // ---- synthesized Eq and Cmp ----
+  // The structural walks: `==`/`!=` member-wise, the ordering operators
+  // lexicographic in declaration order, enums by tag then payload —
+  // synthesized on demand exactly as a Show printer is, a user impl
+  // overriding the walk. The map key law and `==` agree (one member walk),
+  // and `derive` is a reserved word with the pin named in the refusal.
+  ["eqcmp/struct-memberwise", 'struct P { x: i32, tag: string }\nfn main() -> i32 {\n  let mut hits = 0;\n  let a = P { x: 1, tag: "a" };\n  let b = P { x: 1, tag: "a" };\n  let c = P { x: 1, tag: "b" };\n  if a == b { hits += 1; }\n  if a != c { hits += 1; }\n  return hits;\n}\n', "", 2],
+  ["eqcmp/enum-tag-then-payload", 'enum V { A(i32), B(i64) }\nfn main() -> i32 {\n  let mut hits = 0;\n  if V.A(1) == V.A(1) { hits += 1; }\n  if V.A(1) != V.B(1) { hits += 1; }\n  if V.B(100) > V.A(999) { hits += 1; }\n  if V.A(1) < V.A(2) { hits += 1; }\n  return hits;\n}\n', "", 4],
+  ["eqcmp/tuple-order", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (1, 3);\n  let c = (1, 2);\n  let mut hits = 0;\n  if a < b { hits += 1; }\n  if (a < c) == false { hits += 1; }\n  if a == c { hits += 1; }\n  return hits;\n}\n', "", 3],
+  ["eqcmp/option-result", 'fn main() -> i32 {\n  let mut hits = 0;\n  if Some(5) == Some(5) { hits += 1; }\n  if Some(1) < Some(2) { hits += 1; }\n  let ok = Result.Ok(1);\n  let err = Result.Err(9);\n  if ok < err { hits += 1; }\n  return hits;\n}\n', "", 3],
+  ["eqcmp/value-struct-inline-enum", 'value struct Vec2i { a: i32, b: i32 }\nenum Mode { On, Off(i32) }\nfn main() -> i32 {\n  let mut hits = 0;\n  let v1 = Vec2i { a: 1, b: 2 };\n  let v2 = Vec2i { a: 1, b: 2 };\n  let v3 = Vec2i { a: 1, b: 3 };\n  if v1 == v2 { hits += 1; }\n  if v1 < v3 { hits += 1; }\n  if Mode.On < Mode.Off(0) { hits += 1; }\n  return hits;\n}\n', "", 3],
+  ["eqcmp/user-impl-overrides", 'struct P { x: i32 }\nimpl Eq for P {\n  fn eq(self, other: P) -> bool { self.x % 2 == other.x % 2 }\n}\nfn main() -> i32 {\n  let a = P { x: 1 };\n  let b = P { x: 3 };\n  let c = P { x: 2 };\n  if a == b && a != c { return 1; }\n  return 0;\n}\n', "", 1],
+  ["eqcmp/map-key-agrees", 'struct Key { a: i32, b: string }\nfn main() -> i32 {\n  let mut m: Map[Key, i32] = Map.new();\n  m.set(Key { a: 1, b: "x" }, 42);\n  let probe = Key { a: 1, b: "x" };\n  let twin = Key { a: 1, b: "x" };\n  if probe == twin && m.has(probe) {\n    return m.get(probe).unwrapOr(0);\n  }\n  return 0;\n}\n', "", 42],
+  ["eqcmp/generic-instance", 'struct Pair[T, U] { first: T, second: U }\nfn main() -> i32 {\n  let g1 = Pair[i32, string] { first: 1, second: "a" };\n  let g2 = Pair[i32, string] { first: 1, second: "a" };\n  if g1 == g2 { return 1; }\n  return 0;\n}\n', "", 1],
+  ["eqcmp/member-refusal-names-field", 'struct Bad { m: Map[i32, i32], n: i32 }\nfn main() -> i32 {\n  let a = Bad { m: Map.new(), n: 1 };\n  let b = Bad { m: Map.new(), n: 1 };\n  if a == b { return 1; }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["eqcmp/derive-reserved-reject", 'fn main() -> i32 {\n  let derive = 1;\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 ];
 

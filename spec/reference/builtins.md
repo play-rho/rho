@@ -850,7 +850,15 @@ Return `Some(value)` when `key` is present, `None` otherwise. User surface: `m.g
 fn getOr(key: K, fallback: V) -> V
 ```
 
-Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments). The map keeps its value — the lookup is get's own. User surface: `m.getOr(k, d)`.
+Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments) — the lazy twin is `getOrInit(key, build)`, whose `fn() -> V` runs only on a miss and stores its result. The map keeps its value — the lookup is get's own. User surface: `m.getOr(k, d)`.
+
+#### `getOrInit`
+
+```rho
+fn getOrInit(key: K, build: fn() -> V) -> V
+```
+
+Return the value stored at `key`, and on a miss call the zero-parameter `build` once, STORE its result under `key`, and answer it. The lazy twin of `map_get_or`: on a hit `build` never runs (a print or a counter inside it stays invisible); on a miss its value becomes the entry, so every later read — and every later `getOrInit` — sees it without running `build` again. The insertion makes it a write: the receiver must be a mutable place. User surface: `m.getOrInit(k, fn() => v)`.
 
 #### `has`
 

@@ -50,6 +50,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { unitNames } from "./package-catalog.mjs";
+import { resolveCandidate } from "./import-resolver.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -565,24 +567,19 @@ describe("@play-rho/std README", () => {
   it("the `import \"std/json\";` fragment compiles through the real std dependency", async () => {
     const block = fencedBlocks(markdown).find((b) => b.language === "rho");
     assert.ok(block, "no rho block");
-    const compiled = compile(block.code, {
-      resolve: (path, importingFile) => {
-        // Only the std dependency's rooted candidates and a std unit's own
-        // relative sibling imports resolve (readme.test.mjs's resolver).
-        const target = path.startsWith(STD_DIR)
-          ? path
-          : importingFile.startsWith(STD_DIR)
-            ? resolve(STD_DIR, path)
-            : null;
-        if (target === null) return null;
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+    const project = compileProject(block.code, {
+      // Only the std dependency's rooted candidates resolve; the module law
+      // answers a file module with a located source and a directory module
+      // with its whole tree. A unit's bare sibling imports ride the
+      // package-root location's rooted spellings — answering a RELATIVE
+      // spelling out of the std root would hand the compiler a different
+      // file than the one it probed, and the import would read as two
+      // modules.
+      resolve: (path, importingFile) =>
+        path.startsWith(STD_DIR) ? resolveCandidate(path, importingFile) : null,
       scopes: [{ dir: ROOT, dependencies: [{ name: "std", root: STD_DIR }] }],
     });
+    const compiled = project.result;
     assert.equal(
       compiled.ok,
       true,
@@ -650,22 +647,34 @@ describe("@play-rho/std README", () => {
       assert.equal(list.status, 0);
       const entries = list.stdout.trim().split("\n");
       // The npm layout law: the units sit at the package root, beside the
-      // manifest, README and license — nothing else ships.
-      const units = entries.filter((f) => /^package\/[a-z0-9]+\.rho$/.test(f));
-      assert.equal(units.length, stated, "the README's stated unit count drifted");
+      // manifest, README and license — nothing else ships. A unit ships in
+      // either module shape: the flat `package/<stem>.rho` file or the
+      // `package/<name>/` directory whose entry `mod.rho` the archive
+      // carries (its sibling files ride beside it).
+      const unitEntries = entries.filter((f) => /^package\/.+\.rho$/.test(f));
+      const unitNames2 = new Set();
+      for (const entry of unitEntries) {
+        const rel = entry.slice("package/".length);
+        if (!rel.includes("/")) {
+          // A flat file unit.
+          unitNames2.add(rel.slice(0, -".rho".length));
+        } else if (rel.endsWith("mod.rho")) {
+          // A directory module: its entry names the unit (a plain folder —
+          // io/ under the io unit — contributes files, never a unit name).
+          unitNames2.add(rel.slice(0, rel.indexOf("/")));
+        }
+      }
+      assert.equal(unitNames2.size, stated, "the README's stated unit count drifted");
+      const payload = new Set([...unitEntries, "package/LICENSE", "package/README.md", "package/package.json"]);
       assert.equal(
-        entries.filter((f) => !units.includes(f)).sort().join(","),
-        "package/LICENSE,package/README.md,package/package.json",
+        entries.filter((f) => !payload.has(f)).sort().join(","),
+        "",
         "the tarball's only other payload is the manifest, README and license",
       );
       // The packaged units are the repo's units, all of them — one set, one
       // count (packages/std carries the copies the build laid down).
-      assert.equal(readdirSync(STD_DIR).filter((f) => f.endsWith(".rho")).length, stated, STD_DIR);
-      assert.equal(
-        readdirSync(join(ROOT, "packages/std")).filter((f) => f.endsWith(".rho")).length,
-        stated,
-        "packages/std",
-      );
+      assert.equal(unitNames(STD_DIR).length, stated, STD_DIR);
+      assert.equal(unitNames(join(ROOT, "packages/std")).length, stated, "packages/std");
     });
   });
 
@@ -1001,5 +1010,47 @@ describe("rho (vscode) README", () => {
 
   it("links only to files that exist beside it (GitHub-tree deep links are skipped by name)", () => {
     assertLinksResolve("vscode", markdown);
+  });
+});
+
+describe("@play-rho/prettier-plugin-rho README", () => {
+  const markdown = readme("prettier-plugin-rho");
+
+  it("carries an install block naming this package beside prettier (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -D prettier @play-rho/prettier-plugin-rho");
+  });
+
+  it("the .prettierrc block parses and names the package as the plugin", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("plugins"));
+    assert.ok(block, "no prettier config block");
+    const parsed = JSON.parse(block.code);
+    assert.deepEqual(parsed.plugins, ["@play-rho/prettier-plugin-rho"]);
+  });
+
+  it("the programmatic quick-start parses and is the documented parser spelling", async () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("prettier.format"));
+    assert.ok(block, "no programmatic quick-start block");
+    const s = scratch("prettier-quickstart");
+    try {
+      const file = join(s.dir, "snippet.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+    assert.ok(block.code.includes('parser: "rho"'), "the snippet must select the rho parser");
+    assert.ok(block.code.includes("@play-rho/prettier-plugin-rho"), "the snippet must import this package");
+  });
+
+  it("the plugin is on the package root: default and named exports answer the same object", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/prettier-plugin-rho/dist/index.js")).href);
+    assert.equal(typeof dist.rhoPrettierPlugin, "object", "rhoPrettierPlugin is exported");
+    assert.equal(dist.default, dist.rhoPrettierPlugin, "the default export is the plugin");
+    assert.deepEqual(dist.rhoPrettierPlugin.languages[0].extensions, [".rho"], "the .rho extension is declared");
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("prettier-plugin-rho", markdown);
   });
 });

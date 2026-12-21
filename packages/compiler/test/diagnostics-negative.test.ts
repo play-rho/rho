@@ -512,6 +512,33 @@ describe("never-fired parser diagnostics", () => {
 });
 
 describe("diagnostics from the inference and dispatch edges (2026 audit)", () => {
+  it("getOrInit's build is a zero-parameter closure, never an eager value", () => {
+    expectDiag(
+      "fn main() -> i32 { let mut m: Map[i32, i32] = Map.new[i32, i32](); let fb = 5; m.getOrInit(1, fb); 0 }",
+      {
+        message:
+          "Map.getOrInit's second argument is a 'fn() -> i32' evaluated only on a miss, found 'i32' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's",
+        code: "E0205",
+      },
+    );
+    expectDiag(
+      "fn main() -> i32 { let mut m: Map[i32, i32] = Map.new[i32, i32](); m.getOrInit(1, fn(x: i32) -> i32 { return x; }); 0 }",
+      {
+        message:
+          "Map.getOrInit's second argument is a 'fn() -> i32' evaluated only on a miss, found '(i32) -> i32' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's",
+        code: "E0205",
+      },
+    );
+    expectDiag(
+      "fn main() -> i32 { let m: Map[i32, i32] = Map.new[i32, i32](); m.getOrInit(1, fn() => 1); 0 }",
+      {
+        message:
+          "receiver of a mut call must be a mutable place: 'm' is immutable, and 'getOrInit' writes through the caller's object — change its declaration to 'let mut m'",
+        code: "E0218",
+      },
+    );
+  });
+
   it("rejects a call whose callee value is not a function", () => {
     expectDiag("fn main() -> i32 { let x = 5; x() }", {
       message: "value of type 'i32' is not callable",
@@ -687,26 +714,26 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
 
   it("the slice law refuses a slice of a binding declared outside a loop body", () => {
     expectDiag(
-      "fn main() -> i32 { let mut a = Array.new(); a.push(1); a.push(2); loop { let s = a[0..1]; let _ = s; } 0 }",
+      "fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); a.push(2); loop { let s = a[0..1]; let _ = s; } 0 }",
       {
         message:
           "cannot slice 'a' inside a loop; 'a' is declared outside the loop body and would be read again after being moved — make one root slice before the loop and re-slice it per iteration ('s[a..b]')",
         code: "E0216",
-        start: 81,
-        end: 82,
+        start: 93,
+        end: 94,
       },
     );
   });
 
   it("the slice law refuses a slice of a binding a closure mutably captures", () => {
     expectDiag(
-      "fn main() -> i32 { let mut a = Array.new(); a.push(1); let g = fn() -> unit { a.push(2); }; let s = a[0..1]; let _ = s; let _ = g; 0 }",
+      "fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); let g = fn() -> unit { a.push(2); }; let s = a[0..1]; let _ = s; let _ = g; 0 }",
       {
         message:
           "cannot slice 'a' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = a;' and slice 'snap[a..b]'",
         code: "E0216",
-        start: 100,
-        end: 101,
+        start: 112,
+        end: 113,
       },
     );
   });
@@ -715,13 +742,13 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     // The companion E0203 (the binding can never be validly assigned) is
     // the point of the refusal; the slice diagnostic names the outlive law.
     expectDiag(
-      "fn main() -> i32 { let s: Slice[i32]; if true { let a = Array.new(); a.push(1); s = a[0..1]; } let _ = s; 0 }",
+      "fn main() -> i32 { let s: Slice[i32]; if true { let a: Array[i32] = Array.new(); a.push(1); s = a[0..1]; } let _ = s; 0 }",
       {
         message:
           "this slice would outlive the region it views: 's' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while 's' lives on. Declare the binding where the owner is in scope, or take the view inside that scope",
         code: "E0216",
-        start: 84,
-        end: 91,
+        start: 96,
+        end: 103,
       },
     );
   });

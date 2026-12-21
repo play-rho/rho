@@ -363,6 +363,22 @@ class Parser {
     if (got.kind === "Invalid") {
       return undefined;
     }
+    // The reserved words: a keyword the lexer carries but the grammar has no
+    // construct for yet. Wherever an identifier is expected, the word
+    // refuses with the pin it is saved for — not the generic found-word
+    // wording, which would leave the reader guessing why a legal-looking
+    // name fails everywhere.
+    if (kind === "Ident" && got.kind === "Derive") {
+      this.error(
+        "'derive' is a reserved word — reserved for a future '#[derive]' pin",
+        got.span,
+        "E0100",
+        {
+          help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+        },
+      );
+      return undefined;
+    }
     const gotDesc = got.kind === "Eof" ? "end of file" : `'${visibleText(got.text)}'`;
     this.error(`expected ${expectedLabel}, found ${gotDesc}`, got.span);
     return undefined;
@@ -543,6 +559,10 @@ class Parser {
     }
     const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract, 'export' marks the host boundary");
     if (attrTok === undefined) {
+      // The reserved word spelled where the attribute's word belongs
+      // (`#[derive(...)]` is the pin's future spelling): the expectation
+      // above already refused it with the reserved-word message, so the
+      // recovery skips the attribute and reports once.
       this.syncPastAttribute();
       return undefined;
     }
@@ -1581,7 +1601,13 @@ class Parser {
       const bad = this.peek();
       // An Invalid token was already named by the lexer's E0009 at this span;
       // the type expectation would only repeat it.
-      if (bad.kind !== "Invalid") {
+      if (bad.kind === "Derive") {
+        // The reserved word in a type position (an impl target, an
+        // annotation): the pin message, one diagnostic, no cascade.
+        this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", bad.span, "E0100", {
+          help: "rename the type (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+        });
+      } else if (bad.kind !== "Invalid") {
         this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
       }
       return { kind: "ErrorType", span: bad.span };
@@ -2064,16 +2090,12 @@ class Parser {
     const letTok = this.advance();
     const isMut = this.eat("Mut") !== undefined;
 
-    // Tuple destructuring: `let (a, b) = t;`. Plain `let` only — a `mut`
-    // destructure has no meaning (tuple fields are immutable) and is rejected.
+    // Tuple destructuring: `let (a, b) = t;` — plain or `mut`. The `mut`
+    // rides the BINDING, not the tuple: the tuple stays an immutable value
+    // and the names become writable bindings (the same law `let mut x`
+    // carries), so both spellings parse identically past this point.
     let destructure: DestructurePattern | undefined;
     if (this.at("LParen")) {
-      if (isMut) {
-        this.error(
-          "tuple destructuring binds immutable names; drop 'mut'",
-          this.peek().span,
-        );
-      }
       destructure = this.parseDestructureNames();
     }
 
@@ -3264,7 +3286,14 @@ class Parser {
         // An Invalid token is a character that starts no token at all: the
         // lexer's E0009 already named it at this exact span, so a parser
         // complaint about the same character would only repeat the report.
-        if (tok.kind !== "Invalid") {
+        if (tok.kind === "Derive") {
+          // The reserved word in expression position: the same pin message
+          // every identifier expectation gives, so the word refuses with
+          // its reason wherever it appears.
+          this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", tok.span, "E0100", {
+            help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+          });
+        } else if (tok.kind !== "Invalid") {
           this.error(`expected expression, found ${this.tokenDesc(tok)}`, tok.span);
         }
         if (

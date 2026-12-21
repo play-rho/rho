@@ -1,0 +1,134 @@
+// The PPM (P6) pair: the reader and the writer.
+
+import "std/bytesio";
+
+// ------------------------------------------------------------ PPM (P6) --
+
+// Whitespace between PPM header tokens: the five C characters plus space.
+fn ppmIsWs(c: i32) -> bool {
+  c == 0x20 || c >= 0x09 && c <= 0x0D
+}
+
+// The offset of the next header token's first character, skipping whitespace
+// and `#`-to-end-of-line comments.
+fn ppmSkipToToken(data: Bytes, pos: i32) -> i32 {
+  let mut p = pos;
+  while p < data.len() {
+    let c = data[p];
+    if c == 0x23 {
+      while p < data.len() && data[p] != 0x0A {
+        p += 1;
+      }
+    } else {
+      if ppmIsWs(c) {
+        p += 1;
+      } else {
+        return p;
+      }
+    }
+  }
+  p
+}
+
+// One decimal header token: (value, offset past the digits), or (-1, pos)
+// when the next token is not a number and (-2, pos) when it overflows the
+// sane header range (no real image answers there).
+fn ppmToken(data: Bytes, pos: i32) -> (i32, i32) {
+  let p = ppmSkipToToken(data, pos);
+  if p >= data.len() || !ppmIsDigit(data[p]) {
+    return (-1, p);
+  }
+  let mut v = 0;
+  let mut q = p;
+  while q < data.len() && ppmIsDigit(data[q]) {
+    v = v * 10 + (data[q] - 0x30);
+    if v > 999999999 {
+      return (-2, p);
+    }
+    q += 1;
+  }
+  (v, q)
+}
+
+fn ppmIsDigit(c: i32) -> bool {
+  c >= 0x30 && c <= 0x39
+}
+
+/// Read a binary PPM (P6): width, height and maxval 255 in the header
+/// (whitespace and `#` comments between tokens), then the RGB8 raster.
+/// Zero dimensions are refused exactly like PNG's; a raster the i32
+/// index math cannot express (the header tokens allow up to 999999999
+/// per side, so the plain product can wrap) answers a positioned
+/// Corrupt — never a wrapped length check, never an allocation.
+/// Trailing data after the raster is refused.
+pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
+  if data.len() < 2 || data[0] != 0x50 || data[1] != 0x36 {
+    return Result.Err(ImageErr.BadSignature("not a ppm file", 0));
+  }
+  let w = ppmToken(data, 2);
+  if w.0 < 0 {
+    return Result.Err(ImageErr.Corrupt("bad ppm width", w.1));
+  }
+  let h = ppmToken(data, w.1);
+  if h.0 < 0 {
+    return Result.Err(ImageErr.Corrupt("bad ppm height", h.1));
+  }
+  // Zero dimensions are refused before anything downstream consumes them
+  // (PNG's IHDR law, mirrored here) — never a blank image, never a wrap.
+  if w.0 < 1 || h.0 < 1 {
+    return Result.Err(ImageErr.Corrupt("bad ppm dimensions", w.1));
+  }
+  let mv = ppmToken(data, h.1);
+  if mv.0 == -1 {
+    return Result.Err(ImageErr.Corrupt("bad ppm maxval", mv.1));
+  }
+  if mv.0 != 255 {
+    return Result.Err(ImageErr.Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
+  }
+  // Exactly one whitespace byte after the maxval, then the raster.
+  let raster = mv.1;
+  if raster >= data.len() || !ppmIsWs(data[raster]) {
+    return Result.Err(ImageErr.Corrupt("missing whitespace after maxval", raster));
+  }
+  let start = raster + 1;
+  // The raster size is computed in i64 first: the header tokens allow up
+  // to 999999999 per side, so the plain i32 product can wrap and the
+  // length checks below would compare garbage. A raster the i32 index
+  // math cannot express is refused here — never a giant allocation.
+  let need64 = w.0 * h.0 as i64 * 3i64;
+  if need64 > 2147483647i64 {
+    return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
+  }
+  let need = need64 as i32;
+  if data.len() - start < need {
+    return Result.Err(ImageErr.Corrupt("truncated ppm raster", start));
+  }
+  if data.len() - start != need {
+    return Result.Err(ImageErr.Corrupt("trailing data after ppm raster", start + need));
+  }
+  let mut out = blankImage(w.0, h.0);
+  let mut i = 0;
+  while i < need {
+    out.pixels.push(data[start + i]);
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// Write the canonical binary PPM: "P6", the dimensions, maxval 255, then
+/// the raster — nothing else, byte for byte what `readPpm` parses back.
+pub fn writePpm(img: Image) -> Bytes {
+  let n = img.width * img.height * 3;
+  let mut out: Bytes = Bytes.new(n + 32);
+  out.push(0x50); // P
+  out.push(0x36); // 6
+  out.push(0x0A);
+  pushDec(out, img.width);
+  out.push(0x20);
+  pushDec(out, img.height);
+  out.push(0x0A);
+  pushDec(out, 255);
+  out.push(0x0A);
+  bytesio.extendFrom(out, img.pixels);
+  out
+}

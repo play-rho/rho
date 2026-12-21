@@ -66,7 +66,7 @@ fn main() -> i32 {
 `;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "runtime", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin"];
+const PUBLIC = ["compiler", "runtime", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "prettier-plugin-rho"];
 
 /** packages that must never ship to the npm registry. */
 const PRIVATE = ["site", "vscode", "realhw"];
@@ -89,7 +89,7 @@ describe("publish gate", () => {
   it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "register", "runtime", "std", "vite-plugin", "webpack-plugin"],
+      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "prettier-plugin-rho", "register", "runtime", "std", "vite-plugin", "webpack-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -175,7 +175,7 @@ describe("publish gate", () => {
         // builtin dependencies resolve to; a library package ships its
         // modules at its root.
         const distRoot =
-          pkg === "cli" || pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin"
+          pkg === "cli" || pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "webpack-plugin" || pkg === "prettier-plugin-rho"
             ? "package/dist/"
             : pkg === "std" || pkg.startsWith("rho-libs/")
               ? "package/"
@@ -185,25 +185,29 @@ describe("publish gate", () => {
           // The CLI ships the std units and the @rho-libs packages the
           // builtin dependencies resolve to — the non-dist directories
           // allowed in its tarball.
+          // The module law's both shapes ride the tarballs: a unit is the
+          // flat `x.rho` file or the `x/` directory holding its entry
+          // `mod.rho` (its sibling files beside it).
+          const unitRho = /(^|\/)[a-z0-9][a-z0-9/]*\.rho$/;
           if (pkg === "cli" && file.startsWith("package/std/")) {
-            assert.match(file, /^package\/std\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            assert.match(file, /^package\/std\/[a-z0-9/]+\.rho$/, `unexpected std file: ${file}`);
             continue;
           }
           if (pkg === "cli" && file.startsWith("package/rho-libs/")) {
             assert.match(
               file,
-              /^package\/rho-libs\/[a-z-]+\/[a-z0-9]+\.rho$/,
+              /^package\/rho-libs\/[a-z-]+\/[a-z0-9/]+\.rho$/,
               `unexpected package file: ${file}`,
             );
             continue;
           }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
           if (pkg === "std") {
-            assert.match(file, /^package\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            assert.match(file, /^package\/[a-z0-9/]+\.rho$/, `unexpected std file: ${file}`);
             continue;
           }
           if (pkg.startsWith("rho-libs/")) {
-            assert.match(file, /^package\/[a-z0-9]+\.rho$/, `unexpected module file: ${file}`);
+            assert.match(file, /^package\/[a-z0-9/]+\.rho$/, `unexpected module file: ${file}`);
             continue;
           }
           assert.match(
@@ -232,8 +236,10 @@ describe("publish gate", () => {
           assert.ok(files.some((f) => f.endsWith(".rho")), "no std sources in the tarball");
         }
         if (pkg === "cli") {
-          assert.ok(files.includes("package/std/json.rho"), "the std units ride along");
+          // Both module shapes ride: the flat fmt unit and the json
+          // directory module's entry.
           assert.ok(files.includes("package/std/fmt.rho"), "the std units ride along");
+          assert.ok(files.includes("package/std/json/mod.rho"), "the std units ride along");
         }
       });
 

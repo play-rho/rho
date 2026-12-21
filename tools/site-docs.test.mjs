@@ -1,5 +1,5 @@
 import { describe, it } from "node:test";
-import { LIBRARIES } from "./package-catalog.mjs";
+import { LIBRARIES, unitNames } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -101,6 +101,29 @@ function libUnitOf(imported) {
   return lib !== undefined && lib.modules.includes(mod) ? [pkg, mod] : undefined;
 }
 
+// A unit's composite: a file module's own text, a directory module's files
+// joined entry first the way the compiler joins them — the module law's
+// both shapes under one flat text, exactly what the runtime fetcher serves.
+function unitText(dir, name) {
+  const flat = join(dir, `${name}.rho`);
+  if (existsSync(flat)) return readFileSync(flat, "utf8");
+  const entry = join(dir, name, "mod.rho");
+  if (!existsSync(entry)) throw new Error(`no module answers for ${name} under ${dir}`);
+  const parts = [readFileSync(entry, "utf8")];
+  const walk = (base, prefix) => {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && prefix === "") continue;
+        parts.push(readFileSync(join(base, item.name), "utf8"));
+      } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+        walk(join(base, item.name), `${prefix}${item.name}/`);
+      }
+    }
+  };
+  walk(join(dir, name), "");
+  return parts.join("\n");
+}
+
 async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
@@ -114,7 +137,7 @@ async function runSnippet(source, needs, externs) {
       const lib = libUnitOf(unit);
       const name = lib !== undefined ? lib[1] : stdUnitName(unit);
       const dir = lib !== undefined ? join(ROOT, "packages", "rho-libs", lib[0]) : STD;
-      const sourceText = readFileSync(join(dir, `${name}.rho`), "utf8");
+      const sourceText = unitText(dir, name);
       // Every key is .rho-formed — the same law the site's runtime fetcher
       // implements (std-units.ts registerUnit): a bare `std/<name>` key
       // would answer an import's `std/<name>` probe AND its `std/<name>.rho`
@@ -152,7 +175,8 @@ async function runSnippet(source, needs, externs) {
           pair !== null && pair[1] !== "std"
             ? join(ROOT, "packages", "rho-libs", pair[1])
             : STD;
-        const sourceText = readFileSync(join(dir, pair !== null && pair[1] !== "std" ? pair[2] : target.slice(4)), "utf8");
+        const name = pair !== null && pair[1] !== "std" ? pair[2] : target.slice(4, -".rho".length);
+        const sourceText = unitText(dir, name);
         files.set(target, sourceText);
         queue.push({ from: target, text: sourceText });
       }
@@ -249,8 +273,8 @@ const PAGES = [
   // shared chrome, STD_UNIT_COPY and the generated per-unit layer; the
   // key-resolution test below runs over them too, so the layers ride
   // here. (A unit page imports no example cards; the card walks skip it.)
-  ...readdirSync(STD).filter((name) => name.endsWith(".rho")).map((name) => ({
-    path: `std/${name.slice(0, -4)}/index.html`,
+  ...unitNames(STD).map((unit) => ({
+    path: `std/${unit}/index.html`,
     layers: [SHARED_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY],
   })),
   { path: "bench/index.html", layers: [SHARED_COPY, BENCH_COPY] },
@@ -718,7 +742,9 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the std reference is generated from the units themselves, and the copy matches", () => {
-    const units = readdirSync(STD).filter((name) => name.endsWith(".rho")).map((n) => n.slice(0, -4));
+    // The module law's both shapes: the unit names the module tree holds —
+    // the file modules' stems and the directory modules' names.
+    const units = unitNames(STD);
     // The index: one card per unit, each linking the unit's own page
     // relatively and carrying the unit's English tagline — the same text
     // the copy layer localizes on the switch (docs-cards swaps it in), so
@@ -746,7 +772,7 @@ describe("site docs: the pages only show code that is real", () => {
     // nothing hand-maintained. (`pub fn name[` covers the generic forms.)
     for (const unit of units) {
       const page = pages.get(`std/${unit}/index.html`);
-      const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
+      const source = unitText(STD, unit);
       const declared = [...source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)].map((m) => m[1]);
       const shown = [...page.matchAll(/<article class="api-item" id="fn-([A-Za-z_][A-Za-z0-9_]*)">/g)].map((m) => m[1]);
       assert.deepEqual(shown, declared, `std/${unit}: the page's function list is not the unit's`);
@@ -764,7 +790,7 @@ describe("site docs: the pages only show code that is real", () => {
         `std/${unit}: the page's lede drifted from the unit's tagline`,
       );
       assert.ok(
-        page.includes(`<summary>std/${unit}.rho · `),
+        page.includes(`<summary>std/${unit}.rho · `) || page.includes(`<summary>std/${unit}/ · `),
         `std/${unit}: the source panel does not name the unit's file`,
       );
     }

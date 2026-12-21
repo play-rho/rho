@@ -199,11 +199,12 @@ export function wasiByteImports(
       ...(opts?.oomHook === true
         ? {
             rho: {
-              // The allocator hits this when memory.grow refuses; the throw
-              // ends the run the way proc_exit ends it — never returning to
-              // the module.
-              oom(): never {
-                throw new RhoOOM();
+              // The allocator hits this when memory.grow refuses, passing the
+              // refused byte count and the allocation site — the same two
+              // facts the trap-mode record carries; the throw ends the run
+              // the way proc_exit ends it — never returning to the module.
+              oom(bytes: number, site: number): never {
+                throw new RhoOOM(bytes, site);
               },
             },
           }

@@ -1,0 +1,270 @@
+// The products: the plain and blocked matmuls with their simd arms,
+// and the transpose.
+
+// The unit's capability, selected: under a build whose features list omits
+// `simd` the import never loads (the unit compiles pure — every accelerated
+// kernel below carries its baseline arm), and under the default it binds
+// std/simd for the accelerated arms. Identical results under both arms are
+// pinned in tools/capabilities.test.mjs.
+#[cfg(simd)]
+import "std/simd";
+
+// ------------------------------------------------------------ product --
+
+/// The matrix product, m x n times n x p into a fresh m x p matrix,
+/// accumulated in f32 over the i-k-j loop order (each output row is filled
+/// while its a-row weight stays in hand). Mismatched inner dimensions are
+/// a `ShapeMismatch`; a naive reference summing k in ascending order
+/// reproduces every element bit for bit.
+///
+/// The k loop walks FOUR output columns at a time through std/simd: lane t
+/// of the register accumulator holds cell (i, j + t) and takes exactly the
+/// scalar walk's products in exactly the scalar k-ascending order (one f32
+/// multiply and one f32 add per k), so the vector form is bit-identical to
+/// the plain loop — the width comes from the four independent outputs, not
+/// from any reassociation. The last n % 4 columns of each row stay scalar.
+/// The Unchecked window spellings carry the walk: the stride-4 loop keeps
+/// its width checks through the range analysis, and they are provably dead
+/// here (j + 4 <= n keeps every B window inside b.data, every accumulator
+/// window inside out.data), so the escape hatch earns its keep.
+///
+/// # Example
+///
+/// Prints `17 39`, then `inner dimensions do not match`.
+///
+/// The body is one call into the private `matmulImpl` pair (todo 34's
+/// capability law): the build's features list picks the arm — the std/simd
+/// window walk beside this function's own scalar walk for every column —
+/// and the two answer the same bits (tools/capabilities.test.mjs runs the
+/// unit's api drivers under both builds).
+pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmul` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut acc = simd.f32x4Splat(0.0);
+      let mut k = 0;
+      while k < kk {
+        let aik = simd.f32x4Splat(a.data[aBase + k]);
+        acc = simd.f32x4Add(acc, simd.f32x4Mul(aik, b.data.loadF32x4Unchecked(k * n + j)));
+        k += 1;
+      }
+      out.data.storeF32x4Unchecked(oBase + j, acc);
+      j += 4;
+    }
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out.data[oBase + j] += a.data[aBase + k] * b.data[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `matmul` pair: under a build whose features list
+// omits `simd` this is the `matmul` the unit offers — the same i-k-j walk,
+// scalar all the way, every cell the same k-ascending multiply-add chain
+// the accelerated arm's lanes take. Bit-identical to the accelerated arm;
+// the equality pin lives in tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out.data[oBase + j] += a.data[aBase + k] * b.data[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
+/// The same product under 32-wide blocking of the i/k/j loops. The
+/// accumulation order per output element is unchanged (k runs ascending
+/// inside ascending blocks), so the answer is bit-identical to matmul's;
+/// the blocking only walks the operands in cache-sized tiles.
+///
+/// The tile's innermost loop moves four output columns per step: the cell's
+/// running value is loaded, one f32 multiply and one f32 add land the
+/// product, the four cells are stored back — per lane exactly the scalar
+/// `+=` on the same cell in the same k order, so the tiles stay
+/// bit-identical to the plain product. The last jEnd - jj % 4 columns of a
+/// tile stay scalar. The body is one call into the private
+/// `matmulBlockedImpl` pair — the build's features list picks the arm, and
+/// the baseline is the same tile walk scalar all the way.
+pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulBlockedImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmulBlocked` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let aikV = simd.f32x4Splat(aik);
+            let bBase = k * n;
+            let mut j = jj;
+            while j + 4 <= jEnd {
+              // matmul's in-bounds proof, clipped to the tile (j + 4 <=
+              // jEnd <= n), so the Unchecked spellings carry the walk.
+              let acc = simd.f32x4Add(
+                out.data.loadF32x4Unchecked(oBase + j),
+                simd.f32x4Mul(aikV, b.data.loadF32x4Unchecked(bBase + j)),
+              );
+              out.data.storeF32x4Unchecked(oBase + j, acc);
+              j += 4;
+            }
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `matmulBlocked` pair: under a build whose
+// features list omits `simd` this is the `matmulBlocked` the unit offers —
+// the same 32-wide tile walk with the innermost loop scalar, every cell
+// the same k-ascending multiply-add chain the accelerated arm's lanes
+// take. Bit-identical to the accelerated arm; the equality pin lives in
+// tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let bBase = k * n;
+            let mut j = jj;
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result.Ok(out)
+}
+
+// The i32 min the block bounds need.
+fn minI(a: i32, b: i32) -> i32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The transpose: element (r, c) of `m` lands at (c, r) of a fresh
+/// matrix. Cannot fail.
+pub fn transpose(m: Matrix) -> Matrix {
+  let mut out = built(m.cols, m.rows);
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut c = 0;
+    while c < m.cols {
+      out.data[c * m.rows + r] = m.data[base + c];
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}

@@ -850,9 +850,10 @@ export function emitHtSlotLoad(pick: "ctrl" | "key" | "val", entry: SlotWidth, d
  * Count one mutation on the table at `objL`: `mod` += 1 — the generation
  * word a `for` loop records at entry and compares against at the top of
  * every iteration (the fail-fast rule behind TRAP_KIND_MAP_MUTATED in
- * ir.ts). Called only on the paths where the table's content actually
- * changed or was overwritten; a no-op add, an absent remove and every read
- * leave the counter alone, so they never trip a running loop.
+ * ir.ts). Called only on the paths where the table's walk STRUCTURE changed
+ * — a new key's insert, a present key's removal; a no-op add, an overwrite
+ * of an existing key (slot and key unchanged), an absent remove and every
+ * read leave the counter alone, so they never trip a running loop.
  */
 export function emitHtBumpMod(w: ByteWriter, objL: number): void {
   w.byte(OP_LOCAL_GET).u32(objL);
@@ -894,9 +895,12 @@ export function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Ui
   // out before the update (a loop's pair binding, a get's Some) holds its
   // own reference and outlives the swap untouched.
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
-  // An overwrite is a counted mutation too (the map's content changed — the
-  // Java rule's "set inside the loop traps" pins it), so both paths bump.
-  emitHtBumpMod(w, 0);
+  // An overwrite bumps NOTHING: the entry keeps its slot, its control word
+  // and its key, so the table a running `for` walks is unchanged — only the
+  // value word behind a slot the loop has not reached yet (or the one it
+  // holds) moves, and the fail-fast counter guards the walk's structure, not
+  // the values. Insertion of a NEW key stays a counted mutation (the bump
+  // stays on the insert path alone).
   if (!vWide) {
     w.byte(OP_LOCAL_GET).u32(6).byte(OP_IF).byte(BLOCK_VOID);
     w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP));

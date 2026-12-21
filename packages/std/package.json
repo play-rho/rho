@@ -27,6 +27,10 @@
   },
   "files": [
     "*.rho",
+    "json",
+    "iter",
+    "regex",
+    "text",
     "README.md",
     "LICENSE"
   ],

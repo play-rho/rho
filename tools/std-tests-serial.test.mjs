@@ -6,7 +6,7 @@
 // thing the canvas/audio groups need no directory for.
 
 import { describe, it } from "node:test";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -18,7 +18,7 @@ import {
   rhoSerialGroupFor,
   replayDeviceMaker,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "serial");
 
@@ -39,13 +39,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -75,7 +69,7 @@ function countingSerialGroup(wasm, transcripts) {
   return { binding, counts: () => ({ created, closed }) };
 }
 
-describe("web/serial", () => {
+gatedDescribe("web/serial", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every built device closed", async () => {
     const wasm = compileDriver("serial_api.rho");
     const { binding, counts } = countingSerialGroup(wasm, loadTranscripts());
@@ -170,14 +164,7 @@ describe("web/serial", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "serial_empty.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,
@@ -305,14 +292,7 @@ describe("web/serial", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "serial_twice.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,

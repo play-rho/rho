@@ -25,22 +25,16 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkProject, compileProject, instantiateRho } from "../src/index.js";
+import { diskModuleResolver } from "./disk-module-resolver.js";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../../../../std/", import.meta.url));
 
-/** The disk resolver the CLI compiles with. */
-function resolveImport(path: string, importingFile: string): string | null {
-  try {
-    return readFileSync(resolve(dirname(importingFile), path), "utf8");
-  } catch {
-    return null;
-  }
-}
+/** The disk resolver the CLI compiles with (the module law's answer). */
+const resolveImport = diskModuleResolver();
 
 /** A project over the repo root with the toolchain std as its dependency. */
 function stdProject(source: string): ReturnType<typeof compileProject> {

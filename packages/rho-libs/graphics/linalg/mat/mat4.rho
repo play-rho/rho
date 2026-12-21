@@ -1,0 +1,540 @@
+// The 4x4 matrix: the storage law's column-major Mat4, its algebra and
+// its methods, beside the Mat3 entry.
+
+/// A 4x4 matrix over any float: the full project-model-view vocabulary.
+/// THE STORAGE LAW names the layout: fields `mRC`, declared column-major —
+/// column 0 (`m00, m10, m20, m30`) is the x basis, column 3
+/// (`m03, m13, m23, m33`) the translation, the order the GPU upload paths
+/// read with no repacking. Vectors multiply from the right (the
+/// column-vector convention).
+pub value struct Mat4[T] {
+  m00: T,
+  m10: T,
+  m20: T,
+  m30: T,
+  m01: T,
+  m11: T,
+  m21: T,
+  m31: T,
+  m02: T,
+  m12: T,
+  m22: T,
+  m32: T,
+  m03: T,
+  m13: T,
+  m23: T,
+  m33: T,
+}
+
+/// Matrix composition: `m1 * m2` applies `m2` first and `m1` second —
+/// `(m1 * m2).mulVec4(v) == m1.mulVec4(m2.mulVec4(v))` for every v (pinned
+/// bit-for-bit in the driver). Sixteen sums of four products, in the
+/// written order.
+impl Mul for Mat4[T] {
+  fn mul(self, b: Mat4[T]) -> Mat4[T] {
+    Mat4[T] {
+      m00: self.m00 * b.m00 + self.m01 * b.m10 + self.m02 * b.m20 + self.m03 * b.m30,
+      m10: self.m10 * b.m00 + self.m11 * b.m10 + self.m12 * b.m20 + self.m13 * b.m30,
+      m20: self.m20 * b.m00 + self.m21 * b.m10 + self.m22 * b.m20 + self.m23 * b.m30,
+      m30: self.m30 * b.m00 + self.m31 * b.m10 + self.m32 * b.m20 + self.m33 * b.m30,
+      m01: self.m00 * b.m01 + self.m01 * b.m11 + self.m02 * b.m21 + self.m03 * b.m31,
+      m11: self.m10 * b.m01 + self.m11 * b.m11 + self.m12 * b.m21 + self.m13 * b.m31,
+      m21: self.m20 * b.m01 + self.m21 * b.m11 + self.m22 * b.m21 + self.m23 * b.m31,
+      m31: self.m30 * b.m01 + self.m31 * b.m11 + self.m32 * b.m21 + self.m33 * b.m31,
+      m02: self.m00 * b.m02 + self.m01 * b.m12 + self.m02 * b.m22 + self.m03 * b.m32,
+      m12: self.m10 * b.m02 + self.m11 * b.m12 + self.m12 * b.m22 + self.m13 * b.m32,
+      m22: self.m20 * b.m02 + self.m21 * b.m12 + self.m22 * b.m22 + self.m23 * b.m32,
+      m32: self.m30 * b.m02 + self.m31 * b.m12 + self.m32 * b.m22 + self.m33 * b.m32,
+      m03: self.m00 * b.m03 + self.m01 * b.m13 + self.m02 * b.m23 + self.m03 * b.m33,
+      m13: self.m10 * b.m03 + self.m11 * b.m13 + self.m12 * b.m23 + self.m13 * b.m33,
+      m23: self.m20 * b.m03 + self.m21 * b.m13 + self.m22 * b.m23 + self.m23 * b.m33,
+      m33: self.m30 * b.m03 + self.m31 * b.m13 + self.m32 * b.m23 + self.m33 * b.m33,
+    }
+  }
+}
+
+/// Field-wise equality: all sixteen fields, IEEE per field.
+impl Eq for Mat4[T] {
+  fn eq(self, other: Mat4[T]) -> bool {
+    self.m00 == other.m00 && self.m10 == other.m10 && self.m20 == other.m20 &&
+      self.m30 == other.m30 &&
+      self.m01 == other.m01 &&
+      self.m11 == other.m11 &&
+      self.m21 == other.m21 &&
+      self.m31 == other.m31 &&
+      self.m02 == other.m02 &&
+      self.m12 == other.m12 &&
+      self.m22 == other.m22 &&
+      self.m32 == other.m32 &&
+      self.m03 == other.m03 &&
+      self.m13 == other.m13 &&
+      self.m23 == other.m23 &&
+      self.m33 == other.m33
+  }
+}
+
+/// The Mat4 methods: the three application shapes (full, point, direction),
+/// the determinant, the transpose, the exact algebraic inverse and the
+/// linear part's read.
+impl Mat4[T] {
+  /// The full product: `v'` is row i of the matrix against `(v.x, v.y,
+  /// v.z, v.w)` — the homogeneous transform, translation and perspective
+  /// divide included as the entries spell them. Exact where the arithmetic
+  /// is: `(mat4Translate(1, 2, 3)).mulVec4(Vec4(0, 0, 0, 1))` is
+  /// `(1, 2, 3, 1)` bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Translate(1.0, 2.0, 3.0);
+  ///   let v = m.mulVec4(linalg.Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
+  ///   println("${v.x} ${v.y} ${v.z} ${v.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3 1` — the origin through the translation, exact.
+  fn mulVec4(self, v: Vec4[T]) -> Vec4[T] {
+    Vec4[T] {
+      x: self.m00 * v.x + self.m01 * v.y + self.m02 * v.z + self.m03 * v.w,
+      y: self.m10 * v.x + self.m11 * v.y + self.m12 * v.z + self.m13 * v.w,
+      z: self.m20 * v.x + self.m21 * v.y + self.m22 * v.z + self.m23 * v.w,
+      w: self.m30 * v.x + self.m31 * v.y + self.m32 * v.z + self.m33 * v.w,
+    }
+  }
+
+  /// A POINT through the transform: `mulVec4` with w = 1, then divided by
+  /// the product's w — the perspective-correct reading a clip pipeline
+  /// needs (an affine m has w == 1 exactly, so the divide is the identity
+  /// there). THE W-ZERO LAW: a product whose w is exactly 0 answers the
+  /// raw xyz, undivided — no inf manufacture.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Translate(10.0, 0.0, 0.0);
+  ///   let p = m.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `11 1 1` — the point offset, exact.
+  fn mulPoint3(self, p: Vec3[T]) -> Vec3[T] {
+    let w = self.m30 * p.x + self.m31 * p.y + self.m32 * p.z + self.m33;
+    let x = self.m00 * p.x + self.m01 * p.y + self.m02 * p.z + self.m03;
+    let y = self.m10 * p.x + self.m11 * p.y + self.m12 * p.z + self.m13;
+    let z = self.m20 * p.x + self.m21 * p.y + self.m22 * p.z + self.m23;
+    if w == 0.0 {
+      return Vec3[T] { x: x, y: y, z: z };
+    }
+    Vec3[T] { x: x / w, y: y / w, z: z / w }
+  }
+
+  /// A DIRECTION through the transform: the upper 3x3 only — no
+  /// translation, no divide (a direction's position and length in w are
+  /// meaningless; a non-invertible m makes the direction's length the
+  /// caller's business, exactly what normals-from-models pay for).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Translate(10.0, 0.0, 0.0);
+  ///   let d = m.mulDir3(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  ///   println("${d.x} ${d.y} ${d.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 0 0` — the translation never touches a direction, exact.
+  fn mulDir3(self, d: Vec3[T]) -> Vec3[T] {
+    Vec3[T] {
+      x: self.m00 * d.x + self.m01 * d.y + self.m02 * d.z,
+      y: self.m10 * d.x + self.m11 * d.y + self.m12 * d.z,
+      z: self.m20 * d.x + self.m21 * d.y + self.m22 * d.z,
+    }
+  }
+
+  /// The determinant, expanded along the first row over four 3x3 minors —
+  /// exact for the integer-entry matrices a float represents exactly, and
+  /// the zero test `det() == 0` is the singular law `inverseOr` uses.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
+  ///   println("${m.det()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `24` — the volume scale, exact.
+  fn det(self) -> T {
+    self.m00 *
+      self.det3(
+        self.m11,
+        self.m12,
+        self.m13,
+        self.m21,
+        self.m22,
+        self.m23,
+        self.m31,
+        self.m32,
+        self.m33,
+      ) -
+      self.m01 *
+        self.det3(
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ) +
+      self.m02 *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ) -
+      self.m03 *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        )
+  }
+
+  // The 3x3 determinant the cofactor expansion shares; private — the pub
+  // surface is the matrices' own det.
+  fn det3(self, a: T, b: T, c: T, d: T, e: T, f: T, g: T, h: T, i: T) -> T {
+    a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+  }
+
+  /// The transpose: fields trade places pairwise, no arithmetic — exact,
+  /// always, and involutive bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Translate(1.0, 2.0, 3.0);
+  ///   let t = m.transpose();
+  ///   println("${t.m30} ${t.m31} ${t.m32} ${t.m03}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3 0` — the translation row now rides column 3's old
+  /// slots; m03 trades with m30 (0).
+  fn transpose(self) -> Mat4[T] {
+    Mat4[T] {
+      m00: self.m00,
+      m10: self.m01,
+      m20: self.m02,
+      m30: self.m03,
+      m01: self.m10,
+      m11: self.m11,
+      m21: self.m12,
+      m31: self.m13,
+      m02: self.m20,
+      m12: self.m21,
+      m22: self.m22,
+      m32: self.m23,
+      m03: self.m30,
+      m13: self.m31,
+      m23: self.m32,
+      m33: self.m33,
+    }
+  }
+
+  /// The inverse, adjugate over determinant: each `inv[r][c]` is the
+  /// signed cofactor of the transposed slot (a 3x3 minor) divided by
+  /// `det()` — the exact algebraic inverse, so an exact input whose
+  /// inverse divides evenly answers bit-exactly, and the driver pins
+  /// `(m.inverseOr(z)) * m == identity` bit-for-bit over exact matrices
+  /// through the real pipeline. THE SINGULAR LAW: `det() == 0` answers
+  /// `fallback` unchanged — no epsilon, no NaN manufacture.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Translate(10.0, 20.0, 30.0);
+  ///   let i = m.inverseOr(linalg.mat4Identity[f64]());
+  ///   let p = i.mulPoint3(linalg.Vec3[f64] { x: 10.0, y: 20.0, z: 30.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 0` — the translation undone, exact.
+  fn inverseOr(self, fallback: Mat4[T]) -> Mat4[T] {
+    let d = self.det();
+    if d == 0.0 {
+      return fallback;
+    }
+    let invD = 1.0 / d;
+    // inv[r][c] = signed cofactor C[c][r] / det — the adjugate, slot by
+    // slot; each cofactor is one 3x3 minor over the complementary rows
+    // (all but c) and columns (all but r), through the shared det3.
+    Mat4[T] {
+      m00: invD *
+        self.det3(
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m21,
+          self.m22,
+          self.m23,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m01: -invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m21,
+          self.m22,
+          self.m23,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m02: invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m03: -invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m21,
+          self.m22,
+          self.m23,
+        ),
+      m10: -invD *
+        self.det3(
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m11: invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m12: -invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m13: invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+        ),
+      m20: invD *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m21: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m22: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m23: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+        ),
+      m30: -invD *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m31: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m32: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m33: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+        ),
+    }
+  }
+
+  /// The upper-left 3x3 — the linear part, the three basis columns read
+  /// out with no arithmetic, exact. (For a model matrix this is the
+  /// rotation-and-scale the normal matrix math starts from; the caller who
+  /// needs a pure rotation's Mat3 hands a pure rotation's Mat4.)
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "graphics/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
+  ///   let r = m.toMat3();
+  ///   println("${r.m00} ${r.m11} ${r.m22}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 3 4` — the linear part, exact.
+  fn toMat3(self) -> Mat3[T] {
+    Mat3[T] {
+      m00: self.m00,
+      m10: self.m10,
+      m20: self.m20,
+      m01: self.m01,
+      m11: self.m11,
+      m21: self.m21,
+      m02: self.m02,
+      m12: self.m12,
+      m22: self.m22,
+    }
+  }
+}

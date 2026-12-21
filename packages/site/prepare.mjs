@@ -57,6 +57,7 @@ import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { BOUND_HOST_GROUPS } from "@play-rho/playground/core";
 import { listExamples } from "../../tools/examples.mjs";
+import { diskResolver } from "../../tools/import-resolver.mjs";
 import { repoDependencyTable } from "../../tools/package-catalog.mjs";
 import { ENGINE_GRID, playgroundMarking, unitCapabilities } from "../../tools/capabilities-page.mjs";
 import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
@@ -94,9 +95,9 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
-  "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
-  "test", "text", "time", "unicode", "wasm",
+  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
+  "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+  "sort", "test", "text", "time", "unicode", "wasm",
 ];
 
 /**
@@ -124,6 +125,70 @@ const LIB_PKG = new Map([
 const LIB_UNITS = new Map();
 for (const [pkg, mods] of LIB_PKG) {
   for (const mod of mods) LIB_UNITS.set(mod, pkg);
+}
+
+/**
+ * The module law's two shapes on the library trees: a unit is the file
+ * module `<dir>/<unit>.rho` or the directory module `<dir>/<unit>/` holding
+ * its entry `mod.rho`. `unitFileNames` answers the unit's files, entry
+ * first, then the siblings sorted (the `*.test.rho` drivers excluded) —
+ * the list the embedded std-sources chunk, the runtime fetch manifest and
+ * the copy step all spell for a directory module, and the one-entry
+ * `<unit>.rho` list for a file module.
+ */
+function unitFileNames(dir, unit) {
+  if (existsSync(join(dir, `${unit}.rho`))) return [`${unit}.rho`];
+  const moduleDir = join(dir, unit);
+  const entry = join(moduleDir, "mod.rho");
+  if (!existsSync(entry)) return [];
+  // The composite's file list, entry first: the sibling units sorted, then
+  // each sub-module directory (a folder holding its own `mod.rho`)
+  // contributing its entry and its files, depth-first — the namespace merge
+  // the resolver answers a compile.
+  const names = ["mod.rho"];
+  const walk = (base, prefix) => {
+    for (const item of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && prefix === "") continue;
+        names.push(`${prefix}${item.name}`);
+      } else if (item.isDirectory() && existsSync(join(base, item.name, "mod.rho"))) {
+        walk(join(base, item.name), `${prefix}${item.name}/`);
+      }
+    }
+  };
+  walk(moduleDir, "");
+  return names;
+}
+
+/** The files of one std unit (the repo's std/ tree), entry first. */
+function stdUnitFiles(unit) {
+  return unitFileNames(STD, unit);
+}
+
+/** The files of one @rho-libs module (its package root), entry first. */
+function libUnitFiles(pkg, mod) {
+  return unitFileNames(join(REPO, "packages", "rho-libs", pkg), mod);
+}
+
+/** True when the unit is a directory module (more than the bare file). */
+function isDirectoryUnit(unit, dir = STD) {
+  return !existsSync(join(dir, `${unit}.rho`)) && existsSync(join(dir, unit, "mod.rho"));
+}
+
+/**
+ * One unit's composite source: its files joined the way the compiler builds
+ * a project's composite (one newline between files, entry first) — the text
+ * `rho doc`'s generator parses for a directory module, byte for byte the
+ * module the compiler loads.
+ */
+function unitCompositeText(dir, unit) {
+  const names = unitFileNames(dir, unit);
+  // A file module's file sits beside the unit name; a directory module's
+  // files sit inside it, a sub-module's inside its own folder (the name
+  // carries the path from the unit root).
+  const pathOf = (name) =>
+    names.length === 1 && name === `${unit}.rho` ? join(dir, name) : join(dir, unit, name);
+  return names.map((name) => readFileSync(pathOf(name), "utf8")).join("\n");
 }
 
 /**
@@ -207,14 +272,7 @@ async function renderMathCards() {
         ],
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   if (!project.result.ok) {
     throw new Error(
@@ -276,14 +334,7 @@ async function renderImgkitCards() {
         dependencies: repoDependencyTable(),
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   if (!project.result.ok) {
     throw new Error(
@@ -517,14 +568,26 @@ function checkStdCards(html, pageLabel) {
     // as-written `<key>/<module>` spelling the card's `data-needs` uses.
     const required = new Set();
     const queue = [{ path: file, dir: "examples" }];
+    // The module law's both shapes name a unit: the file module `x.rho` and
+    // the directory module `x/mod.rho`. A unit's imports are read off its
+    // composite — a file module's own text, a directory module's files
+    // joined the way the compiler joins them.
+    const isStdUnit = (unit) => unit !== undefined && (existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
+    const unitSource = (dir, path) => {
+      const stem = path.endsWith(".rho") ? path.slice(0, -".rho".length) : path;
+      if (dir === "std") return unitCompositeText(STD, stem);
+      const libDir = join(REPO, dir);
+      if (existsSync(join(libDir, `${stem}.rho`))) return readFileSync(join(libDir, `${stem}.rho`), "utf8");
+      return unitCompositeText(libDir, stem);
+    };
     while (queue.length > 0) {
       const { path, dir } = queue.shift();
-      const source = readFileSync(join(REPO, dir, path), "utf8");
+      const source = dir === "examples" ? readFileSync(join(REPO, dir, path), "utf8") : unitSource(dir, path);
       const nextDir = dirname(join(dir, path));
       const ownLib = /packages\/rho-libs\/([\w-]+)/.exec(dir.split(sep).join("/"))?.[1];
       for (const imported of importsOf(source)) {
         const unit = stdUnitName(imported);
-        const isStd = unit !== undefined && existsSync(join(STD, `${unit}.rho`));
+        const isStd = isStdUnit(unit);
         const lib = libUnitPath(imported);
         // A bare import inside a library package names that package's own
         // sibling — `io` in binary is the cursor module, not std's adapter.
@@ -536,7 +599,7 @@ function checkStdCards(html, pageLabel) {
         if (isStd && !ownSibling) queue.push({ path: `${unit}.rho`, dir: "std" });
         else if (ownSibling) queue.push({ path: `${imported}.rho`, dir });
         else if (lib !== undefined) {
-          queue.push({ path: `${lib[1]}.rho`, dir: join("packages", "rho-libs", lib[0]) });
+          queue.push({ path: lib[1], dir: join("packages", "rho-libs", lib[0]) });
         } else queue.push({ path: imported, dir: nextDir });
       }
     }
@@ -551,7 +614,7 @@ function checkStdCards(html, pageLabel) {
     }
     const stale = needs.filter((need) => {
       const unit = stdUnitName(need);
-      const isStd = unit !== undefined && existsSync(join(STD, `${unit}.rho`));
+      const isStd = unit !== undefined && (existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
       return isStd ? !required.has(`std:${unit}`) : !required.has(need);
     });
     if (stale.length > 0) {
@@ -1044,11 +1107,11 @@ function unitTaglineOf(unit, text) {
     }
   }
   if (at === -1) {
-    throw new Error(`std/${unit}.rho does not open with a '${opener} ${unit} — ...' tagline`);
+    throw new Error(`std/${unit} does not open with a '${opener} ${unit} — ...' tagline`);
   }
   const headerLine = /^\/\/\/? (.+?) — (.+)$/.exec(lines[at]);
   if (headerLine === null || headerLine[1] !== unit) {
-    throw new Error(`std/${unit}.rho does not open with a '${opener} ${unit} — ...' tagline`);
+    throw new Error(`std/${unit} does not open with a '${opener} ${unit} — ...' tagline`);
   }
   let tagline = headerLine[2];
   const prefix = `${opener} `;
@@ -1075,20 +1138,38 @@ function versionOf() {
 }
 
 /**
- * Everything the std pages are built from, per unit: the source, `rho doc`'s
- * API document over it (the real compiler pipeline — parse diagnostics fail
- * the build), the parsed tagline and version, and the counts the index cards
- * show.
+ * Everything the std pages are built from, per unit: the source (the
+ * module's composite — a file module's own text, a directory module's files
+ * joined the way the compiler joins them), `rho doc`'s API document over it
+ * (the real compiler pipeline — parse diagnostics fail the build), the
+ * parsed tagline and version, and the counts the index cards show.
  */
 function stdUnitDocs() {
   const started = performance.now();
   const docs = new Map();
   for (const unit of STD_UNITS) {
-    const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
-    const doc = generateApiDoc(source, { name: unit, path: `std/${unit}.rho` });
+    const files = stdUnitFiles(unit);
+    const directory = isDirectoryUnit(unit);
+    const pathLabel = directory ? `std/${unit}/` : `std/${unit}.rho`;
+    const source = unitCompositeText(STD, unit);
+    // The sub-modules a directory module holds, each with the one-line
+    // summary its entry opens with — the module tree's next level, the
+    // section the unit page renders and the search index indexes.
+    const submodules = directory
+      ? readdirSync(join(STD, unit), { withFileTypes: true })
+          .filter((e) => e.isDirectory() && existsSync(join(STD, unit, e.name, "mod.rho")))
+          .map((e) => e.name)
+          .sort()
+          .map((name) => {
+            const first = readFileSync(join(STD, unit, name, "mod.rho"), "utf8").split("\n")[0] ?? "";
+            const line = first.startsWith("///") ? first.replace(/^\/\/\/\s*/, "") : name;
+            return { name, summary: line.startsWith(`${name} — `) ? line.slice(`${name} — `.length) : line };
+          })
+      : [];
+    const doc = generateApiDoc(source, { name: unit, path: pathLabel });
     if (doc.diagnostics.length > 0) {
       throw new Error(
-        `std/${unit}.rho does not parse, so the std pages cannot document it:\n${doc.diagnostics
+        `${pathLabel} does not parse, so the std pages cannot document it:\n${doc.diagnostics
           .map((d) => d.message)
           .join("\n")}`,
       );
@@ -1096,6 +1177,10 @@ function stdUnitDocs() {
     const tagline = unitTaglineOf(unit, source);
     docs.set(unit, {
       source,
+      files,
+      directory,
+      pathLabel,
+      submodules,
       doc,
       tagline,
       version: versionOf(),
@@ -1123,7 +1208,7 @@ const STD_UNIT_GROUPS = [
   ["std.group.text", ["case", "fmt", "json", "text"]],
   ["std.group.codecs", ["base64", "hash", "hex"]],
   ["std.group.data", ["arrays", "bits", "bytesio", "iter", "sort"]],
-  ["std.group.host", ["clock", "log", "securerandom"]],
+  ["std.group.host", ["clock", "log", "process", "securerandom"]],
   ["std.group.time", ["time"]],
   ["std.group.tools", ["bench", "props", "test"]],
 ];
@@ -1133,11 +1218,11 @@ function stdIndexHtml(unitDocs) {
   const fnsWord = STD_COPY.en["std.index.fns"];
   const typesWord = STD_COPY.en["std.index.types"];
   const cardOf = (unit) => {
-    const { tagline, version, fnCount, typeCount } = unitDocs.get(unit);
+    const { tagline, version, fnCount, typeCount, pathLabel } = unitDocs.get(unit);
     return (
       `<a class="std-unit-card" href="${unit}/">\n` +
       `      <span class="std-unit-card-name">${unit}</span>\n` +
-      `      <span class="std-unit-card-path">std/${unit}.rho</span>\n` +
+      `      <span class="std-unit-card-path">${pathLabel}</span>\n` +
       `      <span class="std-unit-card-desc" data-std-unit="${unit}">${esc(tagline)}</span>\n` +
       `      <span class="std-unit-card-meta"><b>${fnCount}</b> <span data-i18n="std.index.fns">${esc(fnsWord)}</span>` +
       (typeCount > 0
@@ -1360,6 +1445,25 @@ function stdUnitBodyHtml(unit, info, linkTable) {
       html: apiDocHtml(info.doc.doc, "h2", pgBase, hrefOf),
     });
   }
+  if (info.submodules.length > 0) {
+    // The module tree's next level: one entry per sub-module, its one-line
+    // summary the snippet a search lands on.
+    sections.push({
+      id: "submodules",
+      labelKey: "std-unit.submodules",
+      count: info.submodules.length,
+      items: info.submodules.map((sub) => ({ id: `submod-${sub.name}`, label: sub.name })),
+      html: info.submodules
+        .map(
+          (sub) =>
+            `<article class="api-item" id="submod-${sub.name}">\n` +
+            `      <h3><code>${sub.name}</code> <span class="std-unit-path">std/${unit}/${sub.name}/</span></h3>\n` +
+            `      <p class="api-doc">${esc(sub.summary)}</p>\n` +
+            `    </article>`,
+        )
+        .join("\n"),
+    });
+  }
   if (fnCount > 0) {
     sections.push({
       id: "functions",
@@ -1434,7 +1538,7 @@ function stdUnitBodyHtml(unit, info, linkTable) {
     html:
       `<p class="std-desc" data-i18n="std-unit.source.note">${esc(STD_UNIT_COPY.en["std-unit.source.note"])}</p>\n` +
       `      <details class="std-src">\n` +
-      `        <summary>std/${unit}.rho · ${lines} <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span></summary>\n` +
+      `        <summary>${info.pathLabel} · ${lines} <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span></summary>\n` +
       `        <div class="std-src-bar">${playgroundStdAnchorHtml(pgBase, unit)}</div>\n` +
       `        <pre class="code std-src-code"><code>${highlightToHtml(compiler, info.source)}</code></pre>\n` +
       `      </details>`,
@@ -1492,7 +1596,7 @@ function stdUnitBodyHtml(unit, info, linkTable) {
     `<section class="page-head">\n` +
     `      <div class="wrap">\n` +
     `        <p class="eyebrow" data-i18n="std-unit.eyebrow">${esc(STD_UNIT_COPY.en["std-unit.eyebrow"])}</p>\n` +
-    `        <h1 class="std-unit-title"><span class="std-name">${unit}</span><span class="std-unit-path">std/${unit}.rho</span></h1>\n` +
+    `        <h1 class="std-unit-title"><span class="std-name">${unit}</span><span class="std-unit-path">${info.pathLabel}</span></h1>\n` +
     `        <p class="lede" data-i18n="std-unit.tagline.${unit}">${esc(info.tagline)}</p>\n` +
     `        <p class="std-unit-meta">${headMeta}</p>\n` +
     `        <div class="actions">\n` +
@@ -1553,7 +1657,7 @@ function writeStdUnitPages(unitDocs, linkTable) {
     const moduleId = `pages/std-units/unit-${unit}.tsx`;
     routeEntries.push([`std/${unit}`, moduleId]);
     const pageModule = [
-      `// Generated by prepare.mjs from std/${unit}.rho — do not edit.`,
+      `// Generated by prepare.mjs from ${info.pathLabel} — do not edit.`,
       `//`,
       `// The route module for /std/${unit}: one per unit, carrying that unit's`,
       `// generated reference body (app/data/generated/std-api/${unit}.json, built`,
@@ -1700,7 +1804,7 @@ function apiSectionsHtml(unitDocs, linkTable) {
     ].flatMap((item) => rowHtml(item.signature ?? item.name, item.doc, membersOf(item)));
     unitSections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
-        `  <h2><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
+        `  <h2><span class="std-name">${unit}</span><span class="std-path">${unitDocs.get(unit).pathLabel}</span>` +
         `<a class="std-source" href="../std/${unit}/" data-i18n="std.source.link">unit page ↗</a></h2>\n` +
         (rows.length > 0
           ? tableHtml(rows)
@@ -3070,7 +3174,9 @@ writeFileSync(
    ship would answer the fetch with a 404. (The cards' data-needs and its
    checkStdCards honesty guard above stay as they are: they pin what the
    cards declare, not what the site ships.) */
-const stdUnitsNeeded = STD_UNITS.filter((unit) => existsSync(join(STD, `${unit}.rho`)));
+// The served std units: every name the law's both shapes answer — the file
+// module `x.rho` and the directory module `x/mod.rho`.
+const stdUnitsNeeded = STD_UNITS.filter((unit) => existsSync(join(STD, `${unit}.rho`)) || existsSync(join(STD, unit, "mod.rho")));
 writeFileSync(join(GENERATED, "std-units.json"), `${JSON.stringify({ units: stdUnitsNeeded })}\n`);
 
 /* The @rho-libs packages, as the runtime module table the docs pages' card
@@ -3117,12 +3223,12 @@ const RESERVED = new Set(["case"]);
 const bindingOf = (unit) => (RESERVED.has(unit) ? `${unit}Unit` : unit);
 
 for (const unit of stdUnitsNeeded) {
-  const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
+  const source = unitCompositeText(STD, unit);
   writeFileSync(
     join(stdSourcesDir, "std", `${unit}.ts`),
     "// Generated by prepare.mjs from the repository's std/" +
       unit +
-      ".rho — do not edit.\n" +
+      " — do not edit.\n" +
       "// One module of @play-rho/std: the file the package's index gathers.\n" +
       "export default " +
       JSON.stringify(source) +
@@ -3140,15 +3246,16 @@ const libSourceExports = [];
 for (const [pkg, mods] of LIB_PKG) {
   mkdirSync(join(stdSourcesDir, pkg), { recursive: true });
   const names = [];
+  const pkgRoot = join(REPO, "packages", "rho-libs", pkg);
   for (const mod of mods) {
-    const source = readFileSync(join(REPO, "packages", "rho-libs", pkg, `${mod}.rho`), "utf8");
+    const source = unitCompositeText(pkgRoot, mod);
     writeFileSync(
       join(stdSourcesDir, pkg, `${mod}.ts`),
       "// Generated by prepare.mjs from packages/rho-libs/" +
         pkg +
         "/" +
         mod +
-        ".rho — do not edit.\n" +
+        " — do not edit.\n" +
         "// One module of @rho-libs/" +
         pkg +
         ": the file the package's index gathers.\n" +

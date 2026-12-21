@@ -5,14 +5,14 @@ import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
 import { ValType } from "../encoder.js";
-import { allocLogEmit, rt } from "./state.js";
+import { rt } from "./state.js";
 import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInlineBody, emitCompositeMapHasBody, emitCompositeMapSetBody, emitCompositeRemoveBody, emitCompositeSetAddBody } from "./composite.js";
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
-import { emitRhoAssertTemplateBody, emitRhoTrapBody } from "./traps.js";
+import { emitRhoAssertTemplateBody, emitRhoTrapBody, emitRhoTrapLeakedBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
@@ -31,10 +31,11 @@ export function buildRuntimeDefs() {
   // Fixed runtime function signatures (ordinals 0..39; the lazily included
   // wide-slot and borrowed-receiver collection variants follow, then the text
   // helpers). `rho_alloc` takes the allocation site as its third argument in
-  // an alloc-log build — the emitter appends the argument at every call site
-  // (see emitAllocSiteArg) — and keeps the two-argument shape otherwise.
+  // EVERY build — the emitter appends the argument at every call site (see
+  // emitAllocSiteArg) — because the failed-grow path files it into the trap
+  // record's offset word, not just the alloc-log build's leak-report table.
   const runtimeDefs: [string, number[], number[], boolean][] = [
-    ["rho_alloc", allocLogEmit ? [I, I, I] : [I, I], [I], true],
+    ["rho_alloc", [I, I, I], [I], true],
     ["rho_dup", [I], [], false],
     ["rho_drop", [I], [], false],
     ["rho_alloc_string", [I, I], [I], true],
@@ -210,6 +211,10 @@ export function buildRuntimeDefs() {
     ["rho_gc_collect", [], [I], true],
     ["rho_abi_reset", [], [I], true],
     ["__rho_gc_child", [I, I, I], [I], true],
+    // The trap law's leak answer (appended so the existing ordinals never
+    // move): a specification export in every module, beside
+    // `__rho_live_objects` — see the seeding in emitWasm and FN_RHO_TRAP_LEAKED.
+    ["__rho_trap_leaked", [], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -786,6 +791,9 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitGcCollectBody(() => types.intern([I], [])),
     () => emitGcResetBody(() => types.intern([I], [])),
     emitGcChildBody,
+    // The trap law's leak answer (ordinal 86, appended with its def and deps
+    // rows so nothing shifts).
+    emitRhoTrapLeakedBody,
   ];
   return fixedBodyEmitters;
 }
@@ -887,6 +895,7 @@ export const RUNTIME_DEPS: number[][] = [
   /* 83 rho_gc_collect */ [79, 80, 81, 82],
   /* 84 rho_abi_reset */ [80],
   /* 85 __rho_gc_child */ [78],
+  /* 86 __rho_trap_leaked */ [], // reads a global and the entry word; calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

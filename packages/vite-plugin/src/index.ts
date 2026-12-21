@@ -106,11 +106,13 @@ import {
   rhoTsNames,
   walkDeclarableMethods,
   VERSION,
+  type ProjectOptions,
 } from "@play-rho/compiler";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
   generateModuleDeclarations as generateModuleDeclarationsShared,
   lineStartsOf,
+  rhoDiskResolver,
   rhoHostContextForFile,
   refusingStdResolver,
   writeModuleDeclarations,
@@ -252,6 +254,20 @@ export interface RhoPluginOptions {
    */
   link?: { separate?: string[] };
   /**
+   * Build-time constant overrides, applied to every `.rho` compile in this
+   * build: `rhoPlugin({ define: { GIT_HASH: "abc123", NODE_ENV: mode } })`
+   * — the same seam the manifest's `[build.define]` and the CLI's `--set`
+   * spell, layered OVER the manifest's table per key. Each value is the raw
+   * text the compiler parses against the constant's declared type at
+   * compile time: an int, float or bool constant takes the matching literal
+   * spelling, a string constant takes the text verbatim, a mismatch is a
+   * compile error naming both (E0233), and a key naming no declared
+   * constant is a warning (W0214). The defines are identity inputs: two
+   * builds of one source with the same table are byte-identical, and two
+   * builds with different values differ exactly where the values reach.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors for CI: a release build with debug
    * (or alloc-log, or coverage) on fails the build instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -270,6 +286,7 @@ const KNOWN_KEYS = [
   "features",
   "simd",
   "link",
+  "define",
   "strict",
 ];
 
@@ -492,6 +509,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoPlugin option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
+  }
 
   let root = process.cwd();
   let isBuild = false;
@@ -526,6 +555,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.simd !== undefined ? { simd: options.simd } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
     });
   }
 
@@ -854,6 +884,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
+        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+        // glue answers the built-in program environment itself (the process argv and
+        // environment on Node, the playground answers in a browser), so a module whose
+        // externs are std/env's alone needs no externs module.
         // A dynamic library package imports the shared
         // `rho.core` surface: the generated glue instantiates against a
         // PROVIDED core instance — the version refusal, the memory grow and
@@ -887,15 +921,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             poolBase: parsed.memory.staticDataBase ?? 0,
           };
         }
-        // The declared externs are every import key beyond the WASI subset
-        // and the dynamic shape's rho.core (the runtime's keys, not the
-        // source's extern namespaces — chapter 6's table) — and beyond the
-        // system-service groups the runtime binds by default (std/clock,
-        // std/securerandom, std/log): a library using those loads with no
-        // externs configuration at all (item 78).
+        // The declared externs are every import key beyond the WASI subset,
+        // the built-in program environment and process surface (the glue
+        // answers both) and the dynamic shape's rho.core (the runtime's
+        // keys, not the source's extern namespaces — chapter 6's table) —
+        // and beyond the system-service groups the runtime binds by default
+        // (std/clock, std/securerandom, std/log): a library using those
+        // loads with no externs configuration at all (item 78).
         const externPairs = declaredImports.filter(
           (imp) =>
             imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho_env" &&
+            imp.module !== "rho_process" &&
             imp.module !== "rho.core" &&
             !isBuiltinImport(imp.module, imp.name),
         );
@@ -952,21 +989,25 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         throw err;
       }
       const watched: string[] = [];
-      const resolveImport = (imported: string, importingFile: string): string | null => {
-        // Two candidate shapes arrive, and the compiler marks them apart: a
-        // scope or dependency root's joined display reads AS-IS (absolute,
-        // or `./`-prefixed when the root spelled itself relative), while an
-        // as-written spelling resolves against the importing file's
-        // directory.
-        const rooted = path.isAbsolute(imported) || imported.startsWith("./");
-        const target = rooted ? imported : path.resolve(path.dirname(importingFile), imported);
-        try {
-          const text = readFileSync(target, "utf8");
-          watched.push(target);
-          return text;
-        } catch {
-          return null;
+      // The CLI's disk resolver — the module law's answer: a located source
+      // for a file module, the whole directory module (entry, siblings,
+      // sub-modules) for an entry probe. A bare string read here would take
+      // a split unit's `mod.rho` as the whole module and drop its siblings
+      // from the namespace. Every file the answer carries joins the watch
+      // graph, so a directory module's tree rebuilds the import on change.
+      const diskResolver = rhoDiskResolver();
+      const resolveImport: ProjectOptions["resolve"] = (imported, importingFile) => {
+        const answer = diskResolver(imported, importingFile);
+        if (typeof answer === "string") {
+          watched.push(imported);
+        } else if (answer !== null) {
+          if ("entry" in answer) {
+            for (const file of answer.files) watched.push(file.path);
+          } else {
+            watched.push(answer.display);
+          }
         }
+        return answer;
       };
       const project = compileProject(source, {
         path: file,
@@ -1000,7 +1041,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+      // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+      // exemption: the generated glue answers the built-in program environment
+      // itself (the process argv and environment on Node, the playground
+      // answers in a browser) and the built-in process surface (the exit and
+      // cancelled laws), so a module whose externs are std/env's or
+      // std/process's alone needs no externs module.
+      const externPairs = declaredImports.filter(
+        (imp) =>
+          imp.module !== "wasi_snapshot_preview1" &&
+          imp.module !== "rho_env" &&
+          imp.module !== "rho_process",
+      );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;
         throw new RhoCompileError(
@@ -1033,29 +1085,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             const standalone = compileProject(readFileSync(importedFile, "utf8"), {
               path: importedFile,
               // An imported unit importing std itself gets the same
-              // builtin for its own standalone declarations — and the same
-              // feature gates and std refusal (the host's own option, or
-              // the manifest's `std = false` removal), so a disabled tier
-              // is disabled everywhere.
+              // builtin for its own standalone declarations — the same
+              // module law (a directory unit's entry probe answers its
+              // whole tree) and the same feature gates and std refusal
+              // (the host's own option, or the manifest's `std = false`
+              // removal), so a disabled tier is disabled everywhere.
               resolve:
                 options.std === false || importedContext.stdRefusal !== undefined
                   ? refusingStdResolver(
                       importedContext.stdRefusal ?? "rhoPlugin({ std: false })",
-                      (imported, importingFile) => {
-                        try {
-                          return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
-                        } catch {
-                          return null;
-                        }
-                      },
+                      diskResolver,
                     )
-                  : (imported, importingFile) => {
-                      try {
-                        return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
-                      } catch {
-                        return null;
-                      }
-                    },
+                  : diskResolver,
               ...importedContext.projectOptions,
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {

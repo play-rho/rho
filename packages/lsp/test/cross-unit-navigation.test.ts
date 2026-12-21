@@ -317,10 +317,12 @@ describe("std units in references and rename", () => {
     };
   }
 
+  // The std unit's declaration file: the directory unit splits its surface
+  // over files, and toUpper lives in the unit's case file.
   const stdTextUri = (): string => {
     const root = builtinStdRoot(true);
     assert.ok(root !== null, "the toolchain ships std");
-    return pathToFileURL(join(root, "text.rho")).href;
+    return pathToFileURL(join(root, "text", "case.rho")).href;
   };
 
   it("references to a std fn from the main file reach the declaration and the project's other importers", () => {
@@ -479,9 +481,9 @@ describe("workspace symbols over dependency units", () => {
       assert.equal(arrLen.containerName, "json", "the unit stem is the container");
       const root = builtinStdRoot(true);
       assert.ok(root !== null);
-      assert.equal(arrLen.location.uri, pathToFileURL(join(root, "json.rho")).href);
+      assert.equal(arrLen.location.uri, pathToFileURL(join(root, "json", "mod.rho")).href);
       // The range sits on the name in the unit's own file.
-      const source = readFileSync(join(root, "json.rho"), "utf8");
+      const source = readFileSync(join(root, "json", "mod.rho"), "utf8");
       const offset = source.indexOf("pub fn arrLen") + "pub fn ".length;
       const before = source.slice(0, offset).split("\n");
       assert.deepEqual(arrLen.location.range.start, {
@@ -514,7 +516,7 @@ describe("workspace symbols over dependency units", () => {
       }) as WorkspaceSymbolInfo[];
       assert.equal(symbols.length, 1, `listed once: ${JSON.stringify(symbols)}`);
       assert.equal(symbols[0]!.containerName, "text");
-      assert.equal(symbols[0]!.location.uri, pathToFileURL(join(builtinStdRoot(true)!, "text.rho")).href);
+      assert.equal(symbols[0]!.location.uri, pathToFileURL(join(builtinStdRoot(true)!, "text", "mod.rho")).href);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

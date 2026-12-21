@@ -165,12 +165,14 @@ export let overflowChecksEmit = false;
 
 /**
  * Whether the module currently being emitted carries the alloc-log side
- * table (`EmitOptions.allocLog`): `rho_alloc` takes the site as a third
- * argument and writes (address, tag, site) into the leak-report table, the
- * disposal walk removes the entry, and the two table helpers join the
- * runtime. A build without the flag emits none of it — byte-identical to the
- * unchecked shape. `emitWasm` sets this before emitting anything; it runs to
- * completion before another emit starts.
+ * table (`EmitOptions.allocLog`): `rho_alloc` — whose site argument every
+ * build already carries for the trap record — additionally writes (address,
+ * tag, site) into the leak-report table, the disposal walk removes the
+ * entry, and the two table helpers join the runtime. A build without the
+ * flag emits none of the table — the allocation calls stay byte-identical
+ * to the logged shape minus the put/remove tails. `emitWasm` sets this
+ * before emitting anything; it runs to completion before another emit
+ * starts.
  */
 export let allocLogEmit = false;
 

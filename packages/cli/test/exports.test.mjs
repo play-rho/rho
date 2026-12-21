@@ -255,6 +255,27 @@ describe("cli: generateGlueDeclarations", () => {
     assert.deepEqual(glue.skipped, []);
   });
 
+  it("the glue's RhoOOM carries the bytes and the site; a debug carry also renders the location", () => {
+    // The rho.oom hook import receives (bytes, site) — the same two facts
+    // the trap-mode record carries — and the class keeps both as fields, so
+    // a host that compiled the source resolves `site` the way it resolves a
+    // record's offset. The message names the bytes in both flavors.
+    const wasm = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
+    const release = generateGlue(wasm, [], { moduleName: "one" });
+    assert.ok(release, "the glue generates");
+    assert.ok(release.js.includes("constructor(bytes, site)"), "the error constructor takes the hook's two facts");
+    assert.ok(release.js.includes("this.bytes = bytes;"), "the error carries the refused byte count");
+    assert.ok(release.js.includes("this.site = site;"), "the error carries the allocation site's raw offset");
+    assert.ok(release.js.includes('"out of memory (" + bytes + " bytes)"'), "the message names the bytes");
+    assert.ok(!release.js.includes("__LOC(site)"), "a release glue renders no location");
+    // A debug carry embeds the source table, and the constructor resolves
+    // the site through it the way __TRAP renders a record's.
+    const debug = generateGlue(wasm, [], { moduleName: "one", debug: { modules: [{ name: "main.rho", base: 0, lines: [0] }] } });
+    assert.ok(debug, "the debug glue generates");
+    assert.ok(debug.js.includes("__LOC(site)"), "a debug glue renders the located message");
+    assert.ok(debug.js.includes('at " + at'), "the message spells ` at <file:line:col>`");
+  });
+
   it("the browserslist subpath answers the SIMD question and carries the remedy through", () => {
     // The decision table's edges: a provably capable target keeps the tier,
     // one that can reach below the cutoffs turns it off.

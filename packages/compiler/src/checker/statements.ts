@@ -35,13 +35,16 @@ import {
   TupleExpr,
   WhileStmt,
 } from "../ast.js";
+import { Span } from "../span.js";
 import {
   FnSignature,
   RhoType,
   StructDef,
   isFixArray,
+  isInlineEnum,
   isIntLike,
   isSlice,
+  isValueStruct,
   typeName,
   typesEqual,
 } from "../types.js";
@@ -140,9 +143,12 @@ return class extends Base {
 
   /**
    * `let (a, b) = t;`: the initializer must be a tuple with exactly as many
-   * elements as the pattern binds; every binding is immutable. The `let`
-   * statement's recorded local type is the tuple itself, which is what the
-   * lowerer reads to load each element out of the initializer value.
+   * elements as the pattern binds. The bindings' mutability is the STATEMENT's
+   * (`let mut (a, b)` declares writable names — the tuple itself stays an
+   * immutable value; the binding is the mutability, exactly `let mut x`'s
+   * law). The `let` statement's recorded local type is the tuple itself,
+   * which is what the lowerer reads to load each element out of the
+   * initializer value.
    *
    * When the tuple never materializes (the initializer failed to check, the
    * annotation failed to resolve, or the value is not a tuple), NO binding is
@@ -181,7 +187,7 @@ return class extends Base {
     }
     this.localTypes.set(stmt, tupleT);
     if (def !== undefined) {
-      this.declareDestructureElems(pat.elems, def);
+      this.declareDestructureElems(pat.elems, def, stmt.isMut);
     } else {
       // Attribution: the written pattern binds names nothing declared. The
       // reason names the error that ate the tuple — the earliest failure,
@@ -203,8 +209,11 @@ return class extends Base {
 
   /**
    * Declare the (possibly nested) bindings of a destructuring pattern against
-   * the tuple def it matches. Destructured bindings are never mutable, so
-   * they are never boxed; the letStmt link that drives boxing stays unset.
+   * the tuple def it matches, with the statement's own mutability (`let mut
+   * (a, b)` declares writable names; the `for` loop's `mutVars` rides the
+   * same parameter). A mutable destructured binding carries no letStmt link,
+   * so it is never boxed: a closure capture of one is refused at the capture
+   * (see noteLocalUse) instead of silently losing writes.
    */
   declareDestructureElems(elems: DestructureElem[], def: StructDef, mutable = false): void {
     elems.forEach((elem, i) => {
@@ -330,12 +339,14 @@ return class extends Base {
    * The refusal message for an assignment target, or undefined when the
    * write is allowed. An `undefined variable` answer carries its
    * `downstream` attribution alongside (see `undefinedBindingAnswer`); the
-   * caller marks the diagnostic.
+   * caller marks the diagnostic. An immutable-`let` root carries the
+   * DECLARATION's span in `span` — the message's fix lives there — and the
+   * caller raises at it instead of the assignment's own target span.
    */
   placeMutabilityError(
     target: AssignTarget,
     isPlainAssign = true,
-  ): { message: string; downstream: boolean; code?: string } | undefined {
+  ): { message: string; downstream: boolean; code?: string; span?: Span } | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
       if (local === undefined) {
@@ -372,7 +383,10 @@ return class extends Base {
         // A write from inside a closure body is allowed only for `let mut`
         // variables, which box into a shared cell: both sides see the write.
         // The write is also the capture point, so record it into the env.
+        // A mutable binding with no `let` statement (a destructured element,
+        // a `mut` parameter) has no cell to box — refused, not lost.
         if (local.mutable) {
+          if (this.refuseUnboxableMutableCapture(local, target.name, target.span)) return undefined;
           this.boxBinding(local);
           this.recordInto(
             this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
@@ -388,7 +402,14 @@ return class extends Base {
       }
       if (local.boxed) return undefined;
       if (!local.mutable) {
-        return { message: this.immutableAssignHint(target.name, local), downstream: false };
+        // The immutable-`let` refusal's span is the DECLARATION — the
+        // message's fix ("change its declaration to 'let mut x'") lives
+        // there, so the diagnostic points where the edit goes.
+        return {
+          message: this.immutableAssignHint(target.name, local),
+          downstream: false,
+          ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
+        };
       }
       return undefined;
     }
@@ -446,6 +467,7 @@ return class extends Base {
           message: `receiver of an index write must be a mutable place: '${name}' is immutable, and an index write ('${name}[i] = v') writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
           downstream: false,
           code: "E0218",
+          ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
         };
       }
       return undefined;
@@ -509,6 +531,9 @@ return class extends Base {
       }
       if (this.capturedByActiveChain(local)) {
         if (local.mutable) {
+          if (this.refuseUnboxableMutableCapture(local, (object as IdentExpr).name, target.span)) {
+            return undefined;
+          }
           this.boxBinding(local);
           this.recordInto(
             this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
@@ -527,6 +552,7 @@ return class extends Base {
         return {
           message: this.immutableAssignHint((object as IdentExpr).name, local, "field of "),
           downstream: false,
+          ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
         };
       }
       return undefined;
@@ -630,23 +656,55 @@ return class extends Base {
     // overwrite the caller's reference cell) is refused with its own family
     // code. Field writes (`self.n = ...`) are the supported mutation surface;
     // `self` is never deferred and never moved (its capture is refused), so
-    // this pre-check is the whole law.
+    // this pre-check is the whole law. The carriers the design DOES rebind
+    // fall through: a value struct's or inline enum's self (the group
+    // members are the method's own copies; the final members ride the
+    // signature's extra results back out), and a heap enum's self when the
+    // assigned value CONSTRUCTS a variant — the replace releases the old
+    // payloads and writes the new variant through the same heap slot. Any
+    // other whole-self shape (a general value, a call result) refuses with
+    // the construct-a-variant fix.
     if (stmt.target.kind === "VarTarget") {
       const recv = this.lookupLocal(stmt.target.name);
       if (recv !== undefined && recv.isMutSelfRecv === true) {
-        this.error(
-          `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
-          stmt.target.span,
-          "E0218",
-        );
-        this.checkExpr(stmt.value, undefined);
-        return this.ctx.unit;
+        const group = isValueStruct(recv.type) || isInlineEnum(recv.type);
+        if (!group && recv.type.kind === "enum") {
+          // The boxed enum's whole-variant replace: the value checks FIRST
+          // (an enum constructor call registers itself as it checks), then
+          // the law admits exactly the constructor spellings — the replace
+          // writes the variant through the borrowed pointer in place.
+          const valueType = this.checkExpr(stmt.value, recv.type);
+          this.unify(valueType, recv.type, stmt.value.span, "assigning to 'self'", stmt.value);
+          // The constructor spellings: the payload-carrying call
+          // (`Machine.Run([...])`) and the payload-free variant path
+          // (`Machine.Idle`) — both register themselves as they check.
+          const ctorForm =
+            (stmt.value.kind === "CallExpr" || stmt.value.kind === "PathExpr") &&
+            this.enumCtors.has(stmt.value);
+          if (!ctorForm) {
+            this.error(
+              `cannot assign a computed value to 'self' inside a mut method: the whole-variant replace writes through the borrowed pointer in place, so the new variant must be constructed here — write 'self = ${typeName(recv.type)}.V(...)' with the variant spelled (bind a computed payload to a local first, then construct)`,
+              stmt.target.span,
+              "E0218",
+            );
+          }
+          return this.ctx.unit;
+        }
+        if (!group) {
+          this.error(
+            `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
+            stmt.target.span,
+            "E0218",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
       }
     }
 
     const err = this.placeMutabilityError(stmt.target, stmt.op === "=");
     if (err !== undefined) {
-      const diag = this.error(err.message, stmt.target.span, err.code);
+      const diag = this.error(err.message, err.span ?? stmt.target.span, err.code);
       if (err.downstream && diag !== undefined) diag.downstream = true;
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -861,7 +919,7 @@ return class extends Base {
       this.unify(it, this.ctx.i32, stmt.target.index.span, "Array index");
       if (stmt.op === "=") {
         const valueType = this.checkExpr(stmt.value, objectType.elem);
-        this.unify(valueType, objectType.elem, stmt.value.span, "assigning to an array element");
+        this.unify(valueType, objectType.elem, stmt.value.span, "assigning to an array element", stmt.value);
         return this.ctx.unit;
       }
       // Compound assignment: same operand rule as the binary operator.

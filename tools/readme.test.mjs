@@ -2,10 +2,10 @@ import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { listExamples } from "./examples.mjs";
+import { resolveCandidate } from "./import-resolver.mjs";
 
 const README = fileURLToPath(new URL("../README.md", import.meta.url));
 const markdown = readFileSync(README, "utf8");
@@ -40,28 +40,23 @@ const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 /**
  * The README blocks are in-memory: the root file ("<root>") has no directory
  * on disk, so a relative import has nothing to answer against. Only the std
- * dependency's rooted candidates and a std unit's own relative sibling
- * imports resolve — both straight out of the std directory.
+ * dependency's rooted candidates resolve — a file module answers with a
+ * located source, a directory module with its whole tree, and a unit's bare
+ * sibling imports ride the package-root location's rooted spellings.
+ * Answering a RELATIVE spelling out of the std root would hand the compiler
+ * a different file than the one it probed, and the import would read as two
+ * modules.
  */
 function readmeResolve(path, importingFile) {
-  const target = path.startsWith(STD_DIR)
-    ? path
-    : importingFile.startsWith(STD_DIR)
-      ? resolve(STD_DIR, path)
-      : null;
-  if (target === null) return null;
-  try {
-    return readFileSync(target, "utf8");
-  } catch {
-    return null;
-  }
+  return path.startsWith(STD_DIR) ? resolveCandidate(path, importingFile) : null;
 }
 
 async function run(code) {
-  const compiled = compile(code, {
+  const project = compileProject(code, {
     resolve: readmeResolve,
     scopes: [{ dir: REPO_ROOT, dependencies: repoDependencyTable() }],
   });
+  const compiled = project.result;
   assert.equal(
     compiled.ok,
     true,
@@ -186,10 +181,10 @@ describe("README", () => {
     );
   });
 
-  it("spells the pre-registry tarball recipe in Packages: nine packs, nine tarballs, one npm install", () => {
+  it("spells the pre-registry tarball recipe in Packages: ten packs, ten tarballs, one npm install", () => {
     const block = blocks.find((b) => b.code.includes("pack-destination") && b.code.includes("npm install"));
     assert.ok(block, "no tarball recipe block in the Packages section");
-    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "lsp", "playground", "std"]) {
+    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "lsp", "playground", "std", "prettier-plugin-rho"]) {
       assert.ok(
         block.code.includes(`play-rho-${stem}-<version>.tgz`),
         `the recipe's npm install names the ${stem} tarball`,

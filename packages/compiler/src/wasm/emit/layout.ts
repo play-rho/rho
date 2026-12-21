@@ -1,6 +1,6 @@
 // The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout — moved verbatim from wasm/emit.ts.
 
-import { ALLOC_LOG_STATE_ADDR } from "../../ir.js";
+import { ALLOC_LOG_STATE_ADDR, TRAP_ENTRY_LIVE } from "../../ir.js";
 
 // Fixed global indices
 export const GLOBAL_HEAP_PTR = 0;
@@ -95,6 +95,15 @@ export const DROP_STACK_TOP = 3868;
 export const DROP_STACK_CAP = 3872;
 /** Entries of the first drop-stack reservation (later steps double it). */
 export const DROP_STACK_INIT_CAP = 64;
+
+// TRAP_ENTRY_LIVE (3888, from ir.ts): the trap law's entry word — the
+// live-object count the most recent crossing of an export entry recorded.
+// `main` and every `pub fn` export store `g_live_objects` there in their
+// prologues (see FuncEmitter's recordsEntryLive), so after a trap the
+// difference `g_live_objects - *(this word)` is exactly what the trapped
+// call allocated and left alive: the leak the specification export
+// `__rho_trap_leaked()` answers (see `emitRhoTrapLeakedBody`). A host reads
+// the word directly, like the trap record.
 
 /**
  * Alloc-log state cells (ALLOC_LOG_STATE_ADDR in ir.ts, inside the
@@ -378,12 +387,14 @@ export const HT_USED = 24;
 /** Byte size of one hash-table slot, stored in the object at HT_SLOT_SIZE_FIELD. */
 export const HT_SLOT_SIZE_FIELD = 28;
 /**
- * Modification counter: every counted mutation (a map `set` — insert or
- * overwrite — an `add` of a NEW element, a removal of a present key) adds one.
- * A `for` loop over the table records the counter at entry and traps when a
- * later check reads a different value — the fail-fast Java rule (see
- * TRAP_KIND_MAP_MUTATED in ir.ts). Add of an existing element, removal of an
- * absent key and every read leave it alone, so they never trip a loop.
+ * Modification counter: every counted mutation (a map `set` of a NEW key, an
+ * `add` of a NEW element, a removal of a present key) adds one. A `for` loop
+ * over the table records the counter at entry and traps when a later check
+ * reads a different value — the fail-fast Java rule (see
+ * TRAP_KIND_MAP_MUTATED in ir.ts). An overwrite of an existing key (the slot
+ * and its key are unchanged; only the value word moves), an add of an
+ * existing element, a removal of an absent key and every read leave it
+ * alone, so they never trip a loop.
  */
 export const HT_MOD = 32;
 /**

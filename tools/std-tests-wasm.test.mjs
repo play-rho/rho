@@ -16,9 +16,9 @@ import {
   instantiateRho,
   readRhoAbi,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { testsDir, driverLines } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, driverLines } from "./std-test-shared.mjs";
 
 /**
  * Compile + run one suite driver and hold the EXIT STATUS to the law
@@ -29,13 +29,10 @@ async function runSuite(source, entryPath) {
   const project = compileProject(source, {
     path: entryPath,
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The disk resolver: an entry probe answers the whole directory module
+    // (the module law; a bare string read would take a split unit's
+    // mod.rho as the whole module and drop its siblings).
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -237,6 +234,7 @@ function replayDriver(hex, abi, poolSize) {
   }
   add(`    s.eqI32("replay: core major", ${abi.coreVersion.major}, abi.coreMajor as i32);`);
   add(`    s.eqI32("replay: core minor", ${abi.coreVersion.minor}, abi.coreMinor as i32);`);
+  add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId)}, abi.buildId);`);
   add(`    s.eqI32("replay: types", ${abi.types.length}, abi.types.len());`);
   for (let i = 0; i < abi.types.length; i++) {
     const t = abi.types[i];
@@ -273,7 +271,7 @@ ${checks.join("\n")}
 `;
 }
 
-describe("std/wasm", () => {
+gatedDescribe("std/wasm", () => {
   it("the reading-law suite drives the unit over hand-built modules (std/test Suite, exit status)", async () => {
     const source = readFileSync(join(testsDir, "wasm_api.rho"), "utf8");
     const out = await runSuite(source, join(testsDir, "wasm_api.rho"));

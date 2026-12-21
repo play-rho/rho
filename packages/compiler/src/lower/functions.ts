@@ -80,8 +80,16 @@ return class extends Base {
       // A mut method's receiver is the borrowed parameter: the RC pass keeps
       // the slot alive at exit (no frame-end drop), the verifier treats the
       // borrowed state as balanced, and tail-recursion bails (the transform
-      // would overwrite the caller's slot).
-      if (sig.mutSelf === true && param === sig.params[0] && param.name === "self") {
+      // would overwrite the caller's slot). A VALUE-STRUCT receiver rides
+      // the group ABI instead — the members are the method's own copies and
+      // the final values ride the extra results back out — so it is an
+      // ordinary parameter with no borrowed marking at all.
+      if (
+        sig.mutSelf === true &&
+        param === sig.params[0] &&
+        param.name === "self" &&
+        !isGroupType(param.type)
+      ) {
         local.borrowedRecv = true;
       }
       params.push(local);
@@ -98,6 +106,17 @@ return class extends Base {
     if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
       this.emit({ k: "unreachable" });
     }
+    // A value-struct `mut self` method's writeback channel rides EVERY
+    // return path — including the implicit fall-off-the-end of a unit body:
+    // close it with an explicit `return` so the emitter's extra-result push
+    // always runs (a bare fallthrough would leave the flattened signature's
+    // two extra members unpushed and the module invalid).
+    if (sig.mutSelf === true && isGroupType(sig.params[0]!.type)) {
+      const tail = this.emitList[this.emitList.length - 1];
+      if (tail?.k !== "return" && tail?.k !== "unreachable") {
+        this.emit({ k: "return" });
+      }
+    }
 
     const fn: IrFunc = {
       name: sig.name,
@@ -108,6 +127,15 @@ return class extends Base {
       body: this.emitList,
       declSpan: decl.nameSpan,
     };
+    // A value-struct `mut self` method's writeback channel: the self
+    // parameter's final member values ride every return path as the extra
+    // results (the emitter pushes them after the declared result; the
+    // signature spells them after it; each call site's `dst2` collects).
+    // The tail-recursion fold and the inliner refuse functions and sites
+    // that carry the channel.
+    if (sig.mutSelf === true && isGroupType(sig.params[0]!.type)) {
+      fn.extraResult = params[0]!.index;
+    }
     // The declaration's stated `#[requires(...)]` contract rides the IR so
     // the emitter records it in the `rho_abi` section's feature list over
     // the kept functions (a stated tier must hold at instantiate even when
@@ -538,25 +566,67 @@ return class extends Base {
       const local = this.makeLocal(p, "$arg", true, false);
       params.push(local);
     }
-    const layout = this.check.ctx.closureLayout([info.recvType]);
+    const mutForm = info.mut === true;
+    const layout = this.check.ctx.closureLayout(
+      mutForm ? [{ kind: "struct", def: this.check.ctx.cellDef(info.recvType)! }] : [info.recvType],
+    );
     const captureOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
     const recv = this.newTemp(info.recvType, "mvalRecv");
-    this.emit({
-      k: "loadField",
-      dst: recv.index,
-      local: envLocal.index,
-      offset: captureOffset,
-      wasm: wasmOf(info.recvType) as WasmVal,
-      heap: isHeap(info.recvType),
-    });
-    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
-    if (wasmOf(retType) !== "none") {
-      const retTemp = this.newTemp(retType, "mvalRet");
-      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
-      this.emit({ k: "return", src: retTemp.index });
+    if (mutForm) {
+      // The two-hop borrowed read: the env slot holds the receiver's CELL
+      // (the `let mut` binding's shared box — its reference belongs to the
+      // closure object), and the cell holds the value. Both loads are
+      // non-owning views and the dispatch rides the borrowed-receiver ABI
+      // (`borrowRecv` — the method's own `mut self` marking), so a call
+      // through the value performs zero RC operations and every mutation
+      // lands in the shared cell the binding still names.
+      const cellDef = this.check.ctx.cellDef(info.recvType)!;
+      const cell = this.newTemp({ kind: "struct", def: cellDef }, "mvalCell");
+      this.emit({
+        k: "loadField",
+        dst: cell.index,
+        local: envLocal.index,
+        offset: captureOffset,
+        wasm: "i32",
+        heap: true,
+        borrowed: true,
+      });
+      this.emit({
+        k: "loadField",
+        dst: recv.index,
+        local: cell.index,
+        offset: cellDef.fields[0]!.offset,
+        wasm: wasmOf(info.recvType) as WasmVal,
+        heap: isHeap(info.recvType),
+        borrowed: true,
+      });
+      const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+      if (wasmOf(retType) !== "none") {
+        const retTemp = this.newTemp(retType, "mvalRet");
+        this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args, borrowRecv: true });
+        this.emit({ k: "return", src: retTemp.index });
+      } else {
+        this.emit({ k: "call", func: info.fnName, args, borrowRecv: true });
+        this.emit({ k: "return" });
+      }
     } else {
-      this.emit({ k: "call", func: info.fnName, args });
-      this.emit({ k: "return" });
+      this.emit({
+        k: "loadField",
+        dst: recv.index,
+        local: envLocal.index,
+        offset: captureOffset,
+        wasm: wasmOf(info.recvType) as WasmVal,
+        heap: isHeap(info.recvType),
+      });
+      const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+      if (wasmOf(retType) !== "none") {
+        const retTemp = this.newTemp(retType, "mvalRet");
+        this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+        this.emit({ k: "return", src: retTemp.index });
+      } else {
+        this.emit({ k: "call", func: info.fnName, args });
+        this.emit({ k: "return" });
+      }
     }
     const thunk: IrFunc = {
       name,
@@ -664,6 +734,10 @@ return class extends Base {
     this.currentEnvLocal = undefined;
 
     const box = this.makeLocal(dynType, "$box", true, false);
+    // A mut requirement's borrowed dispatch: the box is only read — its
+    // reference belongs to the caller, which keeps the box (and the mutated
+    // payload through it) after the call.
+    if (entry.mutRecv === true) box.borrowedRecv = true;
     const params: IrLocal[] = [box];
     for (const pType of entry.paramTypes) {
       params.push(this.makeLocal(pType, "$arg", true, false));
@@ -671,22 +745,47 @@ return class extends Base {
     const layout = this.check.ctx.dynLayout(payloadType);
     const payloadOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
     const recv = this.newTemp(payloadType, "dynRecv");
-    this.emit({
-      k: "loadField",
-      dst: recv.index,
-      local: box.index,
-      offset: payloadOffset,
-      wasm: wasmOf(payloadType) as WasmVal,
-      heap: isHeap(payloadType),
-    });
-    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
-    if (wasmOf(entry.returnType) !== "none") {
-      const retTemp = this.newTemp(entry.returnType, "dynRet");
-      this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args });
-      this.emit({ k: "return", src: retTemp.index });
+    if (entry.mutRecv === true) {
+      // The borrowed view: one non-owning load, zero RC operations — the
+      // payload's reference belongs to the box, the impl method (the
+      // receiver is its own `mut self` borrowed parameter) mutates the
+      // shared object in place.
+      this.emit({
+        k: "loadField",
+        dst: recv.index,
+        local: box.index,
+        offset: payloadOffset,
+        wasm: wasmOf(payloadType) as WasmVal,
+        heap: isHeap(payloadType),
+        borrowed: true,
+      });
+      const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+      if (wasmOf(entry.returnType) !== "none") {
+        const retTemp = this.newTemp(entry.returnType, "dynRet");
+        this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args, borrowRecv: true });
+        this.emit({ k: "return", src: retTemp.index });
+      } else {
+        this.emit({ k: "call", func: entry.mangled, args, borrowRecv: true });
+        this.emit({ k: "return" });
+      }
     } else {
-      this.emit({ k: "call", func: entry.mangled, args });
-      this.emit({ k: "return" });
+      this.emit({
+        k: "loadField",
+        dst: recv.index,
+        local: box.index,
+        offset: payloadOffset,
+        wasm: wasmOf(payloadType) as WasmVal,
+        heap: isHeap(payloadType),
+      });
+      const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+      if (wasmOf(entry.returnType) !== "none") {
+        const retTemp = this.newTemp(entry.returnType, "dynRet");
+        this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args });
+        this.emit({ k: "return", src: retTemp.index });
+      } else {
+        this.emit({ k: "call", func: entry.mangled, args });
+        this.emit({ k: "return" });
+      }
     }
     const thunk: IrFunc = {
       name,

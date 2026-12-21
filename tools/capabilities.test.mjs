@@ -8,7 +8,7 @@
 // carries over from the tier design), and the generated page's freshness
 // (the engine cross included: the committed engine grid is the probes' own
 // answers).
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -45,13 +45,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
 
 /** The std-resolving compile the CLI and the std tests both spell. */
-const resolveStd = (path, importingFile) => {
-  try {
-    return readFileSync(resolverTarget(path, importingFile), "utf8");
-  } catch {
-    return null;
-  }
-};
+const resolveStd = diskResolver();
 // The whole repo table: the capability drivers compile against the real
 // units — image and nn live in their packages now, and the resolver pulls
 // only the modules a driver actually imports.
@@ -566,9 +560,12 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the binding set is exactly the groups a page-side run binds", () => {
     // The marking's truth rides this constant matching hostRunOptions'
-    // three groups; the playground package's core test pins the run
+    // four groups; the playground package's core test pins the run
     // behavior both ways, this pin the set's exact shape.
-    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_webaudio"]);
+    assert.deepEqual(
+      [...BOUND_HOST_GROUPS].sort(),
+      ["rho_canvas", "rho_clock", "rho_env", "rho_process", "rho_webaudio"],
+    );
   });
 });
 

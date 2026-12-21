@@ -10,8 +10,10 @@
 // several groups (rhoFloat backs f32str and the font/parse/scale pins,
 // the alpha twins back both image and design).
 
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
+import { loadGateSkip } from "./load-gate.mjs";
+import { describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,6 +23,15 @@ import {
   instantiateRho,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
+
+// The load gate (tools/load-gate.mjs): one pre-flight per test file, paid
+// when the file's child process loads this module. The driver describes
+// ride `gatedDescribe` so a saturated machine skips the compile-and-run
+// storms with a named line instead of killing the runner; the pure file
+// censuses stay on plain `describe` — they spawn nothing.
+export const loadSkip = loadGateSkip();
+
+export const gatedDescribe = (name, fn) => describe(name, { skip: loadSkip }, fn);
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const stdDir = join(root, "std");
@@ -38,13 +49,7 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
   const project = compileProject(source, {
     path: entryPath,
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,

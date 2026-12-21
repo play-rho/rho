@@ -13,9 +13,9 @@ import {
   compileProject,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.mjs";
 
 // -------------------------------------------------------------- inflate --
 //
@@ -32,7 +32,7 @@ import { testsDir, runDriver, driverLines, makeRandom } from "./std-test-shared.
 // walk the drivers' dec64("...") calls in order.
 const INFLATE_DRIVERS = ["inflate_api.rho", "inflate_big.rho", "inflate_stored.rho"];
 
-describe("std/inflate", () => {
+gatedDescribe("std/inflate", () => {
   const apiLines = [
     "ok len=0 crc=00000000", // gzip-empty
     "ok len=0 crc=00000000", // zlib-empty
@@ -259,7 +259,7 @@ function craftedErrorStreams() {
   return out;
 }
 
-describe("std/inflate synthesized error branches", () => {
+gatedDescribe("std/inflate synthesized error branches", () => {
   it("rebuilds every crafted stream, pins the positioned error, and Node zlib rejects each one", async () => {
     const out = await driverLines("inflate_dynerr.rho");
     const streams = craftedErrorStreams();
@@ -380,7 +380,7 @@ function signedBits(v, n) {
 
 // ------------------------------------------------------------ bytesio --
 
-describe("std/bytesio", () => {
+gatedDescribe("std/bytesio", () => {
   it("covers every reader, writer and cursor law with exact outputs", async () => {
     const out = await driverLines("bytesio_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -641,7 +641,7 @@ function jsSerialPayload() {
   return Uint8Array.from(out);
 }
 
-describe("std/io", () => {
+gatedDescribe("std/io", () => {
   it("covers the Reader and Writer law table with exact outputs", async () => {
     const out = await driverLines("io_api.rho");
     const lines = out.split("\n");
@@ -762,13 +762,7 @@ fn main() -> i32 {
     const project = compileProject(src, {
       path: join(testsDir, "io_host_gen.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true, "compile failed");
     assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
@@ -808,13 +802,7 @@ fn main() -> i32 {
     const plain = compileProject(readFileSync(join(testsDir, "io_api.rho"), "utf8"), {
       path: join(testsDir, "io_api.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-      resolve: (p, importingFile) => {
-        try {
-          return readFileSync(resolverTarget(p, importingFile), "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     });
     const imports = WebAssembly.Module.imports(await WebAssembly.compile(plain.result.wasm))
       .map((imp) => `${imp.module}.${imp.name}`)
@@ -825,7 +813,7 @@ fn main() -> i32 {
 
 // --------------------------------------------------------------- codec --
 
-describe("std/codec", () => {
+gatedDescribe("std/codec", () => {
   it("covers the varint, tag, stuffing and framing law tables with exact outputs", async () => {
     const out = await driverLines("codec_wire.rho");
     const lines = out.split("\n");
@@ -917,7 +905,7 @@ describe("std/codec", () => {
 
 // --------------------------------------- io + codec: the serial frame --
 
-describe("std/io + std/codec: the recorded serial frame", () => {
+gatedDescribe("std/io + std/codec: the recorded serial frame", () => {
   it("decodes the recorded frame through both units with no index arithmetic, and refuses every truncation", async () => {
     const out = await driverLines("serial_frame.rho");
     assert.deepEqual(out.split("\n"), [
@@ -944,7 +932,7 @@ describe("std/io + std/codec: the recorded serial frame", () => {
 
 // ---------------------------------------------------------------- bits --
 
-describe("std/bits", () => {
+gatedDescribe("std/bits", () => {
   it("pins the boundary reads, flush padding and error shapes", async () => {
     const out = await driverLines("bits_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1099,7 +1087,7 @@ describe("std/bits", () => {
 
 // ------------------------------------------------------ base64 and hex --
 
-describe("std/base64 and std/hex", () => {
+gatedDescribe("std/base64 and std/hex", () => {
   it("pins the RFC vectors, every strict rejection and the string laws", async () => {
     const out = await driverLines("codec_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1382,7 +1370,7 @@ describe("std/base64 and std/hex", () => {
 // corpora — the compressed bytes are rho's own choice, the DECOMPRESSED
 // bytes are the twins' law.
 
-describe("std/inflate compression", () => {
+gatedDescribe("std/inflate compression", () => {
   // The driver corpora, regenerated from the algorithm: the same
   // i64-wrapping LCG (BigInt — rho's multiply wraps mod 2^64) and the
   // same word structure, draw for draw.

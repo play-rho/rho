@@ -232,6 +232,19 @@ registry disagree, so the page cannot drift from the probes.
 - `generic/typed-call-args`
 - `generic/typed-args-zero-sample`
 
+## eqcmp
+
+- `eqcmp/struct-memberwise`
+- `eqcmp/enum-tag-then-payload`
+- `eqcmp/tuple-order`
+- `eqcmp/option-result`
+- `eqcmp/value-struct-inline-enum`
+- `eqcmp/user-impl-overrides`
+- `eqcmp/map-key-agrees`
+- `eqcmp/generic-instance`
+- `eqcmp/member-refusal-names-field`
+- `eqcmp/derive-reserved-reject`
+
 ## io
 
 - `io/read-line`
@@ -364,10 +377,15 @@ registry disagree, so the page cannot drift from the probes.
 - `widen/i32-i64-compare`
 - `widen/bytes-get-i32-slot`
 - `widen/bytes-get-byte-kind`
+- `widen/bytes-into-array-i32`
 - `widen/shift-left-lifts`
 - `widen/narrowing-still-reject`
-- `widen/generic-exact-pins-T`
+- `widen/generic-join-lifts-T`
+- `widen/generic-join-both-orders`
+- `widen/push-byte-widens`
 - `widen/collection-element-exact-reject`
+- `widen/generic-unrelated-reject`
+- `widen/generic-structural-narrow-reject`
 - `widen/overload-exact-beats-widening`
 - `widen/overload-widening-only`
 - `widen/overload-two-widening-reject`
@@ -423,7 +441,7 @@ registry disagree, so the page cannot drift from the probes.
 - `drop/enum-refused`
 - `drop/plain-self-refused`
 - `drop/redeclare-refused`
-- `drop/dyn-drop-refused`
+- `drop/dyn-drop-borrowed-dispatch`
 
 ## range
 
@@ -829,6 +847,8 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/stack-budget-scaled`
 - `trap/stack-budget-reentry-fresh`
 - `trap/stack-budget-off-engine-trap`
+- `trap/oom-site-record`
+- `trap/oom-helper-no-site`
 - `trap/assert-template-message`
 - `trap/assert-template-passes`
 - `trap/i32-add-overflow-debug`

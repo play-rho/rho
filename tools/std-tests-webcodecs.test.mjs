@@ -18,9 +18,9 @@ import {
   replayEncoderMaker,
   RHO_WEBCODECS_NAMESPACE,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "webcodecs");
 
@@ -41,13 +41,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -125,7 +119,7 @@ function countingWebcodecsGroup(wasm, transcripts) {
   return { binding, counts: () => ({ created, released }) };
 }
 
-describe("std/webcodecs", () => {
+gatedDescribe("std/webcodecs", () => {
   it("runs the driver laws under the built-in group, leak-free, with every issued object released", async () => {
     const wasm = compileDriver("webcodecs_api.rho");
     const { binding, counts } = countingWebcodecsGroup(wasm, loadTranscripts());
@@ -258,14 +252,7 @@ describe("std/webcodecs", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webcodecs_empty.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,
@@ -380,14 +367,7 @@ describe("std/webcodecs", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webcodecs_twice.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,

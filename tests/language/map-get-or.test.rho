@@ -1,9 +1,12 @@
-// title: language — Map.getOr's laws through the real pipeline
+// title: language — Map.getOr and getOrInit's laws through the real pipeline
 //
-// In-code pins for the presence-tested read, in the std/test form whose exit
-// status is the verdict: hit and miss answers, the receiver keeping its
-// value, the fallback evaluated eagerly, a miss inserting nothing (the empty
-// map included), the wide and narrow slots, and the Bytes content-key law.
+// In-code pins for the presence-tested read and its lazy twin, in the
+// std/test form whose exit status is the verdict: hit and miss answers, the
+// receiver keeping its value, the fallback evaluated eagerly, a miss
+// inserting nothing (the empty map included), the wide and narrow slots, the
+// Bytes content-key law — and getOrInit's closure running only on a miss,
+// storing its answer so the next read (and the next getOrInit) sees it
+// without running again.
 
 import "std/test";
 
@@ -82,6 +85,69 @@ fn main() -> i32 {
   let s = test.eqI32(s, "distinct Bytes content misses", 3, bytesMiss);
 
   let s = test.eqI32(s, "the counting idiom collapses to getOr", 209, counterMain());
+
+  // getOrInit — the lazy twin: the closure runs only on a miss, its answer
+  // is STORED under the key, and every later read (a plain get, a later
+  // getOrInit) sees it without running the build again. On a hit the closure
+  // never runs: the counter a capture would bump stays exactly where it was.
+  let mut runs = 0;
+  let mut im: Map[i32, i32] = Map.new();
+  im.set(7, 42);
+  let initHit = im.getOrInit(7, fn() -> i32 {
+    runs += 1;
+    return 99;
+  });
+  let s = test.eqI32(s, "getOrInit's hit answers the stored value", 42, initHit);
+  let s = test.eqI32(s, "getOrInit's hit never runs the build: the counter stayed put", 0, runs);
+  let initMiss = im.getOrInit(8, fn() -> i32 {
+    runs += 1;
+    return 99;
+  });
+  let s = test.eqI32(s, "getOrInit's miss runs the build exactly once", 1, runs);
+  let s = test.eqI32(s, "getOrInit's miss answers the built value", 99, initMiss);
+  let s = test.eqI32(s, "the built value was STORED under its key", 99, im.get(8).unwrapOr(0));
+  let initAgain = im.getOrInit(8, fn() -> i32 {
+    runs += 1;
+    return -1;
+  });
+  let s = test.eqI32(
+    s,
+    "a later getOrInit over the stored key hits without building again",
+    1,
+    runs,
+  );
+  let s = test.eqI32(s, "the stored answer is what the later call reads", 99, initAgain);
+  let s = test.eqI32(s, "the hit key and the built key are both live entries", 2, im.len());
+
+  let mut struns = 0;
+  let mut sm: Map[string, string] = Map.new();
+  let sHit = sm.getOrInit("a", fn() -> string {
+    struns += 1;
+    return "first";
+  });
+  let sMiss = sm.getOrInit("b", fn() -> string {
+    struns += 1;
+    return "second";
+  });
+  let sAgain = sm.getOrInit("a", fn() -> string {
+    struns += 1;
+    return "third";
+  });
+  let s = test.eqStr(s, "the string-typed build stores and answers", "first", sHit);
+  let s = test.eqStr(s, "a second key builds its own entry", "second", sMiss);
+  let s = test.eqStr(s, "the stored entry answers the third call", "first", sAgain);
+  let s = test.eqI32(s, "each miss built once: two runs for three calls", 2, struns);
+  let s = test.eqI32(s, "both entries live in the map", 2, sm.len());
+
+  let mut cm: Map[i32, i64] = Map.new();
+  let cHit = cm.getOrInit(1, fn() -> i64 {
+    return 5_000_000_000i64;
+  });
+  let cAgain = cm.getOrInit(1, fn() -> i64 {
+    return 1i64;
+  });
+  let s = test.eqI64(s, "the wide slot builds, stores and answers whole", 5000000000i64, cHit);
+  let s = test.eqI64(s, "the wide stored entry answers the hit", 5000000000i64, cAgain);
 
   println(test.report(s));
   test.exitCode(s)

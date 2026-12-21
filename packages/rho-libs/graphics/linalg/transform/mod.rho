@@ -1,0 +1,594 @@
+/// transform — the transform constructors: translate, scale, the three
+/// rotation axes, the euler and axis-angle builders, lookAt, perspective,
+/// ortho, and the quaternion and Mat3 conversions.
+
+import "std/math";
+
+/// The identity Mat3 — every field at its Kronecker delta, exact.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat3Identity[f64]();
+///   println("${m.m00} ${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1`.
+pub fn mat3Identity[T]() -> Mat3[T] {
+  Mat3[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+  }
+}
+
+/// The axis scale as a Mat3 — the diagonal, exact for the caller's
+/// values.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat3Scaling(2.0, 3.0, 4.0);
+///   println("${m.m00} ${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 3 4`.
+pub fn mat3Scaling[T](sx: T, sy: T, sz: T) -> Mat3[T] {
+  Mat3[T] { m00: sx, m10: 0.0, m20: 0.0, m01: 0.0, m11: sy, m21: 0.0, m02: 0.0, m12: 0.0, m22: sz }
+}
+
+/// The identity Mat4 — the Kronecker deltas in the layout law's positions.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4Identity[f64]();
+///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1 1`.
+pub fn mat4Identity[T]() -> Mat4[T] {
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The translation: identity with column 3 set to `(tx, ty, tz, 1)` — the
+/// STORAGE LAW's translation column, exact for the caller's values.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4Translate(5.0, 6.0, 7.0);
+///   println("${m.m03} ${m.m13} ${m.m23}");
+///   0
+/// }
+/// ```
+///
+/// Prints `5 6 7`.
+pub fn mat4Translate[T](tx: T, ty: T, tz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+
+/// The axis scale as a Mat4 — the diagonal; exact for the caller's values.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
+///   let v = m.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+///   println("${v.x} ${v.y} ${v.z}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 3 4` — the origin's neighborhood scaled, exact.
+pub fn mat4Scaling[T](sx: T, sy: T, sz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: sx,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: sy,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: sz,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the x axis by `rad` radians
+/// (counterclockwise looking from +x toward the origin): identity with
+/// `m11 = c, m12 = -s, m21 = s, m22 = c`, s and c the widened sin/cos of
+/// THE PRECISION's law. Zero radians answers the identity exactly (sin 0
+/// and cos 0 are exact); a quarter turn answers the exact ±1 / ±0 entries
+/// the rounded s and c give.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4RotateX(0.0);
+///   println("${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1` — the zero turn is the identity, exact.
+pub fn mat4RotateX[T](rad: T) -> Mat4[T] {
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: c,
+    m21: s,
+    m31: 0.0,
+    m02: 0.0,
+    m12: -s,
+    m22: c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the y axis by `rad` radians
+/// (counterclockwise looking from +y toward the origin): identity with
+/// `m00 = c, m02 = -s, m20 = s, m22 = c`.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4RotateY(0.0);
+///   println("${m.m00} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1`.
+pub fn mat4RotateY[T](rad: T) -> Mat4[T] {
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
+  Mat4[T] {
+    m00: c,
+    m10: 0.0,
+    m20: -s,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: s,
+    m12: 0.0,
+    m22: c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the z axis by `rad` radians
+/// (counterclockwise looking from +z toward the origin — the screen-space
+/// reading): identity with `m00 = c, m01 = -s, m10 = s, m11 = c`.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4RotateZ(0.0);
+///   println("${m.m00} ${m.m11}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1`.
+pub fn mat4RotateZ[T](rad: T) -> Mat4[T] {
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
+  Mat4[T] {
+    m00: c,
+    m10: s,
+    m20: 0.0,
+    m30: 0.0,
+    m01: -s,
+    m11: c,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about `axis` by `rad` radians (Rodrigues,
+/// counterclockwise looking from the axis tip toward the origin). THE AXIS
+/// LAW: the axis is normalized here (a unit axis rounds the same way), and
+/// a zero axis answers the identity — no direction, no rotation, no NaN.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4RotateAxis(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
+///   println("${m.m00}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1` — no axis, no rotation: the identity, exact.
+pub fn mat4RotateAxis[T](axis: Vec3[T], rad: T) -> Mat4[T] {
+  if axis.x == 0.0 && axis.y == 0.0 && axis.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let n = axis.normalize();
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
+  let t = 1.0 - c;
+  let tx = t * n.x;
+  let ty = t * n.y;
+  let tz = t * n.z;
+  let sx = s * n.x;
+  let sy = s * n.y;
+  let sz = s * n.z;
+  Mat4[T] {
+    m00: tx * n.x + c,
+    m10: tx * n.y + sz,
+    m20: tx * n.z - sy,
+    m30: 0.0,
+    m01: ty * n.x - sz,
+    m11: ty * n.y + c,
+    m21: ty * n.z + sx,
+    m31: 0.0,
+    m02: tz * n.x + sy,
+    m12: tz * n.y - sx,
+    m22: tz * n.z + c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The euler rotation: the three angles applied about x first, then y,
+/// then z (extrinsic XYZ — the composed matrix is
+/// `Rz(rz) * Ry(ry) * Rx(rx)`), each right-handed about its own axis.
+/// Composed from the three single-axis constructors with `*`, so it
+/// matches that composition bit-for-bit — the driver pins the equality.
+/// (One reading of "euler" of three common ones; a yaw-pitch-roll caller
+/// reorders its angles into this law's names.)
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4FromEulerXYZ(0.0, 0.0, 0.0);
+///   println("${m.m00} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1` — no angles, the identity, exact.
+pub fn mat4FromEulerXYZ[T](rx: T, ry: T, rz: T) -> Mat4[T] {
+  mat4RotateZ(rz) * mat4RotateY(ry) * mat4RotateX(rx)
+}
+
+/// The right-handed view matrix that looks from `eye` at `center` with
+/// `up` the world's up hint — the gluLookAt construction: forward
+/// `f = normalize(center - eye)`, right `s = normalize(cross(f, up))`,
+/// true up `u = cross(s, f)`; the rows are `s, u, -f` and the translation
+/// column carries `-s*eye, -u*eye, f*eye`. A point at `eye` maps to the
+/// origin exactly when the arithmetic divides evenly; a point straight
+/// ahead maps to negative z (OpenGL's -z-forward reading). THE DEGENERATE
+/// LAW: `eye == center` (zero forward) or `up` parallel to the forward
+/// (zero right) answers the identity — the unit never manufactures a NaN
+/// from finite input.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4LookAt(
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+///   );
+///   let at = m.mulPoint3(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
+///   println("${at.x} ${at.y} ${at.z}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0 0` — the eye itself maps to the origin, exact.
+pub fn mat4LookAt[T](eye: Vec3[T], center: Vec3[T], up: Vec3[T]) -> Mat4[T] {
+  let dir = center - eye;
+  if dir.x == 0.0 && dir.y == 0.0 && dir.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let f = dir.normalize();
+  let s = f.cross(up).normalize();
+  if s.x == 0.0 && s.y == 0.0 && s.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let u = s.cross(f);
+  Mat4[T] {
+    m00: s.x,
+    m10: u.x,
+    m20: -f.x,
+    m30: 0.0,
+    m01: s.y,
+    m11: u.y,
+    m21: -f.y,
+    m31: 0.0,
+    m02: s.z,
+    m12: u.z,
+    m22: -f.z,
+    m32: 0.0,
+    m03: -(s.x * eye.x + s.y * eye.y + s.z * eye.z),
+    m13: -(u.x * eye.x + u.y * eye.y + u.z * eye.z),
+    m23: f.x * eye.x + f.y * eye.y + f.z * eye.z,
+    m33: 1.0,
+  }
+}
+
+/// The perspective projection — the OpenGL/WebGL convention: the y field
+/// of view `fovYRad` (a full angle, not a half), the `aspect` of width
+/// over height, the `near` and `far` clip distances, right-handed looking
+/// down -z, clip depth over [-1, 1] (`m22 = (far+near)/(near-far)`,
+/// `m32 = -1`, `m23 = (2*far*near)/(near-far)`). The GPU's depth range is
+/// the caller's step (WebGL's depth is the [-1, 1] clip mapped once more;
+/// a WebGPU caller post-composes the 0..1 remap). The formula is
+/// unvalidated by design: a nonsense near/far shows its nonsense in the
+/// entries, and the trig runs under THE PRECISION's widen-and-round law.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
+///   println("${m.m00} ${m.m22} ${m.m23} ${m.m32}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 -2 -3 -1` — a 90-degree fov on a square aspect puts 1 in the
+/// x slot, and the near/far pair puts -2, -3, -1 in the depth slots, all
+/// exact for near 1 far 3.
+pub fn mat4Perspective[T](fovYRad: T, aspect: T, near: T, far: T) -> Mat4[T] {
+  let f = 1.0 / math.tan(fovYRad as f64 / 2.0) as T;
+  Mat4[T] {
+    m00: f / aspect,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: f,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: (far + near) / (near - far),
+    m32: -1.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 2.0 * far * near / (near - far),
+    m33: 0.0,
+  }
+}
+
+/// The orthographic projection — the box `[left, right] x [bottom, top] x
+/// [-near, -far]` mapped to the clip cube, right-handed looking down -z
+/// (the gl-matrix `ortho` entry order: NEAR and FAR are positive DISTANCES
+/// along -z). Exact whenever the box edges divide evenly: the symmetric
+/// unit cube answers the identity exactly.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
+///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1 1` — the unit cube maps onto itself, exact.
+pub fn mat4Ortho[T](left: T, right: T, bottom: T, top: T, near: T, far: T) -> Mat4[T] {
+  let lr = 1.0 / (left - right);
+  let bt = 1.0 / (bottom - top);
+  let nf = 1.0 / (near - far);
+  Mat4[T] {
+    m00: -2.0 * lr,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: -2.0 * bt,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 2.0 * nf,
+    m32: 0.0,
+    m03: (right + left) * lr,
+    m13: (top + bottom) * bt,
+    m23: (far + near) * nf,
+    m33: 1.0,
+  }
+}
+
+/// The rotation matrix from a unit quaternion with column 3 carrying
+/// `(tx, ty, tz, 1)` — a model matrix in one construction. The 3x3 block
+/// is `q.toMat3()`'s; the translation is exact for the caller's values.
+/// A non-unit q carries its own scale into the block — the sandwich's
+/// own reading.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4FromQuat(linalg.quatIdentity[f64](), 4.0, 5.0, 6.0);
+///   println("${m.m00} ${m.m03} ${m.m13} ${m.m23}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 4 5 6` — the identity rotation with the translation, exact.
+pub fn mat4FromQuat[T](q: Quat[T], tx: T, ty: T, tz: T) -> Mat4[T] {
+  let r = q.toMat3();
+  Mat4[T] {
+    m00: r.m00,
+    m10: r.m10,
+    m20: r.m20,
+    m30: 0.0,
+    m01: r.m01,
+    m11: r.m11,
+    m21: r.m21,
+    m31: 0.0,
+    m02: r.m02,
+    m12: r.m12,
+    m22: r.m22,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+
+/// The Mat4 from a Mat3's linear part with column 3 carrying
+/// `(tx, ty, tz, 1)` — the model-matrix step up from a normal matrix, the
+/// bottom row exactly `(0, 0, 0, 1)`.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg.mat4FromMat3(linalg.mat3Scaling(2.0, 2.0, 2.0), 1.0, 0.0, 0.0);
+///   println("${m.m00} ${m.m03} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 1 1` — the linear part, the translation, the bottom row.
+pub fn mat4FromMat3[T](r: Mat3[T], tx: T, ty: T, tz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: r.m00,
+    m10: r.m10,
+    m20: r.m20,
+    m30: 0.0,
+    m01: r.m01,
+    m11: r.m11,
+    m21: r.m21,
+    m31: 0.0,
+    m02: r.m02,
+    m12: r.m12,
+    m22: r.m22,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+// -------------------------------------------------- quaternion constructors --

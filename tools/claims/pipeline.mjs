@@ -128,6 +128,24 @@ export const pipeline = [
   ["trap/stack-budget-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
     "TRAP-KIND", { kind: 0, zeroRecord: true, build: { stackBudget: false } }],
 
+  // ---- Out of memory carries its source ----
+  // A sited allocation past the memory maximum files its site into the
+  // record's offset word: `make` builds only at the recursion's base (line
+  // 4's construction) and moves the value up unchanged, and the builder-form
+  // Array.new preallocates its buffer once at the start, so EVERY allocation
+  // after startup is that 112-byte construction — the wall always lands
+  // there, at the same recursion depth. The built elements stay alive in the
+  // array, or the free list would absorb the blocks and the program would
+  // run forever.
+  ['trap/oom-site-record', "struct Big { f0: i64, f1: i64, f2: i64, f3: i64, f4: i64, f5: i64, f6: i64, f7: i64, f8: i64, f9: i64, f10: i64, f11: i64 }\nfn make(n: i32) -> Big {\n  if n <= 0 {\n    return Big { f0: 0, f1: 0, f2: 0, f3: 0, f4: 0, f5: 0, f6: 0, f7: 0, f8: 0, f9: 0, f10: 0, f11: 0 };\n  }\n  let inner = make(n - 1);\n  return inner;\n}\nfn main() -> i32 {\n  let keep = Array.new(300000, fn(i) => make(2));\n  return keep.len();\n}\n",
+    "TRAP-KIND", { kind: 2, indexNonzero: true, build: { maxPages: 64 } }],
+  // A helper-side allocation carries no site: the array's buffer growth is a
+  // shared runtime helper's rho_raw_alloc, and its refusal reads offset 0 —
+  // the same 0-law the alloc-log's site column keeps. One page keeps the
+  // wall close (the growth refuses within the first pushes).
+  ['trap/oom-helper-no-site', 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n',
+    "TRAP-KIND", { kind: 2, indexNonzero: true, offsetZero: true, build: { maxPages: 1 } }],
+
   // ---- Result main's Err: the kind-7 record contract ----
   // The record's index word carries the payload string's address when E is
   // `string` (the host decodes and quotes it — `rho test`'s failure report

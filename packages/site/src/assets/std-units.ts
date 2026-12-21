@@ -48,9 +48,9 @@ function libPackageOf(unit: string): string | undefined {
  * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
-  "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
-  "test", "text", "time", "unicode", "wasm",
+  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
+  "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+  "sort", "test", "text", "time", "unicode", "wasm",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */

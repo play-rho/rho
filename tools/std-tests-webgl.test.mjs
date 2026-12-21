@@ -17,9 +17,9 @@ import {
   rhoWebglGroupFor,
   replayContextMaker,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { resolverTarget } from "./import-resolver.mjs";
+import { diskResolver } from "./import-resolver.mjs";
 
 const FIXTURES = join(testsDir, "fixtures", "webgl");
 
@@ -40,13 +40,7 @@ function compileDriver(name) {
   const project = compileProject(source, {
     path: join(testsDir, name),
     scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
-    resolve: (p, importingFile) => {
-      try {
-        return readFileSync(resolverTarget(p, importingFile), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -135,7 +129,7 @@ function countingWebglGroup(wasm, transcripts) {
   };
 }
 
-describe("std/webgl", () => {
+gatedDescribe("std/webgl", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every context and resource released", async () => {
     const wasm = compileDriver("webgl_api.rho");
     const { binding, counts } = countingWebglGroup(wasm, loadTranscripts());
@@ -274,14 +268,7 @@ describe("std/webgl", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webgl_empty.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,
@@ -462,14 +449,7 @@ describe("std/webgl", () => {
     ].join("\n");
     const project = compileProject(source, {
       path: join(testsDir, "webgl_twice.rho"),
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
       scopes: [
         {
           dir: testsDir,

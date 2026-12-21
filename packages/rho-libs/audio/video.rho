@@ -418,7 +418,7 @@ fn planeOf(v: Y4m, frame: i32, skip: i32, len: i32) -> Option[Array[byte]] {
   let mut out: Array[byte] = Array.new();
   let mut i = 0;
   while i < len {
-    out.push(v.frames[off + i] as byte);
+    out.push(v.frames[off + i]);
     i += 1;
   }
   Some(out)

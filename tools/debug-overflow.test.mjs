@@ -3,8 +3,9 @@ import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname as posixDirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { run } from "../packages/compiler/dist/src/index.js";
+import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/language/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url)).replace(/[/\\]+$/, "");
@@ -28,13 +29,8 @@ const WRAP_PROGRAM = readFileSync(join(TESTS_DIR, "int-wrap.test.rho"), "utf8");
 const WRAP_PROGRAM_PATH = join(TESTS_DIR, "int-wrap.test.rho");
 
 describe("debug builds trap on integer overflow (release wraps)", () => {
-  const resolveImport = (path, importingFile) => {
-    try {
-      return readFileSync(resolve(posixDirname(importingFile), path), "utf8");
-    } catch {
-      return null;
-    }
-  };
+  // The disk resolver the CLI compiles with (tools/import-resolver.mjs).
+  const resolveImport = diskResolver();
 
   it("2147483647 + 1 wraps in release and traps at its site in debug", async () => {
     const source = `fn main() -> i32 {

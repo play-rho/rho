@@ -14,10 +14,15 @@
  * std/clock wraps, performance.now() and Date.now() here), the host
  * canvas (`rho_canvas` — the surface std/canvas wraps, a real
  * OffscreenCanvas in this worker, where a drawing program renders without
- * ever touching the page) and the host audio graph (`rho_webaudio` — the
+ * ever touching the page), the host audio graph (`rho_webaudio` — the
  * graph std/webaudio wraps, the deterministic offline engine here, the
- * engine the recorded pins speak for), so a clock-, canvas- or
- * audio-reading program runs on the site the way it runs under
+ * engine the recorded pins speak for) and the program environment
+ * (`rho_env` — the group std/env wraps, answered with the page's own
+ * program: the bare program name, no environment) and the process surface
+ * (`rho_process` — the group std/process wraps: exit ends the run's
+ * result, the cancellation poll answers false on a page host, the
+ * interrupt registration refuses by name), so a clock-, canvas-, audio-,
+ * env- or process-reading program runs on the site the way it runs under
  * `rho run`.
  */
 

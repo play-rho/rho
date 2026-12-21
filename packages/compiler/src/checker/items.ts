@@ -158,20 +158,14 @@ return class extends Base {
             method.nameSpan,
             "E0206",
           );
-        } else if (method.params[0]?.mutSelf === true) {
-          // The mut-self design's first refusal: a trait REQUIREMENT cannot
-          // spell receiver mutability in the first slice. The dyn path's
-          // vtable thunk forwards the payload by value — there is no borrowed
-          // slot for it to honor — and static dispatch through a bound would
-          // promise a mutation the requirement cannot even name. Write the
-          // requirement with the bare `self`; a mutating method belongs to an
-          // inherent impl until trait requirements learn receiver mutability.
-          this.error(
-            `trait method '${method.name}' cannot declare 'mut self': trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the trait; a mutating method belongs to an inherent impl`,
-            method.nameSpan,
-            "E0218",
-          );
         }
+        // A requirement may spell `mut self`: static dispatch passes the
+        // bound receiver as the borrowed place, and the dyn path dispatches
+        // through the box as a borrowed view (the thunk reads the payload
+        // without consuming it, so the box keeps its value and the mutation
+        // lands in the shared payload object). The impl half must spell the
+        // same mutability — the agreement law sits where impls register
+        // their methods.
       }
       this.traits.set(item.name, item);
     }
@@ -608,6 +602,14 @@ return class extends Base {
         // after any user impl had its chance to register.
         if (trait.name === "Show") {
           this.ensureShowDefault(concrete, span);
+        } else if (trait.name === "Eq" || trait.name === "Cmp") {
+          // The structural walks materialize for their bounds exactly as a
+          // printer does for `T: Show` — the bound is a reachability site.
+          if (trait.name === "Eq") {
+            this.ensureEqDefault(concrete, span);
+          } else {
+            this.ensureCmpDefault(concrete, span);
+          }
         } else {
           const toJson = this.toJsonTraitInfo();
           if (toJson !== undefined && trait.name === toJson.name) {
@@ -1020,25 +1022,13 @@ return class extends Base {
       );
       return { kind: "error" };
     }
-    // A trait with a `mut self` requirement has no trait-object form either:
-    // the dyn vtable forwards the payload by value, so there is no borrowed
-    // slot for a mutating dispatch to honor — the same carrier law the impl
-    // surface refuses (E0218). Drop is the one such trait today, and its
-    // hook needs no dispatch anyway: it runs when the payload's reference
-    // count reaches zero, boxed or not.
-    const mutReq = traitDecl.methods.find((m) => m.params[0]?.mutSelf === true);
-    if (mutReq !== undefined) {
-      this.error(
-        `'dyn ${typeExpr.name}' has no trait-object form: the '${mutReq.name}' requirement spells 'mut self', and the dyn vtable forwards the payload by value — no borrowed slot exists for the dispatch to honor${
-          typeExpr.name === "Drop"
-            ? "; the drop hook needs no dispatch anyway: it runs when a value's reference count reaches zero, boxed or not"
-            : ""
-        }`,
-        typeExpr.span,
-        "E0206",
-      );
-      return { kind: "error" };
-    }
+    // A `mut self` requirement keeps its trait-object form: the mutating
+    // dispatch is the BORROWED shape — the call reads the box (`borrowRecv`),
+    // the vtable thunk reads the payload as a non-owning view and hands the
+    // impl method the borrowed receiver it declares, so the box survives
+    // with the mutated payload inside. (The drop hook is still never
+    // dispatched: it runs when the payload's reference count reaches zero,
+    // boxed or not.)
     return this.ctx.internDyn(typeExpr.name);
   }
 
@@ -1116,10 +1106,16 @@ return class extends Base {
     }
     if (t.kind === "struct" || t.kind === "enum") {
       const tName = typeName(t);
-      // The user-Eq wall: a type with `impl Eq` compares by the impl, while
-      // the table would hash it by the field walk — the two could disagree
-      // (hash-equal fields, impl-unequal values), so the type is not a key.
-      if (this.resolveOperatorImpl(t, "==", span) !== undefined) {
+      // The user-Eq wall: a type with a USER `impl Eq` compares by the impl,
+      // while the table would hash it by the field walk — the two could
+      // disagree (hash-equal fields, impl-unequal values), so the type is
+      // not a key. A compiler-synthesized structural `Eq` (see
+      // `ensureEqDefault`) is the same member walk the table spells, so it
+      // is no wall: the type compares and keys by the same law, and the
+      // synthesized walk's set (`eqDefaults`) is how the two synthesis
+      // machines tell each other's impls from a user's.
+      const eqImpl = this.resolveOperatorImpl(t, "==", span);
+      if (eqImpl !== undefined && !this.eqDefaults.has(tName)) {
         return `'${tName}' cannot be hashed — it carries a user 'impl Eq', so the table's field-walk hash and the impl's equality could disagree`;
       }
       if (visiting.has(tName)) {

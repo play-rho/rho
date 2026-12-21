@@ -29,9 +29,28 @@ export class RhoExit extends Error {
  * the raw `unreachable` would have raised.
  */
 export class RhoOOM extends Error {
-  constructor() {
-    super("out of memory");
+  /** The refused allocation's byte count, as the module reported it. */
+  readonly bytes: number | undefined;
+  /** The allocation site's composite source offset (0 = no source site). */
+  readonly site: number | undefined;
+
+  /**
+   * `bytes` and `site` are the two facts the module's hook passes (the same
+   * two the trap-mode record carries); `at` is the ALREADY-RENDERED
+   * file:line:col phrase a host that compiled the source resolves the site
+   * to — the glue's debug carry renders it, a release glue leaves it off.
+   */
+  constructor(bytes?: number, site?: number, at?: string) {
+    super(
+      bytes === undefined
+        ? "out of memory"
+        : at === undefined
+          ? `out of memory (${bytes} bytes)`
+          : `out of memory (${bytes} bytes) at ${at}`,
+    );
     this.name = "RhoOOM";
+    this.bytes = bytes;
+    this.site = site;
   }
 }
 

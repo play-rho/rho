@@ -22,10 +22,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, compile, compileProject, instantiateRho, type ProjectOptions } from "../src/index.js";
+import { check, compile, compileProject, instantiateRho } from "../src/index.js";
+import { diskModuleResolver } from "./disk-module-resolver.js";
 
 /** Compile+run a single-file program, asserting `main`'s result and no leaks. */
 async function runMain(source: string): Promise<number | bigint> {
@@ -42,24 +42,13 @@ async function runMain(source: string): Promise<number | bigint> {
 const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
 
 /**
- * Serve the toolchain's real std units under the `std` dependency root. The
- * driver hands the import as written (to resolve against the importing file's
- * directory — the std units' own bare imports like `import "sort";` ride
- * this form) plus the rooted dependency candidates; both join to the same
- * rooted path, and only paths under the root answer, so a same-named file
- * under the project never becomes a second resolution.
+ * Serve the toolchain's real std units under the `std` dependency root
+ * through the module law's answer — a directory unit's entry probe answers
+ * its whole tree, never the entry file alone. Only paths under the root
+ * answer, so a same-named file under the project never becomes a second
+ * resolution.
  */
-const resolveStd: NonNullable<ProjectOptions["resolve"]> = (candidate, importingFile) => {
-  const rooted = candidate.startsWith("/")
-    ? candidate
-    : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${candidate}`;
-  if (!rooted.startsWith(STD_ROOT + "/")) return null;
-  try {
-    return readFileSync(rooted, "utf8");
-  } catch {
-    return null;
-  }
-};
+const resolveStd = diskModuleResolver((rooted) => rooted.startsWith(STD_ROOT + "/"));
 
 const STD_SCOPES = [
   { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },
@@ -197,7 +186,7 @@ describe("light closures at generic call sites (std)", () => {
   it("Option.map infers from the element type the same way (the method voice on Array.first)", async () => {
     const value = await runWithStd(`
       fn main() -> i32 {
-        let mut xs = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1);
         xs.push(2);
         xs.first().map(fn(v) => v * 10).unwrapOr(0)

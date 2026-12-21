@@ -1,11 +1,14 @@
 import type { CompilerApi } from "./api.js";
 import {
+  emptyEnvSnapshot,
   formatTraceLine,
   instantiateRho,
   offsetToLineCol,
   readTraceStack,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
+  rhoProcessGroupFor,
   rhoWebAudioGroupFor,
   softwareCanvasMaker,
   TRAP_RECORD_ADDR,
@@ -245,26 +248,30 @@ function describeTrap(
 
 /**
  * The host groups this package's run path binds: `hostRunOptions` below
- * answers the clock, canvas and audio groups — and no others — so a module
- * declaring any further built-in group (`rho_securerandom`, `rho_stream`,
- * `rho_log`) instantiates only where the host around the playground binds
- * it. The std picker's capability marking answers every unit against this
- * set (the site's generated index crosses it with the engine grid's browser
- * row), so the list's badge names exactly the group a run here would refuse.
- * Keep the constant and `hostRunOptions` in step: this file is the set's
- * home, and the playground package's core test pins the run behavior both
- * ways (a bound group's unit runs, an unbound group's unit refuses).
+ * answers the clock, canvas, audio and env groups — and no others — so a
+ * module declaring any further built-in group (`rho_securerandom`,
+ * `rho_stream`, `rho_log`) instantiates only where the host around the
+ * playground binds it. The std picker's capability marking answers every
+ * unit against this set (the site's generated index crosses it with the
+ * engine grid's browser row), so the list's badge names exactly the group a
+ * run here would refuse. Keep the constant and `hostRunOptions` in step:
+ * this file is the set's home, and the playground package's core test pins
+ * the run behavior both ways (a bound group's unit runs, an unbound group's
+ * unit refuses).
  */
-export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio"];
+export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio", "rho_env", "rho_process"];
 
 /**
  * The instantiate options a page-side run carries: the built-in host clock,
- * the built-in host canvas and the built-in host audio graph, each bound
+ * the built-in host canvas, the built-in host audio graph and the built-in
+ * program environment, each bound
  * exactly when the module declares that namespace's functions
- * (`rhoClockGroupFor`/`rhoCanvasGroupFor`/`rhoWebAudioGroupFor` — the same
+ * (`rhoClockGroupFor`/`rhoCanvasGroupFor`/`rhoWebAudioGroupFor`/
+ * `rhoEnvGroupFor` — the same
  * groups and the same field law `rho run` supplies by default). A program
- * that reads the clock, draws or renders runs here just as it does in the
- * CLI; a module that declares none of them merges no group at all, so the
+ * that reads the clock, draws, renders or reads its argv runs here just as
+ * it does in the CLI; a module that declares none of them merges no group
+ * at all, so the
  * empty-import default keeps. The canvas surfaces come from the browser
  * maker — an OffscreenCanvas in a worker, a page canvas on the main
  * thread — falling back to the deterministic software canvas where the
@@ -273,7 +280,9 @@ export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", 
  * device would render through an AudioWorklet-backed engine, the seam
  * `webaudioWorkletProcessorSource` packages), and the returned `attach`
  * hands the bindings their instance the way every host that builds these
- * groups does.
+ * groups does. The env group answers the page's own program: the bare
+ * program name as argv[0] — a page has no command line — and no
+ * environment.
  */
 function hostRunOptions(wasm: Uint8Array): {
   imports: WebAssembly.Imports;
@@ -284,9 +293,23 @@ function hostRunOptions(wasm: Uint8Array): {
     browserCanvasSurfaceMaker(w, h) ?? softwareCanvasMaker(w, h),
   );
   const audio = rhoWebAudioGroupFor(wasm);
-  if (clock === undefined && canvas === undefined && audio === undefined) return undefined;
+  const env = rhoEnvGroupFor(wasm, emptyEnvSnapshot());
+  // The process surface: exit throws the run's end (executeProgram's caller
+  // reports it), the cancellation poll answers false — the page interrupts a
+  // long loop by terminating the worker, not by the flag — and the
+  // interrupt registration refuses by name.
+  const proc = rhoProcessGroupFor(wasm);
+  if (clock === undefined && canvas === undefined && audio === undefined && env === undefined && proc === undefined) {
+    return undefined;
+  }
   return {
-    imports: { ...(clock ?? {}), ...(canvas?.imports ?? {}), ...(audio?.imports ?? {}) },
+    imports: {
+      ...(clock ?? {}),
+      ...(canvas?.imports ?? {}),
+      ...(audio?.imports ?? {}),
+      ...(env ?? {}),
+      ...(proc ?? {}),
+    },
     ...(canvas !== undefined || audio !== undefined
       ? {
           attach: (instance: WebAssembly.Instance) => {

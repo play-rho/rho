@@ -40,12 +40,22 @@ export const traits = [
   ["widen/i32-i64-compare", 'fn main() -> i32 {\n  let n: i32 = 5;\n  if n < 3000000000i64 { return 1; }\n  return 0;\n}\n', "", 1],
   ["widen/bytes-get-i32-slot", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let v: i32 = buf.get(0);\n  return v;\n}\n', "", 200],
   ["widen/bytes-get-byte-kind", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let b = buf.get(0);\n  return b as i32;\n}\n', "", 200],
+  // A Bytes -> Array[i32] build reads without an `as` chain: the byte rides
+  // the widening into every element position.
+  ["widen/bytes-into-array-i32", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  buf.push(100);\n  let mut xs: Array[i32] = Array.new[i32]();\n  for byte in buf {\n    xs.push(byte);\n  }\n  let mut total = 0;\n  for v in xs {\n    total += v;\n  }\n  return total;\n}\n', "", 300],
   ["widen/shift-left-lifts", 'fn main() -> i32 {\n  let b: byte = 200;\n  return b << 1;\n}\n', "", 400],
   ["widen/narrowing-still-reject", 'fn main() -> i32 {\n  let n: i64 = 5;\n  let v: i32 = n;\n  return v;\n}\n', "DIAG", { message: "expected 'i32', found 'i64'" }],
-  // Generics and collections stay exact; overload resolution ranks
-  // widening below an exact match, and two widening-only members refuse.
-  ["widen/generic-exact-pins-T", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'byte' and 'i32'" }],
-  ["widen/collection-element-exact-reject", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return 0;\n}\n', "DIAG", { message: "Array.push value: expected 'i32', found 'byte'" }],
+  // The widening join: generic argument positions join through the lossless
+  // lattice (the wider type pins `T`, the narrower argument converts — the
+  // same widening a plain call boundary applies), collection element
+  // positions and `push` widen like any call boundary, and everything the
+  // lattice does not join (narrowing, unrelated types) still refuses.
+  ["widen/generic-join-lifts-T", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() * 100 + v }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n', "", 201],
+  ["widen/generic-join-both-orders", 'fn total[T](xs: Array[T], v: T) -> i32 { let mut t = 0; for x in xs { t += x; } return t + v; }\nfn main() -> i32 {\n  let b: byte = 200;\n  return total([1, 2], b);\n}\n', "", 203],
+  ["widen/push-byte-widens", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return xs.get(1);\n}\n', "", 200],
+  ["widen/collection-element-exact-reject", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  xs.push("s");\n  return 0;\n}\n', "DIAG", { message: "Array.push value: expected 'i32', found 'string'" }],
+  ["widen/generic-unrelated-reject", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  return pair(1, ["s"]);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'i32' and 'string'" }],
+  ["widen/generic-structural-narrow-reject", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let arr: Array[byte] = Array.new[byte]();\n  return pair(1, arr);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'i32' and 'byte'" }],
   ["widen/overload-exact-beats-widening", 'fn f(v: i32) -> i32 { 10 }\nfn f(v: i64) -> i32 { 20 }\nfn main() -> i32 {\n  let n: i32 = 5;\n  return f(n);\n}\n', "", 10],
   ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
   ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
@@ -355,7 +365,10 @@ fn main() -> i32 {
   ["drop/enum-refused", 'enum E {\n  A,\n  B,\n}\nimpl Drop for E {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook" }],
   ["drop/plain-self-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns" }],
   ["drop/redeclare-refused", 'trait Drop {\n  fn drop(mut self);\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared" }],
-  ["drop/dyn-drop-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(mut self) {\n    println("${self.n}");\n  }\n}\nfn main() -> i32 {\n  let d: dyn Drop = S { n: 1 } as dyn Drop;\n  0\n}\n', "DIAG", { message: "'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self', and the dyn vtable forwards the payload by value" }],
+  // A mutating requirement keeps the trait-object form: the vtable's thunk
+  // takes the box as a borrowed view, the drop hook runs at the box's own
+  // disposal, and the printed line is the hook's proof it ran exactly once.
+  ["drop/dyn-drop-borrowed-dispatch", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(mut self) {\n    println("${self.n}");\n  }\n}\nfn main() -> i32 {\n  let d: dyn Drop = S { n: 1 } as dyn Drop;\n  0\n}\n', "1\n", 0],
 
   // ---- adversarial audit: ranges ----
   ["range/i64-bottom-edge", 'fn main() -> i64 {\n  let min = -9223372036854775807i64 - 1;\n  let mut count: i64 = 0;\n  for i in min..=(min + 2) {\n    count += 1;\n  }\n  return count;\n}\n', "", 3n],

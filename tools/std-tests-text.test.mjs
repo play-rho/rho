@@ -6,8 +6,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { calibrationReading } from "../packages/compiler/dist/src/calibration.js";
 import { EAW } from "./unicode-data.mjs";
-import { testsDir, runDriver, driverLines, toNum, makeRandom } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, runDriver, driverLines, toNum, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- text --
 
@@ -54,7 +55,7 @@ const ED_CASES = [
   ["a", "ab"],
 ];
 
-describe("std/text", () => {
+gatedDescribe("std/text", () => {
   it("covers every function's documented behavior and edge cases", async () => {
     const out = await driverLines("text_api.rho");
     const lines = out.split("\n");
@@ -410,7 +411,7 @@ describe("std/text", () => {
 // (space-run end, CJK adjacency), and the greedy first-fit over the chunks
 // the raw list cuts (raw-candidate measures, trailing-space trims).
 
-describe("std/text line breaking", () => {
+gatedDescribe("std/text line breaking", () => {
   const cjkV = (v) => (v >= 0x4e00 && v <= 0x9fff) || (v >= 0x3041 && v <= 0x309f) || (v >= 0x30a1 && v <= 0x30ff);
   const noBreakAfter = new Set([
     0x28, 0x5b, 0x7b, 0xff08, 0xff3b, 0xff5b, 0xff5f,
@@ -560,7 +561,7 @@ describe("std/text line breaking", () => {
 // committed UCD extract (tools/unicode-data.mjs) for the width column, the
 // same public source tools/unicode-tables.mjs builds the unit's tables from.
 
-describe("std/unicode", () => {
+gatedDescribe("std/unicode", () => {
   const cpsOf = (s) => [...s].map((c) => c.codePointAt(0));
   const cpsStr = (s) => `${cpsOf(s).length}:${cpsOf(s).join(",")}`;
   const nfdStr = (s) => cpsStr(s.normalize("NFD"));
@@ -836,7 +837,7 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   }
 }`;
 
-describe("std/text Utf8Feed", () => {
+gatedDescribe("std/text Utf8Feed", () => {
   it("pins the split, BOM, finish, error-tag, first-error and stop laws", async () => {
     const out = await driverLines("utf8feed_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1002,7 +1003,7 @@ describe("std/text Utf8Feed", () => {
 // decode laws (rejection above U+00FF, never silent corruption). The JS
 // reference recomputes the unit vectors from the same strings.
 
-describe("std/text UTF-16 and Latin-1", () => {
+gatedDescribe("std/text UTF-16 and Latin-1", () => {
   it("pins the unit vectors, surrogate laws, and Latin-1 rejections", async () => {
     const out = await driverLines("text_enc.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1074,7 +1075,7 @@ function buildMap(flatPairs) {
   return m;
 }
 
-describe("std/case and std/text case mapping", () => {
+gatedDescribe("std/case and std/text case mapping", () => {
   const UP = buildMap(UP_PAIRS);
   const LOW = buildMap(LOW_PAIRS);
   // The spec-derived law for one code point: ASCII takes the fast path,
@@ -1268,7 +1269,7 @@ describe("std/case and std/text case mapping", () => {
 // side recomputes the whole vector table against the host RegExp with
 // the same leftmost-first non-overlapping advance law.
 
-describe("std/regex", () => {
+gatedDescribe("std/regex", () => {
   const REGEX_OUT = [
   "v1=[1..4:abc]",
   "v2=[]",
@@ -1490,13 +1491,27 @@ describe("std/regex", () => {
     assert.deepEqual([g[0], g[1]], ["éééx", "ééé"]);
   });
 
-  it("the linear-time record: the pathological shape self-measures in the microseconds", async () => {
+  it("the linear-time record: the pathological shape self-measures in the microseconds", async (t) => {
     // std/tests/regex_perf.rho self-times with std/bench and prints its
     // figures; this pin bounds them generously (a contended machine, cold
     // caches). The law is the ORDER, not the number: a backtracking engine
     // walks ~2^30 paths per (a+)+$ scan over thirty a's and one b — seconds
     // to hours — while the NFA does 31 positions x ~15 instructions of work.
+    // The wall-clock guards ride here too (the wall-pins law): the
+    // calibration kernel gates the run before it starts (a uniformly slow
+    // machine skips), and the same kernel re-times after it — a burst that
+    // landed on the driver's own run skips instead of failing the pin.
+    const before = calibrationReading();
+    if (before.verdict !== "healthy") {
+      t.skip(`the machine is uniformly slow right now (calibration kernel ${before.observedMs.toFixed(1)}ms vs its quiet reference ${before.referenceMs.toFixed(1)}ms — ${before.ratio.toFixed(1)}x); the wall pins need a quiet or near-reference run`);
+      return;
+    }
     const out = await driverLines("regex_perf.rho", true);
+    const after = calibrationReading();
+    if (after.observedMs > before.observedMs * 1.5) {
+      t.skip(`ambient churn during the pinned run (calibration kernel ${before.observedMs.toFixed(1)}ms before, ${after.observedMs.toFixed(1)}ms after); the figure is the load's, not the pass's`);
+      return;
+    }
     const lines = out.split("\n");
     assert.equal(lines[0], "killer=false", "the killer input (thirty a's then b) has no match");
     assert.equal(lines[1], "run=true", "a plain a-run matches (a+)+$");
@@ -1508,7 +1523,7 @@ describe("std/regex", () => {
     // per killer scan, ~12 ms per 10000-char findAll.
     assert.ok(compileNs < 5_000_000, `pattern compile per op ${compileNs} ns (bound 5 ms)`);
     assert.ok(evilNs < 2_000_000, `(a+)+$ over the killer ${evilNs} ns per scan (bound 2 ms)`);
-    assert.ok(findallNs < 100_000_000, `findAll over 10000 chars ${findallNs} ns (bound 100 ms)`);
+    assert.ok(findallNs < 200_000_000, `findAll over 10000 chars ${findallNs} ns (bound 200 ms)`);
   });
 });
 

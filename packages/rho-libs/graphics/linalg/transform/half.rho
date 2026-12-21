@@ -1,0 +1,138 @@
+// The half-precision bit conversions: f32 to the 16-bit half and back,
+// the GPU formats' storage.
+
+/// One f32 as an IEEE binary16 bit pattern: the low 16 bits of the answer
+/// carry the half (sign, 5 exponent bits, 10 mantissa bits), round-to-
+/// nearest-even. The exact law where the value is exact: 0, +-1, +-2, the
+/// dyadic halves, the subnormals down to 2^-24 all round-trip
+/// `f16BitsToF32(f32ToF16Bits(v)) == v` bit-for-bit. The rounding law
+/// where it is not: RNE at the 10-bit grid (65520 rounds to infinity —
+/// the tie the even rule settles toward the overflow); values of 2^16 and
+/// above become the half infinity (`0x7C00` with the sign), f32 subnormals
+/// (below 2^-126) round to the half zero (their magnitude sits under half
+/// the half's subnormal unit), and every NaN collapses to the canonical
+/// quiet half NaN (`0x7E00` with the sign — payloads do not survive).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let one = linalg.f32ToF16Bits(1.0);
+///   let inf = linalg.f32ToF16Bits(100000.0);
+///   println("${one} ${inf}");
+///   0
+/// }
+/// ```
+///
+/// Prints `15360 31744` — 0x3C00 (the half for 1.0) and 0x7C00 (the half
+/// infinity), read as plain i32.
+pub fn f32ToF16Bits(v: f32) -> i32 {
+  let bits = v.toBits();
+  let sign = bits >> 16 & 0x8000;
+  let expBits = bits >> 23 & 0xFF;
+  let man = bits & 0x7FFFFF;
+  if expBits == 0xFF {
+    // Infinity or NaN: NaN payloads collapse to the canonical quiet half.
+    if man != 0 {
+      return sign | 0x7E00;
+    }
+    return sign | 0x7C00;
+  }
+  if expBits >= 143 {
+    // 2^16 and above: past the half's largest finite (65504), with the
+    // RNE boundary cases already inside the normal path below.
+    return sign | 0x7C00;
+  }
+  if expBits == 0 {
+    // An f32 subnormal (or zero): its magnitude is under half the half's
+    // subnormal unit, so the answer is the signed zero.
+    return sign;
+  }
+  if expBits < 113 {
+    // Below the half's minimum normal (2^-14): a half SUBNORMAL answer —
+    // the 24-bit significand re-anchored at the 2^-24 grid, RNE.
+    let m = man | 0x800000;
+    let s = 126 - expBits;
+    if s > 24 {
+      // Every remaining bit sits under the rounding line; no tie can
+      // reach it (m < 2^24 <= 2^(s-1)).
+      return sign;
+    }
+    let mut q = m >> s;
+    let rem = m & (1 << s) - 1;
+    let half = 1 << s - 1;
+    if rem > half || rem == half && q & 1 == 1 {
+      q += 1;
+    }
+    if q == 1024 {
+      // Rounded up into the minimum normal (2^-14): the same value
+      // either encoding.
+      return sign | 1 << 10;
+    }
+    return sign | q;
+  }
+  // The normal path: e16 in 1..30, mantissa rounded RNE at 10 bits.
+  let mut e16 = expBits - 112;
+  let mut q = man >> 13;
+  let rem = man & 0x1FFF;
+  if rem > 0x1000 || rem == 0x1000 && q & 1 == 1 {
+    q += 1;
+    if q == 1024 {
+      q = 0;
+      e16 += 1;
+    }
+  }
+  if e16 >= 31 {
+    return sign | 0x7C00;
+  }
+  sign | e16 << 10 | q
+}
+
+/// One IEEE binary16 bit pattern (the low 16 bits of `h`) as an f32 — the
+/// exact expansion: every half value is a float value, so this round-trips
+/// `f32ToF16Bits` bit-for-bit over the half's whole range. Subnormals
+/// expand by normalization; infinities and NaN keep their class (NaN
+/// through the canonical quiet half keeps the quiet bit).
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/linalg";
+///
+/// fn main() -> i32 {
+///   let v = linalg.f16BitsToF32(0x3C00);
+///   let sub = linalg.f16BitsToF32(0x0001);
+///   println("${v} ${sub}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 5.9604644775390625e-8` — the half for 1.0, and the half's
+/// smallest subnormal, 2^-24, exact.
+pub fn f16BitsToF32(h: i32) -> f32 {
+  let sign = (h & 0x8000) << 16;
+  let exp = h >> 10 & 0x1F;
+  let man = h & 0x3FF;
+  if exp == 0 {
+    if man == 0 {
+      // +-0
+      return f32.fromBits(sign);
+    }
+    // Subnormal: value = man * 2^-24; normalize onto the f32 grid.
+    let mut m = man;
+    let mut e = 113;
+    while m & 0x400 == 0 {
+      m <<= 1;
+      e -= 1;
+    }
+    m &= 0x3FF;
+    return f32.fromBits(sign | e << 23 | m << 13);
+  }
+  if exp == 31 {
+    // Infinity, or NaN through the canonical quiet half.
+    return f32.fromBits(sign | 0x7F800000 | man << 13);
+  }
+  f32.fromBits(sign | exp + 112 << 23 | man << 13)
+}

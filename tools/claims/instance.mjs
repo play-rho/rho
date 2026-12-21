@@ -349,7 +349,7 @@ export const instance = [
   ["interop/library-empty-imports",
     'pub fn add(a: i32, b: i32) -> i32 { a + b }\npub fn shout(s: string) -> string { s + "!" }\n',
     "EMPTY-IMPORTS",
-    { exports: ["__rho_live_objects", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
+    { exports: ["__rho_live_objects", "__rho_trap_leaked", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
       run: ({ ex, passText, readText, expect, live }) => {
         expect(ex.add(20, 22), 42, "a scalar call on the raw instance");
         const out = readText(ex.shout(passText("wasm")));
@@ -1111,7 +1111,7 @@ fn main() -> i32 {
   // zip: survivor-positional, the shorter side ends the walk.
   let zp = iter.lazyZip(iter.lazy(xs).filter(isEven), names);
   if zp.len() != 3 || zp[0].0 != 4 || zp[0].1 != "a" || zp[2].1 != "c" { return 11; }
-  if iter.lazyZip(iter.lazy(xs), Array.new()).len() != 0 { return 12; }
+  if iter.lazyZip(iter.lazy(xs), Array.new[i32]()).len() != 0 { return 12; }
   if iter.lazyZip(iter.lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
   // flatten: the pieces whole, take bounds the PIECES, the empty piece
   // contributes nothing.

@@ -471,12 +471,16 @@ describe("the candidate importer check memo", () => {
       };
       const refs = h.request("textDocument/references", params) as LspLocation[];
       assert.equal(refs.length, 3, "the declaration plus both qualified uses");
+      // The importer is closed, so the candidate check reads it from disk;
+      // the lib itself is OPEN — the overlay serves its buffer text and no
+      // disk read happens behind the answer.
       assert.equal(h.readCount(p.mainPath), 1, "the importer is read once");
+      assert.equal(h.readCount(p.libPath), 0, "the open lib is served by the overlay");
 
       const refsAgain = h.request("textDocument/references", params) as LspLocation[];
       assert.deepEqual(refsAgain, refs, "the answer is identical");
       assert.equal(h.readCount(p.mainPath), 1, "no importer is re-read");
-      assert.equal(h.readCount(p.libPath), 1, "no import is re-read either");
+      assert.equal(h.readCount(p.libPath), 0, "no import is re-read either");
     } finally {
       rmSync(p.dir, { recursive: true, force: true });
     }

@@ -53,7 +53,7 @@ import {
   resolveStructDefByName,
   visibleLocalAt,
 } from "./visibility-index.js";
-import { importedModule } from "./hover.js";
+import { importedModule, importedModuleFiles } from "./hover.js";
 import { paramsOfLabel } from "./signature-help.js";
 
 /**
@@ -490,6 +490,93 @@ function showCompletionUnlessListed(doc: AnalysisDoc, receiver: ReceiverInfo, it
   return item === undefined ? items : [...items, item];
 }
 
+/**
+ * The `eqDefaults`/`cmpDefaults` key for a receiver whose `Eq`/`Cmp` impl is
+ * the compiler-provided structural walk: the same `typeName` spelling the
+ * checker keys its method table by. Undefined for the receivers the walks
+ * never synthesize over (the builtin collections, the scalars — their
+ * operators are the language's own).
+ */
+function eqCmpDefaultKey(receiver: ReceiverInfo): string | undefined {
+  switch (receiver.kind) {
+    case "struct":
+    case "enum":
+      return receiver.name;
+    case "tuple":
+      return receiver.type.kind === "struct" ? formatRhoType(receiver.type) : undefined;
+    case "option":
+      return receiver.typeArgs === undefined ? undefined : `Option[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "result":
+      return receiver.typeArgs === undefined ? undefined : `Result[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The `eq`/`cmp` completions for a receiver whose impl is the compiler-
+ * provided structural walk (no source impl block): the checker's
+ * `eqDefaults`/`cmpDefaults` sets — the types a walk was materialized for —
+ * are the truth, keyed like `showDefaults`. Both entries land only when a
+ * compare site synthesized them, so an untouched type lists nothing.
+ */
+function eqCmpDefaultsUnlessListed(doc: AnalysisDoc, receiver: ReceiverInfo, items: CompletionItem[]): CompletionItem[] {
+  const key = eqCmpDefaultKey(receiver);
+  if (key === undefined) return items;
+  const out = [...items];
+  const labels = new Set(items.map((item) => item.label));
+  if (!labels.has("eq") && doc.analysis?.eqDefaults?.has(key)) {
+    const detail = `fn eq(other: ${key}) -> bool`;
+    out.push({ label: "eq", kind: CompletionItemKind.Method, detail, ...methodCallFields(detail) });
+  }
+  if (!labels.has("cmp") && doc.analysis?.cmpDefaults?.has(key)) {
+    const detail = `fn cmp(other: ${key}) -> i32`;
+    out.push({ label: "cmp", kind: CompletionItemKind.Method, detail, ...methodCallFields(detail) });
+  }
+  return out;
+}
+
+/** The synthesized-walk completions beside the `show` fallback. */
+function defaultImplCompletions(doc: AnalysisDoc, receiver: ReceiverInfo, items: CompletionItem[]): CompletionItem[] {
+  return eqCmpDefaultsUnlessListed(doc, receiver, showCompletionUnlessListed(doc, receiver, items));
+}
+
+/**
+ * The `eq`/`cmp` hover for a receiver whose impl is the compiler-provided
+ * structural walk: the same `eqDefaults`/`cmpDefaults` truth the completions
+ * read. Answers only for those two method names — a source impl always wins
+ * (the caller consults this after its impl walk missed). Null when the name
+ * is neither or the type carries no materialized walk.
+ */
+export function eqCmpDefaultHover(
+  doc: AnalysisDoc,
+  receiver: ReceiverInfo,
+  methodName: string,
+  range: LspRange,
+): Hover | null {
+  const key = eqCmpDefaultKey(receiver);
+  if (key === undefined) return null;
+  if (methodName === "eq" && doc.analysis?.eqDefaults?.has(key)) {
+    return {
+      contents: rhoMarkdown(
+        `fn eq(other: ${key}) -> bool`,
+        "The compiler-provided structural `Eq` walk for this type: member-wise `==` in declaration order (`==`/`!=` dispatch through it). A user `impl Eq for T` replaces it.",
+      ),
+      range,
+    };
+  }
+  if (methodName === "cmp" && doc.analysis?.cmpDefaults?.has(key)) {
+    return {
+      contents: rhoMarkdown(
+        `fn cmp(other: ${key}) -> i32`,
+        "The compiler-provided structural `Cmp` walk for this type: lexicographic in declaration order, enums by tag then payload (the ordering operators compare its sign against zero). A user `impl Cmp for T` replaces it.",
+      ),
+      range,
+    };
+  }
+  return null;
+}
+
 /** The type name without its generic arguments (`Pair[i32]` -> `Pair`). */
 export function baseTypeName(name: string): string {
   const open = name.indexOf("[");
@@ -673,14 +760,14 @@ function dotCompletionsForReceiver(
       ...fieldCompletionsOf(doc, receiver.name),
       ...implMethodCompletions(doc, receiver.name),
     ];
-    return showCompletionUnlessListed(
+    return defaultImplCompletions(
       doc,
       receiver,
       withCallableModuleFns(doc, receiver, items, dotOffset, receiverIdentText),
     );
   }
   if (receiver.kind === "enum") {
-    return showCompletionUnlessListed(
+    return defaultImplCompletions(
       doc,
       receiver,
       withCallableModuleFns(doc, receiver, implMethodCompletions(doc, receiver.name), dotOffset, receiverIdentText),
@@ -709,7 +796,7 @@ function dotCompletionsForReceiver(
     }
     return items;
   }
-  return showCompletionUnlessListed(
+  return defaultImplCompletions(
     doc,
     receiver,
     withCallableModuleFns(doc, receiver, builtinMethodCompletions(receiver), dotOffset, receiverIdentText),
@@ -1120,22 +1207,25 @@ export function projectModuleCompletions(
 ): CompletionItem[] | undefined {
   const project = doc.project;
   if (project === undefined) return undefined;
-  const module = importedModule(doc, moduleName);
-  if (module === undefined) return undefined;
-  const prefix = `${module.name}.`;
+  // A directory module compiles to one entry per file — the surface scans
+  // every entry the import loads, each carrying its own file's items.
+  const modules = importedModuleFiles(doc, moduleName);
+  if (modules.length === 0) return undefined;
+  const prefix = `${modules[0]!.name}.`;
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  for (const item of module.ast.items) {
-    if (
-      item.kind !== "FnDecl" &&
-      item.kind !== "StructDecl" &&
-      item.kind !== "EnumDecl" &&
-      item.kind !== "ConstDecl" &&
-      item.kind !== "TraitDecl"
-    ) {
-      continue;
-    }
-    if (!item.isPub || item.name === "<error>" || !item.name.startsWith(prefix)) continue;
+  for (const module of modules) {
+    for (const item of module.ast.items) {
+      if (
+        item.kind !== "FnDecl" &&
+        item.kind !== "StructDecl" &&
+        item.kind !== "EnumDecl" &&
+        item.kind !== "ConstDecl" &&
+        item.kind !== "TraitDecl"
+      ) {
+        continue;
+      }
+      if (!item.isPub || item.name === "<error>" || !item.name.startsWith(prefix)) continue;
     const label = item.name.slice(prefix.length);
     if (seen.has(label)) continue;
     seen.add(label);
@@ -1184,14 +1274,15 @@ export function projectModuleCompletions(
         kind: CompletionItemKind.Constant,
         detail: constDeclSignature(item, module.source, module.base),
       };
-    } else {
-      completion = {
-        label,
-        kind: CompletionItemKind.Interface,
-        detail: formatTraitDecl(item),
-      };
+      } else {
+        completion = {
+          label,
+          kind: CompletionItemKind.Interface,
+          detail: formatTraitDecl(item),
+        };
+      }
+      items.push(completion);
     }
-    items.push(completion);
   }
   return items.length > 0 ? items : undefined;
 }

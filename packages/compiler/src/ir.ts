@@ -557,6 +557,20 @@ export type IrInstr =
        */
       resultBorrowsArg?: number[];
       /**
+       * The writeback destination of a value-struct `mut self` call: a group
+       * local of the receiver's own type collecting the EXTRA results the
+       * callee's flattened signature appends after the declared ones — the
+       * method's final `self` members, one wasm value per scalar, pushed by
+       * every return path (IrFunc.extraResult names the parameter the words
+       * come from). The caller then writes the group back through the
+       * receiver place member-wise (groupSet / storeField), the field-wise
+       * in-and-out the pointer-less receiver rides. Group locals are
+       * untracked scalars, so the RC pass and the balance verifier see
+       * nothing new; the planner never defers or folds a call that carries
+       * `dst2` (the extra results must land in their slots at the site).
+       */
+      dst2?: number;
+      /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
@@ -718,6 +732,19 @@ export interface IrFunc {
    */
   wasmRet: WasmVal | "none";
   body: IrInstr[];
+  /**
+   * The extra-result channel of a value-struct `mut self` method: the index
+   * of the `self` parameter whose FINAL member values the body must push
+   * after the declared result at every `return` — the flattened extra
+   * results the signature appends (module.ts reads the parameter's member
+   * widths into the function type) and the writeback source every call
+   * site's `dst2` collects. Group members are untracked scalars, so the RC
+   * pass, the balance verifier and the tail's operand-stack accounting see
+   * an ordinary function; only the signature builder, the return emission
+   * and the call-result collection read the channel. The tail-call fold and
+   * the inliner refuse every function and site that carries it.
+   */
+  extraResult?: number;
   /**
    * True for a root-module function that is one of the compiled module's
    * exports (the default mode's `pub fn`s, or the `#[export]`-annotated ones
@@ -986,7 +1013,13 @@ export interface IrModule {
  *    3876..3888 shadow-stack state (debug builds only): the trace stack's
  *               heap base address (0 = never reserved), live entry count and
  *               entry capacity (see TRACE_STACK_BASE below)
- *    3888..3892 reserved
+ *    3888..3892 trap-entry live count: the live-object count the most recent
+ *               crossing of an export entry recorded (main and every `pub fn`
+ *               export store `g_live_objects` here in their prologues — see
+ *               TRAP_ENTRY_LIVE in wasm/emit/layout.ts). After a trap,
+ *               `g_live_objects` minus this word is what the trapped call
+ *               allocated and left alive; the specification export
+ *               `__rho_trap_leaked()` answers exactly that difference
  *    3892..3904 alloc-log state: the leak-report side table's base address
  *               (0 = never reserved), entry capacity (a power of two), live
  *               entry count and tombstone count — four u32 words, written
@@ -1030,9 +1063,13 @@ export const STRING_POOL_BASE = 4096;
  *               frame that would have passed it is never charged)
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
- *               programs); 0 = the compiler did not know the site's span
- *               (kind 2 always reads that way — allocation sites live in
- *               shared runtime helpers)
+ *               programs); 0 = the compiler did not know the site's span.
+ *               Kind 2 reads 0 exactly where the allocation rode a shared
+ *               runtime helper with no source site of its own (the raw
+ *               buffer growth behind a push, the string builders) — an
+ *               allocation whose call site stamps one (a heap struct, enum,
+ *               closure or trait-object construction) carries its site, the
+ *               same 0-law the alloc-log's site column keeps
  *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
  *               failed assertion's message bytes (inside the static string
  *               pool, so they stay valid after the trap); 0 for every other
@@ -1055,8 +1092,12 @@ export const TRAP_KIND_INDEX_OOB = 1;
 /**
  * Out of memory: the allocator's grow path filled the record just before
  * trapping. The record's `index` field carries the allocation size that did
- * not fit, in bytes; `length` and `offset` stay 0 (an allocation has no
- * source position today — the trap sites live in shared runtime helpers).
+ * not fit, in bytes; `length` stays 0; `offset` carries the allocation
+ * site's source offset when the allocation rode a sited call (a heap
+ * struct/enum/closure construction — every `rho_alloc` call carries the site
+ * as its third argument) and 0 where a shared runtime helper allocated (raw
+ * buffer growth, string building) — the same 0-law the alloc-log's site
+ * column keeps.
  */
 export const TRAP_KIND_OOM = 2;
 /**
@@ -1190,9 +1231,11 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
  * change, the same "where the check ran" law every other record kind follows
  * (the division site, the access site, the entry function's declaration).
  * `msgPtr`/`msgLen` carry the fixed message's pool words. An add of an element
- * the table already holds, a removal of an absent key and every read
- * (`get`/`has`/`keys()`) change nothing and bump nothing, so they iterate (or
- * run) without a trap.
+ * the table already holds, an overwrite of an existing key (the entry keeps
+ * its slot and its key; only the value word moves), a removal of an absent
+ * key and every read (`get`/`has`/`keys()`) change nothing and bump nothing,
+ * so they iterate (or run) without a trap. What the counter guards is the
+ * walk's structure — the slots and their order — not the values behind them.
  */
 export const TRAP_KIND_MAP_MUTATED = 11;
 /** The fixed message a Map/Set iteration trap puts in the record's pool words. */
@@ -1205,6 +1248,18 @@ export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
  */
 export const TRAP_SOURCE_NAME = 3904;
 export const TRAP_SOURCE_NAME_CAPACITY = 188;
+/**
+ * The trap law's entry word (the layout's former reserved slot, 3888): the
+ * live-object count the most recent crossing of an export entry recorded.
+ * `main` and every `pub fn` export store `g_live_objects` here in their
+ * prologues — the same instance-entry set that resets the stack budget and
+ * the trace count — so after a trap the difference `g_live_objects` minus
+ * this word is exactly what the trapped call allocated and left alive: the
+ * leak the specification export `__rho_trap_leaked()` answers and
+ * `trapState()` reports. A fresh module's zero-initial memory spells "no
+ * entry crossed yet", which the export answers as the whole live count.
+ */
+export const TRAP_ENTRY_LIVE = 3888;
 
 /**
  * Base of the shadow call stack's state cells (debug builds only — see the

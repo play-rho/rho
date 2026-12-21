@@ -31,6 +31,9 @@ export type TokenKind =
   | "As"
   | "Dyn"
   | "Extern"
+  // Reserved for a future `#[derive]` pin: a keyword of the lexer, refused
+  // in every position an identifier is expected (the parser names the pin).
+  | "Derive"
   // Identifiers & literals
   | "Ident"
   | "IntLit"
@@ -140,6 +143,13 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     as: "As",
     dyn: "Dyn",
     extern: "Extern",
+    // Reserved, not yet wired: `derive` names the future `#[derive]` pin —
+    // the spelling that will pin a synthesized impl (`Eq`, `Cmp`, `Show`,
+    // the json pair) to its type. The lexer carries the keyword so the word
+    // cannot drift into use as an identifier before the attribute lands;
+    // the parser refuses every other position with the reserved-word
+    // message naming the pin.
+    derive: "Derive",
   },
 );
 

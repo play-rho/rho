@@ -36,6 +36,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileProject, format, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { diskResolver } from "./import-resolver.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ikDir = join(root, "showcase", "imgkit");
@@ -57,14 +58,7 @@ async function runDriver(source, entryPath) {
         dependencies: repoDependencyTable(),
       },
     ],
-    resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-      try {
-        return readFileSync(target, "utf8");
-      } catch {
-        return null;
-      }
-    },
+    resolve: diskResolver(),
   });
   assert.equal(
     project.result.ok,
@@ -284,14 +278,7 @@ poster replay render and encode byte-identical = true
           dependencies: repoDependencyTable(),
         },
       ],
-      resolve: (p, importingFile) => {
-        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
-        try {
-          return readFileSync(target, "utf8");
-        } catch {
-          return null;
-        }
-      },
+      resolve: diskResolver(),
     };
     const a = compileProject(src, opts);
     const b = compileProject(src, opts);

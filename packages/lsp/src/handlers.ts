@@ -31,12 +31,21 @@ import {
   type TraitDecl,
   type TraitMethodSig,
 } from "@play-rho/compiler";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
+import { Worker } from "node:worker_threads";
 import { builtinLibRoots, builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
+import {
+  runAnalysis,
+  reviveAnalysisState,
+  type AnalysisSpec,
+  type ImportedGroup,
+  type ServedEntry,
+} from "./analysisJob.js";
+import type { UniverseFile, WorkerOutbound } from "./analysisWorker.js";
 import {
   applyContentChanges,
   collectProjectReferences,
@@ -363,6 +372,14 @@ export interface SemanticTokens {
 
 interface CodeActionContext {
   diagnostics?: LspDiagnostic[];
+  /**
+   * The kinds the client asked for (LSP `context.only`): the Refactor menu
+   * sends `refactor`, Source sends `source`, the lightbulb sends nothing.
+   * The answer keeps an action when its kind equals one of the requested
+   * strings or is a dotted child of one (LSP's kind hierarchy), so `only:
+   * ["refactor"]` answers the inline and extract actions and not the fixes.
+   */
+  only?: string[];
 }
 
 interface CodeActionParams {
@@ -460,16 +477,17 @@ interface DocumentState extends AnalysisDoc {
 
 /**
  * One memoized analysis of an open document: the exact text it was computed
- * from, the scopes key it resolved with, and the (path, mtime) snapshot of
- * every project file its check served. All three must still hold before the
- * snapshot is reusable — so a changed text, a touched import, or a manifest
- * edit forces the fresh path, and a cached snapshot can never publish
- * diagnostics for stale text. `state.version` is replaced on reuse.
+ * from, the scopes key it resolved with, and the per-file snapshot of every
+ * project file its check served. All three must still hold before the
+ * snapshot is reusable — so a changed text, a touched import (disk mtime or
+ * an open buffer's text), or a manifest edit forces the fresh path, and a
+ * cached snapshot can never publish diagnostics for stale text.
+ * `state.version` is replaced on reuse.
  */
 interface AnalyzedSnapshot {
   text: string;
   scopesKey: string;
-  snapshot: Map<string, number>;
+  snapshot: Map<string, SnapshotEntry>;
   published: Diagnostic[];
   importedPublished: ImportedPublished[];
   state: DocumentState;
@@ -490,38 +508,38 @@ interface ImportedPublished {
  * One memoized project check of a candidate importer (references and rename
  * reach several importers per request). Same validity law as
  * `AnalyzedSnapshot`: the candidate's disk text, its scopes key, and every
- * served file's mtime must still hold, else the check reruns.
+ * served file's snapshot entry must still hold, else the check reruns.
  */
 interface CandidateCheck {
   text: string;
   scopesKey: string;
-  snapshot: Map<string, number>;
+  snapshot: Map<string, SnapshotEntry>;
   checked: ProjectCheck;
 }
 
 /**
- * The snapshot mtime recorded for a FAILED resolution candidate (an import
- * whose file did not exist when the check ran). A real file never carries a
- * negative mtime, so the sentinel is unambiguous: the memo stays valid while
- * the file is still missing, and its creation (any successful stat) breaks
- * the match and forces a fresh analysis.
+ * One in-flight document analysis in worker mode: the generation it claims
+ * (a newer dispatch supersedes it), its worker sequence once started, and
+ * the promise every waiter (a deferred request, `whenSettled`) resolves
+ * on. A queued job whose dispatch is superseded is dropped before it ever
+ * reaches the worker; a running one is cancelled through the shared cells
+ * and dies at its next checkpoint.
  */
-const ABSENT_MTIME = -1;
-
-/** Whether every file a memoized check served still has its snapshot mtime. */
-function snapshotMatches(snapshot: Map<string, number>): boolean {
-  for (const [path, mtimeMs] of snapshot) {
-    let current: number;
-    try {
-      current = statSync(path).mtimeMs;
-    } catch {
-      if (mtimeMs === ABSENT_MTIME) continue; // still missing, as the check saw it
-      return false;
-    }
-    if (mtimeMs === ABSENT_MTIME) return false; // the missing file appeared
-    if (current !== mtimeMs) return false;
-  }
-  return true;
+interface AnalysisJobHandle {
+  uri: string;
+  generation: number;
+  version: number;
+  text: string;
+  spec: AnalysisSpec;
+  universe: Map<string, UniverseFile>;
+  dirs: Map<string, string[]>;
+  attempts: number;
+  seq: number | undefined;
+  started: boolean;
+  /** Why the job left the queue without publishing, when it did. */
+  dropReason: "superseded" | "request-cancel" | undefined;
+  promise: Promise<void>;
+  resolve: () => void;
 }
 
 /** The file path behind a `file:` URI, or null for other schemes. */
@@ -585,75 +603,254 @@ function readProjectFile(
 const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
 
 /**
- * Best-effort disk resolver for one open document: import candidates —
- * always file paths (`x.rho`, or a directory module's entry `x/mod.rho`) —
- * resolve relative to the importing file's directory; an unreadable
- * candidate resolves to null and surfaces as a diagnostic on the import
- * line. Reads go through the mtime-keyed project file cache, so unchanged
- * imports are not re-read. A directory-entry probe answers the whole
- * directory module (the entry plus its sorted sibling units, each read
- * through the same cache so every file joins the caller's snapshot); the
- * `*.test.rho` test drivers stay outside the module's namespace, exactly
- * like the loaders' shared resolver spells it.
+ * The sibling unit names a directory module's enumeration reads: the `.rho`
+ * files beside a `mod.rho` entry, the entry itself and the `*.test.rho`
+ * test drivers excluded — exactly the loaders' shared resolver law. An
+ * unreadable directory enumerates nothing.
  */
-function diskResolverFor(
-  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
+function rhoDirListing(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith(".rho") &&
+          entry.name !== "mod.rho" &&
+          !entry.name.endsWith(".test.rho"),
+      )
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The directory listing of `dir`, cached by the directory's mtime: the
+ * worker dispatch reads several project directories per keystroke and an
+ * unchanged directory must not be re-enumerated each time. */
+const dirListingCache = new Map<string, { mtimeMs: number; names: string[] }>();
+
+function cachedDirListing(dir: string): string[] {
+  let mtimeMs: number;
+  try {
+    mtimeMs = statSync(dir).mtimeMs;
+  } catch {
+    dirListingCache.delete(dir);
+    return [];
+  }
+  const cached = dirListingCache.get(dir);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.names;
+  const names = rhoDirListing(dir);
+  dirListingCache.set(dir, { mtimeMs, names });
+  if (dirListingCache.size > 256) {
+    const oldest = dirListingCache.keys().next();
+    if (!oldest.done) dirListingCache.delete(oldest.value);
+  }
+  return names;
+}
+
+/** The `.rho` unit names a directory module's namespace holds, relative to
+ * `dir`: the directory's own units (its `mod.rho` entry excluded — the
+ * caller seeds it), and, where a subdirectory carries its own `mod.rho`,
+ * that sub-module's whole merged tree (its entry included) — sorted, the
+ * `*.test.rho` drivers excluded. The name-shape of `directoryModuleFiles`'s
+ * walk, for a resolver that reads each file through the overlay-and-disk
+ * hooks itself; a directory module may nest sub-modules, so the walk is
+ * recursive the same way. */
+function directoryUnitNames(dir: string): string[] {
+  const names: string[] = [];
+  const walk = (base: string, prefix: string, top: boolean): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(base, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of entries) {
+      const child = resolvePath(base, item.name);
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (top && item.name === "mod.rho") continue;
+        names.push(`${prefix}${item.name}`);
+      } else if (item.isDirectory() && existsSync(resolvePath(child, "mod.rho"))) {
+        walk(child, `${prefix}${item.name}/`, false);
+      }
+    }
+  };
+  walk(dir, "", true);
+  return names;
+}
+
+/**
+ * How the server saw one file's text in a check it may later reuse: the
+ * disk file's mtime, an open buffer's exact text, or the recorded absence
+ * of a failed candidate. Validation is per entry — a disk file revalidates
+ * by mtime, a buffer entry by the open document's current text, an absence
+ * by the file still being missing — so one file's invalidation never
+ * forces a re-check of the files whose served state still holds, and a
+ * cached snapshot can never publish text it did not check.
+ */
+type SnapshotEntry = { mtimeMs: number } | { bufferText: string } | { absent: true };
+
+/** Where one served file's text came from (the resolver's report). */
+function snapshotEntryFor(
+  path: string,
+  serve: ServedEntry,
+  bufferTextAt: (path: string) => string | undefined,
+): SnapshotEntry {
+  if (serve.kind === "disk") return { mtimeMs: serve.mtimeMs };
+  if (serve.kind === "buffer") {
+    // The overlay serve carries no text on the wire (the worker's universe
+    // holds it); the inline resolver records the buffer's text at check
+    // time through the same live layer the overlay reads.
+    const text = bufferTextAt(path);
+    return text !== undefined ? { bufferText: text } : { absent: true };
+  }
+  return { absent: true };
+}
+
+/**
+ * Whether every file a memoized check served still stands as the check saw
+ * it. `overlayRead` answers the CURRENT text of an open buffer (undefined
+ * when the path is not open) — a buffer entry survives only while that
+ * exact text is still on the screen, a disk entry while the mtime holds,
+ * an absence while the file is missing from both the overlay and the disk.
+ */
+function snapshotMatches(
+  snapshot: Map<string, SnapshotEntry>,
+  overlayRead: (path: string) => string | undefined,
+): boolean {
+  for (const [path, entry] of snapshot) {
+    if ("mtimeMs" in entry) {
+      let current: number;
+      try {
+        current = statSync(path).mtimeMs;
+      } catch {
+        return false; // the file the check read is gone
+      }
+      if (current !== entry.mtimeMs) return false;
+      // The check read this file from disk; if it is an open buffer NOW,
+      // the memo holds only while the buffer still agrees with the disk —
+      // an unsaved edit must not keep serving the disk view.
+      const live = overlayRead(path);
+      if (live !== undefined && live !== readProjectFile(path)?.text) return false;
+    } else if ("bufferText" in entry) {
+      if (overlayRead(path) !== entry.bufferText) return false;
+    } else {
+      if (overlayRead(path) !== undefined) return false; // the absent path is open now
+      try {
+        statSync(path);
+        return false; // the missing file appeared on disk
+      } catch {
+        // still missing, as the check saw it
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * The resolver every server-side check shares, and the open-documents
+ * overlay's one home: an open buffer's CURRENT text answers before the
+ * disk is touched, a disk file answers through the mtime-keyed read cache
+ * (real reads report to the optional counter), and a failed candidate
+ * records a validated absence. The directory-entry probe answers the whole
+ * directory module exactly as the loaders' resolver spells it. Every serve
+ * — disk, buffer, absent — reports to `onServe` so the caller's
+ * invalidation snapshot covers each file by the law of where its text
+ * came from.
+ */
+function projectResolverFor(
+  overlayRead: (path: string) => string | undefined,
+  onServe?: (path: string, serve: ServedEntry, fromCache: boolean) => void,
 ): ImportResolver {
   return (path, importingFile) => {
     if (importingFile === "<root>") return null;
     const baseDir = dirname(resolvePath(importingFile));
     const candidate = resolvePath(baseDir, path);
-    const read = readProjectFile(candidate, onServe);
+    const overlayText = overlayRead(candidate);
+    if (overlayText !== undefined) {
+      onServe?.(candidate, { kind: "buffer" }, true);
+      return overlayAnswer(candidate, overlayText, overlayRead, onServe, () => directoryUnitNames(dirname(candidate)));
+    }
+    const read = readProjectFile(candidate, (served, mtimeMs, fromCache) => {
+      // The counter reports only real disk reads; the snapshot records
+      // every serve either way.
+      onServe?.(served, { kind: "disk", mtimeMs }, fromCache);
+    });
     if (read === undefined) {
-      // The failed candidate joins the caller's snapshot as ABSENT_MTIME:
-      // the memo stays valid while the file stays missing, and its creation
-      // breaks the match (snapshotMatches), so a same-text publish can never
-      // serve stale cannot-resolve diagnostics. fromCache is true — nothing
-      // was read, so the read counters must not count it.
-      onServe?.(candidate, ABSENT_MTIME, true);
+      // The failed candidate joins the caller's snapshot as a validated
+      // absence: the memo stays valid while the file stays missing, and
+      // its creation (in the editor or on disk) breaks the match, so a
+      // same-text publish can never serve stale cannot-resolve
+      // diagnostics. fromCache is true — nothing was read, so the read
+      // counter must not count it.
+      onServe?.(candidate, { kind: "absent" }, true);
       return null;
     }
-    // The entry probe is the candidate whose FILE NAME is the entry —
-    // `mod.rho`, exact; a suffix test would read a unit whose stem ends in
-    // "mod" (`lonemod.rho`) as an entry and enumerate its whole directory.
-    // The located answer carries the display path actually read, so one file
-    // answering under two candidate spellings counts as the one module.
-    if (basename(candidate) !== "mod.rho") {
-      return { source: read.text, display: candidate.split(sep).join("/") };
-    }
-    const dir = dirname(candidate);
-    let siblings: string[];
-    try {
-      siblings = readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isFile() &&
-            entry.name.endsWith(".rho") &&
-            entry.name !== "mod.rho" &&
-            !entry.name.endsWith(".test.rho"),
-        )
-        .map((entry) => entry.name)
-        .sort();
-    } catch {
-      siblings = [];
-    }
-    const files: Array<{ path: string; source: string }> = [
-      { path: candidate.split(sep).join("/"), source: read.text },
-    ];
-    for (const name of siblings) {
-      const sibling = readProjectFile(resolvePath(dir, name), onServe);
-      if (sibling !== undefined) {
-        files.push({ path: resolvePath(dir, name).split(sep).join("/"), source: sibling.text });
-      }
-    }
-    return { entry: candidate.split(sep).join("/"), files };
+    return overlayAnswer(candidate, read.text, overlayRead, onServe, () => directoryUnitNames(dirname(candidate)));
   };
+}
+
+/** One resolution answer over text already in hand: a plain file, or a
+ * directory module assembled from the (cached) sibling listing — each
+ * sibling read reporting through the same hooks, so a touched unit
+ * invalidates the caller's snapshot like any other served file. */
+function overlayAnswer(
+  candidate: string,
+  text: string,
+  overlayRead: (path: string) => string | undefined,
+  onServe: ((path: string, serve: ServedEntry, fromCache: boolean) => void) | undefined,
+  siblings: () => string[],
+): ReturnType<ImportResolver> {
+  const display = candidate.split(sep).join("/");
+  // The entry probe is the candidate whose FILE NAME is the entry —
+  // `mod.rho`, exact; a suffix test would read a unit whose stem ends in
+  // "mod" (`lonemod.rho`) as an entry and enumerate its whole directory.
+  if (basename(candidate) !== "mod.rho") {
+    return { source: text, display };
+  }
+  const dir = dirname(candidate);
+  const files: Array<{ path: string; source: string }> = [{ path: display, source: text }];
+  for (const name of siblings()) {
+    const siblingPath = resolvePath(dir, name);
+    const overlayText = overlayRead(siblingPath);
+    if (overlayText !== undefined) {
+      onServe?.(siblingPath, { kind: "buffer" }, true);
+      files.push({ path: siblingPath.split(sep).join("/"), source: overlayText });
+      continue;
+    }
+    const sibling = readProjectFile(siblingPath, (served, mtimeMs, fromCache) => {
+      onServe?.(served, { kind: "disk", mtimeMs }, fromCache);
+    });
+    if (sibling !== undefined) {
+      files.push({ path: siblingPath.split(sep).join("/"), source: sibling.text });
+    } else {
+      onServe?.(siblingPath, { kind: "absent" }, true);
+    }
+  }
+  return { entry: display, files };
 }
 
 /** The module name behind an import path: the file's stem (project.ts rule). */
 function importStem(path: string): string {
   const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/**
+ * The module stem a disk file's importers spell: the file's own stem — or,
+ * when the file sits inside a directory module (the entry `mod.rho` or any
+ * of its sibling units), the topmost enclosing module directory's name: the
+ * unit the import names. A split unit's declaring file (`text/case.rho`)
+ * takes its importers' spelling (`std/text`) from the directory, not from
+ * the file's own stem.
+ */
+function importingStemOf(filePath: string): string {
+  const resolved = resolvePath(filePath);
+  const dir = dirname(resolved);
+  if (existsSync(resolvePath(dir, "mod.rho"))) return basename(dir);
+  return importStem(resolved);
 }
 
 /**
@@ -677,6 +874,70 @@ function filePathToUri(filePath: string): string {
   return `file://${encoded}`;
 }
 
+/** A request whose answer must wait for its document's in-flight analysis. */
+interface DeferredRequest {
+  job: AnalysisJobHandle;
+  promise: Promise<JsonRpcResponse>;
+}
+
+/** The LSP `RequestCancelled` answer a cancelled request settles with. */
+function cancelledResponse(id: string | number): JsonRpcResponse {
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: {
+      code: JSON_RPC_ERROR_CODES.REQUEST_CANCELLED,
+      message: "Request cancelled",
+    },
+  };
+}
+
+/** The shared control cells over the worker's SharedArrayBuffer (the worker
+ * reads them through Atomics at its checkpoints; the indices are the
+ * worker's `CELLS` layout — analysisWorker must stay worker-only, so the
+ * two constants cannot share a module). */
+const CELL_CANCEL = 1;
+const CELL_HOLD = 2;
+const CELL_HOLD_EPOCH = 3;
+
+/** Whether a diagnostic's span lies inside its own file's text. */
+function ownTextOf(d: Diagnostic, text: string): boolean {
+  return d.start < text.length && d.end <= text.length;
+}
+
+/**
+ * LSP's code action kind hierarchy: the request's `only` list names the
+ * roots the caller's menu carries, and an action answers when its kind is
+ * one of them or a dotted refinement (`refactor.inline` under `refactor`).
+ */
+function kindRequested(kind: string, only: string[]): boolean {
+  return only.some((wanted) => kind === wanted || kind.startsWith(`${wanted}.`));
+}
+
+/**
+ * One imported-file group the analysis produced, as the publish path
+ * consumes it: the group's diagnostics were built without a URI (the job
+ * runs path-keyed), so the relatedInformation entries — notes that live in
+ * the imported file's own coordinates — gain that file's URI here.
+ */
+function groupPublish(group: ImportedGroup): ImportedPublished {
+  const uri = filePathToUri(group.path);
+  return {
+    uri,
+    diagnostics: group.diagnostics.map((d) =>
+      d.relatedInformation !== undefined
+        ? {
+            ...d,
+            relatedInformation: d.relatedInformation.map((r) => ({
+              ...r,
+              location: { ...r.location, uri },
+            })),
+          }
+        : d,
+    ),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // LSP Server Implementation
 // ---------------------------------------------------------------------------
@@ -691,6 +952,25 @@ export interface LspServerOptions {
    * telemetry.
    */
   onProjectFileRead?: (path: string) => void;
+  /**
+   * The re-check instrument: fires once per COMPLETED fresh document
+   * analysis, with the analyzed file's path. Memo-served publishes,
+   * cancelled runs and runs superseded before completion never fire it, so
+   * a host (or a test) counting calls per change counts exactly the files
+   * whose analysis was recomputed — the changed file plus the open
+   * documents whose last check served it.
+   */
+  onFileRechecked?: (filePath: string) => void;
+  /**
+   * Run the analysis in a worker thread: document sync and all disk I/O
+   * stay on the server thread, and every parse and type check runs in
+   * `analysisWorker.js`. Requests that race an in-flight analysis answer
+   * through `handleMessageAsync`, which defers them until the document's
+   * current analysis settles (and answers `RequestCancelled` once
+   * `$/cancelRequest` names them); the synchronous `handleMessage` stays
+   * the inline mode's surface.
+   */
+  workerAnalysis?: boolean;
 }
 
 export class LspServer {
@@ -721,21 +1001,96 @@ export class LspServer {
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private readonly onProjectFileRead: ((path: string) => void) | undefined;
+  private readonly onFileRechecked: ((filePath: string) => void) | undefined;
+  /** The worker-analysis mode: parse/check off the server thread (see the option). */
+  private readonly workerAnalysis: boolean;
+  /**
+   * The synchronous text layer: every open document's CURRENT text and
+   * version, updated the moment a sync notification lands — ahead of the
+   * analysis, which may be a queued worker job. The overlay reads this, so
+   * a dependent's re-check always sees the newest buffer even while the
+   * changed file's own analysis is still in flight.
+   */
+  private readonly liveDocuments = new Map<string, { text: string; version: number }>();
+  /** Open document paths (resolved) → their URIs: the overlay index. */
+  private readonly overlayPaths = new Map<string, string>();
+  /** Request ids `$/cancelRequest` has cancelled, bounded (answers the gate). */
+  private readonly cancelledIds = new Set<string | number>();
+  /** Request id → the analysis job the deferred request is waiting on. */
+  private readonly requestJobs = new Map<string | number, AnalysisJobHandle>();
+  /** Worker mode: the analysis job per document (queued or running). */
+  private readonly jobs = new Map<string, AnalysisJobHandle>();
+  /** Worker mode: the worker thread plus its control cells. */
+  private workerThread: { worker: Worker; cells: Int32Array; nextSeq: number } | undefined;
+  private readonly workerJobs = new Map<number, AnalysisJobHandle>();
+  /** Jobs waiting for a free worker, in dispatch order. */
+  private readonly jobQueue: AnalysisJobHandle[] = [];
+  private workerRunning = false;
+  /** Worker mode: the uri whose next job parks at its checkpoints. */
+  private holdRequestedFor: string | undefined;
   private shutdownRequested = false;
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
     this.onExit = options.onExit;
     this.onProjectFileRead = options.onProjectFileRead;
+    this.onFileRechecked = options.onFileRechecked;
+    this.workerAnalysis = options.workerAnalysis === true;
   }
 
   /**
    * Dispatch an incoming JSON-RPC 2.0 message and return a response if it was
-   * a request (notifications return undefined).
+   * a request (notifications return undefined). The synchronous surface:
+   * inline analysis answers every request immediately; in worker analysis
+   * mode a request racing an in-flight analysis of its document needs
+   * `handleMessageAsync`, and calling this throws rather than answer stale.
    */
   handleMessage(message: JsonRpcMessage): JsonRpcResponse | undefined {
     if (isJsonRpcRequest(message)) {
-      return this.handleRequest(message);
+      if (this.cancelledIds.has(message.id)) {
+        this.cancelledIds.delete(message.id);
+        return cancelledResponse(message.id);
+      }
+      const dispatch = this.dispatchRequest(message);
+      if (dispatch !== undefined && "promise" in dispatch) {
+        throw new Error(
+          `${message.method} must wait for an in-flight analysis: a worker-analysis server answers through handleMessageAsync`,
+        );
+      }
+      return dispatch as JsonRpcResponse | undefined;
+    }
+    if (isJsonRpcNotification(message)) {
+      this.handleNotification(message);
+      return undefined;
+    }
+    return undefined;
+  }
+
+  /**
+   * The asynchronous surface, and the one a worker-analysis host drives:
+   * same dispatch as `handleMessage`, except a request whose document has
+   * an analysis in flight returns a promise that settles once the
+   * document's current analysis does — so the answer is computed from the
+   * freshest state, never from the text a superseded job was checking.
+   * `$/cancelRequest` on a deferred request cancels the job it waits on
+   * and settles the promise with the standard RequestCancelled error.
+   */
+  handleMessageAsync(message: JsonRpcMessage): JsonRpcResponse | undefined | Promise<JsonRpcResponse | undefined> {
+    if (isJsonRpcRequest(message)) {
+      if (this.cancelledIds.has(message.id)) {
+        this.cancelledIds.delete(message.id);
+        return cancelledResponse(message.id);
+      }
+      const dispatch = this.dispatchRequest(message);
+      if (dispatch === undefined || !("promise" in dispatch)) {
+        return dispatch as JsonRpcResponse | undefined;
+      }
+      const id = message.id;
+      this.requestJobs.set(id, dispatch.job);
+      return dispatch.promise.finally(() => {
+        this.requestJobs.delete(id);
+        this.cancelledIds.delete(id);
+      });
     }
     if (isJsonRpcNotification(message)) {
       this.handleNotification(message);
@@ -748,7 +1103,50 @@ export class LspServer {
     return this.documents.get(uri);
   }
 
-  private handleRequest(request: JsonRpcRequest): JsonRpcResponse {
+  /**
+   * The document a request addresses, when its answer must reflect a
+   * possibly-in-flight analysis: every `textDocument/*` query carries the
+   * URI, and the call-hierarchy calls carry it on the item.
+   */
+  private docUriOfRequest(method: string, params: unknown): string | undefined {
+    const p = params as { textDocument?: { uri?: string }; item?: { uri?: string } } | undefined;
+    // `shutdown` carries `params: null`, and `typeof null` is "object" — the
+    // guard must refuse it before the field reads below.
+    if (p === undefined || p === null || typeof p !== "object") return undefined;
+    if (method === "textDocument/callHierarchy/incomingCalls" || method === "textDocument/callHierarchy/outgoingCalls") {
+      return typeof p.item?.uri === "string" ? p.item.uri : undefined;
+    }
+    return typeof p.textDocument?.uri === "string" ? p.textDocument.uri : undefined;
+  }
+
+  /** A request's answer, or the job it must wait out first (worker mode). */
+  private dispatchRequest(request: JsonRpcRequest): JsonRpcResponse | DeferredRequest | undefined {
+    const uri = this.workerAnalysis ? this.docUriOfRequest(request.method, request.params) : undefined;
+    if (uri === undefined) {
+      return this.runRequestHandler(request);
+    }
+    const job = this.jobs.get(uri);
+    if (job === undefined) {
+      return this.runRequestHandler(request);
+    }
+    // Deferred: wait out the document's analysis — and any newer dispatch
+    // that supersedes it while waiting — then run the handler against the
+    // settled state, unless the request was cancelled meanwhile.
+    const promise = (async (): Promise<JsonRpcResponse> => {
+      for (;;) {
+        const current = this.jobs.get(uri);
+        if (current === undefined) break;
+        await current.promise;
+      }
+      if (this.cancelledIds.has(request.id)) {
+        return cancelledResponse(request.id);
+      }
+      return this.runRequestHandler(request);
+    })();
+    return { job, promise };
+  }
+
+  private runRequestHandler(request: JsonRpcRequest): JsonRpcResponse {
     try {
       switch (request.method) {
         case "initialize":
@@ -979,6 +1377,7 @@ export class LspServer {
         case "initialized":
           return;
         case "exit":
+          this.disposeWorker();
           this.onExit?.(this.shutdownRequested ? 0 : 1);
           return;
         case "textDocument/didOpen":
@@ -998,8 +1397,30 @@ export class LspServer {
             notification.params as DidChangeWatchedFilesParams,
           );
           return;
+        case "$/cancelRequest": {
+          // The cancellation the protocol names: the id is answered
+          // RequestCancelled if it has not been answered yet, and when it
+          // is waiting on a document's in-flight analysis, that analysis
+          // is cancelled at its next checkpoint — no response and no
+          // diagnostics publish for it. Bounded: a client that cancels
+          // ids that never existed cannot grow the set without end.
+          const id = (notification.params as { id?: string | number } | undefined)?.id;
+          if (id === undefined) return;
+          this.cancelledIds.add(id);
+          if (this.cancelledIds.size > 256) {
+            const oldest = this.cancelledIds.values().next();
+            if (!oldest.done) this.cancelledIds.delete(oldest.value);
+          }
+          const job = this.requestJobs.get(id);
+          this.requestJobs.delete(id);
+          if (job !== undefined) {
+            job.dropReason = "request-cancel";
+            this.cancelJob(job);
+          }
+          return;
+        }
         default:
-          // Ignore unknown notifications (e.g. $/cancelRequest, $/setTrace) per LSP spec.
+          // Unknown notifications (e.g. $/setTrace) carry no work: ignored per LSP spec.
           return;
       }
     } catch (err) {
@@ -1069,33 +1490,55 @@ export class LspServer {
   private analyzeAndPublish(uri: string, version: number, text: string): void {
     // The stale-generation guard: every analysis claim bumps the document's
     // generation, and the publish at the end only leaves the server when its
-    // claim is still the newest one. The analysis — fresh, or served from
-    // the per-document memo below — runs synchronously, so a superseded
-    // publish cannot arise yet; the guard is the server's standing defense
-    // against a future deferred/async analysis publishing an older snapshot
-    // over a newer one.
+    // claim is still the newest one. The inline analysis runs synchronously,
+    // so a superseded publish cannot arise there; in worker mode the guard
+    // is what keeps a job finishing late (past its last checkpoint when the
+    // cancel landed) from publishing over the newer claim.
     const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
     this.analysisGenerations.set(uri, generation);
-    const filePath = uriToFilePath(uri);
+    if (this.workerAnalysis) {
+      this.enqueueAnalysis(uri, version, text, generation);
+      return;
+    }
+    this.runInlineAnalysis(uri, version, text, generation);
+  }
 
-    // The per-document memo: the same text over the same disk state — every
-    // file the previous check read revalidated by mtime, every import that
-    // failed to resolve by its recorded absence, the manifest walk by the
-    // scopes key — yields the same diagnostics and the same analysis
-    // tables, so the re-analysis a same-text publish would run (didSave
-    // after didChange, a no-op resync, a watched-file change that turns out
-    // to touch nothing) is elided. A different text, a touched import, a
-    // created import file or a manifest edit falls through to the fresh
-    // path: that is what keeps a cached snapshot from ever publishing stale
-    // text.
+  /** The current text of an open buffer by resolved path, or undefined. */
+  private overlayReader(): (path: string) => string | undefined {
+    return (path: string) => {
+      const openUri = this.overlayPaths.get(path);
+      if (openUri === undefined) return undefined;
+      return this.liveDocuments.get(openUri)?.text;
+    };
+  }
+
+  /**
+   * The inline analysis: the same `runAnalysis` the worker runs, on the
+   * server thread. This is the fallback mode (a host that did not ask for
+   * the worker) and the degrade path when the worker thread is lost — one
+   * behavior, one home, whichever thread it runs on.
+   */
+  private runInlineAnalysis(uri: string, version: number, text: string, generation: number): void {
+    const filePath = uriToFilePath(uri);
     const scopes = filePath !== null ? projectScopesFor(filePath) : null;
     const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+    const overlayRead = this.overlayReader();
+
+    // The per-document memo: the same text over the same served state —
+    // every file the previous check read revalidated by the law of where
+    // its text came from, the manifest walk by the scopes key — yields the
+    // same diagnostics and the same analysis tables, so the re-analysis a
+    // same-text publish would run (didSave after didChange, a no-op resync,
+    // a watched-file change that touches nothing) is elided. A different
+    // text, a touched import, a created import file, a changed open buffer
+    // or a manifest edit falls through to the fresh path: that is what
+    // keeps a cached snapshot from ever publishing stale text.
     const memo = this.analysisMemo.get(uri);
     if (
       memo !== undefined &&
       memo.text === text &&
       memo.scopesKey === scopesKey &&
-      snapshotMatches(memo.snapshot)
+      snapshotMatches(memo.snapshot, overlayRead)
     ) {
       this.publishAnalyzed(
         uri,
@@ -1108,171 +1551,467 @@ export class LspServer {
       return;
     }
 
+    if (filePath === null) {
+      // A document without a file path (an untitled buffer) has no project
+      // to walk: the single-file analysis is the whole answer, its lints
+      // over the buffer text, and the empty snapshot trivially holds.
+      const state: DocumentState = {
+        uri,
+        version,
+        ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text, { lints: { all: true } }),
+      };
+      const published = state.diagnostics.filter((d) => ownTextOf(d, text));
+      const memoSnapshot = new Map<string, SnapshotEntry>();
+      this.analysisMemo.set(uri, {
+        text,
+        scopesKey,
+        snapshot: memoSnapshot,
+        published,
+        importedPublished: [],
+        state,
+      });
+      this.publishAnalyzed(uri, generation, text, published, [], state);
+      return;
+    }
+
     // Every project file the resolver serves joins the fresh analysis's
-    // snapshot, and real disk reads report to the optional counter.
-    const snapshot = new Map<string, number>();
-    const onServe = (
-      path: string,
-      mtimeMs: number,
-      fromCache: boolean,
-    ): void => {
-      snapshot.set(path, mtimeMs);
-      if (!fromCache && this.onProjectFileRead !== undefined) {
-        this.onProjectFileRead(path);
-      }
-    };
-
-    let published: Diagnostic[];
-    let importedPublished: ImportedPublished[] = [];
-    let memoizable = true;
-
-    // Multi-file analysis, best-effort: when the document is a real file,
-    // its imports resolve from disk and the whole project is checked. The
-    // manifest's `[dependencies]` join the search (projectScopesFor walks the
-    // manifests the way the CLI does, plus the builtin `std` dependency; a
-    // manifest beyond the reader's
-    // subset resolves nothing extra — the build reports it). The open file's
-    // own diagnostics publish here; a problem inside an imported module
-    // surfaces on the import line that pulled it in — and, in that module's
-    // own coordinates, under the module file's own URI, so an editor's
-    // problem panel lists the broken file under itself. A missing import
-    // file is already a diagnostic on its import line.
-    let project: ProjectTables | undefined;
-    if (filePath !== null) {
-      try {
-        const projectCheck = checkProject(text, {
-          path: filePath,
-          resolve: diskResolverFor(onServe),
-          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-          // The std/dependency unit names: the compiler's forgotten-import
-          // diagnostic ("std/text exists but is not imported") reads them.
-          ...(scopes !== null && scopes.length > 0
-            ? { dependencyUnits: dependencyUnitsFor(scopes) }
-            : {}),
-          // The open buffer is the lint target here too, matching the
-          // single-file analysis below: the documentation and style lints
-          // publish with the checker's own diagnostics.
-          lints: { targets: [filePath] },
-        });
-        published = projectCheck.diagnostics.filter(
-          (d) => d.file === undefined || d.file === filePath,
-        );
-        const imported = projectCheck.diagnostics.filter(
-          (d) => d.file !== undefined && d.file !== filePath,
-        );
-        // Per-imported-file groups, in the owning module's own coordinates:
-        // locateDiagnostic maps the composite span back into the module's
-        // file, and the group publishes under that file's own URI.
-        const importedByUri = new Map<string, { source: string; diagnostics: LspDiagnostic[] }>();
-        for (const d of imported) {
-          const { module, local } = locateDiagnostic(d, projectCheck.modules);
-          if (module.rootImportSpan !== undefined) {
-            const remapped: Diagnostic = {
-              severity: d.severity,
-              message: `${module.path}: ${d.message}`,
-              start: module.rootImportSpan.start,
-              end: module.rootImportSpan.end,
-            };
-            if (d.code !== undefined) remapped.code = d.code;
-            published.push(remapped);
-          }
-          if (module === projectCheck.modules[0]) continue;
-          const uri = filePathToUri(module.path);
-          const group = importedByUri.get(uri);
-          if (group !== undefined) {
-            group.diagnostics.push(diagnosticToLsp(module.source, local, uri));
-          } else {
-            importedByUri.set(uri, {
-              source: module.source,
-              diagnostics: [diagnosticToLsp(module.source, local, uri)],
-            });
-          }
-        }
-        importedPublished = [...importedByUri].map(([uri, group]) => ({
-          uri,
-          diagnostics: group.diagnostics.sort(
-            (a, b) => a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character,
-          ),
-        }));
-        project = {
-          modules: projectCheck.modules,
-          functions: projectCheck.check.functions,
-          overloads: projectCheck.check.overloads,
-          consts: projectCheck.check.consts,
-          ctx: projectCheck.check.ctx,
-        };
-      } catch {
-        // A check that threw is not memoized: the fresh path reruns it
-        // until the compiler stops throwing.
-        published = [];
-        importedPublished = [];
-        memoizable = false;
-      }
-    } else {
-      published = [];
-    }
-
-    // The single-file analysis keeps powering hover, go-to-definition,
-    // completion and document symbols — through the same import resolution
-    // the project check runs, so a resolved document's tables carry the
-    // merged program's types: a binding initialized from an imported call
-    // hovers with its real type, an imported impl's methods complete and
-    // hover, a light closure's inferred parameters show. The module is the
-    // merge (root nodes keep their file coordinates; imported nodes sit past
-    // the root text, and every query surface keeps its answers root-file
-    // scoped). Its "imports are a single file" rejection is never published;
-    // the project check decides.
-    const state: DocumentState = {
-      uri,
-      version,
-      ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text, {
-        ...(filePath !== null
-          ? {
-              path: filePath,
-              resolve: diskResolverFor(onServe),
-              ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
-            }
-          : {}),
+    // snapshot; real disk reads report to the optional counter.
+    const snapshot = new Map<string, SnapshotEntry>();
+    const result = runAnalysis(
+      {
+        rootPath: filePath,
+        rootText: text,
         ...(scopes !== null && scopes.length > 0
-          ? { dependencyUnits: dependencyUnitsFor(scopes) }
+          ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) }
           : {}),
-        // The open buffer is the lint target: the documentation-coverage
-        // and style lints ride its analysis exactly as `rho lint` reports
-        // them, and the quick fixes below repair what is mechanical.
-        lints: filePath !== null ? { targets: [filePath] } : { all: true },
-      }),
-    };
-    if (project !== undefined) state.project = project;
-    // The language server's own lints (W0203 camelCase, W0204 discarded
-    // results, W0205 float equality, W0206 direct reference cycles — see
-    // `LSP_LINT_CODES`) are the server's
-    // warning voice, computed over the open document's source inside
-    // `createAnalysisDoc` — the checker's diagnostics above carry none of
-    // them. Every publish therefore joins the lints' warnings (they are
-    // always this file's own) onto the phase's diagnostics; the single-file
-    // fallback's list already holds them, so they are stripped there first
-    // and joined back once below, whichever path filled `published`. A
-    // resolved analysis walks the merged module, so both filters keep only
-    // diagnostics whose span is inside the open file's text — an imported
-    // file's own findings publish on their import line from the project
-    // check's mapping, never as phantom positions here.
-    const ownText = (d: Diagnostic): boolean => d.start < text.length && d.end <= text.length;
-    if (published.length === 0 && project === undefined) {
-      published = state.diagnostics.filter((d) => !isLintDiagnostic(d.code) && ownText(d));
+        lintAll: false,
+      },
+      {
+        resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+          if (!fromCache && this.onProjectFileRead !== undefined) this.onProjectFileRead(path);
+          snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+        }),
+        onServe: () => {},
+        // The inline run cannot be interrupted: nothing reenters the server
+        // thread mid-analysis, so there is nothing to check.
+        checkpoint: () => {},
+      },
+    );
+    if (result.status === "failed") {
+      // The analysis infrastructure threw outside the check (the single-file
+      // assembly): report like any internal error and publish nothing this
+      // round — the same posture the inline throw had before the job split.
+      this.sendNotification("window/logMessage", {
+        type: MessageType.Error,
+        message: `Internal error analyzing ${uri}`,
+      } satisfies LogMessageParams);
+      return;
     }
-    published = [
-      ...published,
-      ...state.diagnostics.filter((d) => isLintDiagnostic(d.code) && ownText(d)),
-    ];
-    if (memoizable) {
-      this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, importedPublished, state });
+    const importedPublished = result.importedGroups.map(groupPublish);
+    if (!result.projectCheckThrew) {
+      this.analysisMemo.set(uri, {
+        text,
+        scopesKey,
+        snapshot,
+        published: result.published,
+        importedPublished,
+        state: { uri, version, ...result.state },
+      });
       if (this.analysisMemo.size > 256) {
         // Bound the memo: drop the oldest entries when a big session blew past it.
         const oldest = this.analysisMemo.keys().next();
         if (!oldest.done) this.analysisMemo.delete(oldest.value);
       }
     }
-    this.publishAnalyzed(uri, generation, text, published, importedPublished, state);
+    this.onFileRechecked?.(filePath);
+    this.publishAnalyzed(uri, generation, text, result.published, importedPublished, {
+      uri,
+      version,
+      ...result.state,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // The analysis worker
+  // -------------------------------------------------------------------------
+
+  /**
+   * The worker-mode dispatch: supersede the document's previous job (cancel
+   * it through the shared cells if it is already running), queue the new
+   * one, and let the pump drive the single worker thread. The server thread
+   * here does only I/O and protocol: the universe assembly, the retry loop
+   * on the worker's `need` answers, and the publish.
+   */
+  private enqueueAnalysis(uri: string, version: number, text: string, generation: number): void {
+    const filePath = uriToFilePath(uri);
+    if (filePath === null) {
+      // A job needs a root path; an untitled buffer analyzes inline.
+      this.runInlineAnalysis(uri, version, text, generation);
+      return;
+    }
+    const scopes = projectScopesFor(filePath);
+    const scopesKey = scopes.length > 0 ? JSON.stringify(scopes) : "";
+    const overlayRead = this.overlayReader();
+
+    // The per-document memo rides the worker dispatch exactly as it rides
+    // the inline path: the same text over the same served state answers
+    // without a job — a same-text publish (didSave after didChange, a
+    // no-op resync) never re-checks anything.
+    const memo = this.analysisMemo.get(uri);
+    if (
+      memo !== undefined &&
+      memo.text === text &&
+      memo.scopesKey === scopesKey &&
+      snapshotMatches(memo.snapshot, overlayRead)
+    ) {
+      const previous = this.jobs.get(uri);
+      if (previous !== undefined) {
+        previous.dropReason = "superseded";
+        this.cancelJob(previous);
+      }
+      this.publishAnalyzed(uri, generation, text, memo.published, memo.importedPublished, {
+        ...memo.state,
+        version,
+      });
+      return;
+    }
+
+    const previous = this.jobs.get(uri);
+    if (previous !== undefined) {
+      previous.dropReason = "superseded";
+      this.cancelJob(previous);
+    }
+    let promiseResolve: () => void = () => {};
+    const promise = new Promise<void>((resolve) => {
+      promiseResolve = resolve;
+    });
+    const job: AnalysisJobHandle = {
+      uri,
+      generation,
+      version,
+      text,
+      spec: {
+        rootPath: filePath,
+        rootText: text,
+        ...(scopes.length > 0 ? { scopes, dependencyUnits: dependencyUnitsFor(scopes) } : {}),
+        lintAll: false,
+      },
+      universe: new Map(),
+      dirs: new Map(),
+      attempts: 0,
+      seq: undefined,
+      started: false,
+      dropReason: undefined,
+      promise,
+      resolve: promiseResolve,
+    };
+    this.jobs.set(uri, job);
+    this.jobQueue.push(job);
+    this.pump();
+  }
+
+  /** Seed a job's universe: the root buffer, every open buffer (the overlay),
+   * and the directory listings those files sit in. */
+  private buildUniverse(job: AnalysisJobHandle): void {
+    job.universe.set(job.spec.rootPath, { kind: "buffer", text: job.spec.rootText });
+    for (const [path, openUri] of this.overlayPaths) {
+      const live = this.liveDocuments.get(openUri);
+      if (live !== undefined) job.universe.set(path, { kind: "buffer", text: live.text });
+      const dir = dirname(path);
+      if (!job.dirs.has(dir)) job.dirs.set(dir, cachedDirListing(dir));
+    }
+    const rootDir = dirname(job.spec.rootPath);
+    if (!job.dirs.has(rootDir)) job.dirs.set(rootDir, cachedDirListing(rootDir));
+  }
+
+  /** Fill the paths a worker round reported missing: the overlay answers
+   * open buffers, the disk cache answers files, and each filled file's
+   * directory joins with its `.rho` siblings — rho imports are
+   * directory-local, so the next round usually closes the walk. */
+  private fillUniverse(job: AnalysisJobHandle, files: string[], dirs: string[]): void {
+    const readOne = (path: string): void => {
+      if (job.universe.has(path)) return;
+      const overlay = this.overlayReader()(path);
+      if (overlay !== undefined) {
+        job.universe.set(path, { kind: "buffer", text: overlay });
+        return;
+      }
+      const read = readProjectFile(path);
+      job.universe.set(
+        path,
+        read !== undefined ? { kind: "disk", text: read.text, mtimeMs: read.mtimeMs } : { kind: "absent" },
+      );
+    };
+    for (const path of files) readOne(path);
+    for (const path of files) {
+      const dir = dirname(path);
+      if (!job.dirs.has(dir)) job.dirs.set(dir, cachedDirListing(dir));
+      for (const name of cachedDirListing(dir)) readOne(resolvePath(dir, name));
+    }
+    for (const dir of dirs) {
+      if (!job.dirs.has(dir)) job.dirs.set(dir, cachedDirListing(dir));
+      for (const name of cachedDirListing(dir)) readOne(resolvePath(dir, name));
+    }
+  }
+
+  /** Start the worker thread on first use (the cell layout is the worker's:
+   * 0 the running sequence, 1 the sequence to cancel, 2 the sequence to
+   * hold at its checkpoints, 3 the hold epoch the release wakes). */
+  private ensureWorker(): { worker: Worker; cells: Int32Array } {
+    if (this.workerThread === undefined) {
+      const cells = new Int32Array(new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT));
+      const worker = new Worker(new URL("./analysisWorker.js", import.meta.url), {
+        workerData: { cells },
+      });
+      worker.unref();
+      worker.on("message", (msg: WorkerOutbound) => this.onWorkerMessage(msg));
+      worker.on("error", (err: Error) => this.onWorkerLost(`worker error: ${err.message}`));
+      worker.on("exit", () => {
+        if (this.workerThread !== undefined && this.workerThread.worker === worker) {
+          this.onWorkerLost("worker exited");
+        }
+      });
+      this.workerThread = { worker, cells, nextSeq: 1 };
+    }
+    return this.workerThread;
+  }
+
+  private pump(): void {
+    if (this.workerRunning) return;
+    const job = this.jobQueue.shift();
+    if (job === undefined) return;
+    if (job.dropReason !== undefined || this.jobs.get(job.uri) !== job) {
+      // Superseded or cancelled before it ever ran: resolve its waiters and
+      // move on — nothing it would compute may publish. A newer dispatch
+      // owns the map entry; only the job's own entry may go.
+      if (this.jobs.get(job.uri) === job) this.jobs.delete(job.uri);
+      job.resolve();
+      this.pump();
+      return;
+    }
+    const { worker, cells } = this.ensureWorker();
+    this.buildUniverse(job);
+    const seq = this.workerThread!.nextSeq++;
+    job.seq = seq;
+    job.started = true;
+    job.attempts += 1;
+    this.workerJobs.set(seq, job);
+    this.workerRunning = true;
+    Atomics.store(cells, CELL_CANCEL, 0);
+    // The checkpoint-hold seam: the uri a host (or a test) asked to park
+    // holds at its checkpoints until releaseAnalysisHold wakes it.
+    if (this.holdRequestedFor === job.uri) {
+      Atomics.store(cells, CELL_HOLD, seq);
+      this.holdRequestedFor = undefined;
+    }
+    worker.postMessage({ type: "run", seq, spec: job.spec, files: job.universe, dirs: job.dirs });
+  }
+
+  private onWorkerMessage(msg: WorkerOutbound): void {
+    switch (msg.type) {
+      case "need": {
+        const needJob = this.workerJobs.get(msg.seq);
+        if (needJob === undefined) {
+          this.workerRunning = false;
+          this.pump();
+          return;
+        }
+        if (needJob.dropReason !== undefined || this.jobs.get(needJob.uri) !== needJob) {
+          // Superseded while running: drop without the retry — the newer
+          // dispatch owns the document now.
+          this.workerJobs.delete(msg.seq);
+          this.workerRunning = false;
+          if (this.jobs.get(needJob.uri) === needJob) this.jobs.delete(needJob.uri);
+          needJob.resolve();
+          this.pump();
+          return;
+        }
+        if (needJob.attempts >= 32) {
+          // A walk that will not close (nothing finite should need this many
+          // rounds): finish on the server thread instead of looping.
+          this.dropWorkerJob(needJob, msg.seq);
+          this.workerRunning = false;
+          needJob.resolve();
+          this.jobs.delete(needJob.uri);
+          this.runInlineAnalysis(needJob.uri, needJob.version, needJob.text, needJob.generation);
+          this.pump();
+          return;
+        }
+        this.fillUniverse(needJob, msg.files, msg.dirs);
+        const { worker, cells } = this.ensureWorker();
+        const seq = this.workerThread!.nextSeq++;
+        needJob.seq = seq;
+        needJob.attempts += 1;
+        this.workerJobs.set(seq, needJob);
+        Atomics.store(cells, CELL_CANCEL, 0);
+        worker.postMessage({
+          type: "run",
+          seq,
+          spec: needJob.spec,
+          files: needJob.universe,
+          dirs: needJob.dirs,
+        });
+        return;
+      }
+      case "ok": {
+        const okJob = this.workerJobs.get(msg.seq);
+        this.dropWorkerJob(okJob ?? undefined, "seq" in msg ? msg.seq : undefined);
+        this.workerRunning = false;
+        if (okJob === undefined) return;
+        okJob.resolve();
+        if (okJob.dropReason !== undefined || this.jobs.get(okJob.uri) !== okJob) {
+          // A cancel that landed past the last checkpoint, or a supersede:
+          // nothing this run saw may publish or memoize. A newer dispatch
+          // owns the map entry; only the job's own may go.
+          if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
+          this.pump();
+          return;
+        }
+        const state = reviveAnalysisState(msg.state as AnalysisDoc);
+        const importedPublished = (msg.importedGroups as ImportedGroup[]).map(groupPublish);
+        if (msg.projectCheckThrew !== true) {
+          // The memo records where every served file's text came from, per
+          // entry: disk files by the mtime the worker read at, buffers by
+          // the exact text the check saw, failed candidates as absences.
+          const snapshot = new Map<string, SnapshotEntry>();
+          const overlayRead = this.overlayReader();
+          for (const served of msg.served) {
+            snapshot.set(served.path, snapshotEntryFor(served.path, served.serve, overlayRead));
+          }
+          this.analysisMemo.set(okJob.uri, {
+            text: okJob.text,
+            scopesKey: this.scopesKeyFor(okJob.spec.rootPath),
+            snapshot,
+            published: msg.published as Diagnostic[],
+            importedPublished,
+            state: { uri: okJob.uri, version: okJob.version, ...state },
+          });
+          if (this.analysisMemo.size > 256) {
+            const oldest = this.analysisMemo.keys().next();
+            if (!oldest.done) this.analysisMemo.delete(oldest.value);
+          }
+        }
+        if (this.jobs.get(okJob.uri) === okJob) this.jobs.delete(okJob.uri);
+        this.onFileRechecked?.(okJob.spec.rootPath);
+        this.publishAnalyzed(okJob.uri, okJob.generation, okJob.text, msg.published as Diagnostic[], importedPublished, {
+          uri: okJob.uri,
+          version: okJob.version,
+          ...state,
+        });
+        this.pump();
+        return;
+      }
+      case "cancelled": {
+        const cancelledJob = this.workerJobs.get(msg.seq);
+        this.dropWorkerJob(cancelledJob, msg.seq);
+        this.workerRunning = false;
+        if (cancelledJob !== undefined) {
+          cancelledJob.resolve();
+          if (this.jobs.get(cancelledJob.uri) === cancelledJob) this.jobs.delete(cancelledJob.uri);
+        }
+        this.pump();
+        return;
+      }
+      case "failed": {
+        const failedJob = this.workerJobs.get("seq" in msg ? msg.seq : -1);
+        this.dropWorkerJob(failedJob, "seq" in msg ? msg.seq : undefined);
+        this.workerRunning = false;
+        if (failedJob !== undefined) {
+          failedJob.resolve();
+          if (this.jobs.get(failedJob.uri) === failedJob) this.jobs.delete(failedJob.uri);
+        }
+        this.pump();
+        return;
+      }
+    }
+  }
+
+  /** The worker thread is gone (error or exit): degrade to inline analysis
+   * for every job it held, so the documents still publish. */
+  private onWorkerLost(reason: string): void {
+    if (this.workerThread === undefined) return;
+    this.sendNotification("window/logMessage", {
+      type: MessageType.Warning,
+      message: `rho-lsp analysis worker lost (${reason}); analyzing on the server thread until it restarts`,
+    } satisfies LogMessageParams);
+    this.workerThread = undefined;
+    this.workerJobs.clear();
+    this.workerRunning = false;
+    const affected = [...this.jobQueue, ...this.jobs.values()];
+    this.jobQueue.length = 0;
+    const seen = new Set<string>();
+    for (const job of affected) {
+      if (seen.has(job.uri)) continue;
+      seen.add(job.uri);
+      this.jobs.delete(job.uri);
+      job.resolve();
+      const text = this.liveDocuments.get(job.uri)?.text ?? job.text;
+      this.runInlineAnalysis(job.uri, job.version, text, job.generation);
+    }
+  }
+
+  /** Forget a worker-side job registration (idempotent for undefined). */
+  private dropWorkerJob(job: AnalysisJobHandle | undefined, seq: number | undefined): void {
+    if (seq !== undefined) this.workerJobs.delete(seq);
+    void job;
+  }
+
+  /** The scopes key a job's root resolved with (the memo's manifest guard). */
+  private scopesKeyFor(rootPath: string): string {
+    const scopes = projectScopesFor(rootPath);
+    return scopes.length > 0 ? JSON.stringify(scopes) : "";
+  }
+
+  /** Cancel a job through the shared cells: a running run dies at its next
+   * checkpoint; a queued one is skipped when it reaches the pump. */
+  private cancelJob(job: AnalysisJobHandle): void {
+    if (!job.started || job.seq === undefined) return;
+    const wt = this.workerThread;
+    if (wt !== undefined) Atomics.store(wt.cells, CELL_CANCEL, job.seq);
+  }
+
+  /**
+   * The deterministic checkpoint seam: the NEXT analysis dispatched for
+   * `uri` parks at its checkpoints (and every checkpoint after) until
+   * `releaseAnalysisHold` wakes it. Hosts and tests use it to observe a run
+   * mid-flight — to cancel a request whose analysis provably has not
+   * finished — without polling or sleeps.
+   */
+  holdAnalysisFor(uri: string): void {
+    this.holdRequestedFor = uri;
+  }
+
+  /** Wake a held analysis (all of them): clears the hold cell and bumps the
+   * epoch the parked checkpoints wait on. */
+  releaseAnalysisHold(): void {
+    const wt = this.workerThread;
+    if (wt === undefined) return;
+    Atomics.store(wt.cells, CELL_HOLD, 0);
+    Atomics.add(wt.cells, CELL_HOLD_EPOCH, 1);
+    Atomics.notify(wt.cells, CELL_HOLD_EPOCH);
+  }
+
+  /** Resolves when the document has no analysis in flight (worker mode): the
+   * await every deferred request implicitly performs. */
+  async whenSettled(uri: string): Promise<void> {
+    for (;;) {
+      const job = this.jobs.get(uri);
+      if (job === undefined) return;
+      await job.promise;
+    }
+  }
+
+  /** Stop the worker thread (shutdown): queued and running jobs die with it. */
+  disposeWorker(): void {
+    if (this.workerThread === undefined) return;
+    const { worker } = this.workerThread;
+    this.workerThread = undefined;
+    this.workerJobs.clear();
+    this.workerRunning = false;
+    this.jobQueue.length = 0;
+    for (const job of this.jobs.values()) job.resolve();
+    this.jobs.clear();
+    void worker.terminate();
   }
 
   /** Store the newest analysis and publish its diagnostics, if still newest. */
@@ -1326,7 +2065,9 @@ export class LspServer {
   private onDidOpen(params: DidOpenTextDocumentParams | undefined): void {
     if (params?.textDocument === undefined) return;
     const { uri, version, text } = params.textDocument;
+    this.trackLiveDocument(uri, text, version);
     this.analyzeAndPublish(uri, version, text);
+    this.reanalyzeDependentsOf(uri);
   }
 
   private onDidChange(params: DidChangeTextDocumentParams | undefined): void {
@@ -1358,7 +2099,55 @@ export class LspServer {
       existing.text,
       params.contentChanges ?? [],
     );
+    this.trackLiveDocument(uri, updatedText, version);
     this.analyzeAndPublish(uri, version, updatedText);
+    this.reanalyzeDependentsOf(uri);
+  }
+
+  /**
+   * Record the buffer's current text in the live layer the overlay reads:
+   * ahead of the analysis (which may be a queued worker job), so a
+   * dependent's check always resolves this file to what the editor holds
+   * NOW — the open-documents overlay is synchronous text, not a promise.
+   */
+  private trackLiveDocument(uri: string, text: string, version: number): void {
+    const filePath = uriToFilePath(uri);
+    if (filePath === null) return;
+    const resolved = resolvePath(filePath);
+    this.liveDocuments.set(uri, { text, version });
+    this.overlayPaths.set(resolved, uri);
+  }
+
+  /**
+   * The dependents' follow-up: every OTHER open document whose last check
+   * served this document's file re-analyzes now, so an unsaved edit in an
+   * imported file shows its diagnostic in the importer without waiting for
+   * a save. The per-document memo's snapshot names exactly the files a
+   * check read (disk, buffer, or absent), and the change has already
+   * broken those entries — the re-analysis runs the fresh path, re-checking
+   * the importer and not the project. A document whose served view still
+   * holds (its memo survives the change) re-publishes from the memo, no
+   * re-check behind it.
+   */
+  private reanalyzeDependentsOf(uri: string): void {
+    const filePath = uriToFilePath(uri);
+    if (filePath === null) return;
+    const resolved = resolvePath(filePath);
+    for (const [dependentUri, memo] of [...this.analysisMemo]) {
+      if (dependentUri === uri) continue;
+      if (!memo.snapshot.has(resolved)) continue;
+      const live = this.liveDocuments.get(dependentUri);
+      if (live === undefined) continue;
+      const state = this.documents.get(dependentUri);
+      this.analyzeAndPublish(dependentUri, state?.version ?? 0, live.text);
+    }
+  }
+
+  private forgetLiveDocument(uri: string): void {
+    this.liveDocuments.delete(uri);
+    for (const [path, openUri] of this.overlayPaths) {
+      if (openUri === uri) this.overlayPaths.delete(path);
+    }
   }
 
   private onDidSave(params: DidSaveTextDocumentParams | undefined): void {
@@ -1376,6 +2165,7 @@ export class LspServer {
   private onDidClose(params: DidCloseTextDocumentParams | undefined): void {
     if (params?.textDocument === undefined) return;
     const { uri } = params.textDocument;
+    this.forgetLiveDocument(uri);
     this.documents.delete(uri);
     // The analysis memo lives exactly as long as the document is open: a
     // reopened document re-analyzes once, and no closed file's AST lingers.
@@ -1867,21 +2657,26 @@ export class LspServer {
     moduleName: string,
     itemName: string,
   ): LspLocation | null {
-    const module = this.importedModule(doc, moduleName);
-    if (module === undefined) return null;
+    const modules = this.importedModuleFiles(doc, moduleName);
+    if (modules.length === 0) return null;
     // The merged AST keys the item under the module's internal name; the
-    // written head (an alias included) resolves through the import map.
-    const qualified = `${module.name}.${itemName}`;
-    for (const item of module.ast.items) {
-      if (
-        (item.kind === "FnDecl" ||
-          item.kind === "ConstDecl" ||
-          item.kind === "StructDecl" ||
-          item.kind === "EnumDecl" ||
-          item.kind === "TraitDecl") &&
-        item.name === qualified
-      ) {
-        return this.locationInModule(module, item.nameSpan);
+    // written head (an alias included) resolves through the import map. A
+    // directory module compiles to one entry per file — the item can sit in
+    // any of them, each entry carrying its own file's spans and base.
+    const internalName = modules[0]!.name;
+    const qualified = `${internalName}.${itemName}`;
+    for (const module of modules) {
+      for (const item of module.ast.items) {
+        if (
+          (item.kind === "FnDecl" ||
+            item.kind === "ConstDecl" ||
+            item.kind === "StructDecl" ||
+            item.kind === "EnumDecl" ||
+            item.kind === "TraitDecl") &&
+          item.name === qualified
+        ) {
+          return this.locationInModule(module, item.nameSpan);
+        }
       }
     }
     return null;
@@ -1894,14 +2689,16 @@ export class LspServer {
     itemName: string,
     variantName: string,
   ): LspLocation | null {
-    const module = this.importedModule(doc, moduleName);
-    if (module === undefined) return null;
-    const qualified = `${module.name}.${itemName}`;
-    for (const item of module.ast.items) {
-      if (item.kind === "EnumDecl" && item.name === qualified) {
-        const variant = item.variants.find((v) => v.name === variantName);
-        if (variant !== undefined) {
-          return this.locationInModule(module, variant.nameSpan);
+    const modules = this.importedModuleFiles(doc, moduleName);
+    if (modules.length === 0) return null;
+    const qualified = `${modules[0]!.name}.${itemName}`;
+    for (const module of modules) {
+      for (const item of module.ast.items) {
+        if (item.kind === "EnumDecl" && item.name === qualified) {
+          const variant = item.variants.find((v) => v.name === variantName);
+          if (variant !== undefined) {
+            return this.locationInModule(module, variant.nameSpan);
+          }
         }
       }
     }
@@ -1917,19 +2714,32 @@ export class LspServer {
    * either way.
    */
   private importedModule(doc: DocumentState, name: string): ProjectModuleInfo | undefined {
+    return this.importedModuleFiles(doc, name)[0];
+  }
+
+  /**
+   * Every ProjectModuleInfo entry the document's import of `name` loads,
+   * the entry file first. A directory module compiles to one entry per file
+   — all sharing the module's internal name, each carrying its own file's
+   * items and composite base — so an item lookup must scan them all.
+   * Matched in BOTH spellings a caller can hold: the name the document
+   * writes (the import's alias or stem), and the loaded module's internal
+   * name.
+   */
+  private importedModuleFiles(doc: DocumentState, name: string): ProjectModuleInfo[] {
     const project = doc.project;
-    if (project === undefined) return undefined;
+    if (project === undefined) return [];
     const root = project.modules[0];
-    if (root === undefined) return undefined;
+    if (root === undefined) return [];
     const bound = root.imports.find((imp) => imp.name === name);
-    if (bound !== undefined) {
-      return bound.module === undefined
-        ? undefined
-        : project.modules.find((m) => m.name === bound.module);
-    }
-    return root.imports.some((imp) => imp.module === name)
-      ? project.modules.find((m) => m.name === name)
-      : undefined;
+    const internal =
+      bound !== undefined
+        ? bound.module
+        : root.imports.some((imp) => imp.module === name)
+          ? name
+          : undefined;
+    if (internal === undefined) return [];
+    return project.modules.filter((m) => m.name === internal);
   }
 
   // -------------------------------------------------------------------------
@@ -2032,11 +2842,29 @@ export class LspServer {
           const restSlash = rest.lastIndexOf("/");
           const dirPrefix = restSlash === -1 ? "" : rest.slice(0, restSlash + 1);
           const dir = join(stdRoot, dirPrefix);
-          for (const entry of listRhoFiles(dir)) {
-            const unit = `${dirPrefix}${entry.slice(0, -".rho".length)}`;
-            const cached = cachedFileExports(join(dir, entry));
-            const detail = cached?.exports[0]?.detail;
-            add(`std/${unit}`, detail, CompletionItemKind.Module);
+          // The file units: one completion per `.rho` directly under the
+          // directory. The directory units join them: a subdirectory holding
+          // its own `mod.rho` names its own module — one completion at the
+          // directory's name, its detail the entry's first export's line.
+          let entries: Dirent[];
+          try {
+            entries = readdirSync(dir, { withFileTypes: true });
+          } catch {
+            entries = [];
+          }
+          entries.sort((a, b) => a.name.localeCompare(b.name));
+          for (const item of entries) {
+            if (item.isFile() && item.name.endsWith(".rho")) {
+              const unit = `${dirPrefix}${item.name.slice(0, -".rho".length)}`;
+              const cached = cachedFileExports(join(dir, item.name));
+              const detail = cached?.exports[0]?.detail;
+              add(`std/${unit}`, detail, CompletionItemKind.Module);
+            } else if (item.isDirectory() && existsSync(join(dir, item.name, "mod.rho"))) {
+              const unit = `${dirPrefix}${item.name}`;
+              const cached = cachedFileExports(join(dir, item.name, "mod.rho"));
+              const detail = cached?.exports[0]?.detail;
+              add(`std/${unit}`, detail, CompletionItemKind.Module);
+            }
           }
         }
       }
@@ -2074,10 +2902,9 @@ export class LspServer {
       check: (patchedText: string): CheckResult | undefined => {
         try {
           const scopes = projectScopesFor(filePath);
-          const onServe = (): void => {};
           return check(patchedText, {
             path: filePath,
-            resolve: diskResolverFor(onServe),
+            resolve: projectResolverFor(this.overlayReader()),
             ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
             ...(scopes !== null && scopes.length > 0
               ? { dependencyUnits: dependencyUnitsFor(scopes) }
@@ -2098,26 +2925,35 @@ export class LspServer {
    * when this install ships no std, or `name` is no unit's stem.
    */
   private stdUnitSurface(name: string): CompletionItem[] | undefined {
-    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
-    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
-    const root = this.stdRoot;
-    if (root === null) return undefined;
-    const parsed = cachedFileExports(join(root, `${name}.rho`));
-    if (parsed === undefined) return undefined;
-    return parsed.exports.map((entry) => ({
-      label: entry.name,
-      kind:
-        entry.kind === "fn"
-          ? CompletionItemKind.Function
-          : entry.kind === "const"
-            ? CompletionItemKind.Constant
-            : entry.kind === "struct"
-              ? CompletionItemKind.Struct
-              : entry.kind === "enum"
-                ? CompletionItemKind.Enum
-                : CompletionItemKind.Interface,
-      ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
-    }));
+    const files = this.stdUnitModuleFiles(name);
+    if (files === undefined) return undefined;
+    // The unit's pub surface: every file of the module (a directory unit's
+    // namespace merges across its files), the entry first, names deduped.
+    const items: CompletionItem[] = [];
+    const seen = new Set<string>();
+    for (const file of files) {
+      const parsed = cachedFileExports(file.path);
+      if (parsed === undefined) continue;
+      for (const entry of parsed.exports) {
+        if (seen.has(entry.name)) continue;
+        seen.add(entry.name);
+        items.push({
+          label: entry.name,
+          kind:
+            entry.kind === "fn"
+              ? CompletionItemKind.Function
+              : entry.kind === "const"
+                ? CompletionItemKind.Constant
+                : entry.kind === "struct"
+                  ? CompletionItemKind.Struct
+                  : entry.kind === "enum"
+                    ? CompletionItemKind.Enum
+                    : CompletionItemKind.Interface,
+          ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+        });
+      }
+    }
+    return items.length > 0 ? items : undefined;
   }
 
   /** The toolchain's std root, resolved once per server process (null: none). */
@@ -2758,27 +3594,27 @@ export class LspServer {
     if (read === undefined) return undefined;
     const scopes = projectScopesFor(resolved);
     const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+    const overlayRead = this.overlayReader();
     const cached = this.candidateChecks.get(resolved);
     let checked: ProjectCheck;
     if (
       cached !== undefined &&
       cached.text === read.text &&
       cached.scopesKey === scopesKey &&
-      snapshotMatches(cached.snapshot)
+      snapshotMatches(cached.snapshot, overlayRead)
     ) {
       checked = cached.checked;
     } else {
-      const snapshot = new Map<string, number>();
-      const onServe = (path: string, mtimeMs: number, fromCache: boolean): void => {
-        snapshot.set(path, mtimeMs);
-        if (!fromCache && this.onProjectFileRead !== undefined) {
-          this.onProjectFileRead(path);
-        }
-      };
+      const snapshot = new Map<string, SnapshotEntry>();
       try {
         checked = checkProject(read.text, {
           path: resolved,
-          resolve: diskResolverFor(onServe),
+          resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+            if (!fromCache && this.onProjectFileRead !== undefined) {
+              this.onProjectFileRead(path);
+            }
+            snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+          }),
           ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
         });
       } catch {
@@ -2792,7 +3628,7 @@ export class LspServer {
     }
     const analyzed = createAnalysisDoc({ tokenize, check, parse, scanComments }, read.text, {
       path: resolved,
-      resolve: diskResolverFor(),
+      resolve: projectResolverFor(overlayRead),
       ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
     });
     const state: DocumentState = {
@@ -2925,7 +3761,7 @@ export class LspServer {
     const selfPath = resolvePath(filePath);
     const declaringPath =
       declaringModule !== undefined ? resolvePath(declaringModule.path) : selfPath;
-    const stem = importStem(declaringPath);
+    const stem = importingStemOf(declaringPath);
     const out: Array<{ uri: string; range: LspRange }> = [];
     const candidates =
       target.kind === "traitMethod"
@@ -2951,31 +3787,27 @@ export class LspServer {
       // throws stores nothing, so it reruns on the next request.
       const scopes = projectScopesFor(candidatePath);
       const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+      const overlayRead = this.overlayReader();
       const cached = this.candidateChecks.get(candidatePath);
       let checked: ProjectCheck;
       if (
         cached !== undefined &&
         cached.text === read.text &&
         cached.scopesKey === scopesKey &&
-        snapshotMatches(cached.snapshot)
+        snapshotMatches(cached.snapshot, overlayRead)
       ) {
         checked = cached.checked;
       } else {
-        const snapshot = new Map<string, number>();
-        const onServe = (
-          path: string,
-          mtimeMs: number,
-          fromCache: boolean,
-        ): void => {
-          snapshot.set(path, mtimeMs);
-          if (!fromCache && this.onProjectFileRead !== undefined) {
-            this.onProjectFileRead(path);
-          }
-        };
+        const snapshot = new Map<string, SnapshotEntry>();
         try {
           checked = checkProject(read.text, {
             path: candidatePath,
-            resolve: diskResolverFor(onServe),
+            resolve: projectResolverFor(overlayRead, (path, serve, fromCache) => {
+              if (!fromCache && this.onProjectFileRead !== undefined) {
+                this.onProjectFileRead(path);
+              }
+              snapshot.set(path, snapshotEntryFor(path, serve, overlayRead));
+            }),
             ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
             // The std/dependency unit names, matching the open-file check.
             ...(scopes !== null && scopes.length > 0
@@ -3599,7 +4431,17 @@ export class LspServer {
         edit: { changes: { [params.textDocument.uri]: [organized] } },
       });
     }
-    return actions;
+    const only = params.context?.only;
+    if (only === undefined || only.length === 0) return actions;
+    const filtered = actions.filter((action) => kindRequested(action.kind, only));
+    // The lightbulb's default rides the FIRST action of the answer; a kind
+    // filter that reordered nothing keeps it first, and an empty answer has
+    // nothing to prefer.
+    if (filtered.length > 0) {
+      for (const action of filtered) action.isPreferred = false;
+      filtered[0]!.isPreferred = true;
+    }
+    return filtered;
   }
 
   /**
@@ -3795,12 +4637,31 @@ export class LspServer {
     }
   }
 
-  /** Whether the toolchain's std root ships a unit whose stem is `name`. */
+  /** Whether the toolchain's std root ships a unit whose stem is `name` — either module shape. */
   private stdUnitFileExists(name: string): boolean {
     if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
     const root = this.stdRoot;
     if (root === null) return false;
-    return existsSync(join(root, `${name}.rho`));
+    return existsSync(join(root, `${name}.rho`)) || existsSync(join(root, name, "mod.rho"));
+  }
+
+  /**
+   * The std unit `name`'s files, both module shapes: the flat file alone, or
+   * a directory module's whole tree (the entry first, then its siblings —
+   * the namespace the unit's import merges).
+   */
+  private stdUnitModuleFiles(name: string): Array<{ path: string; source: string }> | undefined {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
+    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
+    const root = this.stdRoot;
+    if (root === null) return undefined;
+    const flat = join(root, `${name}.rho`);
+    try {
+      return [{ path: flat.split(sep).join("/"), source: readFileSync(flat, "utf8") }];
+    } catch {
+      // The flat spelling misses: the directory shape answers or nothing does.
+    }
+    return directoryModuleFiles(join(root, name, "mod.rho"));
   }
 
   /**
@@ -3920,7 +4781,16 @@ export class LspServer {
           const parsed = cachedFileExports(resolved);
           if (parsed === undefined) continue;
           const uri = filePathToUri(resolved);
-          const container = importStem(resolved);
+          // The container is the unit the file belongs to, spelled the way
+          // the loaded units' container names read: a directory unit's whole
+          // tree groups under the directory's name (the merged namespace's
+          // module), a plain folder's file modules under the path segment
+          // spelling they import at.
+          const rel = relative(depRoot, resolved).split("\\").join("/");
+          const firstSlash = rel.indexOf("/");
+          const head = firstSlash === -1 ? "" : rel.slice(0, firstSlash);
+          const container =
+            head !== "" && existsSync(join(depRoot, head, "mod.rho")) ? head : rel.slice(0, -".rho".length);
           for (const entry of parsed.exports) {
             if (!symbolQueryMatches(query, entry.name)) continue;
             const key = `dep:${resolved}:${entry.span.start}:${entry.span.end}:${entry.name}`;
@@ -3977,7 +4847,15 @@ export class LspServer {
     const paths = new Set<string>();
     const root = project.modules[0];
     if (root === undefined) return paths;
-    const byName = new Map(project.modules.map((module) => [module.name, module]));
+    // A directory module compiles to one entry per file — all sharing the
+    // module's name — so the name maps to EVERY entry: an import of the
+    // module loads the whole tree, each file covered by name.
+    const byName = new Map<string, ProjectModuleInfo[]>();
+    for (const module of project.modules) {
+      const entries = byName.get(module.name);
+      if (entries === undefined) byName.set(module.name, [module]);
+      else entries.push(module);
+    }
     const queue: string[] = [];
     for (const imported of root.imports) {
       if (imported.module !== undefined) queue.push(imported.module);
@@ -3987,11 +4865,13 @@ export class LspServer {
       const name = queue.pop()!;
       if (visited.has(name)) continue;
       visited.add(name);
-      const module = byName.get(name);
-      if (module === undefined) continue;
-      paths.add(resolvePath(module.path));
-      for (const imported of module.imports) {
-        if (imported.module !== undefined) queue.push(imported.module);
+      const entries = byName.get(name);
+      if (entries === undefined) continue;
+      for (const module of entries) {
+        paths.add(resolvePath(module.path));
+        for (const imported of module.imports) {
+          if (imported.module !== undefined) queue.push(imported.module);
+        }
       }
     }
     return paths;
@@ -4158,6 +5038,56 @@ function listRhoFiles(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * The directory module one entry path names: the entry first, then its
+ * sibling units sorted, then each sub-module's tree (a subdirectory holding
+ * its own `mod.rho` recurses) — the whole merged namespace, the `*.test.rho`
+ * drivers excluded, the enclosing entries above the probe's own directory
+ * left out (a sub-module import answers the enclosing namespace minus the
+ * entries above it). `undefined` when the entry cannot be read. Reads go
+ * through the mtime-keyed project file cache, exactly like the resolver.
+ */
+function directoryModuleFiles(
+  entryPath: string,
+  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
+): Array<{ path: string; source: string }> | undefined {
+  const entry = readProjectFile(entryPath, onServe);
+  if (entry === undefined) return undefined;
+  const files: Array<{ path: string; source: string }> = [
+    { path: entryPath.split(sep).join("/"), source: entry.text },
+  ];
+  const probeDir = dirname(entryPath);
+  let top = probeDir;
+  for (;;) {
+    const parent = dirname(top);
+    if (parent === top || !existsSync(resolvePath(parent, "mod.rho"))) break;
+    top = parent;
+  }
+  const walk = (dir: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of entries) {
+      const child = resolvePath(dir, item.name);
+      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+        if (item.name === "mod.rho" && (dir === top || child === entryPath)) continue;
+        const sibling = readProjectFile(child, onServe);
+        if (sibling !== undefined) {
+          files.push({ path: child.split(sep).join("/"), source: sibling.text });
+        }
+      } else if (item.isDirectory() && existsSync(resolvePath(child, "mod.rho"))) {
+        walk(child);
+      }
+    }
+  };
+  walk(top);
+  return files;
 }
 
 /** One parsed pub export of a project file, as completions name it. */

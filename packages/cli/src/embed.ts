@@ -36,8 +36,8 @@
  *   written beside each `.rho` source, so `import { fn } from "./app.rho"`
  *   type-checks with no editor plugin: one `export declare const` per
  *   exported `pub fn` (typed by the module's own `rho_abi` section), `main`
- *   when there is one, the `liveObjects`/`setWrite` pair, and the
- *   module-named imports interface for a module with externs. The vite
+ *   when there is one, the `trapState`/`liveObjects`/`setWrite` surface, and
+ *   the module-named imports interface for a module with externs. The vite
  *   plugin re-exports the generator under its name; the webpack loader and
  *   the esbuild plugin write it beside the source with the shared writer.
  *
@@ -45,7 +45,7 @@
  * answers is browser-safe.
  */
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 
 import type {
@@ -109,6 +109,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(build.heapReset === true ? { heapReset: true } : {}),
     ...(build.staticClosures === true ? { staticClosures: true } : {}),
+    ...(build.define !== undefined ? { define: build.define } : {}),
   };
 }
 
@@ -193,6 +194,15 @@ export interface RhoHostContextOptions {
   features?: string[];
   /** DEPRECATED — the SIMD tier's old spelling; `features` decides when both appear. */
   simd?: boolean;
+  /**
+   * The integration's own build-time constant overrides (`rhoPlugin({
+   * define })`, the loaders' spelling): layered OVER the manifest's
+   * `[build.define]` per key — the host's explicit configuration wins,
+   * the way a CLI flag does. Values are the raw texts the compiler parses
+   * against each constant's declared type (E0233 on a mismatch, W0214 for
+   * a name nothing declares).
+   */
+  define?: Record<string, string>;
 }
 
 /**
@@ -265,7 +275,11 @@ export function rhoHostContextForFile(
       projectOptions: {
         scopes,
         dependencyUnits: dependencyUnitsFor(scopes),
-        ...(gated ? { build: gate } : {}),
+        // The integration's own define table (no manifest beneath it, so
+        // there is nothing to layer over — the table alone decides).
+        ...(gated || opts.define !== undefined
+          ? { build: { ...gate, ...(opts.define !== undefined ? { define: opts.define } : {}) } }
+          : {}),
       },
       web: {},
       manifestPath: null,
@@ -303,8 +317,21 @@ export function rhoHostContextForFile(
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
       // The mode-resolved [build] (profiles layered, the explicit debug
-      // option applied), with the loader's own feature gate last.
-      build: { ...emitOptionsFromBuild(decision.base), ...(gated ? gate : {}) },
+      // option applied), with the loader's own feature gate and define
+      // table last — each the host's explicit configuration over the
+      // manifest's.
+      build: {
+        ...emitOptionsFromBuild(decision.base),
+        ...(gated ? gate : {}),
+        ...(opts.define !== undefined
+          ? {
+              define: {
+                ...(decision.base.define ?? {}),
+                ...opts.define,
+              },
+            }
+          : {}),
+      },
     },
     web: manifest.web,
     manifestPath,
@@ -395,10 +422,16 @@ export function rhoDiagnosticsMessage(file: string, diagnostics: Diagnostic[], m
  * against the importing file's directory; the file's located answer (source
  * plus the display path actually read), or null when it cannot be read. A
  * directory-entry probe answers the whole directory module (ResolvedModule):
- * the entry plus its sibling units, sorted, each `*.rho` directly under the
- * entry's directory — the test convention's `*.test.rho` drivers stay
- * outside the module's namespace (they are roots `rho test` runs, never
- * units an import merges). A plain string answer for such a probe would
+ * the entry plus its sibling units, sorted — every `*.rho` directly under
+ * the entry's directory, plus each sub-module's tree (a subdirectory holding
+ * its own `mod.rho`), so the module's whole namespace merges; a directory
+ * without `mod.rho` is a plain folder of file modules and stays outside;
+ * the test convention's `*.test.rho` drivers stay outside too (they are
+ * roots `rho test` runs, never units an import merges). A probe nested
+ * inside another directory module (a sub-module import) answers the
+ * enclosing module's tree WITHOUT the enclosing entries — the enclosing
+ * namespace minus the entries above it, the namespace the sub-module's
+ * cut-and-paste names speak. A plain string answer for such a probe would
  * hide the siblings from the namespace merge, so a disk host always
  * enumerates; the located display is what lets one file answering under two
  * candidate spellings count as the one module it is.
@@ -419,7 +452,7 @@ export function rhoDiskResolver(): NonNullable<ProjectOptions["resolve"]> {
     // The directory-entry probe is the candidate whose FILE NAME is the
     // entry — `mod.rho`, exact. A suffix test would read every unit whose
     // stem ends in "mod" (`lonemod.rho`) as an entry and enumerate its whole
-    // directory into the module's namespace.
+    // directory.
     if (path.basename(candidate) !== "mod.rho") {
       try {
         return { source: readFileSync(candidate, "utf8"), display: slashed(candidate) };
@@ -429,29 +462,39 @@ export function rhoDiskResolver(): NonNullable<ProjectOptions["resolve"]> {
     }
     const entry = readFileOrNull(candidate);
     if (entry === null) return null;
-    const dir = path.dirname(candidate);
     const files: Array<{ path: string; source: string }> = [
       { path: slashed(candidate), source: entry },
     ];
-    let siblings: string[];
-    try {
-      siblings = readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (entry2) =>
-            entry2.isFile() &&
-            entry2.name.endsWith(".rho") &&
-            entry2.name !== "mod.rho" &&
-            !entry2.name.endsWith(".test.rho"),
-        )
-        .map((entry2) => entry2.name)
-        .sort();
-    } catch {
-      siblings = [];
+    // The walk: the entry first, then the tree depth-first, directories and
+    // files interleaved alphabetically. The enclosing entries above the
+    // probe's own directory stay out; every deeper `mod.rho` joins.
+    const probeDir = path.dirname(candidate);
+    let top = probeDir;
+    for (;;) {
+      const parent = path.dirname(top);
+      if (parent === top || !existsSync(path.join(parent, "mod.rho"))) break;
+      top = parent;
     }
-    for (const name of siblings) {
-      const source = readFileOrNull(path.join(dir, name));
-      if (source !== null) files.push({ path: slashed(path.join(dir, name)), source });
-    }
+    const walk = (dir: string): void => {
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const item of entries) {
+        const child = path.join(dir, item.name);
+        if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
+          if (item.name === "mod.rho" && (dir === top || child === candidate)) continue;
+          const source = readFileOrNull(child);
+          if (source !== null) files.push({ path: slashed(child), source });
+        } else if (item.isDirectory() && existsSync(path.join(child, "mod.rho"))) {
+          walk(child);
+        }
+      }
+    };
+    walk(top);
     return { entry: slashed(candidate), files };
   };
 }
@@ -537,8 +580,8 @@ export interface EmbedGlueOptions {
  * (`generateGlue`) embedded with its load entry un-exported and `main`
  * injected when the module has one, then an epilogue that instantiates the
  * module once at import time (top-level await) and binds the exports — one
- * named binding per method plus `liveObjects` and `setWrite`, and the whole
- * module object as the default export. The wasm rides the source as base64;
+ * named binding per method plus `trapState`, `liveObjects` and `setWrite`,
+ * and the whole module object as the default export. The wasm rides the source as base64;
  * the write shim branches on `process.versions.node`, so the same module
  * runs in Node and in a browser bundle. Throws when the module carries no
  * readable `rho_abi` section (there is no surface to expose) or when the
@@ -604,6 +647,7 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
   for (const method of options.methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   lines.push(`export default __module;`);
   return `${lines.join("\n")}\n`;
@@ -631,7 +675,20 @@ export function rhoModuleSurface(
     throw new RhoEmbedError(`the compiled module '${file}' carries no rho_abi section`);
   }
   const declaredImports: ModuleImport[] = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice()));
-  const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+  // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+  // exemption: the generated glue answers the built-in program environment
+  // itself (the process's argv and environment on Node, the playground's
+  // own answers in a browser) and the built-in process surface itself
+  // (exit throws RhoExit, the cancellation poll reads the glue's flag, the
+  // interrupt registration refuses by name), so a module whose externs are
+  // std/env's and std/process's alone needs no externs configuration. Any
+  // other namespace is the caller's to provide.
+  const externPairs = declaredImports.filter(
+    (imp) =>
+      imp.module !== "wasi_snapshot_preview1" &&
+      imp.module !== "rho_env" &&
+      imp.module !== "rho_process",
+  );
   if (externPairs.length > 0 && !externsConfigured) {
     const first = externPairs[0]!;
     const remedy = opts?.remedy ?? "rhoRegister({ externs: ... }) / rhoEsbuildPlugin({ externs: ... })";
@@ -770,6 +827,13 @@ export function generateModuleDeclarations(
       .join(", ");
     lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
   }
+  lines.push(
+    "/** The trap law's answer after a trapped call: the trap record's kind",
+    " *  (0 = none pending; the record stays pending across clean calls and a",
+    " *  fresh main run clears it) and the trapped call's surviving",
+    " *  allocations — exact when read right after the trap. */",
+  );
+  lines.push("export declare const trapState: () => { kind: number; leaked: number };");
   lines.push("/** Live heap objects — the module's leak counter. */");
   lines.push("export declare const liveObjects: () => number;");
   lines.push("/** Points the program's output (fd_write) somewhere else. */");

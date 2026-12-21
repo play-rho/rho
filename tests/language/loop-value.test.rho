@@ -31,7 +31,7 @@ fn findFirstEven(xs: Array[i32]) -> i32 {
 fn buildRow(n: i32) -> Array[i32] {
   loop {
     if n > 0 {
-      let mut row = Array.new();
+      let mut row: Array[i32] = Array.new();
       let mut k = 0;
       while k < n {
         row.push(k * k);
@@ -39,7 +39,7 @@ fn buildRow(n: i32) -> Array[i32] {
       }
       break row;
     }
-    break Array.new();
+    break Array.new[i32]();
   }
 }
 

@@ -11,23 +11,42 @@ import { encodeLocals } from "./typetable.js";
 
 /**
  * The OOM abort the allocator's grow path takes when linear memory cannot
- * satisfy an allocation. Hook mode calls the imported `rho.oom` (the host
- * throws `RhoOOM`); the trailing `unreachable` keeps the module valid for
- * engines whose import returns anyway. Trap mode — the default — calls
- * `__rho_trap` with kind 2 and the requested size, which fills the fixed
+ * satisfy an allocation. `sizeL` holds the refused byte count; `siteL`, when
+ * given, holds the allocation site's composite source offset — the site
+ * argument every `rho_alloc` call carries (see `emitAllocSiteArg`) — and the
+ * record's offset word carries it, so the trap names the allocating
+ * expression the way every other checked failure does. Callers from the
+ * shared runtime helpers (the raw-buffer growth, the drop/trace-stack and
+ * alloc-log reservations) pass no site: those allocations have no source
+ * site of their own, the same 0-law the alloc-log's site column keeps.
+ *
+ * Hook mode calls the imported `rho.oom(bytes, site)` (the host throws
+ * `RhoOOM` carrying both); the trailing `unreachable` keeps the module valid
+ * for engines whose import returns anyway. Trap mode — the default — calls
+ * `__rho_trap` with kind 2, the size and the site, which fills the fixed
  * trap record and traps: no import needed, and any host can read the record
  * from the exported memory after the trap. An allocation has no message,
  * so the record's msgPtr/msgLen words stay 0.
  */
-export function emitOomAbort(w: ByteWriter, sizeL: number): void {
+export function emitOomAbort(w: ByteWriter, sizeL: number, siteL?: number): void {
   if (oomEmit === "hook") {
+    w.byte(OP_LOCAL_GET).u32(sizeL);
+    if (siteL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(siteL);
+    } else {
+      w.byte(OP_I32_CONST).s32(0);
+    }
     w.byte(OP_CALL).u32(fnRhoOom);
     w.byte(OP_UNREACHABLE);
   } else {
     w.byte(OP_I32_CONST).s32(TRAP_KIND_OOM);
     w.byte(OP_LOCAL_GET).u32(sizeL);
-    w.byte(OP_I32_CONST).s32(0);
-    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0); // length: an allocation has no compared length
+    if (siteL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(siteL);
+    } else {
+      w.byte(OP_I32_CONST).s32(0);
+    }
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
@@ -445,11 +464,12 @@ export function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, s
  * plus one, so repeated small allocations amortize into large, cheap grows
  * instead of one page per call; a refused grow takes the OOM abort (see
  * `emitOomAbort` — the trap record in trap mode, the `rho.oom` import in hook
- * mode). In fixed-size mode no grow runs at all: the memory section pins the
+ * mode), carrying `siteL` — the allocation site — when the caller has one.
+ * In fixed-size mode no grow runs at all: the memory section pins the
  * maximum at the initial size, so a `newEnd` past it is the OOM abort
  * directly.
  */
-export function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number): void {
+export function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number, siteL?: number): void {
   // newEnd = ptr + size
   w.byte(OP_GLOBAL_GET).u32(GLOBAL_HEAP_PTR);
   w.byte(OP_LOCAL_TEE).u32(ptrL);
@@ -465,7 +485,7 @@ export function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: n
     w.byte(OP_I32_SHL);
     w.byte(OP_I32_GT_U);
     w.byte(OP_IF).byte(BLOCK_VOID);
-    emitOomAbort(w, sizeL);
+    emitOomAbort(w, sizeL, siteL);
     w.byte(OP_END);
   } else {
     w.byte(OP_BLOCK).byte(BLOCK_VOID);
@@ -498,7 +518,7 @@ export function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: n
     w.byte(OP_I32_CONST).s32(-1);
     w.byte(OP_I32_EQ);
     w.byte(OP_IF).byte(BLOCK_VOID);
-    emitOomAbort(w, sizeL);
+    emitOomAbort(w, sizeL, siteL);
     w.byte(OP_END);
     w.byte(OP_BR).u32(0);
     w.byte(OP_END);
@@ -511,36 +531,36 @@ export function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: n
 }
 
 /**
- * Emit `rho_alloc(size: i32, typeId: i32) -> i32` — with the allocation site
- * as a third argument in an alloc-log build (`EmitOptions.allocLog`; the
- * emitter appends the argument at every call site, 0 where the call comes
- * from a shared runtime helper with no source site of its own):
- * Allocates `size` bytes (8-byte aligned) — popping a zeroed block from the
- * size-class free list when one is free, bumping (and growing linear memory
- * geometrically if needed) otherwise — initializes the 8-byte RC header
- * (`strong_rc = 1`, `weak_rc = 0`) and `type_tag`, zeros the payload, and
- * increments `g_live_objects`. The alloc-log tail also files the block in
- * the leak-report side table (see the section comment on the helpers). The
- * bump path reserves the FULL class size (see the free-list law), so every
- * block's capacity is its class size and a pop from the request's class
- * always fits. A gc build appends the registry trailer's eight bytes to the
- * request (the class math sees the grown shape), stops the zero range eight
- * bytes short of the class end (the trailer keeps its previous life's state
- * word — the reuse law's evidence), and registers the block through its
- * class-end trailer (resume in place, or link fresh — see the registry
- * section).
+ * Emit `rho_alloc(size: i32, typeId: i32, site: i32) -> i32`: the third
+ * argument is the ALLOCATION SITE — the allocating expression's composite
+ * source offset, stamped `i32.const` at every call site (`emitAllocSiteArg`;
+ * 0 where the call comes from a shared runtime helper with no source site of
+ * its own). The failed-grow path files it into the trap record's offset word
+ * (see `emitOomAbort`), and an alloc-log build (`EmitOptions.allocLog`) also
+ * stores it in the leak-report side table's entry — one argument serving
+ * both readers. Allocates `size` bytes (8-byte aligned) — popping a zeroed
+ * block from the size-class free list when one is free, bumping (and growing
+ * linear memory geometrically if needed) otherwise — initializes the 8-byte
+ * RC header (`strong_rc = 1`, `weak_rc = 0`) and `type_tag`, zeros the
+ * payload, and increments `g_live_objects`. The alloc-log tail also files
+ * the block in the leak-report side table (see the section comment on the
+ * helpers). The bump path reserves the FULL class size (see the free-list
+ * law), so every block's capacity is its class size and a pop from the
+ * request's class always fits. A gc build appends the registry trailer's
+ * eight bytes to the request (the class math sees the grown shape), stops
+ * the zero range eight bytes short of the class end (the trailer keeps its
+ * previous life's state word — the reuse law's evidence), and registers the
+ * block through its class-end trailer (resume in place, or link fresh — see
+ * the registry section).
  */
 export function emitRhoAllocBody(): Uint8Array {
-  // params: 0 = size, 1 = typeId (2 = site in an alloc-log build)
-  // locals: 2/3 = alignedSize, 3/4 = ptr, 4/5 = newEnd, 5/6 = cur,
-  //         6/7 = class idx, 7/8 = head addr, 8/9 = classSize — shifted by
-  //         one in the alloc-log build, whose third param occupies local 2
-  const siteL = 2; // the site param's local index (used only when allocLogEmit)
-  const base = allocLogEmit ? 3 : 2; // first scratch local: 2 in a release, 3 with the site param
+  // params: 0 = size, 1 = typeId, 2 = site
+  // locals: 3 = alignedSize, 4 = ptr, 5 = newEnd, 6 = cur,
+  //         7 = class idx, 8 = head addr, 9 = classSize
+  const siteL = 2; // the site param's local index
+  const base = 3; // first scratch local
   const w = new ByteWriter();
-  w.raw(encodeLocals(allocLogEmit
-    ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]
-    : [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   // alignedSize = (size + 7) & ~7 — a gc build appends the registry trailer's
   // eight bytes (GC_REG_BYTES): the class math, the bump path and the zero
@@ -588,7 +608,7 @@ export function emitRhoAllocBody(): Uint8Array {
 
   // Bump path: ptr = g_heap_ptr; grow as needed; g_heap_ptr = newEnd. The
   // bump advances by classSize, so the fresh block also fits its class.
-  emitBumpPath(w, base + 1, base + 6, base + 2);
+  emitBumpPath(w, base + 1, base + 6, base + 2, siteL);
   w.byte(OP_END); // end $block
 
   // Zero + header + live count (+ alloc-log put, + gc link) + return (shared
@@ -832,13 +852,15 @@ export function emitRhoDropPushBody(): Uint8Array {
 // ---------------------------------------------------------------------------
 
 /**
- * The alloc-log build's extra `rho_alloc` argument: the allocation site as an
+ * The `rho_alloc` site argument every build emits: the allocation site as an
  * `i32.const` (0 for the shared runtime helpers, which have no source site of
- * their own). A release build emits nothing, keeping its two-argument calls
- * byte-identical to the unchecked shape.
+ * their own). The failed-grow path reads the same argument into the trap
+ * record's offset word, so a release build's out-of-memory names its site
+ * exactly like a debug build's; the alloc-log build's table additionally
+ * files the argument per block (see `emitRhoAllocLogPutBody`).
  */
 export function emitAllocSiteArg(w: ByteWriter, site: number): void {
-  if (allocLogEmit) w.byte(OP_I32_CONST).s32(site);
+  w.byte(OP_I32_CONST).s32(site);
 }
 
 /** The alloc-log build's `__rho_alloclog_put(ptr, tag, site)` tail call, or nothing in a release build. */

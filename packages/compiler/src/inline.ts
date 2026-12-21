@@ -272,6 +272,11 @@ function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): bo
   if (call.borrowRecv === true) return false;
   if (call.argConv !== undefined && call.argConv.some((c) => c !== undefined)) return false;
   if (call.resultConv !== undefined) return false;
+  // A value-struct `mut self` site carries the writeback channel (`dst2` —
+  // the mapped body's return rewrite has no extra results to hand back), and
+  // a callee whose own signature carries the channel would inline past it.
+  if (call.dst2 !== undefined) return false;
+  if (callee.extraResult !== undefined) return false;
   const movable = callee.params.filter((p) => p.wasm !== "none");
   if (call.args.length !== movable.length) return false;
   // The lowerer evaluates arguments into distinct temps; two arguments naming

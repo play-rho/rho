@@ -811,7 +811,7 @@ pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
   let mut im: Array[f64] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
-    re.push(c.samples[i] as f64);
+    re.push(c.samples[i]);
     im.push(0.0);
     i += 1;
   }

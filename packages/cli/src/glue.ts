@@ -149,7 +149,13 @@
  * Imports: a module that declares none instantiates with an empty import
  * object; a program's WASI shims (`proc_exit`, `fd_write`, `fd_read`) and the
  * `rho.oom` hook are built exactly when the module declares them (the CLI
- * enumerates the import section at build time and embeds the list); anything
+ * enumerates the import section at build time and embeds the list); the
+ * built-in `rho_env` program environment and `rho_process` surface (std/env
+ * and std/process's groups) bind under the same when-declared law — exit
+ * throws `RhoExit` for the caller to catch (not a trap: no trap record, the
+ * next export call runs), the cancellation flag rides the object's
+ * `setCancelled()` for the host to set, and the interrupt registration
+ * refuses by name — anything
  * else is an `extern` the host supplies through `options.imports` — and an
  * extern whose signature carries rich values is WRAPPED, not passed through:
  * the host implements the natural JS shape the .d.ts spells (a string comes
@@ -181,6 +187,7 @@ import {
   ABI_VALUE_KIND_CODES,
   CORE_VERSION_EXPORT,
   DYNAMIC_POOL_BASE,
+  INTERRUPT_REFUSAL_MESSAGE,
   RHO_CORE_MODULE,
   isArrayValue,
   isObjectValue,
@@ -801,6 +808,13 @@ export interface GlueDeclarationOptions {
    */
   reset?: boolean;
   /**
+   * The module declares `rho_process` imports (std/process): the
+   * declarations add the host's interruption handle —
+   * `setCancelled(flag?)` sets (or, with false, clears) the flag the
+   * module's `cancelled()` poll reads.
+   */
+  process?: boolean;
+  /**
    * The dynamic-core shape (`rho build --lib`): the load options carry the
    * required `core` instance (the CoreExports interface spells what the
    * loader reads off it: the shared memory, the heap-pointer global, the
@@ -1168,8 +1182,28 @@ export function generateGlueDeclarations(
     );
     lines.push("  reset(): number;");
   }
+  if (opts?.process) {
+    lines.push(
+      "  /** The host's interruption handle (std/process): sets the flag the",
+      "   *  module's cancelled() poll reads; setCancelled(false) clears it.",
+      "   */",
+    );
+    lines.push("  setCancelled(flag?: boolean): void;");
+  }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
+  lines.push("  /** The build identity the module's rho_abi section records ('' when the build named none). */");
+  lines.push("  buildId: string;");
+  lines.push(
+    "  /** The trap law's answer after a trapped call: the trap record's kind",
+    "   *  (0 = none pending — a fresh module, or cleared by a fresh main run;",
+    "   *  the record stays pending across clean calls) and the trapped call's",
+    "   *  surviving allocations — an upper bound on what the trap leaked,",
+    "   *  exact when read right after the trap. The heap stays valid; a",
+    "   *  stateful kernel is re-instantiated, a stateless one may continue.",
+    "   */",
+  );
+  lines.push("  trapState(): { kind: number; leaked: number };");
   if (opts?.typeClasses !== undefined) {
     for (const t of opts.typeClasses) {
       lines.push(`  /** The exported type's constructor surface (\`${t.jsName}.new(...)\` — the class law, spec/abi.md chapter 5). */`);
@@ -1610,7 +1644,7 @@ export function generateGlue(
   if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
-  if (hasProcExit) runtimeNames.push("RhoExit");
+  if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
   if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
   runtimeNames.push("instantiateModule", "compileRhoModule", "checkAbiVersion", "RhoOOM", "defaultBinding");
   emit(`import { ${[...new Set(runtimeNames)].join(", ")} } from "@play-rho/runtime";`);
@@ -1903,6 +1937,58 @@ export function generateGlue(
   }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
+  // The built-in program environment (std/env's `rho_env` group), emitted
+  // only when the module declares it: the process's argv — the module's own
+  // name first — and its environment under Node, the playground's own
+  // answers (the bare program name, no environment) in a browser. All-scalar
+  // and total, exactly the length-then-bytes law the unit reads; a host
+  // table for the namespace replaces the group wholesale (the law every
+  // built-in group keeps), and a name neither the table nor the default
+  // carries is the loud refusal any unbound extern gets.
+  const hasEnvImports = importPairs.some(([m]) => m === "rho_env");
+  if (hasEnvImports) {
+    const envArgv0 = JSON.stringify(opts?.moduleName ?? "program.rho");
+    emit("  const ENC_ENV = new TextEncoder();");
+    emit("  const ON_NODE = typeof process !== \"undefined\" && process.versions?.node !== undefined;");
+    emit(`  const ENV_ARGS = (ON_NODE ? [${envArgv0}, ...process.argv.slice(2)] : ["program.rho"]).map((s) => ENC_ENV.encode(s));`);
+    emit("  const ENV_PAIRS = (ON_NODE ? Object.entries(process.env) : []).map(([k, v]) => [ENC_ENV.encode(k), ENC_ENV.encode(v)]);");
+    emit("  const ENV_KEYS = ENV_PAIRS.map((p) => p[0]);");
+    emit("  const ENV_VALS = ENV_PAIRS.map((p) => p[1]);");
+    emit("  const ENV_BYTE = (entry, j) => (Number.isInteger(j) && j >= 0 && j < entry.length ? entry[j] : -1);");
+    emit("  const ENV_LEN = (list, i) => (Number.isInteger(i) && i >= 0 && i < list.length ? list[i].length : -1);");
+    emit("  const ENV_FNS = {");
+    emit("    envArgCount: () => ENV_ARGS.length,");
+    emit("    envArgLen: (i) => ENV_LEN(ENV_ARGS, i),");
+    emit("    envArgByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_ARGS.length ? ENV_BYTE(ENV_ARGS[i], j) : -1),");
+    emit("    envPairCount: () => ENV_PAIRS.length,");
+    emit("    envKeyLen: (i) => ENV_LEN(ENV_KEYS, i),");
+    emit("    envValLen: (i) => ENV_LEN(ENV_VALS, i),");
+    emit("    envKeyByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_KEYS.length ? ENV_BYTE(ENV_KEYS[i], j) : -1),");
+    emit("    envValByte: (i, j) => (Number.isInteger(i) && i >= 0 && i < ENV_VALS.length ? ENV_BYTE(ENV_VALS[i], j) : -1),");
+    emit("  };");
+    emit("");
+  }
+  // The built-in process surface (std/process's `rho_process` group),
+  // emitted only when the module declares it. Exit throws RhoExit — the
+  // shape the WASI proc_exit shim has always thrown, the caller catches it
+  // (NOT a trap: no trap record, the instance stays usable); cancelled
+  // reads this object's flag (the module object gains setCancelled());
+  // the interrupt registration refuses by name on every host. A host
+  // table for the namespace replaces the group wholesale.
+  const hasProcImports = importPairs.some(([m]) => m === "rho_process");
+  if (hasProcImports) {
+    emit("  let PROC_CANCELLED = false;");
+    emit("  const PROC_FNS = {");
+    emit("    procExitHost: (code) => { throw new RhoExit((code & 255) | 0); },");
+    emit("    cancelPoll: () => (PROC_CANCELLED ? 1 : 0),");
+    emit("    armInterrupt: () => {");
+    emit(`      const refused = new Error(${JSON.stringify(INTERRUPT_REFUSAL_MESSAGE)});`);
+    emit('      refused.name = "RhoRefused";');
+    emit("      throw refused;");
+    emit("    },");
+    emit("  };");
+    emit("");
+  }
   emit("  for (const [module, field] of IMPORTS) {");
   if (dynamic !== undefined) {
     emit(`    if (module === ${JSON.stringify(RHO_CORE_MODULE)}) { imports[module] = CORE; continue; }`);
@@ -1916,7 +2002,68 @@ export function generateGlue(
     emit("      imports.wasi_snapshot_preview1.fd_read = __wasi.fd_read;");
   }
   emit("    } else if (module === \"rho\" && field === \"oom\") {");
-  emit("      imports.rho = { oom: () => { throw new RhoOOM(); } };");
+  // The hook receives the refused byte count and the allocation site — the
+  // same two facts the trap-mode record carries — and the runtime's RhoOOM
+  // carries both, so a host that compiled the source can resolve `site` to
+  // file:line:col. A debug carry also renders the located message here, the
+  // way __TRAP renders a record's; a release glue carries the raw offset
+  // alone. The __LOC reference sits inside a closure the module only runs
+  // after load() finished, so its later const declaration is live by then.
+  if (opts?.debug !== undefined) {
+    emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site, site > 0 ? __LOC(site) : undefined); } };");
+  } else {
+    emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
+  }
+  if (hasEnvImports) {
+    emit("    } else if (module === \"rho_env\") {");
+    emit("      imports.rho_env = imports.rho_env ?? {};");
+    emit("      const providedGroup = external?.rho_env;");
+    emit("      const wrap = WRAP[\"rho_env.\" + field];");
+    emit("      if (providedGroup !== undefined) {");
+    emit("        // The host's table replaces the built-in group wholesale: a field");
+    emit("        // it does not carry is the loud refusal, the shape an unbound");
+    emit("        // extern gets anywhere else.");
+    emit("        if (typeof providedGroup[field] !== \"function\") {");
+    emit("          throw new TypeError(`load: this module imports \"rho_env.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_env[field] = wrap !== undefined ? wrap(providedGroup[field]) : providedGroup[field];");
+    emit("      } else {");
+    emit("        // The after-dot law the other hosts apply to a std unit's qualified");
+    emit("        // extern: `env.envArgCount` binds the group's `envArgCount`. The");
+    emit("        // hasOwn guard keeps a field like `constructor` from answering an");
+    emit("        // inherited member instead of the loud refusal.");
+    emit("        const plain = field.includes(\".\") ? field.slice(field.lastIndexOf(\".\") + 1) : field;");
+    emit("        const fallback = Object.hasOwn(ENV_FNS, plain) ? ENV_FNS[plain] : undefined;");
+    emit("        if (fallback === undefined) {");
+    emit("          throw new TypeError(`load: this module imports \"rho_env.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_env[field] = fallback;");
+    emit("      }");
+  }
+  if (hasProcImports) {
+    emit("    } else if (module === \"rho_process\") {");
+    emit("      imports.rho_process = imports.rho_process ?? {};");
+    emit("      const providedGroup = external?.rho_process;");
+    emit("      if (providedGroup !== undefined) {");
+    emit("        // The host's table replaces the built-in group wholesale: a field");
+    emit("        // it does not carry is the loud refusal, the shape an unbound");
+    emit("        // extern gets anywhere else.");
+    emit("        if (typeof providedGroup[field] !== \"function\") {");
+    emit("          throw new TypeError(`load: this module imports \"rho_process.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_process[field] = providedGroup[field];");
+    emit("      } else {");
+    emit("        // The after-dot law: `process.cancelPoll` binds the group's");
+    emit("        // `cancelPoll`. The hasOwn guard keeps a field like `constructor`");
+    emit("        // from answering an inherited member instead of the loud refusal.");
+    emit("        const plain = field.includes(\".\") ? field.slice(field.lastIndexOf(\".\") + 1) : field;");
+    emit("        const fallback = Object.hasOwn(PROC_FNS, plain) ? PROC_FNS[plain] : undefined;");
+    emit("        if (fallback === undefined) {");
+    emit("          throw new TypeError(`load: this module imports \"rho_process.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_process[field] = fallback;");
+    emit("      }");
+  }
   emit("    } else {");
   emit("      // std's system-service groups carry defaults in the runtime: a library");
   emit("      // using std/clock, std/securerandom or std/log loads with no shim —");
@@ -1933,8 +2080,11 @@ export function generateGlue(
   emit("");
 
   // proc_exit ends the run the way WASI does: the throw is the run's end
-  // (the runtime's RhoExit, the class a consumer can `instanceof`).
-  if (wasiFields.has("proc_exit")) {
+  // (the runtime's RhoExit, the class a consumer can `instanceof`). The
+  // process surface's exit (std/process through rho_process) throws the
+  // same shape, so the gate is emitted for a module that declares either —
+  // a library build imports no proc_exit of its own.
+  if (wasiFields.has("proc_exit") || hasProcImports) {
     emit("  imports.wasi_snapshot_preview1 = imports.wasi_snapshot_preview1 ?? {};");
     emit("  imports.wasi_snapshot_preview1.proc_exit = (code) => { throw new RhoExit(code); };");
     emit("");
@@ -2658,6 +2808,24 @@ export function generateGlue(
   if (hasReset) {
     emit("    reset,");
   }
+  // The build identity (rho_abi v9): the glue reports it, so an app can
+  // print or check which build it loaded — a literal, a content or
+  // module-hash digest, or "" when the build named none. Before the
+  // liveObjects line, whose spelling the vite plugin's injection anchor
+  // pins.
+  emit(`    buildId: ${JSON.stringify(abi.buildId ?? "")},`);
+  emit("    trapState: () => {");
+  emit("      const { view } = V();");
+  emit(`      const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
+  emit("      if (kind === 0) return { kind: 0, leaked: 0 };");
+  emit("      return { kind, leaked: M.__rho_trap_leaked() };");
+  emit("    },");
+  if (hasProcImports) {
+    // The host's interruption handle (std/process's cancelled flag): the
+    // page or embedder sets it and the module's next cancelled() poll
+    // reads true. No argument sets the flag; false clears it.
+    emit("    setCancelled: (flag = true) => { PROC_CANCELLED = flag !== false; },");
+  }
   emit("    liveObjects: () => M.__rho_live_objects(),");
   emit("  };");
   emit("}");
@@ -2679,6 +2847,7 @@ export function generateGlue(
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
     ...(hasReset ? { reset: true } : {}),
+    ...(hasProcImports ? { process: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
     ...(dynamic !== undefined ? { dynamic } : {}),
     ...(hasTypeClasses

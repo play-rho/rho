@@ -1,0 +1,349 @@
+/// geom — 2D vector geometry over f64: affine transforms, bezier curves and
+/// boxes, adaptive flattening, a scanline polygon fill and polyline stroking
+/// onto a graphics/image Image, written in rho.
+///
+/// THE NUMBERS. Every coordinate, weight and tolerance is one f64 (the same
+/// choice graphics/image's bilinear mapping makes), compiled straight to wasm f64
+/// arithmetic — IEEE 754 double, deterministic run for run. Two function
+/// families treat values differently, on purpose: the EVALUATORS (`quadAt`,
+/// `cubicAt`, `matApply`) are pure arithmetic — they never branch on a
+/// value, and a NaN or infinity input propagates exactly like the arithmetic
+/// it came from; every function that LOOPS over coordinates (the
+/// flatteners, the fill, the clipper, the inversion) refuses a non-finite
+/// input up front with `BadArgs`, because a NaN comparison is false and a
+/// flatness loop fed one would never terminate. Nothing traps: every
+/// failure is `Result[_, GeomErr]`, and `errMsg` reads the reason back.
+///
+/// THE POINTS. A single point is a plain `(f64, f64)` tuple, x first (the
+/// shape `matApply` and the curve evaluators take and return). A POINT LIST
+/// is one flat `Array[f64]` with x and y interleaved — `[x0, y0, x1, y1,
+/// ...]`, the layout SVG path data and canvas APIs use — so a flattened
+/// curve is one array of 2n numbers with no per-point object. A list with
+/// an ODD length carries a dangling x and is refused where it matters (the
+/// fills answer `BadArgs` before one pixel moves; `polyBbox` bounds the
+/// complete pairs and ignores the dangling number, documented rather than
+/// hidden).
+///
+/// THE AFFINES. `Mat2d` is the SVG `matrix(a b c d e f)` shape: it maps a
+/// point (x, y) to (a*x + c*y + e, b*x + d*y + f). The constructors build
+/// the primitives (`matIdentity`, `matTranslate`, `matScale`, `matShear`,
+/// `matRotateRad` — radians, counterclockwise in a y-up space and therefore
+/// clockwise on a y-down canvas, exactly where SVG's rotate puts it),
+/// `matCompose` builds pipelines (`matCompose(outer, inner)` is the one
+/// transform equal to applying `inner` first and `outer` second), and
+/// `matInvert` answers the exact algebraic inverse, refusing `Singular`
+/// when the determinant is exactly zero — no epsilon thresholds; a
+/// near-singular matrix inverts into large values and stays the caller's
+/// business.
+///
+/// THE CURVES. `quadAt` and `cubicAt` evaluate the Bernstein form directly,
+/// so t = 0 and t = 1 return the endpoint bit-exactly (the (1-t) weights
+/// vanish exactly). The boxes are the CONTROL HULLS' boxes (`quadBbox`,
+/// `cubicBbox`): they always contain the whole arc and are tight only when
+/// the hull is — exact extremes mean solving the derivative and are
+/// deliberately not claimed here; `polyBbox` over a flattened polyline is
+/// exact for that polyline. `bboxUnion`, `bboxContains` (edges inclusive)
+/// and `bboxIsEmpty` (an inverted box — minX > maxX — marks the empty one;
+/// no infinities anywhere) compose them.
+///
+/// THE FLATTENING. `flattenQuad` and `flattenCubic` walk a curve into an
+/// interleaved point list whose chords each keep their whole arc within
+/// `tol` (the interior control points sit within tol of the chord, and the
+/// arc lies in the control hull, whose distance to a line is at most its
+/// vertices') — measured perpendicular to each chord, in the curve's own
+/// coordinates. The walk is iterative (an explicit f64 stack of pending
+/// segments, no recursion, no heap objects per segment): a segment whose
+/// flatness measure passes emits its end point, one that does not splits at
+/// t = 0.5 by de Casteljau and pushes its halves right-first so the output
+/// runs in curve order. Both answers include both endpoints (four numbers
+/// minimum). Termination: every halving shrinks the halves' hull spread, so
+/// the flatness measure falls geometrically and reaches a positive tol in
+/// finitely many steps; a non-positive or non-finite tol is refused up
+/// front. The output array is pre-sized from the control polygon's length
+/// (an estimate — the known-size hint, not a promise).
+///
+/// THE FILL. `fillPolygon` and `fillRings` paint coverage onto an `Image`
+/// in place — the image's pixel buffer mutates, everything else is pure —
+/// and answer the number of pixels they wrote. `fillPolygon` paints ONE
+/// closed ring (a flat point list; the last point implicitly joins the
+/// first). `fillRings` paints a `Poly`: one `xy` run per ring, `ringEnds`
+/// carrying each ring's cumulative END point index (ring k owns points
+/// `ringEnds[k-1] .. ringEnds[k]`), so a path with holes composes — each
+/// ring contributes edges independently and no bridging edge exists. A ring
+/// end beyond the point count clamps to it; a ring with fewer than three
+/// points paints nothing. The rasterizer is a scanline walk at PIXEL
+/// CENTERS: pixel (x, y) samples (x + 0.5, y + 0.5); per scanline every
+/// edge with min(y0, y1) <= sy < max(y0, y1) — half-open, so a vertex
+/// shared by two edges counts exactly once and every scanline of a closed
+/// ring crosses an even number of edges — contributes an exact crossing x
+/// and a winding direction. Nonzero walks the sorted crossings with a
+/// winding counter (SVG's default rule), even-odd paints them in pairs.
+/// THE SEAM, by law: spans are half-open [xa, xb) in center coordinates,
+/// so a pixel whose center lies exactly on a span's left or top boundary
+/// paints and one exactly on the right or bottom boundary does not — the
+/// axis-aligned rectangle (0.5, 0.5)-(2.5, 2.5) paints the 2x2 block at
+/// (0, 0). Degenerate input paints nothing rather than surprising: an
+/// empty `Poly`, zero-area spans, a whole-horizontal ring edge (dropped at
+/// edge-table build). The refusals that remain: an image with a zero or
+/// negative side (never paint into a wrapped buffer), an odd-length point
+/// run, and any non-finite coordinate — every refusal happens before the
+/// first pixel moves, so a rejected fill never half-paints. Colors clamp
+/// into 0..255 (no wrap surprise). The crossing sort is insertion sort —
+/// stable, so ties keep edge order and every run is bit-identical.
+///
+/// THE CLIPPER. `clipLine` is Liang-Barsky against a `Bbox`: it answers a
+/// `LineHit`, `hit = true` carrying the clipped segment in its original
+/// direction (the same endpoints when nothing was cut) and `hit = false`
+/// meaning the line and frame do not meet — fully outside, or an empty
+/// frame. A point line answers `hit` exactly when the point sits inside
+/// the closed frame.
+///
+/// THE STROKE. `strokeOutline` turns one polyline (open, or closed into a
+/// ring) into the filled outline a stroke of `width` covers, and
+/// `strokePath` paints that outline with the fill's own machinery — the
+/// caller flattens curves FIRST (THE FLATTENING is the curve surface; the
+/// stroker walks polylines), so the width and the tolerance live in the
+/// same coordinate system as the points (graphics/svg strokes after its device
+/// transform, where both are device pixels). The construction: offset each
+/// segment half a width to the traversal-left and to the traversal-right,
+/// then join the offsets — caps (`Butt` cuts straight across, `Round`
+/// carries a half-disc of the stroke's radius, `Square` a half-square that
+/// extends the segment by half the width) on an open path's two ends,
+/// joins (`Miter` extends the outer offset lines to their intersection,
+/// `Round` arcs the corner within the tolerance, `Bevel` chords the two
+/// offset points) at every corner. THE MITER LIMIT is SVG's own law: the
+/// miter length over the width is 1/sin(theta/2) (theta the interior
+/// angle, 180 degrees straight), and past the caller's limit the join
+/// bevels instead; a limit below 1 bevels EVERY join (the ratio is never
+/// under 1 — SVG's own consequence), a negative one is invalid per SVG
+/// (the attribute would be dropped) and refuses here, and an exact
+/// reversal always bevels because the two offset lines are parallel and no
+/// intersection exists. The round joins and caps sample their arcs at the
+/// sagitta law the flattener's own size hint uses — a chord of angle d on
+/// radius h misses the arc by h*(1 - cos(d/2)), so the step keeps every
+/// chord within `tol`, clamped coarse so a huge tolerance cannot
+/// degenerate the polygon. Degenerate cases, each by law: a segment whose
+/// endpoints are exactly equal has no direction and contributes nothing;
+/// an EMPTY point run has no point at all and strokes nothing under every
+/// cap (a dot form with nowhere to sit would trap on the index — THE
+/// NUMBERS' no-trap law); a path that is ALL zero-length (or one point)
+/// is SVG's zero-length subpath — butt paints nothing, round a disc of
+/// the stroke's radius, square a square of its width (the spec orients
+/// that square by the tangent at the point; with no tangent, this unit's
+/// own law is
+/// axis-aligned, documented rather than guessed); a closed ring of one
+/// point strokes by the same zero-length law. A CLOSED ring strokes into
+/// TWO rings — the two offset loops, each closed through its own joins —
+/// and the fills' ring law does the rest: opposite windings cut, so the
+/// band between the loops paints and the middle does not (the hole law,
+/// re-used). THE SELF-INTERSECTION LAW: an outline is allowed to cross
+/// itself — turns and loops cross same-handed, the winding never cancels,
+/// and the nonzero rule paints the union, which is why stroking can lean
+/// on the existing fill instead of boolean ops; the documented boundary is
+/// the path that crosses ITSELF with reversed handedness (a figure
+/// eight), where the crossing band winds to zero and unpaints — SVG paints
+/// such crossings solid. The arithmetic stays pure: a miter tip past
+/// f64's range (a legal-but-absurd width and a near-reversal corner)
+/// propagates into the outline the way THE NUMBERS propagates an
+/// evaluator's infinity, and the FILLS refuse it — a stroke never answers
+/// an infinite point silently accepted into a painted image.
+///
+/// THE COVERAGE. `fillRingsCov` is the fill's anti-aliased twin: the same
+/// refusals and literally the same machinery — one validated edge table,
+/// the same scanline crossings, the same stable sort, the same rule walk —
+/// but a span paints COVERAGE into a graphics/image Mask instead of color into
+/// an image. Each pixel row samples FOUR sub-scanlines (y + 0.125, 0.375,
+/// 0.625, 0.875 — quarter-weight vertical supersampling) while the
+/// horizontal integral stays exact: the span [xa, xb) the rule walk
+/// answers is already the span's own interval in the space the edges live
+/// in, and pixel x accumulates its exact overlap with [x, x+1) — no
+/// center shift, which only the hard fill's index conversion needs. The
+/// row's four overlaps quantize round-half-up into one coverage byte —
+/// `floor((sum * 255 + 2) / 4)` — so an axis-aligned shape answers exact
+/// bytes (a fully covered pixel 255, a half-covered one 128, a quarter
+/// 64) and a slanted edge quantizes to the quarters the sub-scanlines
+/// see. A pixel whose quantized coverage is 0 is not written (the hard
+/// fill's empty-span law), the mask mutates in place, and the answer
+/// counts the pixels written. `fillRings` stays the exact hard-edge law:
+/// the two paths are both first-class, pinned byte-for-byte separately
+/// (std/tests/geom_api.rho), and a caller chooses — centers for the
+/// opaque pipeline, coverage for the soft one.
+///
+/// THE REFUSAL LAW. Malformed geometry never traps and never answers
+/// silently-wrong numbers: the flatteners refuse non-finite control points
+/// and a non-positive tolerance; `matInvert` refuses non-finite fields and
+/// an exactly singular determinant; the fills and the clipper refuse
+/// non-finite coordinates (the fills also a zero-sided image and an
+/// odd-length run); the stroker refuses non-finite points, a non-positive
+/// or non-finite width, a negative or non-finite miter limit and a
+/// non-positive or non-finite tolerance, all up front. Exact bezier
+/// extremes are not shipped — nothing here claims them (graphics/svg builds its
+/// renderer on exactly this surface).
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (the fills' purity excludes the documented mutation of the image's own
+/// pixel buffer); no input traps, and every run is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/geom";
+///
+/// fn main() -> i32 {
+///   // Mat2d is the SVG matrix(a b c d e f): (x, y) maps to
+///   // (a*x + c*y + e, b*x + d*y + f). compose(outer, inner) applies
+///   // inner FIRST; inverting undoes a mapping exactly.
+///   let m = geom.matCompose(geom.matTranslate(10.0, 0.0), geom.matScale(2.0, 2.0));
+///   let p = geom.matApply(m, 0.5, -2.0);
+///   println("${p.0} ${p.1}");
+///   match geom.matInvert(m) {
+///     Result.Ok(inv) => {
+///       let q = geom.matApply(inv, p.0, p.1);
+///       println("${q.0} ${q.1}");
+///     },
+///     Result.Err(e) => println(geom.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+
+// ------------------------------------------------------------- errors --
+
+/// One geometry failure. `BadArgs` marks an argument the unit cannot
+/// answer with — a non-positive tolerance, a non-finite coordinate, a
+/// zero-sided image, an odd-length point run, a non-positive stroke width,
+/// a negative stroke miter limit; `Singular` marks
+/// `matInvert`'s exactly-zero determinant. Every variant carries the short
+/// reason; read it back with `errMsg`.
+pub enum GeomErr {
+  BadArgs(string),
+  Singular(string),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: GeomErr) -> string {
+  match e {
+    GeomErr.BadArgs(m) => m,
+    GeomErr.Singular(m) => m,
+  }
+}
+
+// True when `v` is finite — NaN and both infinities answer false. The
+// up-front refusal the coordinate loops share (THE NUMBERS law: a NaN
+// True when every f64 in `xs` is finite (`isFin` over the run).
+fn allFinite(xs: Array[f64]) -> bool {
+  for i in 0..xs.len() {
+    if !math.isFin(xs[i]) {
+      return false;
+    }
+  }
+  true
+}
+
+/// An axis-aligned box: minX <= maxX and minY <= maxY when non-empty; the
+/// EMPTY box inverts one pair (THE CURVES law, no infinities anywhere).
+/// Built by `polyBbox` and the curve hull boxes, composed by `bboxUnion`.
+pub struct Bbox {
+  minX: f64,
+  minY: f64,
+  maxX: f64,
+  maxY: f64,
+}
+
+// ------------------------------------------------------------ affines --
+
+/// The affine transform `matrix(a b c d e f)`: it maps (x, y) to
+/// (a*x + c*y + e, b*x + d*y + f). Build one with the `mat*` constructors
+/// below or a struct literal; apply with `matApply`.
+pub struct Mat2d {
+  a: f64,
+  b: f64,
+  c: f64,
+  d: f64,
+  e: f64,
+  f: f64,
+}
+
+/// The transform that maps every point to itself.
+pub fn matIdentity() -> Mat2d {
+  Mat2d { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+}
+
+/// A translation by (tx, ty).
+pub fn matTranslate(tx: f64, ty: f64) -> Mat2d {
+  Mat2d { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: tx, f: ty }
+}
+
+/// A scaling by sx along x and sy along y, about the origin.
+pub fn matScale(sx: f64, sy: f64) -> Mat2d {
+  Mat2d { a: sx, b: 0.0, c: 0.0, d: sy, e: 0.0, f: 0.0 }
+}
+
+/// A shear: x moves by shx * y, y moves by shy * x (the general slide;
+/// SVG's skewX(deg) is `matShear(tan(deg * pi / 180), 0)`).
+pub fn matShear(shx: f64, shy: f64) -> Mat2d {
+  Mat2d { a: 1.0, b: shy, c: shx, d: 1.0, e: 0.0, f: 0.0 }
+}
+
+/// A rotation by `rad` radians about the origin: counterclockwise in a
+/// y-up space, clockwise on a y-down canvas — the same point SVG's
+/// rotate() carries a point to. Trigonometry rides std/math's sin/cos
+/// (within 1 ulp of the host libm on the validated domain).
+pub fn matRotateRad(rad: f64) -> Mat2d {
+  let s = math.sin(rad);
+  let c = math.cos(rad);
+  Mat2d { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 }
+}
+
+/// The one transform equal to applying `inner` first and `outer` second
+/// (the matrix product outer * inner in the SVG convention). Pure
+/// arithmetic.
+pub fn matCompose(outer: Mat2d, inner: Mat2d) -> Mat2d {
+  Mat2d {
+    a: outer.a * inner.a + outer.c * inner.b,
+    b: outer.b * inner.a + outer.d * inner.b,
+    c: outer.a * inner.c + outer.c * inner.d,
+    d: outer.b * inner.c + outer.d * inner.d,
+    e: outer.a * inner.e + outer.c * inner.f + outer.e,
+    f: outer.b * inner.e + outer.d * inner.f + outer.f,
+  }
+}
+
+/// The image of (x, y) under `m` as an (x, y) tuple. Pure arithmetic: a
+/// non-finite input propagates like the arithmetic it came from (THE
+/// NUMBERS law).
+///
+/// # Example
+///
+/// Prints `11 -4`, then `0.5 -2` — the inverse undoes the mapping exactly.
+pub fn matApply(m: Mat2d, x: f64, y: f64) -> (f64, f64) {
+  (m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f)
+}
+
+/// The exact algebraic inverse: `matApply` of the inverse maps every point
+/// `matApply(m, ...)` carried there back to where it came from, up to the
+/// rounding of the arithmetic. `Singular` when the determinant is exactly
+/// zero (no epsilon — THE AFFINES law); `BadArgs` on a non-finite field.
+pub fn matInvert(m: Mat2d) -> Result[Mat2d, GeomErr] {
+  let fields: Array[f64] = [m.a, m.b, m.c, m.d, m.e, m.f];
+  if !allFinite(fields) {
+    return Result.Err(GeomErr.BadArgs("non-finite matrix field"));
+  }
+  let det = m.a * m.d - m.b * m.c;
+  if det == 0.0 {
+    return Result.Err(GeomErr.Singular("singular matrix"));
+  }
+  Result.Ok(
+    Mat2d {
+      a: m.d / det,
+      b: -m.b / det,
+      c: -m.c / det,
+      d: m.a / det,
+      e: (m.c * m.f - m.d * m.e) / det,
+      f: (m.b * m.e - m.a * m.f) / det,
+    },
+  )
+}
+
+import "image";
+import "std/math";

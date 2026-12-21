@@ -212,6 +212,16 @@ export interface RhoWebpackPluginOptions {
    */
   link?: { separate?: string[] };
   /**
+   * Build-time constant overrides, applied to every `.rho` compile in this
+   * build — the same seam the vite and esbuild plugins' `define` and the
+   * CLI's `--set` spell, layered OVER the manifest's `[build.define]` per
+   * key. Each value is the raw text the compiler parses against the
+   * constant's declared type at compile time (E0233 on a mismatch, W0214
+   * for a name nothing declares); the defines are identity inputs, so two
+   * builds of one source with the same table are byte-identical.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors for CI: a release build with debug
    * (or alloc-log, or coverage) on fails the build instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -220,7 +230,7 @@ export interface RhoWebpackPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict"];
 
 /**
  * The webpack plugin: wire the `.rho` loader rule into the compiler with
@@ -271,6 +281,18 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   }
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoWebpackPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoWebpackPlugin option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoWebpackPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
   }
   // The feature gate, validated here: an unknown tier is a configuration
   // error naming the known set, before any compile runs.
@@ -393,6 +415,7 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
         ...(options.debug !== undefined ? { debug: options.debug } : {}),
         ...(options.std !== undefined ? { std: options.std } : {}),
         ...(features !== undefined ? { features } : {}),
+        ...(options.define !== undefined ? { define: options.define } : {}),
         ...(options.strict !== undefined ? { strict: options.strict } : {}),
       };
 
