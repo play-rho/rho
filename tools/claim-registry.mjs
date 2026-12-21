@@ -32,6 +32,7 @@ import { stdExtras } from "./claims/std-extras.mjs";
 import { stdSerial } from "./claims/std-serial.mjs";
 import { stdWebcodecs } from "./claims/std-webcodecs.mjs";
 import { stdWebgl } from "./claims/std-webgl.mjs";
+import { stdWebgpu } from "./claims/std-webgpu.mjs";
 import { slices } from "./claims/slices.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
@@ -91,6 +92,7 @@ export const P = [
   ...stdSerial,
   ...stdWebcodecs,
   ...stdWebgl,
+  ...stdWebgpu,
   ...slices,
 ];
 

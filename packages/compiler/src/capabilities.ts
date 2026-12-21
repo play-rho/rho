@@ -19,7 +19,8 @@
  * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_serial` (serial ports), `rho_webcodecs` (video frames and
- *   encoders), `rho_webgl` (WebGL contexts), `rho_securerandom` (crypto),
+ *   encoders), `rho_webgl` (WebGL contexts), `rho_webgpu` (WebGPU devices
+ *   over the recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input) and `rho_debug` (the
  *   instrumented build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
@@ -57,6 +58,7 @@ export const HOST_GROUP_NAMES = [
   "rho_serial",
   "rho_webcodecs",
   "rho_webgl",
+  "rho_webgpu",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -91,6 +93,8 @@ export function hostGroupLabel(name: string): string {
       return "webcodecs";
     case "rho_webgl":
       return "webgl";
+    case "rho_webgpu":
+      return "webgpu";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":

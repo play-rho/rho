@@ -1,11 +1,12 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
 import { webglProbeTranscripts } from "./claims/std-webgl.mjs";
+import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolverTarget } from "./import-resolver.mjs";
@@ -595,11 +596,21 @@ for (const [name, src, wantOut, wantRet] of P) {
           return parsed.transcript;
         });
       const webglGroup = rhoWebglGroupFor(pc.result.wasm.slice(), replayContextMaker(webglContexts));
+      // The same law one namespace over: the recorded WebGPU devices the
+      // webgpu probes replay, over the claims file's own transcript.
+      const webgpuContexts = webgpuProbeTranscripts
+        .map((text) => parseWebgpuTranscript(text))
+        .map((parsed) => {
+          if (!parsed.ok) throw new Error("the webgpu probe transcript is broken: " + parsed.error);
+          return parsed.transcript;
+        });
+      const webgpuGroup = rhoWebgpuGroupFor(pc.result.wasm.slice(), replayDeviceMakerForWebgpu(webgpuContexts));
       const builtinImports = {
         ...(clockGroup ?? {}),
         ...(serialGroup === undefined ? {} : serialGroup.imports),
         ...(webcodecsGroup === undefined ? {} : webcodecsGroup.imports),
         ...(webglGroup === undefined ? {} : webglGroup.imports),
+        ...(webgpuGroup === undefined ? {} : webgpuGroup.imports),
       };
       const opts = {
         ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
@@ -608,13 +619,14 @@ for (const [name, src, wantOut, wantRet] of P) {
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);
-      // The serial, webcodecs and webgl groups' functions read and write
+      // The serial, webcodecs, webgl and webgpu groups' functions read and write
       // module memory during each exchange, copy, encode, upload and read
       // call — handed the instance here, after instantiate succeeded and
       // before main runs (the clock needs no attach).
       serialGroup?.attach(pinst);
       webcodecsGroup?.attach(pinst);
       webglGroup?.attach(pinst);
+      webgpuGroup?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
