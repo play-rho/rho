@@ -82,6 +82,7 @@ import {
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   VERSION,
+  CORE_BUILTINS_ENTRY,
   DIAGNOSTIC_BLOCKS,
   DIAGNOSTIC_CODES,
   Diagnostic,
@@ -102,7 +103,7 @@ import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
 import { generateApiDoc, generateBuiltinsDoc, inferUnitsCapabilities, renderApiMarkdown, renderBuiltinsMarkdown, renderCapabilitiesMarkdown, stemOf, type CapabilitiesUnit } from "./doc.js";
 import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
-import { lineStartsOf } from "./embed.js";
+import { lineStartsOf, refusingStdResolver, RhoEmbedError } from "./embed.js";
 import {
   buildArtifactPath,
   DependencyScope,
@@ -469,9 +470,11 @@ function displayPath(path: string): string {
  * `realpathSync` (`rho test`) needs the same spelling, or a test file inside
  * a dependency would not prefix-match its own project's table. The builtin
  * `std` dependency rides on the root scope's table unless the manifest
- * declares a `std` entry of its own; its root follows the std resolution
- * order — an npm-installed `@play-rho/std` above the project when one
- * exists (the version the project pinned), else the std directory shipped
+ * declares a `std` entry of its own — a path or npm entry replaces it, and
+ * `std = false` (the manifest's removal spelling) removes it alone, so the
+ * builtin steps aside here exactly as the hosts do; its root follows the std
+ * resolution order — an npm-installed `@play-rho/std` above the project when
+ * one exists (the version the project pinned), else the std directory shipped
  * with this package.
  */
 function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
@@ -480,9 +483,38 @@ function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
       withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
         toCompilerScope(scope, realpath),
       ),
-      resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
+      manifest.stdDisabled ? null : resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
     ),
   );
+}
+
+/**
+ * The resolver a manifest-aware compile uses: the plain disk resolver,
+ * wrapped with the std-import refusal when the manifest's `std = false`
+ * removed the builtin — the error names the manifest key instead of
+ * reporting a bare unresolved import, the same voice the hosts apply for
+ * their own `std: false` option.
+ */
+function stdRefusalGuard<T>(body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    if (err instanceof RhoEmbedError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
+function manifestResolver(manifest: Manifest): NonNullable<ProjectOptions["resolve"]> {
+  return manifest.stdDisabled === true
+    ? refusingStdResolver(
+        `[dependencies] std = false (${displayPath(manifest.filePath)})`,
+        diskResolver(),
+        "restore it (drop 'std = false' from rho.toml — the builtin std is the default) or declare the dependency the import names in rho.toml",
+      )
+    : diskResolver();
 }
 
 /**
@@ -1456,21 +1488,37 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   const manifestScopes = compilerScopes(manifest);
+  // A std import under the manifest's `std = false` refuses naming the
+  // setting — std is a dependency, and the manifest said this project
+  // carries none (the same voice the hosts' own std:false option wraps its
+  // resolver with; without it the import would report a bare unresolved
+  // name and never mention the key that removed it). The throw surfaces as
+  // the one-line error the other manifest mistakes print.
+  const resolve = manifestResolver(manifest);
   // The display path varies with the working directory (diagnostics print it
   // relative to the caller); the module's own identity path stays the
   // manifest-relative entry, so the emitted bytes — the trap record's source
   // name included — are identical from any directory.
-  const project = compileProject(source, {
-    path: entryDisplay,
-    modulePath: manifest.entry,
-    resolve: diskResolver(),
-    build,
-    // The `[dependencies]` graph, walked and validated: a bad dependency
-    // (missing directory, bad nested manifest) is a manifest error here.
-    scopes: manifestScopes,
-    // The std/dependency unit names, for the forgotten-import diagnostic.
-    dependencyUnits: dependencyUnitsFor(manifestScopes),
-  });
+  let project: ProjectCompileResult;
+  try {
+    project = compileProject(source, {
+      path: entryDisplay,
+      modulePath: manifest.entry,
+      resolve,
+      build,
+      // The `[dependencies]` graph, walked and validated: a bad dependency
+      // (missing directory, bad nested manifest) is a manifest error here.
+      scopes: manifestScopes,
+      // The std/dependency unit names, for the forgotten-import diagnostic.
+      dependencyUnits: dependencyUnitsFor(manifestScopes),
+    });
+  } catch (err) {
+    if (err instanceof RhoEmbedError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
   const result = project.result;
   if (result.diagnostics.length > 0) {
     printProjectDiagnostics(result.diagnostics, project.modules, entryDisplay);
@@ -3109,6 +3157,12 @@ export async function runOneTest(
   build: EmitOptions,
   options?: {
     scopes?: ProjectScope[];
+    /**
+     * The resolver the compile uses, when the caller pre-wraps it — the
+     * group manifest's `std = false` refusal (the std import names the key
+     * that removed the builtin). Absent: the plain disk resolver.
+     */
+    resolve?: ProjectOptions["resolve"];
     timeoutSec?: number;
     hooks?: TestRunHooks;
     /** The recorded serial transcripts `--serial-transcripts` loaded. */
@@ -3119,7 +3173,7 @@ export async function runOneTest(
     webglTranscripts?: WebglTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts, webcodecsTranscripts, webglTranscripts, resolve } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -3140,26 +3194,30 @@ export async function runOneTest(
   // byte-identical to the plain shape.
   const covSink: { report?: EmitReport } = {};
   const covOn = build.coverage === true;
-  const project = compileProject(source, {
-    path: file,
-    resolve: diskResolver(),
-    ...(covOn
-      ? {
-          build: {
-            ...build,
-            coverage: true,
-            onReport: (r: EmitReport) => {
-              covSink.report = r;
+  const project = stdRefusalGuard(() =>
+    compileProject(source, {
+      path: file,
+      // The group manifest's `std = false` removal rides the same refusal
+      // the build commands use: a std import names the key that removed it.
+      resolve: resolve ?? diskResolver(),
+      ...(covOn
+        ? {
+            build: {
+              ...build,
+              coverage: true,
+              onReport: (r: EmitReport) => {
+                covSink.report = r;
+              },
             },
-          },
-        }
-      : { build }),
-    // The project's dependency graph when the run is project-rooted; a
-    // single-file test still gets the builtin `std` dependency.
-    scopes: testScopes,
-    // The std/dependency unit names, for the forgotten-import diagnostic.
-    dependencyUnits: dependencyUnitsFor(testScopes),
-  });
+          }
+        : { build }),
+      // The project's dependency graph when the run is project-rooted; a
+      // single-file test still gets the builtin `std` dependency.
+      scopes: testScopes,
+      // The std/dependency unit names, for the forgotten-import diagnostic.
+      dependencyUnits: dependencyUnitsFor(testScopes),
+    }),
+  );
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
@@ -3713,15 +3771,19 @@ async function runCommand(): Promise<void> {
       }
     }
     const checkScopes = scopes ?? singleFileScopes(checkPath);
-    const project = checkProject(root.source, {
-      path: root.path,
-      resolve: diskResolver(),
-      // A project-rooted check routes the manifest's dependencies; a
-      // single-file check still gets the builtin `std` dependency.
-      scopes: checkScopes,
-      // The std/dependency unit names, for the forgotten-import diagnostic.
-      dependencyUnits: dependencyUnitsFor(checkScopes),
-    });
+    const project = stdRefusalGuard(() =>
+      checkProject(root.source, {
+        path: root.path,
+        // The checked manifest's `std = false` removes the builtin here the
+        // same way the build honors it: a std import names the key.
+        resolve: manifest !== undefined ? manifestResolver(manifest) : diskResolver(),
+        // A project-rooted check routes the manifest's dependencies; a
+        // single-file check still gets the builtin `std` dependency.
+        scopes: checkScopes,
+        // The std/dependency unit names, for the forgotten-import diagnostic.
+        dependencyUnits: dependencyUnitsFor(checkScopes),
+      }),
+    );
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
     }
@@ -4014,9 +4076,9 @@ async function runCommand(): Promise<void> {
       // Without one the file builds alone, silently — exactly as before —
       // and --profile stays a manifest-concept error.
       const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
+      const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let buildScopes: ProjectScope[];
-      if (fileManifestPath !== null) {
-        const fileManifest = withManifestErrors(() => loadManifest(fileManifestPath));
+      if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
         buildOpts = resolveBuildOptions(base, overrides);
         buildScopes = compilerScopes(fileManifest);
@@ -4035,16 +4097,21 @@ async function runCommand(): Promise<void> {
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
       }
-      compiled = compileProject(source, {
-        path: input,
-        resolve: diskResolver(),
-        build: buildOpts,
-        // The scopes: the file's project when a manifest sits above it, the
-        // builtin-std single-file shape otherwise.
-        scopes: buildScopes,
-        // The std/dependency unit names, for the forgotten-import diagnostic.
-        dependencyUnits: dependencyUnitsFor(buildScopes),
-      });
+      compiled = stdRefusalGuard(() =>
+        compileProject(source, {
+          path: input,
+          // File mode honors the manifest's `std = false` the same way the
+          // project commands do: the builtin steps aside and a std import
+          // names the key that removed it.
+          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+          build: buildOpts,
+          // The scopes: the file's project when a manifest sits above it, the
+          // builtin-std single-file shape otherwise.
+          scopes: buildScopes,
+          // The std/dependency unit names, for the forgotten-import diagnostic.
+          dependencyUnits: dependencyUnitsFor(buildScopes),
+        }),
+      );
       const result = compiled.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, compiled.modules, input);
@@ -4079,11 +4146,13 @@ async function runCommand(): Promise<void> {
       // report rides it.
       const webDebug = buildOpts.debug !== undefined && buildOpts.debug !== false
         ? {
-            modules: (compiled?.modules ?? []).map((module) => ({
-              name: displayPath(module.path),
-              base: module.base,
-              lines: lineStartsOf(module.source),
-            })),
+            modules: (compiled?.modules ?? [])
+              .filter((module) => module.path !== CORE_BUILTINS_ENTRY)
+              .map((module) => ({
+                name: displayPath(module.path),
+                base: module.base,
+                lines: lineStartsOf(module.source),
+              })),
           }
         : undefined;
       // The web glue's declarations describe the glue's own load() surface;
@@ -4113,7 +4182,7 @@ async function runCommand(): Promise<void> {
         }
         comparison = renderComparison(comparePath, prevText, report);
       }
-      const modules = compiled?.modules;
+      const modules = compiled?.modules?.filter((m) => m.path !== CORE_BUILTINS_ENTRY);
       const text = renderBuildReport(report, {
         source: modules !== undefined ? displayPath(modules[0]!.path) : displayPath(input),
         output,
@@ -4317,10 +4386,10 @@ async function runCommand(): Promise<void> {
       // Without one the file compiles as it always did: standalone, with
       // the builtin std, silently.
       const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
+      const fileManifest = fileManifestPath !== null ? withManifestErrors(() => loadManifest(fileManifestPath)) : undefined;
       let baseOpts: EmitOptions;
       let runScopes: ProjectScope[];
-      if (fileManifestPath !== null) {
-        const fileManifest = withManifestErrors(() => loadManifest(fileManifestPath));
+      if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "run", fileMode: resolve(process.cwd(), input) });
         baseOpts = resolveBuildOptions(base, overrides);
         runScopes = compilerScopes(fileManifest);
@@ -4337,16 +4406,21 @@ async function runCommand(): Promise<void> {
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
-      project = compileProject(source, {
-        path: input,
-        resolve: diskResolver(),
-        build: runBuildOpts,
-        // The scopes: the file's project when a manifest sits above it, the
-        // builtin-std single-file shape otherwise.
-        scopes: runScopes,
-        // The std/dependency unit names, for the forgotten-import diagnostic.
-        dependencyUnits: dependencyUnitsFor(runScopes),
-      });
+      project = stdRefusalGuard(() =>
+        compileProject(source, {
+          path: input,
+          // File mode honors the manifest's `std = false` the same way the
+          // project commands do: the builtin steps aside and a std import
+          // names the key that removed it.
+          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+          build: runBuildOpts,
+          // The scopes: the file's project when a manifest sits above it, the
+          // builtin-std single-file shape otherwise.
+          scopes: runScopes,
+          // The std/dependency unit names, for the forgotten-import diagnostic.
+          dependencyUnits: dependencyUnitsFor(runScopes),
+        }),
+      );
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -4818,6 +4892,7 @@ async function runCommand(): Promise<void> {
           // flag would.
           build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
+          ...(group.manifest?.stdDisabled === true ? { resolve: manifestResolver(group.manifest) } : {}),
           timeoutSec,
           ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
           ...(webcodecsTranscripts !== undefined ? { webcodecsTranscripts } : {}),
@@ -5065,7 +5140,7 @@ async function runCommand(): Promise<void> {
 
     // The run queue, in discovery order, one file at a time — measurement
     // is serial by construction: parallel files would contend and lie.
-    const tasks: { file: string; buildOpts: EmitOptions; scopes: ProjectScope[] }[] = [];
+    const tasks: { file: string; buildOpts: EmitOptions; scopes: ProjectScope[]; resolver?: NonNullable<ProjectOptions["resolve"]> }[] = [];
     for (const group of groups) {
       const files = ordered.filter((file) => group.files.has(file));
       for (const file of files) {
@@ -5073,6 +5148,7 @@ async function runCommand(): Promise<void> {
           file,
           buildOpts: group.buildOpts,
           scopes: group.manifest !== undefined ? compilerScopes(group.manifest, true) : singleFileScopes(file),
+          ...(group.manifest?.stdDisabled === true ? { resolver: manifestResolver(group.manifest) } : {}),
         });
       }
     }
@@ -5120,13 +5196,15 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         fail(`error: failed to read '${label}': ${err instanceof Error ? err.message : String(err)}`);
       }
-      const project = compileProject(source, {
-        path: task.file,
-        resolve: diskResolver(),
-        build: task.buildOpts,
-        scopes: task.scopes,
-        dependencyUnits: dependencyUnitsFor(task.scopes),
-      });
+      const project = stdRefusalGuard(() =>
+        compileProject(source, {
+          path: task.file,
+          resolve: task.resolver ?? diskResolver(),
+          build: task.buildOpts,
+          scopes: task.scopes,
+          dependencyUnits: dependencyUnitsFor(task.scopes),
+        }),
+      );
       const result = project.result;
       if (!result.ok || !result.wasm) {
         printProjectDiagnostics(result.diagnostics, project.modules, label);
@@ -5708,11 +5786,16 @@ async function runCommand(): Promise<void> {
       const found = findManifest(dirname(abs));
       let scopes: ProjectScope[];
       let root: { path: string; source: string };
+      // The linted file's own manifest, when it removed std: the compile
+      // resolver refuses a std import naming the key, like every other
+      // manifest-aware command.
+      let lintedManifest: Manifest | undefined;
       const isProgram = isTestSource(file) || /(^|\n)\s*(pub\s+)?fn\s+main\s*\(/.test(source);
       const base = isProgram ? undefined : importableImport(file);
       if (found !== null) {
         const manifest = withManifestErrors(() => loadManifest(found));
         scopes = compilerScopes(manifest);
+        lintedManifest = manifest;
       } else {
         scopes = singleFileScopes(absDisplay);
       }
@@ -5732,7 +5815,7 @@ async function runCommand(): Promise<void> {
       try {
         project = checkProject(root.source, {
           path: root.path,
-          resolve: diskResolver(),
+          resolve: lintedManifest?.stdDisabled === true ? manifestResolver(lintedManifest) : diskResolver(),
           scopes,
           dependencyUnits: dependencyUnitsFor(scopes),
           lints: {
@@ -5854,7 +5937,7 @@ async function runCommand(): Promise<void> {
           // whose import reads the rewritten file back from disk.
           const recheck = checkProject(base !== undefined ? root.source : fixedText, {
             path: root.path,
-            resolve: diskResolver(),
+            resolve: lintedManifest?.stdDisabled === true ? manifestResolver(lintedManifest) : diskResolver(),
             scopes,
             dependencyUnits: dependencyUnitsFor(scopes),
             lints: {
@@ -6069,6 +6152,9 @@ async function runCommand(): Promise<void> {
       stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
+      // core.builtins rides the compiler embedded — no file backs it, and
+      // the archive ships the project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;
@@ -6094,6 +6180,9 @@ async function runCommand(): Promise<void> {
       }
     }
     for (const module of project.modules) {
+      // core.builtins rides the compiler embedded — no file backs it, and
+      // the archive ships the project's sources, not the toolchain's.
+      if (module.path === CORE_BUILTINS_ENTRY) continue;
       const absolute = resolve(process.cwd(), module.path);
       if (underStd(absolute)) {
         continue;

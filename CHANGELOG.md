@@ -8,6 +8,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **core.builtins in rho, `std = false` proven (todo 52, phase 3)** — the
+  builtin method surface begins its move into rho source:
+  `packages/core/builtins/mod.rho` carries the families a rho program can
+  spell — the Option/Result combinators (`map`, `mapErr`, `andThen`,
+  `unwrapOr`, the tag tests) and the Array search/end/mutator family
+  (`contains`, `indexOf`, `first`, `last`, `clear`, `truncate`, `insert`,
+  `removeAt`) — as generic reference implementations whose doc comments
+  state each method's laws. The compiler embeds the module
+  (`tools/gen-core-builtins.mjs` folds the .rho into a committed generated
+  string; the drift pin refuses a stale copy) and the loader appends it to
+  EVERY compile after the root and its imports — the placement law's
+  "reachable without an import" layer — while the method dispatch stays
+  exactly as today: every function is generic and none is pub, nothing
+  monomorphizes, the reachability walk tree-shakes the module whole, and
+  every existing byte pin holds byte for byte. The census
+  (`spec/internals/core-builtins.md`) classifies all ~95 method spellings —
+  24 rho-expressible today (19 landed here, 5 already rho in
+  `std/checked.rho`), ~71 requiring the phase-6 intrinsics (header/raw
+  memory access, one-instruction wasm, the kind-8 trap record) — and states
+  the dispatch-flip plan. The manifest's `[dependencies] std = false`
+  removes the builtin std ALONE: a project carrying the key compiles and
+  runs arrays, maps and sets (the acceptance leg,
+  `packages/cli/test/std-false.test.mjs`), a std import refuses naming the
+  manifest key, `std = true` refuses with the three honest spellings, and
+  every host (the CLI, esbuild, vite, webpack, the register hook) honors
+  the removal with the same resolver-wrap law its own `std: false` option
+  uses. The suite `tests/core-builtins/core-builtins.test.rho` drives the
+  landed functions through the real pipeline — concatenated after the
+  module (the namespace shape the dispatch flip will call through), no
+  std, no import, leak-free.
+
 - **the `tail-call` tier's codegen: the emitter's `return_call` at the
   lowered direct tail shapes (todo 20, the Codegen row)** — `tail-call`
   moves out of the reserved tiers into an opt-in codegen tier: a build

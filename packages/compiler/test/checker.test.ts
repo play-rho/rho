@@ -727,7 +727,11 @@ describe("a user declaration shadows the builtin of the same name", () => {
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     assert.ok(project.result.wasm, "expected wasm output");
-    assert.equal(project.modules.length, 2, "the project has the root and lib.rho");
+    // 3, not 2: core.builtins rides every compile (todo 52 phase 3 — the
+    // loader's eager load appends core/builtins/mod.rho after the imports,
+    // and the emitted bytes are unchanged because nothing monomorphizes),
+    // so the loaded set is the root, lib.rho, and the builtins module.
+    assert.equal(project.modules.length, 3, "the project has the root, lib.rho, and the core.builtins module");
   });
 
   it("a generic fn named like a builtin wins over it (generic templates shadow too)", () => {

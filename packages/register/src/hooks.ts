@@ -293,9 +293,13 @@ function loadHook(
     const project = compileProject(source, {
       path: file,
       // std: false refuses a std import naming the setting, before the
-      // compiler can report a bare unresolved import.
+      // compiler can report a bare unresolved import — the host's own
+      // option spelling, or the manifest's `[dependencies] std = false`
+      // key when the manifest removed std.
       resolve:
-        options.std === false ? refusingStdResolver("rhoRegister({ std: false })", disk) : disk,
+        options.std === false || hostContext.stdRefusal !== undefined
+          ? refusingStdResolver(hostContext.stdRefusal ?? "rhoRegister({ std: false })", disk)
+          : disk,
       ...projectOptions,
     });
     if (!project.result.ok || project.result.wasm === undefined) {

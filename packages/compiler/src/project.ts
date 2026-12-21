@@ -106,6 +106,7 @@ import {
   TypeExpr,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
+import { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
@@ -608,6 +609,25 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     undefined,
     undefined,
   );
+  // core.builtins rides EVERY compile (todo item 52, phase 3): the builtin
+  // method surface's rho source, embedded in the compiler, loaded after the
+  // root and its imports — the position the placement law wants (the module
+  // is there whether or not anything reaches it) without moving a single
+  // existing offset. The root's file keeps its spans (every byte pin holds,
+  // byte for byte), the imports keep theirs, and the builtins' own spans
+  // sit at the composite's end. Nothing dispatches into the module yet: its
+  // functions are generic reference implementations of the method families
+  // rho can spell, they never monomorphize in a program that cannot name
+  // them, and the reachability walk tree-shakes them whole — the emitted
+  // module is unchanged. The dispatch flip (which lowers a method's call
+  // sites into the matching monomorphized instance) is phase 6's landing;
+  // spec/internals/core-builtins.md carries the census and the plan. The
+  // module identity is a synthetic display path no host resolver can answer
+  // (dependency displays are absolute; local ones carry the project's own
+  // directory), so this load cannot deduplicate against a project's own
+  // file, and a user module named `builtins` still binds cleanly (the
+  // loader's `$N` suffix law de-duplicates module names).
+  loadModule(state, "builtins", CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES, undefined, undefined);
   return state;
 }
 
