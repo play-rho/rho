@@ -304,10 +304,13 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           const project = compileProject(source, {
             path: file,
             // std: false refuses a std import naming the setting, before
-            // the compiler can report a bare unresolved import.
+            // the compiler can report a bare unresolved import — the
+            // host's own option spelling, or the manifest's
+            // `[dependencies] std = false` key when the manifest removed
+            // std.
             resolve:
-              options.std === false
-                ? refusingStdResolver("rhoEsbuildPlugin({ std: false })", disk)
+              options.std === false || context.stdRefusal !== undefined
+                ? refusingStdResolver(context.stdRefusal ?? "rhoEsbuildPlugin({ std: false })", disk)
                 : disk,
             ...context.projectOptions,
           });

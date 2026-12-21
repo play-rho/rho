@@ -220,6 +220,14 @@ export function rhoHostContextForFile(
   base: BuildConfig;
   lines: HostLogLine[];
   debugCarry: boolean;
+  /**
+   * Set when the manifest's `[dependencies] std = false` removed the builtin
+   * std for this project: the setting string a std-import refusal names
+   * (the manifest key, not the host's own option spelling). The host passes
+   * it to `refusingStdResolver` when wrapping its resolver, exactly as it
+   * does for its own `std: false` option; absent, no removal is in play.
+   */
+  stdRefusal?: string;
 } {
   const bundled = builtinStdRoot();
   // The integration's own feature gate rides LAST over the manifest's — an
@@ -277,7 +285,13 @@ export function rhoHostContextForFile(
     ...(opts.alwaysLogDecision === true ? { alwaysLogDecision: true } : {}),
     ...(opts.strict === true ? { strict: true } : {}),
   });
-  const stdRoot = opts.std === false ? null : installedStdRoot(manifest.dir) ?? bundled;
+  // The manifest's `std = false` removal shares the host's own std:false
+  // law: the builtin steps aside, and the returned stdRefusal names the
+  // manifest key so the host's resolver wrap reports the setting that
+  // removed std instead of a bare unresolved import.
+  const stdDisabled = opts.std === false || manifest.stdDisabled === true;
+  const stdRefusal = stdDisabled ? stdRefusalSetting(opts.stdSetting, manifest) : null;
+  const stdRoot = stdDisabled ? null : installedStdRoot(manifest.dir) ?? bundled;
   const scopes = withBuiltinPackages(
     withBuiltinStd(
       loadDependencyScopes(manifest).map(({ dir, dependencies }) => ({ dir, dependencies })),
@@ -297,7 +311,24 @@ export function rhoHostContextForFile(
     base: decision.base,
     lines: decision.lines,
     debugCarry: decision.debugCarry,
+    ...(stdRefusal !== null ? { stdRefusal } : {}),
   };
+}
+
+/**
+ * The setting a std-import refusal names, spelled for what removed std: the
+ * host's own option (`rhoPlugin({ std: false })` — the caller's spelling,
+ * `stdSetting`) when the HOST turned it off, else the manifest key that did
+ * (`[dependencies] std = false` in rho.toml). The refusal's fix clause
+ * reads the same way: a host option drops, a manifest key the project's
+ * author removes.
+ */
+function stdRefusalSetting(
+  hostSetting: string | undefined,
+  manifest: NonNullable<ReturnType<typeof loadManifest>>,
+): string {
+  if (hostSetting !== undefined) return hostSetting;
+  return `[dependencies] std = false in ${displayPathOf(manifest.filePath)}`;
 }
 
 /**
@@ -306,11 +337,15 @@ export function rhoHostContextForFile(
  * setting, before the compiler can report a bare unresolved import. std is
  * a dependency (the `@play-rho/std` install, overridden by a path
  * dependency in rho.toml when std itself is being developed) — there is no
- * root to point at, and a host that turns it off says so by name.
+ * root to point at, and a host that turns it off says so by name. The
+ * optional `fix` re-spells the restore clause for a setting that is not the
+ * host's own option — the manifest's `std = false` key names removing the
+ * entry, not dropping an option.
  */
 export function refusingStdResolver(
   setting: string,
   base: NonNullable<ProjectOptions["resolve"]>,
+  fix = "restore it (drop the option — std: true is the default) or declare the dependency the import names in rho.toml",
 ): NonNullable<ProjectOptions["resolve"]> {
   return (imported, importingFile) => {
     // The guard fires on the shapes that name a std FILE module (`std.rho`,
@@ -324,9 +359,8 @@ export function refusingStdResolver(
     if (imported === "std" || (imported.startsWith("std/") && !imported.endsWith("/mod.rho"))) {
       const named = imported === "std" || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
       throw new RhoEmbedError(
-        `${displayPathOf(importingFile)} imports '${named}' — the host removed the builtin std dependency ` +
-          `(${setting}): restore it (drop the option — std: true is the default) or declare the dependency ` +
-          `the import names in rho.toml`,
+        `${displayPathOf(importingFile)} imports '${named}' — the builtin std dependency was removed ` +
+          `(${setting}): ${fix}`,
       );
     }
     return base(imported, importingFile);

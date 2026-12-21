@@ -146,9 +146,13 @@ describe("compileProjectProgram", () => {
     assert.equal(outcome.outcome.ok, true);
     assert.ok((outcome.outcome.wasm?.length ?? 0) > 0);
     assert.deepEqual(outcome.outcome.diagnostics, []);
-    // The composite text is the root first, then the import after a newline.
+    // The composite text is the root first, then the import after a
+    // newline — and core.builtins rides every compile appended last (todo
+    // 52 phase 3), so the import is a middle file now, not the tail: the
+    // composite ends with the embedded module's own source.
     assert.ok(outcome.composite.startsWith(MAIN));
-    assert.ok(outcome.composite.endsWith(VEC));
+    assert.ok(outcome.composite.includes(`\n${VEC}`));
+    assert.ok(outcome.composite.endsWith(api.CORE_BUILTINS_MOD_RHO));
   });
 
   it("a compile error in the root file compiles nothing and reports locally", () => {
@@ -233,9 +237,14 @@ describe("the std layer", () => {
     assert.equal(outcome.ok, true, JSON.stringify(outcome.main));
     assert.deepEqual(outcome.main, []);
     // The unit loaded (its name rides the module infos) without joining the
-    // project's file map.
+    // project's file map. Two non-root modules ride the infos: the unit and
+    // core.builtins, which the loader appends to every compile (todo 52
+    // phase 3).
     assert.equal(outcome.infos.some((info) => info.path === "std/unit.rho"), true);
-    assert.equal([...outcome.infos.filter((info) => info.path !== "main.rho")].length, 1);
+    assert.equal(
+      [...outcome.infos.filter((info) => info.path !== "main.rho" && info.path !== api.CORE_BUILTINS_ENTRY)].length,
+      1,
+    );
   });
 
   it("walks a unit's own sibling imports through the layer", async () => {

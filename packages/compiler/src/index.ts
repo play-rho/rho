@@ -112,6 +112,14 @@ export type {
 };
 export { locateDiagnostic, unitImportHints };
 export { moduleAtOffset } from "./project.js";
+// core.builtins' display path: the one synthetic module the loader appends to
+// every compile (todo 52 phase 3). Consumers that turn the loaded-module set
+// into disk paths (the archive, the watch set, the build report's unit list,
+// the web debug's module table) skip it — it rides the compiler embedded, no
+// file backs it, and until the dispatch flip it contributes no bytes. The
+// source text rides too, for the pins that read the composite's tail.
+export { CORE_BUILTINS_ENTRY, CORE_BUILTINS_FILES } from "./core-builtins.js";
+export { CORE_BUILTINS_MOD_RHO } from "./core-builtins-src.js";
 
 /**
  * Type-check rho source code without emitting WebAssembly.
