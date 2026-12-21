@@ -9,7 +9,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -146,10 +146,15 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // ABI v6's capability set: the feature list's tiers plus the built-in
   // host groups among the import table's namespaces, in canonical order —
   // the self-describing "what does this module need" list the capability
-  // page and `rho doc --capabilities` read (capabilities.ts).
+  // page and `rho doc --capabilities` read (capabilities.ts) — then the
+  // build-policy names: `allow-leaks` when the build opted out of the
+  // hosts' exit-time live-objects check (EmitOptions.allowLeaks), the
+  // record a conforming host reads to skip the check for this module.
+  const policies = opts?.allowLeaks === true ? [ALLOW_LEAKS_POLICY] : [];
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),
+    policies,
   );
   abiPayload.u32(capabilities.length);
   for (const capability of capabilities) {

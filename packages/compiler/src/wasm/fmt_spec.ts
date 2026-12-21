@@ -800,6 +800,7 @@ function intSpecBody(indexOf: IndexOf, wide: boolean, unsigned: boolean): Uint8A
     b.get("len").get("need").i32Add().set("len");
   });
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
@@ -1627,6 +1628,7 @@ function padBody(indexOf: IndexOf): Uint8Array {
     b.get("digits").i32(1).i32Sub().i32(3).i32DivS().set("commas");
     b.get("commas").i32(0).i32GtS().if_(() => {
       b.get("len").get("commas").i32Add().i32(STR_DATA).i32Add().i32(STRING_TYPE_TAG);
+      b.allocSiteArg();
       b.call(indexOf("rho_alloc"));
       b.set("ptr");
       b.get("ptr").get("len").get("commas").i32Add().i32Store(STR_LEN);
@@ -1719,6 +1721,7 @@ function padBody(indexOf: IndexOf): Uint8Array {
     b.get("outLen").get("need").i32Add().set("outLen");
   });
   b.i32(STR_DATA).get("outLen").i32Add().i32(STRING_TYPE_TAG);
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("outLen").i32Store(STR_LEN);
@@ -2029,6 +2032,7 @@ function strSpecBody(indexOf: IndexOf): Uint8Array {
     b.get("outLen").get("need").i32Add().set("outLen");
   });
   b.i32(STR_DATA).get("outLen").i32Add().i32(STRING_TYPE_TAG);
+  b.allocSiteArg();
   b.call(indexOf("rho_alloc"));
   b.set("ptr");
   b.get("ptr").get("outLen").i32Store(STR_LEN);

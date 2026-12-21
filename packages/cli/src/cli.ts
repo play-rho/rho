@@ -54,6 +54,8 @@ import {
   parseWebcodecsTranscript,
   parseWebglTranscript,
   parseWebgpuTranscript,
+  readRhoAbi,
+  ALLOW_LEAKS_POLICY,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
@@ -1159,6 +1161,7 @@ function resolveBuildOptions(
     ...(base.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(base.heapReset === true ? { heapReset: true } : {}),
     ...(base.staticClosures === true ? { staticClosures: true } : {}),
+    ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
   };
 }
 
@@ -2020,40 +2023,52 @@ function leakedTypeHasDrop(
 }
 
 /**
- * The leak report `rho run --leak-report` prints after `main` returns: one
- * line per leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` —
- * bucketed from the alloc-log side table the module kept (built with
- * `debug = true` or `[build] alloc-log = true`; `--leak-report` also turns
- * the log on for the runs it compiles itself). A row whose type carries a
- * drop hook is marked `[Drop]` — those objects are hooks that never ran. A
- * program that ends clean prints nothing; a module without the log names the
- * build flags that add it. Sites resolve against the composite source
- * exactly like a trap record's; allocations inside shared runtime helpers
- * record no site and report as `(allocated in runtime helpers)`.
+ * The module's live-object count, read straight off the export every
+ * compiled module carries — the counter the exit check reads.
  */
-function printLeakReport(
+function liveObjectCount(instance: WebAssembly.Instance): number {
+  const liveExport = instance.exports["__rho_live_objects"];
+  return typeof liveExport === "function" ? (liveExport as () => number)() : 0;
+}
+
+/**
+ * The leak report the exit check and `--leak-report` print after `main`
+ * returns: one line per leaked type — `2 × Node (allocated at main.rho:6,
+ * main.rho:7)` — bucketed from the alloc-log side table the module kept
+ * (built with `debug = true` or `[build] alloc-log = true`; the run and
+ * test commands turn the log on for their own builds so the failing
+ * report names sites). A row whose type carries a drop hook is marked
+ * `[Drop]` — those objects are hooks that never ran. A program that ends
+ * clean answers undefined; a module without the log gets the count and the
+ * build flags that add it. Under either shape the last line is the fix
+ * note: `weak` is the documented way to break the cycle that strands the
+ * objects, and `[build] allow-leaks = true` the way to allow a leak on
+ * purpose. Sites resolve against the composite source exactly like a trap
+ * record's; allocations inside shared runtime helpers record no site and
+ * report as `(allocated in runtime helpers)`.
+ */
+function renderLeakReport(
   instance: WebAssembly.Instance,
   project: ProjectCompileResult | undefined,
   label: string,
-): void {
-  const liveExport = instance.exports["__rho_live_objects"];
-  const live = typeof liveExport === "function" ? (liveExport as () => number)() : 0;
-  if (live === 0) return;
+): string | undefined {
+  const live = liveObjectCount(instance);
+  if (live === 0) return undefined;
   const memory = instance.exports["memory"];
   if (!(memory instanceof WebAssembly.Memory) || memory.buffer.byteLength < ALLOC_LOG_STATE_ADDR + 16) {
-    console.error(
+    return [
       `leak report: ${live} live object${live === 1 ? "" : "s"} at exit — the module carries no allocation log; build with 'debug = true' or '[build] alloc-log = true' to name them`,
-    );
-    return;
+      LEAK_FIX_NOTE,
+    ].join("\n");
   }
   const view = new DataView(memory.buffer);
   const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
   const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
   if (base === 0 || cap === 0) {
-    console.error(
+    return [
       `leak report: ${live} live object${live === 1 ? "" : "s"} at exit — the module carries no allocation log; build with 'debug = true' or '[build] alloc-log = true' to name them`,
-    );
-    return;
+      LEAK_FIX_NOTE,
+    ].join("\n");
   }
   // Bucket the live entries by (type tag, site offset). Tombstones (ptr -1)
   // and empty slots (0) are table debris, not leaks.
@@ -2085,7 +2100,7 @@ function printLeakReport(
   const lines = [...byTag.entries()].sort((a, b) =>
     b[1].total !== a[1].total ? b[1].total - a[1].total : typeNameFor(a[0], project).localeCompare(typeNameFor(b[0], project)),
   );
-  console.error(`leak report: ${live} live object${live === 1 ? "" : "s"} at exit`);
+  const out = [`leak report: ${live} live object${live === 1 ? "" : "s"} at exit`];
   for (const [tag, entry] of lines) {
     const sites = entry.sites.sort((a, b) => (b.count !== a.count ? b.count - a.count : a.site - b.site));
     const parts = sites.map(({ site }) => {
@@ -2103,10 +2118,87 @@ function printLeakReport(
     // A `[Drop]` row names a type with a drop hook — the hook never ran for
     // these objects (a count that never reached zero: the cycle shape).
     const dropMark = leakedTypeHasDrop(tag, project) ? " [Drop]" : "";
-    console.error(
+    out.push(
       `  ${entry.total} × ${typeNameFor(tag, project)}${dropMark} (allocated at ${parts.join(", ")})`,
     );
   }
+  out.push(LEAK_FIX_NOTE);
+  return out.join("\n");
+}
+
+/**
+ * The fix note the leak report closes with: `weak` is the documented way to
+ * break a reference cycle (the shape that strands objects past main's
+ * return), and the manifest key the builds that leak on purpose opt out
+ * with.
+ */
+const LEAK_FIX_NOTE =
+  "leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off";
+
+/**
+ * The leak report's FIRST site — the largest bucket's most frequent
+ * allocation site — resolved to `file:line:col` against the compile, the
+ * position a failing test's verdict line names so the editor's problem
+ * matcher can drop a diagnostic right on the allocating line. Undefined
+ * when the module carries no log (nothing to resolve) or the first bucket's
+ * site sits inside a shared runtime helper (no source position exists).
+ */
+function leakFirstSite(
+  instance: WebAssembly.Instance,
+  project: ProjectCompileResult | undefined,
+  label: string,
+): string | undefined {
+  const live = liveObjectCount(instance);
+  if (live === 0) return undefined;
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory) || memory.buffer.byteLength < ALLOC_LOG_STATE_ADDR + 16) {
+    return undefined;
+  }
+  const view = new DataView(memory.buffer);
+  const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+  const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+  if (base === 0 || cap === 0) return undefined;
+  // The same (tag, site) buckets the report renders, then the report's own
+  // row order (bigger total first, ties in name order) and site order
+  // (frequency, then offset) pick the head.
+  const buckets = new Map<string, { tag: number; site: number; count: number }>();
+  for (let slot = 0; slot < cap; slot++) {
+    const entry = base + slot * ALLOC_LOG_ENTRY_SIZE;
+    if (entry + ALLOC_LOG_ENTRY_SIZE > memory.buffer.byteLength) break;
+    const ptr = view.getUint32(entry, true);
+    if (ptr === 0 || ptr === 0xffffffff) continue;
+    const tag = view.getUint32(entry + 4, true);
+    const site = view.getUint32(entry + 8, true);
+    const key = `${tag}@${site}`;
+    const bucket = buckets.get(key);
+    if (bucket !== undefined) {
+      bucket.count++;
+    } else {
+      buckets.set(key, { tag, site, count: 1 });
+    }
+  }
+  const byTag = new Map<number, { sites: { site: number; count: number }[]; total: number }>();
+  for (const { tag, site, count } of buckets.values()) {
+    const entry = byTag.get(tag) ?? { sites: [], total: 0 };
+    entry.sites.push({ site, count });
+    entry.total += count;
+    byTag.set(tag, entry);
+  }
+  const rows = [...byTag.entries()].sort((a, b) =>
+    b[1].total !== a[1].total ? b[1].total - a[1].total : typeNameFor(a[0], project).localeCompare(typeNameFor(b[0], project)),
+  );
+  const head = rows[0];
+  if (head === undefined) return undefined;
+  const site = head[1].sites.sort((a, b) => (b.count !== a.count ? b.count - a.count : a.site - b.site))[0]!.site;
+  if (site === 0 || project === undefined) return undefined;
+  if (site >= project.composite.length || project.composite[site] === undefined) return undefined;
+  const { module, local } = locateDiagnostic(
+    { severity: "error", message: "", start: site, end: site },
+    project.modules,
+  );
+  const fileLabel = module.base === 0 ? label : displayPath(module.path);
+  const loc = offsetToLineCol(module.source, local.start);
+  return `${fileLabel}:${loc.line}:${loc.col}`;
 }
 
 /**
@@ -3212,6 +3304,15 @@ export interface TestOutcome {
   /** The run's own stdout, shown under a failure: the suite's report lines. */
   stdout?: string;
   /**
+   * The leak report the exit check rendered for the run, shown under a
+   * failure: one line per leaked type with its allocation sites, the fix
+   * note last. Present when the run left heap objects alive and the build
+   * did not opt out — the failure the check itself produces carries it, and
+   * a run that failed for another reason but also leaked shows it under its
+   * own verdict.
+   */
+  leakReport?: string;
+  /**
    * The run's per-source-file statement coverage (`--coverage`): one entry
    * per source file that contributed statement sites to the compiled module
    * (the test file itself, its imported project files, the std units it
@@ -3288,9 +3389,14 @@ function readTestCoverage(
 
 /**
  * Compile and run one test file and judge it by its run's exit status: a
- * test passes when the file compiles, runs without trapping, and `main()`
- * returns 0; anything else — a compile error, a trap, a nonzero return — is
- * a failed test. A test states its expectations in code, as checks (a
+ * test passes when the file compiles, runs without trapping, `main()`
+ * returns 0, and the run leaves no heap objects alive — the exit check
+ * (leaks fail by default) reads the module's live counter after a clean
+ * return and fails the file with the leak report under the verdict, unless
+ * the build opted out (`[build] allow-leaks = true`; the external wasmtime
+ * engine cannot read the counter at all, so its runs skip the check).
+ * Anything else — a compile error, a trap, a nonzero return — is a failed
+ * test. A test states its expectations in code, as checks (a
  * std/test `Suite`, whose `exitCode(s)` is `main`'s return, is the
  * conventional shape), never in comment headers: comments are prose, and
  * nothing here parses an expectation out of them. The leading `// title:`
@@ -3348,6 +3454,13 @@ export async function runOneTest(
   hooks?.onStart?.(name);
   const testScopes = scopes ?? singleFileScopes(file);
 
+  // The exit check (leaks fail by default) is on unless the build opted
+  // out, and an on-check compiles the allocation log so its failing report
+  // names the allocation site per object — the run owns its shape, the same
+  // law `rho run` and `--leak-report` keep.
+  const leakCheckActive = build.allowLeaks !== true;
+  const runBuild = leakCheckActive ? { ...build, allocLog: true } : build;
+
   // The coverage build (`--coverage`): the counters are this run's own
   // instrumentation — the run owns its shape, the same law `rho run
   // --report` keeps — so the flag layers `coverage: true` over the resolved
@@ -3365,14 +3478,14 @@ export async function runOneTest(
       ...(covOn
         ? {
             build: {
-              ...build,
+              ...runBuild,
               coverage: true,
               onReport: (r: EmitReport) => {
                 covSink.report = r;
               },
             },
           }
-        : { build }),
+        : { build: runBuild }),
       // The project's dependency graph when the run is project-rooted; a
       // single-file test still gets the builtin `std` dependency.
       scopes: testScopes,
@@ -3478,6 +3591,11 @@ export async function runOneTest(
       : undefined;
   const withCov = (outcome: TestOutcome): TestOutcome =>
     cov !== undefined && cov.length > 0 ? { ...outcome, coverage: cov } : outcome;
+  // The exit check (leaks fail by default) judges a run that RETURNED: the
+  // report rendered once over the returned instance and attached to the
+  // verdict — a clean return that left objects alive is itself a failure.
+  // A run that trapped or returned nonzero failed for its own reason; its
+  // in-flight allocations are not leaks, so no report rides those verdicts.
   if (!run.ok) {
     // A checked runtime failure reports the record's message with the same
     // file:line:col resolution the compile diagnostics use.
@@ -3494,10 +3612,28 @@ export async function runOneTest(
     }
     return withCov({ name, passed: false, reason: run.reason, stdout });
   }
+  const leakText = leakCheckActive ? renderLeakReport(run.instance, project, path) : undefined;
   if (run.ret !== 0) {
     // Nonzero is the one verdict a test program itself can produce: a
     // failing check makes main() return the suite's nonzero exit code.
     return withCov({ name, passed: false, reason: `main() returned ${String(run.ret)}`, stdout });
+  }
+  if (leakText !== undefined) {
+    // The exit check's own verdict: main returned 0 but the run left heap
+    // objects alive. The reason names the count and — when the allocation
+    // log resolved one — the report's first allocation site as
+    // `at file:line:col`, the shape the editor's problem matcher turns into
+    // a diagnostic on the allocating line; the full report rides the
+    // outcome and prints under the failing verdict.
+    const live = liveObjectCount(run.instance);
+    const site = leakFirstSite(run.instance, project, path);
+    return withCov({
+      name,
+      passed: false,
+      reason: `${live} live object${live === 1 ? "" : "s"} at exit${site !== undefined ? ` at ${site}` : ""}`,
+      stdout,
+      leakReport: leakText,
+    });
   }
   return withCov({ name, passed: true });
 }
@@ -4586,19 +4722,28 @@ async function runCommand(): Promise<void> {
     // decision for a module this run compiles, the module's own import
     // section for a prebuilt one. --wasmtime cannot provide the hook at all.
     let oomHook: boolean;
+    // The exit check (leaks fail by default): active unless the build opts
+    // out (`[build] allow-leaks = true`, the record a prebuilt module
+    // carries in its rho_abi section). An active check builds the module
+    // with the allocation log — the run owns its shape, the same law
+    // `--leak-report` keeps — so the failing report names the allocation
+    // site per object.
+    let leakCheckActive: boolean;
     if (manifest !== undefined) {
       // Project mode: run defaults to the dev profile when the manifest
       // defines one (item 53), --profile selects explicitly, --debug is the
       // one-off flag over either.
       const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides);
+      leakCheckActive = baseOpts.allowLeaks !== true;
       // --report instruments the counters; --leak-report turns the
       // allocation log on for the run's own build — the run owns its shape,
-      // whatever the manifest said.
+      // whatever the manifest said — and so does the exit check: the
+      // failing report names the allocation site per object.
       const buildOpts = {
         ...(wantRunReport
           ? { ...baseOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
           : baseOpts),
-        ...(leakReport ? { allocLog: true } : {}),
+        ...(leakReport || leakCheckActive ? { allocLog: true } : {}),
       };
       if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
@@ -4634,6 +4779,12 @@ async function runCommand(): Promise<void> {
       wasm = bytes;
       label = input;
       oomHook = importsRhoOom(bytes);
+      // The exit check reads the module's own record: a build that spelled
+      // `[build] allow-leaks = true` carries the `allow-leaks` name in its
+      // rho_abi section, and the run honors it — no manifest is in play for
+      // a prebuilt module, the bytes are the whole truth.
+      const prebuiltAbi = readRhoAbi(bytes);
+      leakCheckActive = prebuiltAbi?.capabilities.includes(ALLOW_LEAKS_POLICY) !== true;
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     } else {
       // File mode honors the manifest found walking up from the file (item
@@ -4654,7 +4805,8 @@ async function runCommand(): Promise<void> {
         baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
         runScopes = singleFileScopes(input);
       }
-      const buildOpts = leakReport ? { ...baseOpts, allocLog: true } : baseOpts;
+      leakCheckActive = baseOpts.allowLeaks !== true;
+      const buildOpts = leakReport || leakCheckActive ? { ...baseOpts, allocLog: true } : baseOpts;
       const runBuildOpts =
         wantRunReport
           ? { ...buildOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
@@ -4788,11 +4940,20 @@ async function runCommand(): Promise<void> {
       workers,
     );
     if (!run.ok) {
+      // `--leak-report` rides every failed run that left an instance — the
+      // memory survives a trap — under the failure line the kinds below
+      // print. The exit check itself stays off these paths: a trapped run
+      // has no exit to check, and its in-flight allocations are not leaks
+      // (the trap line is the whole verdict).
+      const failedLeak =
+        "instance" in run && run.instance !== undefined && leakReport
+          ? renderLeakReport(run.instance, project, label)
+          : undefined;
       if (run.kind === "result-err") {
         // A Result main's Err: the module printed the pointed diagnostic line
         // to stderr itself (it reaches this terminal through the raw write
         // path above), so the host adds nothing and exits nonzero.
-        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+        if (failedLeak !== undefined) console.error(failedLeak);
         process.exit(1);
       } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
@@ -4806,19 +4967,19 @@ async function runCommand(): Promise<void> {
         if (trace !== undefined) {
           console.error(trace);
         }
-        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+        if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "oom") {
         // The hook path: the module's allocator called rho.oom and the shim
         // threw RhoOOM — no record, no size, just the failure.
         console.error(`error: ${run.reason}`);
-        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+        if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
         // missing feature, the missing workerMain entry, or the worker's own
         // trap text. Nothing else prints — the pool's stdout discipline is
         // the main thread's, and a failed main already said its part.
         console.error(`error: module '${label}' ${run.reason}`);
-        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+        if (failedLeak !== undefined) console.error(failedLeak);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no
         // leak report rides these — the reason line is the whole message.
@@ -4831,7 +4992,25 @@ async function runCommand(): Promise<void> {
     if (runReportText !== undefined) {
       console.error(runReportText);
     }
-    if (leakReport) printLeakReport(run.instance, project, label);
+    // The exit check (leaks fail by default): a main that returned but left
+    // heap objects alive fails the run, the report — the type and the
+    // allocation site per object — printed under the failing line. The
+    // check reads the same live counter the module always exports; an
+    // opted-out build (`[build] allow-leaks = true`, or the record a
+    // prebuilt module carries) skips it, and `--leak-report` alone keeps
+    // its report-and-pass shape.
+    const leakText =
+      leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
+    if (leakText !== undefined) {
+      if (leakCheckActive) {
+        const live = liveObjectCount(run.instance);
+        console.error(
+          `error: '${label}' leaked — ${live} live object${live === 1 ? "" : "s"} alive at exit (a run that leaks fails by default)`,
+        );
+      }
+      console.error(leakText);
+      if (leakCheckActive) process.exit(1);
+    }
     if (run.ret !== undefined && !run.printed) {
       console.log(String(run.ret));
     }
@@ -5209,11 +5388,18 @@ async function runCommand(): Promise<void> {
         // that say which check broke and what arrived instead — prints
         // indented under the result line, and a compile failure carries its
         // first diagnostic the way `rho check` prints it; both on stderr, so
-        // the result lines stay one per test.
+        // the result lines stay one per test. A leak report — the exit
+        // check's evidence, the type and the allocation site per object —
+        // prints the same way, under the verdict it failed.
         if (outcome.stdout !== undefined && outcome.stdout !== "") {
           const lines = outcome.stdout.split("\n");
           if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
           for (const line of lines) {
+            console.error(`  ${line}`);
+          }
+        }
+        if (outcome.leakReport !== undefined) {
+          for (const line of outcome.leakReport.split("\n")) {
             console.error(`  ${line}`);
           }
         }
