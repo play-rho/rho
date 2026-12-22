@@ -4299,7 +4299,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   so a 64 KiB `+=`-grown string fills its 128 KiB block exactly instead of
   straddling into a 256 KiB one (the growth probe measures 13 → 7 peak
   pages); the fine band keeps its doubling byte-for-byte, the ASCII flag
-  and the exact-class reuse law are untouched.
+  and the exact-class reuse law are untouched. The A/B record
+  (`lab/results/strgrow.json`) re-measures the restored doubling law against
+  the landed one through the real pipeline: the survey's 32 KiB chain drops
+  6 → 2 peak pages (its final block 128 KiB → the request's own 64 KiB
+  class), the boundary sweep's every endpoint lands the after-law block on
+  the request's own class where the doubling law's is 2x, `std/text`'s join
+  and repeat sites ride the same ladder shape (26 → 14 and 23 → 12 pages at
+  240 KB), and the bytes/array chains, the JSON encode kernel and the
+  exact-size footprint population hold identical.
 - **bool-parameter exports are callable from the playground** — the panel
   rendered a checkbox but parsed HTML's "on" as the value, so every bool-arg
   call refused; the checkbox state now feeds the call and a toggle washes a
