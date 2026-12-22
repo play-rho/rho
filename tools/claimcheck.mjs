@@ -4618,5 +4618,285 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// INLINE COLLECTIONS, the element law (item 63): an inline enum rides an
+// `Array[T]` slot under the same packed-group layout a value struct does —
+// the 100k-entry table costs ONE rho_alloc (the array's own shell, the
+// alloc-log tally), the reads and writes answer through for, push and set,
+// a value struct field inside the enum round-trips (the mixed-width slot
+// law: the widest word's declared f64 carries the narrower variant's i32
+// words bit-exact), and the run is leak-free.
+{
+  const name = "inlcoll/group-array-elements";
+  const bigSrc = [
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Option[i32]] = Array.new(100000);",
+    "  let mut filled = 0;",
+    "  for k in 0..100000 {",
+    "    xs.push(if k % 3 == 0 { Option.Some(k) } else { Option.None });",
+    "    if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Option.Some(k) } else { Option.None }); filled += 1; }",
+    "  }",
+    "  let mut sum = 0;",
+    "  let mut nones = 0;",
+    "  for v in xs {",
+    "    match v { Option.Some(n) => { sum += n; } Option.None => { nones += 1; } }",
+    "  }",
+    "  if filled != 50000 || nones != 66666 || sum != 1666683333 { return -1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const mixedSrc = [
+    "value struct Point { x: i32, y: i32 }",
+    "enum Shape { Circle(f64), Rect(Point) }",
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Shape] = Array.new();",
+    "  xs.push(Shape.Circle(1.5));",
+    "  xs.push(Shape.Rect(Point { x: 3, y: 4 }));",
+    "  xs.set(0, Shape.Circle(2.25));",
+    "  let mut cents = 0;",
+    "  let mut perimeter = 0;",
+    "  for v in xs {",
+    "    match v {",
+    "      Shape.Circle(r) => { cents += (r * 200.0) as i32; }",
+    "      Shape.Rect(p) => { perimeter += p.x + p.y; }",
+    "    }",
+    "  }",
+    "  let a = xs[1];",
+    "  let third = match a { Shape.Circle(r) => r as i32, Shape.Rect(p) => p.x * 10 + p.y };",
+    "  if cents != 450 || perimeter != 7 || third != 34 { return -2; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const why = [];
+  for (const [label, src, build] of [
+    ["100k", bigSrc, { allocLog: true }],
+    ["mixed-width", mixedSrc, { allocLog: true }],
+  ]) {
+    const c = compile(src, { path: "probe-inlcoll-" + label + ".rho", build });
+    if (!c.ok) {
+      why.push(label + " compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const instance = await instantiateRho(c.wasm.slice());
+    const ret = instance.exports.main();
+    if (ret !== 0) {
+      why.push(label + " main()=" + ret);
+      continue;
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push(label + " end live " + live + ", want 0");
+    // The alloc-log tally: ONE rho_alloc the run made (the array's shell),
+    // tombstoned by the disposal walk at the end.
+    const view = new DataView(instance.exports.memory.buffer);
+    const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+    const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    let liveEntries = 0;
+    for (let slot = 0; slot < cap; slot++) {
+      const ptr = view.getUint32(base + slot * ALLOC_LOG_ENTRY_SIZE, true);
+      if (ptr !== 0 && ptr !== 0xffffffff) liveEntries += 1;
+    }
+    if (tombs !== 1) why.push(label + " alloc-log tombstones " + tombs + ", want 1 (the array shell alone)");
+    if (liveEntries !== 0) why.push(label + " alloc-log live entries " + liveEntries + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> Array[Option[i32]] of 100k entries answers for/push/set at ONE rho_alloc (the shell, alloc-log tombstoned, live 0), the value-struct-inside-inline-enum round-trips bit-exact through the mixed-width slot (450/7/34), leak-free");
+  }
+}
+
+// INLINE COLLECTIONS, the capture law (item 63): a closure's env packs an
+// inline enum's or a value struct's member words into the capture span (the
+// creation stores them member-wise, the reads copy them back out), a `let
+// mut` capture boxes into a shared cell whose field is the group (every
+// party sees the writes), a method value on a group receiver copies the
+// member words, and the move law invalidates the original like any
+// aggregate. Leak counter 0 over every shape.
+{
+  const name = "inlcoll/group-captures";
+  const src = [
+    "value struct Acc { base: i64, step: i32 }",
+    "enum Opt2 { Got(i64), Empty }",
+    "impl Acc { fn aSum(self, k: i64) -> i64 { self.base + k } }",
+    "fn main() -> i32 {",
+    "  let opt = Opt2.Got(4503599627370497);",
+    "  let get = fn() -> i64 { match opt { Opt2.Got(n) => n, Opt2.Empty => 0 } };",
+    "  if get() != 4503599627370497 { return -1; }",
+    "  let st = Acc { base: 5, step: 2 };",
+    "  let add = fn() -> i64 { st.base * 10 + st.step as i64 };",
+    "  if add() != 52 { return -2; }",
+    "  let st2 = Acc { base: 5, step: 2 };",
+    "  let mv = st2.aSum;",
+    "  if mv(3) != 8 { return -3; }",
+    "  let mut counter = Opt2.Empty;",
+    "  let bump = fn() -> i32 { counter = Opt2.Got(9); 0 };",
+    "  bump();",
+    "  let mut seen = 0;",
+    "  match counter { Opt2.Got(n) => { seen = n as i32; } Opt2.Empty => {} }",
+    "  if seen != 9 { return -4; }",
+    "  let mut total = 0;",
+    "  let mut i = 0;",
+    "  while i < 3 {",
+    "    let c = Acc { base: i as i64, step: 1 };",
+    "    let f = fn() -> i64 { c.base + c.step as i64 };",
+    "    total += f() as i32;",
+    "    i += 1;",
+    "  }",
+    "  if total != 6 { return -5; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const movedSrc = [
+    "enum Opt2 { Got(i64), Empty }",
+    "fn main() -> i32 {",
+    "  let opt = Opt2.Got(1);",
+    "  let f = fn() -> i64 { match opt { Opt2.Got(n) => n, Opt2.Empty => 0 } };",
+    "  if opt == opt { return 1; }",
+    "  f() as i32",
+    "}",
+  ].join("\n");
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-captures.rho" });
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    if (instance.exports.main() !== 0) why.push("main()=" + instance.exports.main());
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  const mv = compile(movedSrc, { path: "probe-inlcoll-capture-move.rho" });
+  if (mv.ok || !mv.diagnostics.some((d) => d.code === "E0208" && /moved into a closure/.test(d.message))) {
+    why.push("the capture must move: " + (mv.ok ? "compiled" : mv.diagnostics[0] && mv.diagnostics[0].code));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> an inline enum and a value struct capture member-wise (the i64 payload bit-exact), the let mut capture's cell write-through lands, the method value copies the receiver, the move law invalidates the original (E0208), leak counter 0");
+  }
+}
+
+// INLINE COLLECTIONS, the element equality and fixed-array law (item 63):
+// an inline-enum element joins the builtin structural equality (the tag
+// word plus the payload words, one scalar compare per member — the same
+// walk value structs ride), so Array ==, contains and indexOf answer
+// element-wise, and a fixed array of inline enums reads and writes through
+// the member dispatch and the helper family with the boxed alternative
+// staying refused for the table sides.
+{
+  const name = "inlcoll/group-equality-and-fixed";
+  const src = [
+    "enum Opt2 { Got(i32), Empty }",
+    "fn main() -> i32 {",
+    "  let mut xs: Array[Opt2] = [Opt2.Got(1), Opt2.Empty, Opt2.Got(3)];",
+    "  let mut ys = xs.clone();",
+    "  if !(xs == ys) { return -1; }",
+    "  ys.set(2, Opt2.Empty);",
+    "  if xs == ys { return -2; }",
+    "  if !xs.contains(Opt2.Empty) { return -3; }",
+    "  if xs.indexOf(Opt2.Got(3)) != 2 { return -4; }",
+    "  let mut fs: [Opt2; 3] = [Opt2.Got(5), Opt2.Empty, Opt2.Got(7)];",
+    "  fs[2] = Opt2.Empty;",
+    "  let mut acc = 0;",
+    "  for v in fs { match v { Opt2.Got(n) => { acc += n; } Opt2.Empty => { acc += 100; } } }",
+    "  if acc != 205 { return -5; }",
+    "  let mut s: Set[Opt2] = Set.new();",
+    "  s.add(Opt2.Got(1));",
+    "  if s.len() != 1 { return -6; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const setRefused = compile(
+    "enum Opt2 { Got(i32), Empty }\nfn main() -> i32 { let mut m: Map[i32, Opt2] = Map.new(); m.len() as i32 }",
+    { path: "probe-inlcoll-mapvalue-refused.rho" },
+  );
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-eq-fixed.rho" });
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    if (instance.exports.main() !== 0) why.push("main()=" + instance.exports.main());
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (setRefused.ok || !setRefused.diagnostics.some((d) => d.code === "E0223" && /collection slots are reference-sized/.test(d.message))) {
+    why.push("the Map value side must keep the E0223 refusal: " + (setRefused.ok ? "compiled" : setRefused.diagnostics[0] && setRefused.diagnostics[0].code));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> inline-enum elements answer ==/contains/indexOf structurally (the member-wise walk), a fixed array of them reads and writes through the dispatch law (205), a Set takes them as elements (the key law) while the Map value side keeps its E0223, leak counter 0");
+  }
+}
+
+// INLINE COLLECTIONS, the flat-boundary law (item 63): under
+// `[abi] canonical = "flat"` an inline enum and a value struct cross the
+// export boundary as their own flat member expansion — the tag plus the
+// payload words for the enum, the fields in member order for the struct —
+// the kind-13 door refuses a tag outside the declared set, the
+// all-scalar Option/Result spellings cross (the old outright refusal), and
+// the default wire keeps refusing with the flat cure named.
+{
+  const name = "inlcoll/flat-boundary-groups";
+  const src = [
+    "value struct Acc { base: i32, step: i64 }",
+    "enum Opt2 { Got(i64), Empty }",
+    "#[export]",
+    "pub fn takeAcc(a: Acc) -> i64 { a.base as i64 * 10 + a.step }",
+    "#[export]",
+    "pub fn giveAcc(k: i32) -> Acc { Acc { base: k, step: k as i64 * 2 } }",
+    "#[export]",
+    "pub fn takeOpt(o: Opt2) -> i64 { match o { Opt2.Got(n) => n, Opt2.Empty => -1 } }",
+    "#[export]",
+    "pub fn giveOption(v: i32) -> Option[i32] { if v >= 0 { Some(v) } else { None } }",
+    "fn main() -> i32 { 0 }",
+  ].join("\n");
+  const why = [];
+  const c = compile(src, { path: "probe-inlcoll-flat.rho", build: { canonical: "flat" } });
+  if (!c.ok) {
+    why.push("flat compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    const e = instance.exports;
+    if (e.takeAcc(5, 3n) !== 53n) why.push("takeAcc(5,3)=" + e.takeAcc(5, 3n) + ", want 53n");
+    const give = e.giveAcc(7);
+    if (!Array.isArray(give) || give[0] !== 7 || give[1] !== 14n) why.push("giveAcc(7)=" + JSON.stringify(give, (_, v) => typeof v === "bigint" ? v.toString() : v) + ", want [7,14n]");
+    if (e.takeOpt(0, 42n) !== 42n || e.takeOpt(1, 0n) !== -1n) why.push("takeOpt tag law wrong");
+    const opt = e.giveOption(5);
+    if (!Array.isArray(opt) || opt[0] !== 0 || opt[1] !== 5) why.push("giveOption(5)=" + JSON.stringify(opt) + ", want [0,5]");
+    let trapped = false;
+    try {
+      e.takeOpt(2, 0n);
+    } catch {
+      trapped = true;
+    }
+    if (!trapped) why.push("a tag outside the declared set must trap");
+    else {
+      const view = new DataView(instance.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      if (kind !== 13) why.push("the tag door's record kind " + kind + ", want 13");
+    }
+    if (instance.exports.__rho_live_objects() !== 0) why.push("flat run leaks");
+  }
+  const defaultRefused = compile(src, { path: "probe-inlcoll-flat-default.rho" });
+  if (defaultRefused.ok || !defaultRefused.diagnostics.some((d) => (d.code === "E0223" || d.code === "E0214") && /canonical = "flat"/.test(d.message))) {
+    why.push("the default wire must refuse naming the flat cure");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the flat wire carries the inline groups both directions (the member words the wire), the kind-13 door traps an out-of-range tag, the all-scalar Option crosses, the default wire refuses naming the flat cure, leak counter 0");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

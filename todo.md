@@ -304,31 +304,6 @@ and `as?` in an example; the refusals (an `as` with no `From`, an `Index`
 on a type with a builtin index) are pinned; a user index out of range
 traps with its record while the same type's `tryGet` answers `None`.
 
-### 63. Inline collections: inline enums and value structs as elements, captures and exports
-
-**Why.** `Option[i32]` is inline in a local (16 bytes, no allocation) but
-`Array[Option[i32]]` boxes every element — a `Vec<Option<u32>>`-shaped
-table costs a heap object per entry (Rust: 4–8 bytes); the same value
-struct or inline enum cannot be a closure capture (E0223) or cross a `pub
-fn` or extern boundary (E0214) — "the inline array layout has not landed
-yet" (`spec/internals/diagnostics.md:107`).
-
-**Change.** The inline group layout (an inline enum's tag packed into its
-type word, a value struct's fields in place) becomes a first-class
-*element* layout: `Array[T]`, fixed arrays, struct fields and tuple
-elements may hold an inline enum or value struct with no header per
-element; the element read answers a copy (the group's existing value
-semantics); a closure may capture one; and the boundary carries it (the
-landed tuple and collection wire kinds). The escape pass's boxed-enum
-widening (item 99) and this item share the layout record.
-
-**Acceptance.** `Array[Option[i32]]` of 100k entries allocates one object
-(the alloc-log pin), reads and writes correct through `for`, `push` and
-`set`, and is leak-free; a value struct field inside an inline enum
-inside an array round-trips; a closure capturing an inline enum compiles
-and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
-layout record names the element layout.
-
 ### 69. Path aliases and `#[cfg(target(…))]`
 
 **Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
@@ -1673,10 +1648,10 @@ Wave 2 — the boundary
 Wave 3 — the language
   62 Index and
   conversion (its `Index` names its element through the landed associated
-  types) · 61 the trait system · 63 inline
-  collections · 69 aliases and cfg(target) · 73 variadics ·
+  types) · 61 the trait system · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  76 comptime · 130 packed layout (item 63's element layout landed;
+  the packed stride re-records it) · 131 const generics ·
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance

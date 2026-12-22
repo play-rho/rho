@@ -534,12 +534,19 @@ canonical name is the spelled type (`"(i32, string)"`). On the boundary a
 tuple rides its own VALUE kind (edge 15, chapter 2) — the layout spelled
 like a struct's (this chapter's layout law), the JavaScript side the
 fixed-length array `[T0, T1, ...]`, element j at position j (chapter 5's
-table). A **value struct**
-is not a heap object at all — it rides one wasm local per scalar member,
-laid out in field-declaration order, and never crosses the host boundary as
-a composite (the checker refuses it with the rest of the non-boundary
-shapes). A **closure** object carries the function-table slot at +12 and
-its captures from +16; a **dyn** (trait-object) value is the closure object
+table). A **value struct** is not a heap object at all — it rides one wasm
+local per scalar member, laid out in field-declaration order; its
+declaration still mints the heap-form record (the fields' absolute offsets
+and the size this chapter's layout law spells), and that record is what
+the boundary section writes when one crosses (chapter 5's flat wire —
+the record's field offsets name the same member layout the inline element
+and capture placements embed, rebased to the object form's +12). An
+**inline enum** is the same story on the enum record: the member words (the
+tag plus the payload words) are the representation, the record spells the
+boxed-form layout the law lays out for every enum def. A **closure**
+object carries the function-table slot at +12 and its captures from +16
+(an inline group capture packs its member words into that span under the
+same alignment rule); a **dyn** (trait-object) value is the closure object
 of its witness, so a dyn box shares its witness's layout and id.
 
 **The layout law** for struct fields and enum payload slots is the one
@@ -557,9 +564,13 @@ width-dependent placement (an 8-byte inner keeps its natural alignment at
 
 A boundary value is one of the shapes this table maps; anything else (an
 array of non-boundary elements, a Map or Set keyed or elemented outside
-the key law below, a function type, a value
-struct, a weak reference, a recursive composite) is outside the boundary set
-and the checker refuses a signature that carries one. One table, every cell
+the key law below, a function type, a weak reference, a recursive
+composite) is outside the boundary set
+and the checker refuses a signature that carries one. A **value struct**
+and an **inline enum** are boundary values under the flat wire only (the
+flat boundary below — the default pointer wire refuses the signature,
+its wording naming the flat cure; a group whose members reach another
+group stays outside on both wires). One table, every cell
 round-trip-tested by the glue's suite:
 
 | rho | JavaScript | Generated declaration |
@@ -671,15 +682,28 @@ i64 and u64 as one i64 word, bool and char as i32 words), the expansion
 stays within sixteen slots (a struct of one to sixteen fields; an
 enum's tag plus its widest layout's slots), and an enum's payloads are
 **positionally uniform** — slot j carries the same scalar type in every
-variant that has one, so a single layout serves every variant. A flat
-RESULT always answers the widest arity: a payload-less variant reads
-zero slots out of the layout the widest variant spelled. Every other
-shape keeps the pointer wire unchanged: an `#[export]`-annotated type
-(its instances are class handles, chapter 7), an Option or a Result
-(the all-scalar spellings are inline enums the boundary refuses
-outright; the boundary-legal ones carry a heap or composite payload),
-a composite with a rich or nested field, and anything past the slot
-budget.
+variant that has one, so a single layout serves every variant. An INLINE
+GROUP — a value struct, or an inline enum — is its own flat expansion:
+the value struct's member words are the wire slots (every member is a
+boundary scalar by the eligibility rule, the nested group members
+flattened), the inline enum's the tag plus the payload words
+(variant-independent slot starts by construction, so the uniformity law
+holds for free), and the export's wasm signature speaks them directly —
+the door assembles a group parameter member-wise into the group locals
+the body reads, validates the variant tag against the declared set
+(the kind-13 record), range-checks the narrow scalars, and returns a
+group result as the body's own member words, building no object for
+either. An `Option` or a `Result` whose every payload is a scalar is
+such an inline enum, so it crosses flat as the tag plus the payload
+word (the pointer-wire shapes — the boundary-legal ones carrying a heap
+or composite payload — keep this chapter's composite law). Every other
+shape keeps the pointer wire unchanged: an `#[export]`-annotated heap
+type (its instances are class handles, chapter 7 — a never-heap type's
+annotation rides the flat wire like any group), a composite with a rich
+or nested field, and anything past the slot budget — with one
+boundary-set law the budget carries: a group past sixteen member words
+(or with a non-scalar member) has no pointer form to fall back to, so
+the checker refuses the signature outright instead of keeping it.
 
 **The flat door.** The flattened export keeps its name and its section
 rows: the export table still describes the SHAPES (the same heap-form

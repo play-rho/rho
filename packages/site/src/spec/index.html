@@ -594,15 +594,20 @@ fn main() -> i32 {
             both sides cost zero RC operations. The same ABI carries fixed arrays and opens
             the operator traits for value structs (<code>impl Add for Vec2</code> makes
             <code>a + b</code> read as math); a heap struct returning through the same ABI is
-            untouched, its result list still one <code>i32</code>. Refused, each with a pointed
-            E0214 diagnostic naming the carrier and the workaround: closure captures and their
-            method-value twin, <code>dyn Trait</code> boxing,
-            <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys, enum payloads
-            (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>Weak[T]</code>,
-            and the <code>pub fn</code> export / <code>extern</code> boundary (a
-            <code>pub fn</code> export returning a value struct keeps its pointed host-ABI
-            refusal). Slices keep their own return refusal (E0216 — the phase-2 lifetime law).
-            Out of scope for 0.1.x, each a named follow-up: slice returns and
+            untouched, its result list still one <code>i32</code>. The same element and capture
+            laws the inline enums carry ride here too (an <code>Array</code> slot holds one
+            packed group per element, a closure capture or a method value packs the member
+            words into the env object's capture span, an enum payload embeds member-wise in
+            the slot's span). Refused, each with a pointed
+            E0214 diagnostic naming the carrier and the workaround:
+            <code>dyn Trait</code> boxing,
+            <code>Map</code>/<code>Set</code> value sides (a <code>Set</code> element and a
+            table key ride the key walk's member-wise boxing), <code>Weak[T]</code>,
+            and the <code>pub fn</code> export / <code>extern</code> boundary unless the build
+            states <code>[abi] canonical = "flat"</code> (the flat wire carries the group as
+            its own member expansion; the pointer wire keeps the refusal, its wording naming
+            the flat cure). Slices keep their own refusal set (E0216 — the phase-2 lifetime
+            law). Out of scope for 0.1.x, each a named follow-up: slice returns and
             <code>V128</code> fields; inline enums landed 2026-12-20 (the section below).
           </p>
 
@@ -658,12 +663,13 @@ fn main() -> i32 {
             order; the source keeps its elements. Allowed placements mirror the value-struct
             list (locals, element and member writes through the index, inline fields, flattening
             parameters, and — since the multi-value return ABI landed — function, method and
-            closure returns, one flattened wasm result per element); refused with E0214:
-            closure captures,
-            <code>dyn Trait</code> boxing, <code>Map</code>/<code>Set</code> values (an
-            <code>Array</code> element, a <code>Set</code> element and a table key ride the
-            inline-array law and the key walk's member-wise boxing), enum payloads,
-            <code>Weak[T]</code>, and the export boundary. Zero heap allocations stay pinned by
+            closure returns, one flattened wasm result per element, an <code>Array</code>
+            element slot, a closure capture and an enum payload riding the same group laws as
+            the value struct); refused with E0214:
+            <code>dyn Trait</code> boxing, <code>Map</code>/<code>Set</code> value sides (a
+            <code>Set</code> element and a table key ride the key walk's member-wise boxing),
+            <code>Weak[T]</code>, and the export boundary unless the flat policy is stated.
+            Zero heap allocations stay pinned by
             an IR scan for the short-array shapes (the long loop's snapshot is the one named
             exception); heap-typed elements and <code>[T; 0]</code> stay refused for the whole
             0.1.x line.
@@ -906,22 +912,33 @@ fn main() -> i32 {
             bit-exact beside a narrower variant whose word reinterprets at the copy sites.
             Placements: locals, parameters and returns (the multi-value ABI carries an inline
             enum as its tag plus payload words — a <code>find</code> answering
-            <code>Option[i32]</code> allocates nothing over 100 000 calls), and heap-struct
+            <code>Option[i32]</code> allocates nothing over 100 000 calls), heap-struct
             fields (the members embed at the field's offset; a field read or write carries
-            exactly the RC traffic a scalar field has — none). <code>match</code>, the
+            exactly the RC traffic a scalar field has — none), <code>Array</code> and
+            fixed-array elements (one packed group per slot, no header, no RC word per
+            element), closure captures and method values (the env object's capture span packs
+            the member words), and <code>Set</code> elements (the key law's member-wise
+            boxing). <code>match</code>, the
             <code>?</code> operator, the method surface and the <code>Show</code> printer follow
             both layouts with identical answers; Result keeps its no-<code>unwrap</code> law on
             both.
           </p>
           <p>
-            Refused with a pointed E0223 diagnostic naming the carrier and the boxing
-            alternative: <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys
-            (collection slots are reference-sized words — the message spells the
-            <code>Array[BoxedOpt]</code>-over-<code>struct BoxedOpt { v: ... }</code>
-            alternative) and closure captures (the env object stores reference-sized slots).
-            The <code>pub fn</code> export / <code>extern</code> boundaries refuse an inline
-            enum too (the host ABI carries single values and heap pointers): hold the value in
-            a plain struct to cross, or spell the enum with a heap payload so it stays boxed.
+            The element, capture and boundary laws the item-63 landing lifted: an
+            <code>Array</code> slot holds the packed group (no header, no RC word per
+            element — a 100 000-entry <code>Array[Option[i32]]</code> allocates one object),
+            a closure capture packs the member words into the env object's capture span, a
+            <code>Set</code> element rides the key law's member-wise boxing. Refused with a
+            pointed E0223 diagnostic naming the carrier and the boxing alternative: a
+            <code>Map</code> value side (collection slots are reference-sized words there —
+            the message spells the <code>Map[i32, BoxedOpt]</code>-over-<code>struct
+            BoxedOpt { v: ... }</code> alternative) and a <code>dyn Trait</code> box. The
+            <code>pub fn</code> export / <code>extern</code> boundaries refuse an inline
+            enum unless the build states <code>[abi] canonical = "flat"</code> (the flat
+            wire carries the group as its own member expansion — the variant tag plus the
+            payload words, the wasm multi-value ABI; the kind-13 door validates the tag):
+            hold the value in a plain struct to cross on the pointer wire, or spell the enum
+            with a heap payload so it stays boxed.
           </p>
 
           <h3 id="operators">Operators and precedence</h3>
@@ -2653,7 +2670,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing), an enum payload (Option/Result included), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing; a closure capture and a method-value receiver pack the member words into the env object's capture span since the item-63 capture law; an enum payload embeds member-wise in the slot's span), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group member-wise; function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
@@ -2705,7 +2722,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0223</code></th>
                   <td>type checker</td>
                   <td>inline enums</td>
-                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message</td>
+                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the item-63 element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0224</code></th>
