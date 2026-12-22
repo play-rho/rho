@@ -979,7 +979,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // never-lose-a-comment law). The repeat spelling `[v; N]` keeps its
       // one value and the count after the semicolon.
       if (expr.repeat !== undefined) {
-        return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${expr.repeat.count}]`;
+        const count = expr.repeat.countProj !== undefined
+          ? `${expr.repeat.countProj.head}.${expr.repeat.countProj.member}`
+          : `${expr.repeat.count}`;
+        return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${count}]`;
       }
       return `[${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")}]`;
     case "MapLitExpr":

@@ -322,6 +322,46 @@ modules section).
   reads `fn pad(s: string, width: i32 = 8) -> string`, and hover mirrors the
   written declaration.
 
+### Associated types and consts
+
+- A trait can name its own members: `trait Iter { type Item; fn next(mut self) ->
+  Option[Item]; }` declares an associated type, and `trait Buf { const CAP: i32; }`
+  declares an associated const — a name and a type, with no value anywhere in the
+  trait body (the parser refuses the `=` shapes; the member is a REQUIREMENT, and
+  the impls set it). The member names are in scope inside the trait's own
+  signatures, spelled bare (`Option[Item]`) or as `Self.Item` — the same member
+  either way.
+- Every impl of the trait binds each member exactly once: `impl Iter for Counter {
+  type Item = i32; ... }`, `impl Buf for Ring { const CAP: i32 = 4; type Page =
+  i64; ... }`. The binding's type resolves in the impl's own scope — a generic
+  impl's binding may name its own parameters (`type Item = U;` inside `impl View
+  for Lazy[T, U]`). An impl that omits a member, invents one the trait does not
+  declare, or binds one twice refuses (E0236, the unbound-associated-member
+  error, naming the binding spelling that works). An associated const declares an
+  integer type — its value inlines into the type positions that read it — and its
+  initializer follows the constant law (a literal, or a constant expression the
+  checker folds).
+- A generic body bounded by the trait reads the binding through the projection:
+  `T.Item` where `T: Iter` is the impl's bound type, usable in every type position
+  (`let p: T.Page`, `Option[T.Item]`), and `T.CAP` reads an associated const.
+  Inside an impl, `Self.Item` reads the impl's own binding. The projection resolves
+  per instantiation — `T.Item` on `Counter` is `i32` because that impl binds it so —
+  and a projection whose head bounds no trait declaring the member refuses with the
+  bound named. A fixed-array length and a repeat-literal count read an associated
+  const through the projection (`[f32; T.CAP]`, `[0.0; T.CAP]`): the length is
+  resolved per instantiation from the impl's binding, and the resolved value rides
+  the ordinary literal fields, so the lowering sees the fixed array it always did.
+- A bound may constrain the associated type: `fn drive[T: Iter[Item = i32]](it: T)`
+  accepts only instantiations whose impl binds `Item` exactly as `i32` (the type
+  equality law, checked at the instantiation). The constraint names an associated
+  type the trait declares; a trait takes no plain type arguments, so a bare type in
+  the bound's brackets refuses with the pair shape named.
+- Associated members have no trait-object form: a flat vtable needs every signature
+  concrete, and a member is a name only the implementing type's impl resolves —
+  `dyn Iter` is rejected (E0206) the same way a `Self`-naming signature is. Static
+  dispatch through a bound is the form; the mangled names and the call sites are
+  the trait impl's, exactly like any other impl method's.
+
 ### Dynamic dispatch: `dyn Trait`
 
 - `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a
@@ -358,6 +398,9 @@ modules section).
 - A trait whose method signatures stay concrete is dyn-safe by construction: trait
   declarations cannot introduce type parameters, so a flat vtable — one slot per trait
   method, in declaration order — covers the whole trait. A signature may name `Self`
-  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve:
-  such a trait — every predefined operator trait among them — has no trait object form in
-  0.1 (`dyn Join` is rejected) and is reached through a bound (`[T: Join]`) or an impl.
+  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve,
+  and a trait may declare associated members (`type Item;`, `const CAP: i32;`), which
+  are per-impl names for the same reason: such a trait — every predefined operator
+  trait among the `Self` half, the lazy view's `View` among the associated half — has
+  no trait object form in 0.1 (`dyn Join`, `dyn View` are rejected) and is reached
+  through a bound (`[T: Join]`) or an impl.
