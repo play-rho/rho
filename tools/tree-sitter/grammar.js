@@ -61,7 +61,7 @@ function optionalCommaSepTrailing1(rule) {
 module.exports = grammar({
   name: "rho",
 
-  externals: ($) => [$._string_content, $._bytes_content, $._block_comment],
+  externals: ($) => [$._string_content, $._bytes_content, $._raw_string_content, $._block_comment],
 
   extras: ($) => [/\s/, $.line_comment, $.doc_comment, $._block_comment],
 
@@ -206,6 +206,7 @@ module.exports = grammar({
         prec(1, seq(optional("-"), $.integer_literal)),
         prec(1, seq(optional("-"), $.float_literal)),
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -643,6 +644,7 @@ module.exports = grammar({
         $.integer_literal,
         $.float_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -950,6 +952,7 @@ module.exports = grammar({
         $.float_literal,
         $.char_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.boolean_literal,
         seq("-", choice($.integer_literal, $.float_literal)),
       ),
@@ -1038,6 +1041,13 @@ module.exports = grammar({
 
     string_literal: ($) =>
       seq('"', repeat(choice($._string_content, $.escape_sequence, $.interpolation)), '"'),
+
+    // The raw triple-quoted string: verbatim content, no escapes, no
+    // interpolation. The external scanner supplies the content runs and stops
+    // before the first run of three quotes that no backslash guards — the
+    // same terminator law the compiler's lexer pins (a backslash directly
+    // before three quotes stands for that quote alone, never a closer).
+    raw_string_literal: ($) => seq('"""', repeat($._raw_string_content), '"""'),
 
     interpolation: ($) =>
       seq(

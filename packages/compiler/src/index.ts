@@ -1259,8 +1259,10 @@ export {
   unescapeStringLiteral,
   unescapeBytesLiteral,
   unescapeCharLiteral,
+  rawStringLiteralValue,
+  rawStringParts,
 } from "./lexer.js";
-export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";
+export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";

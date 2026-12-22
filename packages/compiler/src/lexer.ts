@@ -45,6 +45,7 @@ export type TokenKind =
   | "IntLit"
   | "FloatLit"
   | "StringLit"
+  | "RawStringLit"
   | "BytesLit"
   | "CharLit"
   // Operators
@@ -247,6 +248,171 @@ function stringEnd(text: string, open: number): number {
 }
 
 /**
+ * Index just past the closing `"""` of the raw string whose opening
+ * delimiter is at `open`, or -1 when the literal never ends. The terminator
+ * is the first run of three consecutive quotes whose first quote is not
+ * immediately preceded by a backslash: a `\"""` (backslash directly before
+ * three quotes) is the one escape a raw string carries — the quote stands
+ * alone and never closes — so the scanner steps over the backslash and its
+ * quote and lets the run's remaining quotes speak for themselves.
+ */
+function rawStringEnd(text: string, open: number): number {
+  const len = text.length;
+  let pos = open + 3;
+  while (pos < len) {
+    const ch = text.charCodeAt(pos);
+    if (ch === 92 && text.startsWith('"""', pos + 1)) {
+      pos += 2; // the guard: its quote stays content, the run's rest re-scans
+      continue;
+    }
+    if (ch === 34 && text.startsWith('"""', pos)) return pos + 3;
+    pos++;
+  }
+  return -1;
+}
+
+/** True when every character of `line` is whitespace (a raw string's blank line). */
+function isBlankLine(line: string): boolean {
+  for (let i = 0; i < line.length; i++) {
+    const ch = line.charCodeAt(i);
+    if (ch !== 32 && ch !== 9 && ch !== 13 && ch !== 11 && ch !== 12) return false;
+  }
+  return true;
+}
+
+/** One layout offense the raw-string value walk found, at an offset into the token text. */
+export interface RawStringLayoutError {
+  message: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * The parts of a lexed raw string token (`"""…"""`, delimiters included):
+ * its decoded value and the layout offenses a well-formed literal must not
+ * carry, each with its span inside the token text.
+ *
+ * The value law is the C#/Kotlin one. Every character between the delimiters
+ * is taken verbatim — backslashes, `$`, every escape spelling, every line
+ * terminator — except the one guard above (`\"""` for a `"""` inside, and the
+ * same shape spelled before the closing delimiter so the value can end next
+ * to a quote). A literal that spans lines (its content carries a newline)
+ * starts on the line after the opening quotes: that first line must be blank
+ * and is not part of the value. The closing `"""` sits on its own line, and
+ * the whitespace it carries there is the indentation whitespace: stripped
+ * from the start of every content line, required as a prefix of every line
+ * that holds content, and matched against blank lines either way — a blank
+ * line keeps whatever whitespace it carries beyond the indentation
+ * whitespace and becomes empty when it carries only part of it. A literal
+ * with no newline in its content is the single-line form: the exact
+ * characters between the delimiters, with no indentation processing.
+ */
+export function rawStringParts(raw: string): { value: string; errors: RawStringLayoutError[] } {
+  const errors: RawStringLayoutError[] = [];
+  const limit = raw.length - 3; // the closing delimiter begins here
+  // The guard-aware content walk. It mirrors `rawStringEnd`'s scan over the
+  // token text, so a guard may read the closing delimiter's own quotes (the
+  // value can end next to a quote: `"""abc\""""` is `abc"`).
+  let decoded = "";
+  let pos = 3;
+  while (pos < limit) {
+    const ch = raw.charCodeAt(pos);
+    if (ch === 92 && raw.startsWith('"""', pos + 1)) {
+      decoded += '"';
+      pos += 2;
+      continue;
+    }
+    if (ch === 34 && raw.startsWith('"""', pos)) break; // unreachable for a terminated token
+    decoded += raw[pos]!;
+    pos++;
+  }
+  // Source lines and their offsets (the decode only ever removes a guard's
+  // backslash, so source and decoded content split into the same lines).
+  const sourceContent = raw.slice(3, limit);
+  const srcLines = sourceContent.split("\n");
+  if (srcLines.length === 1) {
+    return { value: decoded, errors }; // single-line form: no indentation processing
+  }
+  const srcOffsets: number[] = [];
+  let offset = 3;
+  for (const line of srcLines) {
+    srcOffsets.push(offset);
+    offset += line.length + 1;
+  }
+  const last = srcLines.length - 1;
+  if (!isBlankLine(srcLines[0]!)) {
+    errors.push({
+      message:
+        "a raw string that spans lines starts on the line after the opening '\"\"\"' — the opening line itself must be blank (whitespace alone); the text before its newline is not content",
+      start: srcOffsets[0]!,
+      end: srcOffsets[0]! + srcLines[0]!.length,
+    });
+  }
+  const indent = srcLines[last]!;
+  const decLines = decoded.split("\n");
+  if (!isBlankLine(indent)) {
+    errors.push({
+      message:
+        "the closing '\"\"\"' of a multi-line raw string sits on its own line — close on a fresh line (whitespace before it is allowed; that whitespace is the indentation stripped from every content line)",
+      start: srcOffsets[last]!,
+      end: srcOffsets[last]! + indent.length,
+    });
+    // Inert recovery: the closing line's text stays content, nothing is stripped.
+    return { value: decLines.slice(1).join("\n"), errors };
+  }
+  // Every content line starts with the indentation whitespace; blank lines
+  // may fall short of it but then must be a prefix of it (no mixed kinds).
+  const valueLines: string[] = [];
+  for (let i = 1; i < last; i++) {
+    const line = decLines[i]!;
+    if (line.startsWith(indent)) {
+      valueLines.push(line.slice(indent.length));
+      continue;
+    }
+    if (isBlankLine(line) && indent.startsWith(line)) {
+      valueLines.push("");
+      continue;
+    }
+    const at = srcOffsets[i]!;
+    if (isBlankLine(line)) {
+      errors.push({
+        message:
+          "a raw string blank line's whitespace fits neither inside nor around the closing line's indentation — indent it within the closing line's whitespace (keeping any excess), or leave it empty",
+        start: at,
+        end: at + srcLines[i]!.length,
+      });
+    } else {
+      let diverge = 0;
+      while (
+        diverge < line.length &&
+        diverge < indent.length &&
+        line.charCodeAt(diverge) === indent.charCodeAt(diverge)
+      ) {
+        diverge++;
+      }
+      errors.push({
+        message:
+          "a raw string content line carries less indentation than the closing '\"\"\"' — every content line starts with the whitespace the closing line carries",
+        start: at + diverge,
+        end: at + Math.min(diverge + 1, srcLines[i]!.length),
+      });
+    }
+    valueLines.push(line); // inert recovery: the line stays as written
+  }
+  return { value: valueLines.join("\n"), errors };
+}
+
+/**
+ * The decoded value of a lexed raw string token (delimiters included): the
+ * verbatim content under the C#/Kotlin indentation law, with the `\"""`
+ * guard decoded. The lexer has already diagnosed every layout offense, so
+ * this only has to recover inertly on broken input.
+ */
+export function rawStringLiteralValue(raw: string): string {
+  return rawStringParts(raw).value;
+}
+
+/**
  * Index just past the `}` that closes an interpolation whose body starts at
  * `pos`, or -1 when it never closes. The body's own `{` is already consumed,
  * so the scan starts at depth 1: a `{` deepens the count, a `}` at depth 1
@@ -272,6 +438,14 @@ function interpolationEnd(text: string, pos: number): number {
       continue;
     }
     if (ch === 34) {
+      // A `"""` here opens a raw string: skipped whole, so its braces and
+      // quotes never count (the interpolation body may hold one as an
+      // ordinary expression).
+      if (text.startsWith('"""', pos)) {
+        pos = rawStringEnd(text, pos);
+        if (pos < 0) return -1;
+        continue;
+      }
       pos = stringEnd(text, pos);
       if (pos < 0) return -1;
       continue;
@@ -343,6 +517,11 @@ function specColon(text: string): number {
       continue;
     }
     if (ch === 34) {
+      if (text.startsWith('"""', pos)) {
+        pos = rawStringEnd(text, pos);
+        if (pos < 0) return -1;
+        continue;
+      }
       pos = stringEnd(text, pos);
       if (pos < 0) return -1;
       continue;
@@ -837,6 +1016,54 @@ export function tokenize(
   };
 
   /**
+   * Scan a raw triple-quoted string `"""…"""`: verbatim content, lines kept,
+   * no escapes decoded and no interpolation — the C#/Kotlin raw law, with
+   * the one exception that a `"""` inside is written `\"""` (so a raw string
+   * can end next to a quote). The token's text is the exact source slice;
+   * `rawStringParts` computes the value and the layout diagnostics.
+   */
+  const lexRawString = (): Token => {
+    const start = pos;
+    pos += 3; // consume the opening '"""'
+    let terminated = false;
+    while (pos < len) {
+      const ch = peek();
+      if (ch === 34) {
+        if (peek(1) === 34 && peek(2) === 34) {
+          pos += 3;
+          terminated = true;
+          break;
+        }
+        pos++;
+        continue;
+      }
+      if (ch === 92 && peek(1) === 34 && peek(2) === 34 && peek(3) === 34) {
+        pos += 2; // the guard: its quote stays content, the run's rest re-scans
+        continue;
+      }
+      pos++;
+    }
+    if (!terminated) {
+      pushDiag(
+        makeError("unterminated raw string literal", makeSpan(start, pos), "E0006"),
+      );
+    } else {
+      const text = source.slice(start, pos);
+      for (const layoutError of rawStringParts(text).errors) {
+        pushDiag(
+          makeError(
+            layoutError.message,
+            makeSpan(start + layoutError.start, start + layoutError.end),
+            "E0011",
+          ),
+        );
+      }
+    }
+    const span = makeSpan(start, pos);
+    return { kind: "RawStringLit", text: source.slice(start, pos), span };
+  };
+
+  /**
    * Scan a bytes literal `b"..."`: raw content bytes, never text. The escape
    * set is the string literal's byte-flavored subset — `\xNN` (any byte value
    * 00-FF, the spell that justifies the literal), `\\`, `\"`, `\n`, `\t`,
@@ -997,8 +1224,10 @@ export function tokenize(
     const ch = peek();
 
     // Identifiers and keywords — except the `b` that opens a bytes literal,
-    // which must sit directly against the opening quote.
-    if (ch === 98 && peek(1) === 34) {
+    // which must sit directly against the opening quote. A `b` against three
+    // quotes is not a bytes spelling: bytes literals carry no raw form, so
+    // `b"""…"""` lexes as the identifier `b` beside a raw string.
+    if (ch === 98 && peek(1) === 34 && !(peek(2) === 34 && peek(3) === 34)) {
       tokens.push(lexBytes());
       continue;
     }
@@ -1023,8 +1252,12 @@ export function tokenize(
       continue;
     }
 
-    // String literal
+    // String literal — the triple-quote opening delimiter lexes a raw string
     if (ch === 34) {
+      if (peek(1) === 34 && peek(2) === 34) {
+        tokens.push(lexRawString());
+        continue;
+      }
       tokens.push(lexString());
       continue;
     }

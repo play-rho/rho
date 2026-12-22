@@ -207,4 +207,41 @@ describe("the TextMate grammar under the real tokenizer engine", () => {
     assertScope(tokens, "i32", "storage.type.primitive.rho");
     assertScope(tokens, "total", "entity.name.function.rho");
   });
+
+  it("colors a raw triple-quoted string as one string: bare quotes stay content", async () => {
+    const tokens = scopesOf('  let s = """a "b" c""";');
+    const content = tokens.find((token) => token.text === 'a "b" c');
+    assert.ok(
+      content !== undefined && content.scopes.includes("string.quoted.triple.raw.rho"),
+      "the raw content rides the triple-quoted string face (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+    const delims = tokens.filter((token) => token.text === '"""');
+    assert.equal(delims.length, 2, "both delimiters tokenize: " + JSON.stringify(tokens));
+    assert.ok(delims[0].scopes.includes("punctuation.definition.string.begin.rho"));
+    assert.ok(delims[1].scopes.includes("punctuation.definition.string.end.rho"));
+    assert.ok(
+      delims.every((token) => token.scopes.includes("string.quoted.triple.raw.rho")),
+      "both delimiters sit under the raw string's scope",
+    );
+  });
+
+  it("paints the raw string's guard backslash as the escape face and closes on the next run", async () => {
+    const tokens = scopesOf('  let t = """x\\"""y""";');
+    const guard = tokens.find((token) => token.text === "\\");
+    assert.ok(
+      guard !== undefined && guard.scopes.includes("constant.character.escape.rho"),
+      "the guard backslash carries the escape face (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+    const content = tokens.find((token) => token.text === '"""y');
+    assert.ok(
+      content !== undefined && content.scopes.includes("string.quoted.triple.raw.rho"),
+      "the quotes after the guard stay content between the delimiters (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+  });
 });
