@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
@@ -25,6 +26,7 @@ import { diskResolver } from "./import-resolver.mjs";
 
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+const CLI_PATH = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
 const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../lab/kernels/bench/", import.meta.url)));
 
@@ -98,8 +100,10 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
     fsDir = mkdtempSync(join(tmpdir(), "rho-example-fs-"));
     writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
     fsHost = wasiByteImports(
-      (chunk, fd) => {
-        if (fd === 1) stdout.text += chunk;
+      (bytes, fd) => {
+        // The fs seam's writer hands over BYTES (the byte host's law); the
+        // helper's stdout is the decoded text the program printed.
+        if (fd === 1) stdout.text += new TextDecoder().decode(bytes);
       },
       undefined,
       { root: fsDir },
@@ -209,6 +213,82 @@ describe("showcased examples (examples/)", () => {
     const bridges = [...ex.text.matchAll(/impl From\[(\w+)\.\w+Err\] for AppErr/g)].map((m) => m[1]);
     assert.deepEqual(bridges.sort(), ["csv", "json", "parse"], "one From bridge per unit the chain lifts");
   });
+});
+
+/**
+ * The threads tier's showcased examples. The tier's declaration is the
+ * build switch (`[build].features = ["threads"]`), so the pool legs run
+ * each file's threads build through the real CLI pool on the prebuilt
+ * module — `rho run --workers N` — while the default build's serial arm
+ * is what the in-process leg above already compiles, runs and holds
+ * leak-free. The examples are dual-arm (the threads arm under
+ * `#[cfg(threads)]`, the baseline under `#[cfg(not(threads))]`), and
+ * their headers state the law this leg pins: the serial, the one-worker
+ * and the four-worker answers are byte-identical — the split and the
+ * reduction order are the workload's own, never the scheduler's — and
+ * the run's exit law is the leak check (a main that leaves heap objects
+ * alive fails the run, so status 0 is the clean-and-leak-free verdict).
+ * Three rounds per pool size: a flaky verdict says so.
+ */
+describe("showcased threads examples (the pool legs)", () => {
+  const THREAD_EXAMPLES = ["90-parallel-filter.rho", "91-ring-pipeline.rho"];
+
+  for (const file of THREAD_EXAMPLES) {
+    it(`${file}: the pool answers the serial arm's exact bytes at workers 1 and 4`, async () => {
+      const example = playground.find((e) => e.file === file);
+      assert.ok(example, `${file}: the threads example is on the playground list`);
+      // The serial baseline: the default build's arm, in-process — the
+      // stdout the pool runs must repeat byte for byte.
+      const serial = compile(example.text, {
+        path: join(EXAMPLES_DIR, file),
+        resolve: resolveExampleImport,
+        scopes: builtinStdScopes(EXAMPLES_DIR),
+      });
+      assert.equal(
+        serial.ok,
+        true,
+        `serial compile failed:\n${serial.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+      );
+      const serialRun = await instantiate(serial.wasm, FILE_EXTERNS.get(file), file);
+      assert.equal(serialRun.result, 0, `${file}: the serial arm must pass`);
+      assert.equal(serialRun.live, 0, "the serial arm must leak nothing");
+      // The threads build: the pool legs need the tier's shared memory,
+      // which the declaration switches on — and the RC balance verifier
+      // runs over the threads arm's own borrow graph.
+      const threads = compile(example.text, {
+        path: join(EXAMPLES_DIR, file),
+        resolve: resolveExampleImport,
+        scopes: builtinStdScopes(EXAMPLES_DIR),
+        build: { features: ["threads"] },
+      });
+      assert.equal(
+        threads.ok,
+        true,
+        `threads compile failed:\n${threads.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+      );
+      assert.equal(threads.rcVerify?.ok, true, "RC balance verification failed");
+      const dir = mkdtempSync(join(tmpdir(), "rho-example-threads-"));
+      try {
+        const modulePath = join(dir, file.replace(/\.rho$/, ".wasm"));
+        writeFileSync(modulePath, Buffer.from(threads.wasm));
+        for (const workers of [1, 4]) {
+          for (let round = 0; round < 3; round++) {
+            const run = spawnSync(process.execPath, [CLI_PATH, "run", "--workers", String(workers), modulePath], {
+              encoding: "utf8",
+            });
+            assert.equal(run.status, 0, `${file}: workers ${workers} round ${round} failed: ${run.stderr}`);
+            assert.equal(
+              run.stdout,
+              serialRun.stdout,
+              `${file}: workers ${workers} round ${round} must repeat the serial arm's exact bytes`,
+            );
+          }
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 /**

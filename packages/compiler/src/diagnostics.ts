@@ -19,7 +19,7 @@
  * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
  *
  * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
- *   `E0001`-`E0009` lexing, `E0100` parsing, `E02xx` type checking and the
+ *   `E0001`-`E0011` lexing, `E0100` parsing, `E02xx` type checking and the
  *   project driver, `E03xx` capabilities and features, `E04xx` reserved,
  *   `E0900` emission, `W02xx` checker warnings and style lints.
  * - Inside a block, each family holds exactly one code. The next new family
@@ -226,10 +226,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     name: "unterminated-string",
     phase: "lexer",
     family: "string literals",
-    summary: "unterminated string literal",
+    summary: "unterminated string literal (quoted or raw triple-quoted)",
     cause:
-      "a `\"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it",
-    fix: "close the string with `\"`; rho strings do not span lines",
+      "a `\"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it. A raw triple-quoted string `\"\"\"…\"\"\"` spans lines and reports the same code when its closing `\"\"\"` never arrives",
+    fix: "close the string with `\"` (a quoted literal does not span lines; for multi-line text use the raw `\"\"\"…\"\"\"` form)",
     example: "unterminated string literal",
     repro: { source: 'fn main() -> i32 { let s = "abc; 0 }' },
   },
@@ -281,6 +281,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix: "write the path with a dot: `json.parse`, `Result.Ok`, `vector.Item`",
     example: "a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)",
     repro: { source: 'fn main() -> i32 { let x = json::parse(""); 0 }' },
+  },
+  {
+    code: "E0011",
+    name: "raw-string-layout",
+    phase: "lexer",
+    family: "raw string literals",
+    summary:
+      "raw string layout: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `\"\"\"` not on its own line",
+    cause:
+      "a raw triple-quoted string's value is the C#/Kotlin law: the whitespace the closing `\"\"\"` line carries is the indentation stripped from every content line, so a content line with less indentation has no value to spell, a blank line whose whitespace mixes kinds with that indentation is ambiguous, a literal that spans lines must open with a blank first line, and the closing `\"\"\"` must sit on its own line",
+    fix:
+      "indent every content line to at least the closing line's indentation, keep blank lines' whitespace inside (or a prefix of) it, open the multi-line form with a blank first line, and close on a fresh line",
+    example:
+      "a raw string content line carries less indentation than the closing '\"\"\"' — every content line starts with the whitespace the closing line carries",
+    repro: {
+      source: 'fn main() -> i32 {\n  let s = """\nshort\n    ok\n    """;\n  0\n}',
+    },
   },
   {
     code: "E0100",
@@ -809,12 +826,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "closure inference",
     summary:
-      "a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet",
+      "a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type",
     cause:
-      "the `=>` spelling takes its parameter types from the expected fn type (a parameter annotation, a call's declared parameter), and the site carries no such expectation — a `let` with no annotation, or an expected type that is not a fn type",
-    fix: "use the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; inside a generic call the declared fn parameter supplies the types",
+      "the `=>` spelling takes its parameter types from the expected fn type where one exists (a parameter annotation, a call's declared parameter); without one, the body's own uses must agree — a binary or comparison operand beside a typed operand, the parameter as a method-call receiver racing the concrete builtin surfaces in the table's order, the tail's own type for the return — and a parameter no use pins, two uses disagreeing on one type, or a method no builtin surface carries leaves the type unnamed; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent",
+    fix: "write the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; make the body's uses of the parameter agree on one type",
     example:
-      "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
+      "closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected",
     repro: {
       source:
         "fn main() -> i32 {\n  let f = fn(x) => x;\n  return f(1);\n}",
@@ -1201,8 +1218,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E00",
     phase: "lexer",
     purpose:
-      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note",
-    next: "E0011",
+      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note",
+    next: "E0012",
   },
   {
     prefix: "E01",

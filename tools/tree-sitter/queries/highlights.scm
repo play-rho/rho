@@ -12,6 +12,7 @@
 ; ---- Literals ----------------------------------------------------------------
 
 (string_literal) @string
+(raw_string_literal) @string
 (bytes_literal) @string.special
 (escape_sequence) @string.escape
 (bytes_escape_sequence) @string.escape

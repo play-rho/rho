@@ -64,7 +64,7 @@ const CALL_FOLLOWS: ReadonlySet<string> = new Set(["LParen"]);
  */
 function classOf(kind: string, text: string, nextKind: string | undefined): string | undefined {
   if (kind === "IntLit" || kind === "FloatLit") return "n";
-  if (kind === "StringLit" || kind === "CharLit") return "s";
+  if (kind === "StringLit" || kind === "RawStringLit" || kind === "CharLit") return "s";
   if (kind === "True" || kind === "False") return "b";
   if (kind === "Ident") {
     if (BUILTIN_TYPES.has(text)) return "t";

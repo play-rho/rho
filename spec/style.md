@@ -315,7 +315,7 @@ through `rho build --web`.
   see. Like the other lints it never fails a compile — the objects stay
   live, reported rather than rejected.
 - Diagnostic codes are allocated in blocks, append-only per family, no
-  gaps: the lexer owns `E0001`–`E0009` (top `E0009`; `E0008` inside the
+  gaps: the lexer owns `E0001`–`E0011` (top `E0011`; `E0008` inside the
   block is the phase-wide report-limit note, not a family), the parser
   owns `E0100` (one family, one code).
 - The type checker owns `E0200`–`E0209` with the project driver continuing

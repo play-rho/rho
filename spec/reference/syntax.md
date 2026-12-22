@@ -124,6 +124,7 @@ any of the three surfaces.
 | char -> string — the one heap-answer cast | `c as string` `s += c` | `tests/syntax/casts-char-string.rho` |
 | string interpolation — "${expr}" embeds a value in the string | `"${expr}"` | `tests/syntax/interpolation.rho` |
 | format specs — the compile-time checked knobs after the colon | `"${x:.2}"` `"${x:08}"` `"${n:,}"` | `tests/syntax/format-specs.rho` |
+| raw strings — the verbatim triple-quoted multi-line literal | `"""…"""` `\"""` | `tests/syntax/raw-strings.rho` |
 
 ## Mutability and memory
 

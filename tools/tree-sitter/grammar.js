@@ -61,7 +61,7 @@ function optionalCommaSepTrailing1(rule) {
 module.exports = grammar({
   name: "rho",
 
-  externals: ($) => [$._string_content, $._bytes_content, $._block_comment],
+  externals: ($) => [$._string_content, $._bytes_content, $._raw_string_content, $._block_comment],
 
   extras: ($) => [/\s/, $.line_comment, $.doc_comment, $._block_comment],
 
@@ -207,6 +207,7 @@ module.exports = grammar({
         prec(1, seq(optional("-"), $.integer_literal)),
         prec(1, seq(optional("-"), $.float_literal)),
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -456,16 +457,10 @@ module.exports = grammar({
         // parameter the way rho's parser does (the checker owns the law).
         optional("mut"),
         field("name", choice("self", $.identifier)),
-        optional(
-          seq(
-            ":",
-            field("type", $._type_expression),
-            // The variadic rest: `rest: T...` — the element type with the
-            // three-dot gather suffix the checker turns into the gathered
-            // array (the variadics section owns the law).
-            optional("..."),
-          ),
-        ),
+        optional(seq(":", field("type", $._type_expression))),
+        // A variadic's trailing rest: `rest: T...` — the three dots ride the
+        // parameter they gather into, always last when spelled.
+        optional("..."),
         optional(seq("=", field("default", $._expression))),
       ),
 
@@ -666,6 +661,7 @@ module.exports = grammar({
         $.integer_literal,
         $.float_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -853,7 +849,20 @@ module.exports = grammar({
     unit_expression: ($) => "()",
 
     arguments: ($) =>
-      seq("(", optionalCommaSepTrailing1(field("argument", choice($._expression, $.spread_argument))), ")"),
+      seq(
+        "(",
+        optionalCommaSepTrailing1(
+          choice(
+            field("argument", $._expression),
+            // The variadic spread: `f(prefix, xs...)` — the trailing array
+            // spreads as the call's last argument.
+            $.spread_argument,
+          ),
+        ),
+        ")",
+      ),
+
+    spread_argument: ($) => seq(field("argument", $._expression), "..."),
 
     array_literal: ($) =>
       seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),
@@ -978,6 +987,7 @@ module.exports = grammar({
         $.float_literal,
         $.char_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.boolean_literal,
         seq("-", choice($.integer_literal, $.float_literal)),
       ),
@@ -1066,6 +1076,13 @@ module.exports = grammar({
 
     string_literal: ($) =>
       seq('"', repeat(choice($._string_content, $.escape_sequence, $.interpolation)), '"'),
+
+    // The raw triple-quoted string: verbatim content, no escapes, no
+    // interpolation. The external scanner supplies the content runs and stops
+    // before the first run of three quotes that no backslash guards — the
+    // same terminator law the compiler's lexer pins (a backslash directly
+    // before three quotes stands for that quote alone, never a closer).
+    raw_string_literal: ($) => seq('"""', repeat($._raw_string_content), '"""'),
 
     interpolation: ($) =>
       seq(

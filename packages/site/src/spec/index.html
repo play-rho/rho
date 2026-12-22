@@ -1299,8 +1299,11 @@ fn main() -> i32 {
               single expression body, and takes every type from the expected fn type at the site:
               an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
               return position. It lowers to exactly the closure the annotated spelling names.
-              Where no fn type is known the compiler refuses with a pointed wall — annotate the
-              parameter's fn type (no inference for untyped closures yet) — and never guesses.
+              Where no fn type is known the bare parameters infer from the body — every use of a
+              parameter must agree on one type (a typed operand beside it, the parameter as a
+              method-call receiver racing the concrete builtin surfaces in the table's order, the
+              tail's own type for the return) — and a parameter nothing pins keeps the pointed
+              wall with the body unchecked, one diagnostic and no cascade.
             </li>
             <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
@@ -2368,7 +2371,7 @@ fn main() -&gt; i32 {
           </p>
           <ul class="spec-list">
             <li>
-              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0010</code> lexing,
+              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0011</code> lexing,
               <code>E0100</code> parsing, <code>E02xx</code> type checking and the project driver,
               <code>E0900</code> emission, <code>W02xx</code> checker warnings.
             </li>
@@ -2451,7 +2454,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0006</code></th>
                   <td>lexer</td>
                   <td>string literals</td>
-                  <td>unterminated string literal</td>
+                  <td>unterminated string literal (quoted or raw triple-quoted)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0007</code></th>
@@ -2476,6 +2479,12 @@ fn main() -&gt; i32 {
                   <td>lexer</td>
                   <td>path separators</td>
                   <td>a double-colon path separator spelled in source — <code>.</code> is the one separator, and the pointed error names the dot fix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0011</code></th>
+                  <td>lexer</td>
+                  <td>raw string layout</td>
+                  <td>the <code>"""…"""</code> literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing <code>"""</code> not on its own line</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0100</code></th>

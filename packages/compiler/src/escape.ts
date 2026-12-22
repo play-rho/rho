@@ -118,6 +118,7 @@ import { FieldLayout, StructType, groupTypeMembers, wasmOf, WasmVal } from "./ty
 function subListsOf(instr: IrInstr): IrInstr[][] {
   if (instr.k === "if") return [instr.then, instr.else];
   if (instr.k === "while") return [instr.condInstrs, instr.body];
+  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
   if (instr.k === "blockScope") return [instr.body];
   return [];
 }
@@ -332,6 +333,7 @@ function mentionedLocals(instr: IrInstr): number[] {
       return [instr.dst, instr.src];
     case "if":
     case "while":
+    case "switch":
       return [instr.cond];
     case "return":
       return instr.src !== undefined ? [instr.src] : [];

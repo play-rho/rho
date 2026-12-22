@@ -115,7 +115,10 @@ describe("stdin file transport (the input half of the media view)", () => {
     // UTF-8 (a decoder pass would turn every high byte into U+FFFD, 3 bytes).
     const bytes = new Uint8Array(128);
     for (let i = 0; i < 128; i += 1) bytes[i] = 0x80 + i;
-    const source = 'fn main() -> i32 {\n  let line = readLine();\n  println("${line.len()}");\n  line.len()\n}\n';
+    // readLine answers Option[string] since the IO landing (None is
+    // end-of-file); the one-line transport feeds Some.
+    const source =
+      'fn main() -> i32 {\n  let line = readLine().unwrapOr("");\n  println("${line.len()}");\n  line.len()\n}\n';
     const compiled = compile(source);
     assert.equal(compiled.ok, true);
     const result = await executeProgram(new Uint8Array(compiled.wasm), structuredClone(bytes), source);
@@ -146,7 +149,7 @@ describe("stdin file transport (the input half of the media view)", () => {
       "fn main() -> i32 {",
       "  let out: Bytes = Bytes.new();",
       "  while true {",
-      "    let line = readLine();",
+      "    let line = readLine().unwrapOr(\"\");",
       '    if line == "" {',
       "      break;",
       "    }",

@@ -43,7 +43,9 @@ import {
  * - closures with expected-type inference (`fn(a, b) => a - b`): the `fn`
  *   keyword hovers the inferred fn type with the light-form note, each
  *   parameter hovers the inferred type the checker bound — the only place
- *   those types exist.
+ *   those types exist. A light closure with NO expected fn type hovers the
+ *   type its body inferred (`fn(x) => x * 2` reads `(closure) fn(i32) ->
+ *   i32`), the same law the compiler's own pins hold.
  * - `?` on Option: the propagated binding hovers its Option type; a
  *   forgotten std import publishes the pointed hint with the fix as the
  *   message and the import quickfix repairs the program for real.
@@ -357,6 +359,30 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
       assert.match(fnHover, /'=>' closure takes its parameter types from the expected fn type/);
       assert.equal(hoverAt(h, uri, source, "fn(a, b) => a - b", 14), "```rho\n(parameter) a: i32\n```");
       assert.equal(hoverAt(h, uri, source, "fn(a, b) => a - b", 11), "```rho\n(parameter) b: i32\n```");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a light closure with no expected fn type hovers the type its body inferred", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-closure-body-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        "fn main() -> i32 {",
+        "  let f = fn(x) => x * 2;",
+        "  return f(21);",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+      const h = createHarness();
+      h.open(uri, source);
+      assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics.map((d) => d.message), []);
+      const fnHover = hoverAt(h, uri, source, "fn(x) => x * 2", 14) ?? "";
+      assert.match(fnHover, /\(closure\) \(i32\) -> i32/, fnHover);
+      assert.match(fnHover, /infers them from its body/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

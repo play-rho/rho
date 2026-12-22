@@ -463,15 +463,35 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   is what binds U), and the builtin enum methods hand the parameter type
   straight over (`parseI32(s).mapErr(fn(e) => "bad")` infers `e: ParseErr`,
   with the closure's return completing the answer's `Result[i32, string]`).
-  Where no fn type is known — or a fn parameter's type mentions a type
-  parameter no argument of the call binds — the compiler refuses with a pointed
-  wall — "annotate the parameter's fn type (no inference for untyped closures
-  yet)" — and never guesses: there is no unannotated-position inference in
-  this slice. Written parameter annotations are refused too (the expected fn
-  type is the one spelling the form takes), and the formatter prints the light
-  form canonically. Hover in the language server spells the inference result
-  on the closure's `fn` keyword — the only place the parameter types are
-  written down at all.
+  Where no fn type is known, the bare parameters infer from the body itself:
+  every use of a parameter must agree on one type, and the shapes that can
+  pin one are three. A binary or comparison operand beside an operand whose
+  type the body already names (`x * 2` pins `i32` — the literal's own
+  default; the other operand may be any expression the checker can type
+  context-free, a typed capture included). The parameter as a method-call
+  receiver: the concrete builtin surfaces that carry the method race in the
+  builtins reference's own table order (`string`, `Bytes`, `i32`, `i64`,
+  `f32`, `f64`), every method the body calls on the parameter must exist on
+  the survivor, and the FIRST surface that carries them all takes it —
+  `s.len()` pins `string` because the string row stands ahead of the Bytes
+  row. The generic rows (`Array[T]`, `Map[K, V]`, `Set[T]`, `Option[T]`, ...)
+  sit out the race — their type arguments cannot be named from the closure
+  alone, so a collection receiver keeps the pointed wall and the typed form
+  spells the intent. The tail expression's own type is the closure's return
+  (a zero-parameter light closure infers wholely from it). A disagreement —
+  two uses naming two different types — is one error naming both uses (each
+  use's site rides the diagnostic as a secondary label); a parameter nothing
+  pins keeps the pointed wall — "closure parameter 'x' has nothing to pin
+  its type … write the typed form 'fn(x: T) -> R { … }'" — and the closure's
+  body never checks, so the refusal is the closure's one diagnostic and a
+  call on the refused binding stays silent (no cascade). The expected-type
+  path is unchanged: an expectation pins the parameters as before, and a fn
+  parameter's type that mentions a type parameter no argument of the call
+  binds still refuses with the pointed wall. Written parameter annotations
+  are refused too (the typed form is the one spelling the form takes for
+  annotations), and the formatter prints the light form canonically. Hover
+  in the language server spells the inference result on the closure's `fn`
+  keyword — the only place the parameter types are written down at all.
 - Function types `(A, B) -> R` and `() -> R` appear wherever a type appears: parameter
   and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
   types.
@@ -582,6 +602,29 @@ section's `mut self` law). Heap receivers (`string`,
   The formatter prints a literal holding a C0 control as an escape spelling — `\t`, `\r`,
   `\n` and `\0` keep their short forms, every other C0 control takes `\u{...}` — so a
   formatted file stays text, never a raw control byte.
+- **Raw triple-quoted strings** spell verbatim text in a `"""…"""` literal: no escape is
+  decoded (a backslash keeps its letter — `\n` inside is two characters), a line
+  terminator inside is kept, and `${...}` carries no interpolation, so WAT, JSON, WGSL,
+  regex and SQL embed without escaping. One exception to verbatim exists because the
+  delimiter itself is three quotes: a `"""` inside is written `\"""` — a backslash directly
+  before the quote that would open the closing delimiter stands for that quote alone, its
+  backslash dropped — which also lets a raw string end next to a quote (`"""abc\""""` is
+  `abc"`). Everywhere else the backslash is an ordinary character (JSON's `\"` rides
+  through untouched), and a backslash directly before the closing delimiter is that same
+  guard, so the single-line form cannot end next to a backslash — the multi-line form
+  carries one at the end of a content line, where the newline breaks the adjacency.
+  A literal with no newline in its content is the single-line form: the exact characters
+  between the delimiters. A literal that spans lines starts on the line after the opening
+  quotes — that first line must be blank (whitespace alone) and is not part of the value —
+  and closes with `"""` on its own line: the whitespace that closing line carries is the
+  indentation whitespace, stripped from the start of every content line, required as a
+  prefix of every line that holds content, and matched against blank lines either way (a
+  blank line keeps whatever whitespace it carries beyond the indentation whitespace, and
+  becomes empty when it carries only part of it). The newline before the closing line is
+  not part of the value; an extra blank line spells a trailing newline. A line that breaks
+  these laws is E0011 (raw-string-layout), and an unterminated raw string is E0006. The
+  formatter prints a raw literal as written — its lines, indentation and guard are the
+  value's own spelling, so `rho fmt` moves nothing inside the token.
 - **Bytes literals** `b"\xFF\x00"` spell raw content, never text: `b` must sit directly
   against the quote (`b"x"` — a spaced `b "x"` is the identifier `b` beside a string), and
   the literal builds a fresh `Bytes` whose buffer is exactly the content bytes. The escape

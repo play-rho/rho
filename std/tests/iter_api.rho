@@ -483,8 +483,8 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------------
   // THE LAZY PRODUCERS (1.5): enumerate/chunks/windows/chain on the view,
-  // the free lazyZip/lazyFlatten where the cross-type walls refuse a
-  // method (the lazyMap clause). Each is one fused walk over the same
+  // and the free lazyZip/lazyFlatten beside them (the unit doc's rationale
+  // owns their shape). Each is one fused walk over the same
   // fields — the survivor counter riding in the walk, so the same view
   // value answers twice identically — with every answer pinned beside an
   // eager twin, and chunks/windows recomputed against the JS slice

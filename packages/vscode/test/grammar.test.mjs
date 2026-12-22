@@ -319,11 +319,14 @@ describe("VS Code extension manifest and grammar", () => {
     assert.equal(braceRules.length, curly.length, "no other rule claims a bare `{`");
 
     // Strings and chars are the top includes: a string or number inside a
-    // literal is claimed before any brace-adjacent rule can swallow it.
+    // literal is claimed before any brace-adjacent rule can swallow it, and
+    // the raw triple-quoted rule sits before the plain string rule — both
+    // begin with `"`, so the plain rule must not win the opening `"""`.
     const includes = grammar.patterns.map((pattern) => pattern.include);
     assert.equal(includes[0], "#comments");
-    assert.equal(includes[1], "#strings");
-    assert.equal(includes[2], "#chars");
+    assert.equal(includes[1], "#raw-strings");
+    assert.equal(includes[2], "#strings");
+    assert.equal(includes[3], "#chars");
 
     // The constructor sugar gets its face, spelled exactly as the checker
     // accepts it — on the four collection type names, `new`, before a call's

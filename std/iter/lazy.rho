@@ -31,7 +31,7 @@
 
 /// The lazy view over `xs`: the root array, the filter and map stages, and
 /// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
-/// `.take` / `lazyMap`, consume with a terminal (`.sum`, `.count`,
+/// `.take`, consume with a terminal (`.sum`, `.count`,
 /// `.collect`, `.join`, `.forEach`, `.first`, the wide sums) or a producer
 /// (`.enumerate`, `.chunks(n)`, `.windows(n)`, `.chain(more)`, the free
 /// `lazyZip` / `lazyFlatten`) — every walk one fused loop. Treat the

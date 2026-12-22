@@ -8,16 +8,19 @@
 // stage closures and the take bound — that is the whole machinery, and the
 // language expresses it exactly: generic struct with fn-typed fields, the
 // light closures the expected fn types name, and composition by rebuilding
-// the struct with a composed closure. Three compiler boundaries shaped the
+// the struct with a composed closure. Three compiler laws shaped the
 // surface, stated here so the next designer does not re-derive them: a
-// method of a generic impl cannot declare its own type parameters
-// (`map[V]` is refused), so the cross-type projection is the free function
-// `lazyMap` while the fluent `.map` spells the same-element transform; an
-// impl block must carry ALL of the struct's type parameters (no
-// `impl Lazy[T, i32]`), so the numeric sums are three methods whose bodies
-// monomorphize per element type — calling `.sum()` on a non-i32 element
-// refuses at the call site, naming the operation, exactly the "checked when
-// first needed" law spec/overview.md gives generic bodies; and a terminal's
+// method of a generic impl may declare its OWN type parameters (`map[V]`
+// compiles since the generic-method law — the method's parameters infer
+// per call site), so the cross-type projection and the Option-staged
+// `andThen[W]` ride the fluent chain as methods, and the free `lazyMap`
+// is gone; an inherent impl may fix some of the struct's parameters
+// (`impl Lazy[T, i32]` beside `impl Lazy[T, U]` is legal — the call
+// resolves to the most specific matching impl), and the numeric sums
+// still live in the all-parameter impl because their refusal voice names
+// the operation at the body's arithmetic (the "checked when first
+// needed" law spec/overview.md gives generic bodies) rather than as a
+// missing method; and a terminal's
 // pass-through branch is inexpressible (`y = if hasMap { f(x) } else { x }`
 // mixes T and U — the checker cannot see that hasMap false implies U == T),
 // which is why a fresh view stores dormant accept-all/identity closures
@@ -28,7 +31,7 @@
 
 /// The lazy view over `xs`: the root array, the filter and map stages, and
 /// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
-/// `.take` / `lazyMap`, consume with a terminal (`.sum`, `.count`,
+/// `.take`, consume with a terminal (`.sum`, `.count`,
 /// `.collect`, `.join`, `.forEach`, `.first`, the wide sums) or a producer
 /// (`.enumerate`, `.chunks(n)`, `.windows(n)`, `.chain(more)`, the free
 /// `lazyZip` / `lazyFlatten`) — every walk one fused loop. Treat the
@@ -109,22 +112,6 @@ pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
   }, hasMap: false, limit: -1 }
 }
 
-/// The CROSS-TYPE projection: `v` with each current element through `g`,
-/// as a view over `g`'s element type. The fluent `.map` cannot spell this
-/// stage — a method of a generic impl cannot declare its own type
-/// parameters, the language boundary this unit documents (see the lazy
-/// view's block comment) — so the one stage that changes the element type
-/// is a free function, and the chain it sits in reads
-/// `lazyMap(iter.lazy(rows).filter(p), fn(r) => r.score).sum()`. `g` composes
-/// onto whatever map stage `v` already carries (written order = application
-/// order); filters keep testing the RAW element (the view's own law).
-pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
-  let oldF = v.f;
-  Lazy[T, V] { data: v.data, keep: v.keep, hasKeep: v.hasKeep, f: fn(x: T) -> V {
-    g(oldF(x))
-  }, hasMap: true, limit: v.limit }
-}
-
 /// The view's state surface. Every wrap (filter/map/take) rebuilds the view
 /// value — fields are immutable, the input view is never touched — and every
 /// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join, and since
@@ -163,27 +150,63 @@ impl Lazy[T, U] {
     }
   }
 
-  /// `v` with each current element through `g` — the same-element
-  /// transform, `g: (U) -> U`. The first `.map` installs `g` directly; a
-  /// second composes (`g` runs after the earlier map, written order =
-  /// application order, one closure allocation); the element type never
-  /// changes, which is what lets this stage ride the fluent chain (the
-  /// cross-type projection is `lazyMap`, the free function, for the
-  /// language boundary the unit documents). Filters keep testing the raw
-  /// element; the input view untouched.
-  pub fn map(self, g: (U) -> U) -> Lazy[T, U] {
+  /// `v` with each current element through `g` — the transform, `g:
+  /// (U) -> V`, the element type free to change (`V` is the method's own
+  /// type parameter: the call infers it from `g`'s argument and answer, or
+  /// pins it, `.map[string](...)`). The first `.map` installs `g`
+  /// directly; a second composes (`g` runs after the earlier map, written
+  /// order = application order). EVERY map wrap allocates its stage's
+  /// closure — the cross-type `V` is the price: the wrap cannot branch on
+  /// `hasMap` the way the same-element map once installed `g` bare,
+  /// because the two branch arms would spell different fn types (`(T) ->
+  /// V` composed, `(U) -> V` installed) and the checker refuses the mix —
+  /// so a depth-1 `.map` pipeline's fused walk carries the dormant
+  /// identity call inside the composed stage. Filters keep testing the
+  /// raw element; the input view untouched.
+  pub fn map[V](self, g: (U) -> V) -> Lazy[T, V] {
     let oldF = self.f;
-    let newF = if self.hasMap {
-      fn(x: T) -> U {
-        g(oldF(x))
-      }
-    } else {
-      g
+    let newF = fn(x: T) -> V {
+      g(oldF(x))
     };
-    Lazy[T, U] {
+    Lazy[T, V] {
       data: self.data,
       keep: self.keep,
       hasKeep: self.hasKeep,
+      f: newF,
+      hasMap: true,
+      limit: self.limit,
+    }
+  }
+
+  /// `v` with each current element through `g` where `g` answers an
+  /// Option — the view's bind: `Some(w)` keeps `w`, `None` drops the
+  /// element, and the survivors carry the unwrapped answers as the new
+  /// element type (`W` is the method's own type parameter, inferred from
+  /// `g` like `map`'s). The wrap composes onto both stages of the view:
+  /// the filter stage tests `g(oldF(x))`'s `isSome()` joined with the old
+  /// keep, and the map stage answers `g(oldF(x)).unwrap()` — `g` runs
+  /// once per tested element in the filter stage and once per survivor in
+  /// the map stage, so SPELL `g` PURE (an observable side effect inside it
+  /// runs twice per survivor; that is the price of the fused two-stage
+  /// view, and the law this doc carries). Filters keep testing the raw
+  /// element; the input view untouched.
+  pub fn andThen[W](self, g: (U) -> Option[W]) -> Lazy[T, W] {
+    let oldKeep = self.keep;
+    let oldF = self.f;
+    let newKeep = fn(x: T) -> bool {
+      if !oldKeep(x) {
+        false
+      } else {
+        g(oldF(x)).isSome()
+      }
+    };
+    let newF = fn(x: T) -> W {
+      g(oldF(x)).unwrap()
+    };
+    Lazy[T, W] {
+      data: self.data,
+      keep: newKeep,
+      hasKeep: true,
       f: newF,
       hasMap: true,
       limit: self.limit,
@@ -692,10 +715,11 @@ impl Lazy[T, U] {
     out
   }
 }
-// The two cross-type producers, beside lazyMap where the unit's
-// lazy-view block comment already sits. Both run the same fused walk the
-// methods run (the fields hoisted, the keep test, the map call, the
-// survivor bound), and both are FREE FUNCTIONS for lazyMap's clause: a
-// method of a generic impl cannot declare its own type parameters, and
-// lazyZip needs the second array's element type V while lazyFlatten needs
-// to name the piece type W inside the view's Array[W] element.
+// The two cross-type producers, at the unit's bottom. Both run the same
+// fused walk the methods run (the fields hoisted, the keep test, the map
+// call, the survivor bound), and both are FREE FUNCTIONS because their
+// own type parameter is not inferable the methods' are: lazyZip needs the
+// second array's element type V from a second array the walk reads but no
+// method parameter carries, and lazyFlatten needs to name the piece type
+// W inside the view's already-Array[W] element (the return type alone
+// cannot bind it at a zero-argument call).

@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the emitter's instruction coverage grows its first families** (item 96's
+  emitter half — the SIMD-library remainder stays in the item) — every
+  signed narrow reduction (a cast to `i8`/`i16`, the binop-law masks) emits
+  ONE `i32.extend8_s`/`i32.extend16_s` where the shift pair
+  (`const N; shl; const N; shr_s`) spelled four instructions, the values the
+  same two's-complement readings; an enum `match` whose pre-terminator arms
+  are all payload-free variant patterns over contiguous tags (the
+  terminator the wildcard, or nothing) lowers to one IR `switch` node the
+  emitter spells as ONE `br_table` over one nested block per target — the
+  per-arm flag chain it replaced built a test `if` per arm (the item's
+  six-arm probe: 16 `if`, 34 `local.set`) — with every tag outside the case
+  set routed to the fallback and sparse matches (more than eight fill
+  entries), payload patterns and guards keeping the O(N) chain; a splat
+  whose operand the plan serves as a constant emits the whole vector as
+  one `v128.const` literal (the lane value replicated little-endian; the
+  scanner decodes it and the re-recorded sweep pins that 12 occurs while
+  `i8x16.shuffle` still never does); identity conversion pairs
+  (`(a as i64) as i32` and every widen-to-64-then-read-back chain) fold to
+  the second convert's own effect on the original word — the extend is
+  dead; and the temp-IR diet: a producer whose sole read is the ADJACENT
+  next instruction's condition, store source or return source loses its
+  trailing `local.set` and the consumer loses its `local.get` (the value
+  rides the operand stack one step — the while-condition fold's
+  straight-line twin), the compile-time budget one linear walk and the
+  compile-scaling pins holding. std/atomic grows the fetch family's
+  remainder: `subI32/I64`, `andI32/I64`, `orI32/I64`, `xorI32/I64` and
+  `xchgI32/I64` (every one answering the OLD value through the plan's
+  one-instruction `atomicRmw` inline: 0x25/0x26, 0x2c/0x2d, 0x33/0x34,
+  0x3a/0x3b, 0x41/0x42) and `memory.atomic.wait64` as `pollI64`/
+  `AtomicI64.poll`, so the wide cell parks on the i64 word itself instead
+  of an i32 flag beside it. Each shape is bit-identical where the law says
+  so and the byte deltas are the folds' own — the byte-identity pins
+  re-recorded with the mover named (structs −4, weak −4, strings −12,
+  Option[string] −4, the signfix probe's gap 20→19), the emit-and-run pins
+  in the compiler suite's `instruction-coverage.test.ts` (the extends
+  present with the shift-pair byte shape asserted absent, the six-arm
+  dispatch's `br_table` with every arm answering exactly case by case, the
+  literal consumed, main's body free of adjacent set/get pairs over one
+  temp), the one-scratch-build A/B in `lab/results/opcodes.json` (the
+  dispatch kernel −185 bytes with `br_table` 0→1, the fir tap narrowing
+  kernel −20 with the extends 0→1/0→3, the const splat +22 bytes for −2
+  instructions recorded as measured), and `lab/notes/opcode-coverage.md`
+  naming every family's state with the SIMD remainder's floor. Threads
+  13/13 through the shared emitter, claimcheck unfiltered GREEN=890 RED=0,
+  compiler fast 5151/0.
 - **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
   the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
   and its trailing-bytes versioning are gone. The section now opens with an
@@ -141,6 +186,122 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   list ext methods beside the type's own and spell `[V]`, the tree-sitter
   grammar and both highlighters know `ext`, `rho doc` lists impl and ext
   blocks under Implementations.
+- **untyped light closures infer their parameter types from the body** —
+  `fn(a, b) => expr` checked with no expected fn type no longer hits the
+  inference wall when the body itself names the types: every use of a bare
+  parameter must agree on one type, and the shapes that pin one are the
+  binary or comparison operand beside a typed operand (`let f = fn(x) =>
+  x * 2;` infers `fn(i32) -> i32` — the literal's own default; the other
+  operand may be any expression the checker can type context-free, a typed
+  capture included), the parameter as a method-call receiver (`fn(s) =>
+  s.len()` pins `string`), and the tail expression's own type for the
+  return (a zero-parameter `fn() => 42` infers `fn() -> i32`). The
+  method-receiver shape races the concrete builtin surfaces — `string`,
+  `Bytes`, `i32`, `i64`, `f32`, `f64`, in the builtins reference's own
+  table order — every method the body calls on the parameter must exist on
+  the survivor, and the first surface that carries them all takes it, so
+  `s.len()` reads `string` (the string row stands ahead of the Bytes row)
+  and `b.push(1)` reads `Bytes`; the generic rows (`Array[T]`,
+  `Map[K, V]`, `Set[T]`, `Option[T]`, ...) sit out because their type
+  arguments cannot be named from the closure alone, so a collection
+  receiver keeps the pointed wall and the typed form spells the intent.
+  A disagreement — two uses naming two different types — is one error
+  naming both uses, each use's site riding the diagnostic as a secondary
+  label; a parameter nothing pins keeps the pointed wall, the body never
+  checks, and a call on the refused binding stays silent — the
+  "value of type '<error>' is not callable" cascade is gone (the refusal
+  is exactly one diagnostic, also for a binding refused by any other
+  initializer). The expected-type path is unchanged (a fn-typed parameter,
+  an annotated let, a return position, the generic-call and enum-method
+  expectations, and the parameters-only partial scheme), the wall family's
+  voice is rewritten for the new law (E0230 keeps the code; the honest
+  walls stay where the body pins nothing or a generic call's parameter
+  binds nothing), hover in the language server spells the inferred type on
+  the closure's `fn` keyword (a new feature-parity pin holds it for a
+  no-expectation closure), and the spec's closure chapter, the E0230 page
+  and the site's spec port carry the law.
+- **the threads tier's examples** — `examples/` carries the tier's two
+  shapes as real jobs, both on the showcase's law (general capabilities
+  only, no new language surface): `90-parallel-filter.rho` — the pool
+  box-filters a 20x24 grayscale frame through the shared region and
+  reduces the row-strips to one exact total — and `91-ring-pipeline.rho`
+  — a producer/consumer pipeline on the bounded SPSC ring, worker 0
+  pushing the mixed readings into the 8-slot ring, main draining it with
+  the FIFO law checked in code and the exact i64 total reduced. Each
+  file is the tier's dual-arm shape: the threads arm under
+  `#[cfg(threads)]`, the serial baseline under `#[cfg(not(threads))]`,
+  so the file compiles and runs under EVERY build — under a default
+  build the serial arm answers (that is the browser card's run too),
+  and a tier-declared build's `rho run --workers N` answers the same
+  bytes through the real pool. The filter's map needs no pool size, and
+  the examples say why: the strips distribute through the exactly-once
+  claim (std/atomic's cas law), and the deterministic reduction folds
+  the per-strip cells in strip order — the cells' contents and the
+  fold's order are both the workload's own, never the scheduler's — so
+  the total is bit-identical at every pool size; main additionally
+  filters the same frame serially and refuses itself on any mismatch.
+  The pipeline names its parties (the ring's law is one producer, one
+  consumer): the worker calls the free functions (the worker law), main
+  carries the `SpscRing` handle, and the backpressure parks both sides —
+  the producer while the ring holds its 8 items, the consumer while it
+  is empty. The acceptance holds the serial, the one-worker and the
+  four-worker runs byte-identical: tools/examples.test.mjs compiles each
+  file's threads build, runs the prebuilt module through the real CLI
+  pool at workers 1 and 4 (three rounds per size, the run's own exit law
+  carrying the leak check), and holds every run's stdout equal to the
+  serial arm's — "filter=ok 20x24 chunks=6 total=58163" and
+  "pipeline=ok items=64 cap=8 empty=0 total=2690197472", the lines the
+  in-code pins under tests/examples/threads.test.rho replicate and hold.
+  The site's examples gallery gains the threads group with both cards
+  (the browser compiles each threads-off and runs the serial arm), the
+  bilingual title map gains the two entries beside the three the IO
+  landing owed (cat, wc and grep joined the gallery without their
+  entries — the coverage pin they left red heals here), and the gallery
+  chunk's budget re-records with the examples as the named mover.
+- **the ordered map joins std; `ini`'s sections index** — `std/omap` moves
+  from `@rho-libs/collections` into std (std ships 39 units now; the
+  package catalog's std row grows it and the collections package keeps
+  the rest), because `Map` and `Set` iterate in an order unspecified
+  across toolchain versions and the ordered map is the one collection
+  every program eventually needs — a std-only project now imports it with
+  no second dependency. Beside the move the unit owns the unordered map's
+  sorted reads: `sortedKeys(m, less)` answers the builtin table's key
+  snapshot in key order and `sortedEntries(m, less)` the (key, value)
+  pairs aligned with it, under the same strict weak ordering every omap
+  operation takes — the stated order every report, export and
+  deterministic test walking a hash table wants (the table stores no
+  ordering, so it rides in as an argument; the twins never trap, an empty
+  table answers empty snapshots). `@rho-libs/ini` builds the parse plan's
+  section index — a `Map[Bytes, i32]` from the section name's bytes (the
+  trimmed header name, hashed once) to its first position — so
+  `getSection` reads in O(1) after parse: the per-header cost no longer
+  grows with the section count (it was a linear `rangeEq` walk over every
+  section collected so far, O(S²) per file, the std-algorithms census's
+  examined-and-kept site — the plan-field rule that kept it is gone).
+  Reopening a section stays insert-if-absent, so the insertion-order law
+  is unchanged. The A/B (`lab/stdalg/run.mjs`'s inisec kernels, the
+  before body compiled against the pre-fix snapshot, both sides gated on
+  the same section count, best pass of eight interleaved): the before
+  side's doubling slope climbs 1.61/2.70/3.51/3.33 while the after side
+  holds 1.19/1.49/1.61/1.60, and S=1600 reads 10.97 ms before against
+  0.83 ms after. The acceptance legs moved with it: the packages test's
+  std-only acceptance project imports `std/omap`, the census record and
+  note carry the re-measured row, and the site's std pages, capabilities
+  row and FAQ answer the new home (the examples' leaderboard imports it
+  from std).
+- **raw triple-quoted strings** — `"""…"""` spells verbatim text: no escape is decoded,
+  a line terminator inside is kept, and `${...}` carries no interpolation, so WAT, JSON,
+  WGSL, regex and SQL embed without escaping. The one exception to verbatim: a `"""`
+  inside is written `\"""` (a backslash directly before the quote that would open the
+  closing delimiter stands for that quote alone), which also lets the value end next to a
+  quote. Multi-line literals follow the C#/Kotlin indentation law — the closing `"""`'s
+  own line carries the indentation whitespace stripped from every content line, blank
+  lines exempt — with E0011 (raw-string-layout) refusing a line that breaks it. The
+  formatter prints a raw literal as written, the site's highlighter and the VS Code
+  grammar color it as a string, and the tree-sitter grammar parses it. A
+  `tests/syntax/raw-strings.rho` fixture embeds a JSON document and a regex and reads
+  them back byte-exact.
+
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever

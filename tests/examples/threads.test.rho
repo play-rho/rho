@@ -1,0 +1,95 @@
+// title: examples — the threads tier's filter and ring pipeline
+//
+// In-code pins for the threads examples: each suite check replicates the
+// example's serial arm — the computation both arms share — and holds it to
+// the exact line the example prints. The pooled runs are held separately,
+// by tools/examples.test.mjs, to the same bytes.
+
+import "std/test";
+
+// --- 90-parallel-filter.rho: the LCG frame, the clamped 3x3 box filter ---
+
+// The example's exact printed line and main's answer, built the same way:
+// the serial arm's whole job, byte for byte.
+fn parallelFilterEx90() -> (i32, string) {
+  let w = 20;
+  let h = 24;
+  let rows = 4;
+  let strips = (h + rows - 1) / rows;
+  let mut frame: Array[i32] = Array.new();
+  let mut state = 123456789;
+  let mut i = 0;
+  while i < w * h {
+    state = state * 1664525 + 1013904223;
+    frame.push((state & 16777215) / 65536);
+    i += 1;
+  }
+  let mut total: i64 = 0;
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut sum = 0;
+      let mut dy = -1;
+      while dy <= 1 {
+        let yy = if y + dy < 0 {
+          0
+        } else {
+          if y + dy >= h { h - 1 } else { y + dy }
+        };
+        let mut dx = -1;
+        while dx <= 1 {
+          let xx = if x + dx < 0 {
+            0
+          } else {
+            if x + dx >= w { w - 1 } else { x + dx }
+          };
+          sum += frame[yy * w + xx];
+          dx += 1;
+        }
+        dy += 1;
+      }
+      total += (sum / 9) as i64;
+      x += 1;
+    }
+    y += 1;
+  }
+  (0, "filter=ok ${w}x${h} chunks=${strips} total=${total}")
+}
+
+// --- 91-ring-pipeline.rho: the readings, the mixing stage, the total ---
+
+// The example's exact printed line and main's answer, built the same way:
+// the serial pipeline's stages, byte for byte.
+fn ringPipelineEx91() -> (i32, string) {
+  let items = 64;
+  let cap = 8;
+  let mut total: i64 = 0;
+  let mut state = 20260101;
+  let mut i = 0;
+  while i < items {
+    state = state * 1664525 + 1013904223;
+    total += (state * 1103515245 + 12345) as i64;
+    i += 1;
+  }
+  (0, "pipeline=ok items=${items} cap=${cap} empty=0 total=${total}")
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let (f90Exit, f90Line) = parallelFilterEx90();
+  s.eqI32("90-parallel-filter: the serial arm passes", 0, f90Exit);
+  s.eqStr("90-parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
+
+  let (f91Exit, f91Line) = ringPipelineEx91();
+  s.eqI32("91-ring-pipeline: the serial arm passes", 0, f91Exit);
+  s.eqStr(
+    "91-ring-pipeline: printed line",
+    "pipeline=ok items=64 cap=8 empty=0 total=2690197472",
+    f91Line,
+  );
+
+  println(s.report());
+  s.exitCode()
+}

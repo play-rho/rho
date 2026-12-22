@@ -35,7 +35,7 @@ export const optimizer = [
     "OPT",
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
-      maxBodyDelta: 0, wantTwinBytesMore: 20 }],
+      maxBodyDelta: 0, wantTwinBytesMore: 19 }],
   // The computed-fill pre-sizing rewrite (presize.ts): a fresh array + a
   // counting push loop storing one COMPUTED scalar per iteration becomes one
   // exact-capacity constructor call (`*_new_cap`) plus bounds-proven element
@@ -431,14 +431,17 @@ export const optimizer = [
   // if are not emitted, so the branch (a coin flip on random data) leaves
   // the loop. The twin spells the identical value with `bits <= -1`, which
   // the fold's law (lt against the constant zero) refuses, so the twin
-  // keeps the branch and must be the LARGER module. A red means the fold
+  // keeps the branch and must be the LARGER module. The gap was 20 until
+  // item 96's temp-IR diet: the twin's kept `if` now rides its adjacent
+  // condition producer on the operand stack (its set/get pair gone, two
+  // bytes), re-recorded at 19 with the mover named. A red means the fold
   // stopped firing (silent perf rot) or changed a value (miscompile).
   ["opt/signfix-fires",
     'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits < 0 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
         'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits <= -1 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
-      wantTwinBytesMore: 20 }],
+      wantTwinBytesMore: 19 }],
   // The walker-sharing law: two element-access sites whose
   // address forms differ only by a constant share one strength-reduced
   // register, the delta folded into the memarg offset (ir.ts addrOffset),

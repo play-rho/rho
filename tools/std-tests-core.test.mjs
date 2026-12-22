@@ -864,6 +864,13 @@ gatedDescribe("std/omap", () => {
       // answer None, never a trap).
       "has1=true has2=true has3=true has0=false has9=false hasEmpty=false",
       "at0=Some(1=one) at2=Some(3=three) at3=None atNeg=None atEmpty=None",
+      // The unordered map's sorted reads: the builtin table iterates in
+      // hash-table slot order, so the sorted twins answer the stated
+      // order — the line carries the key snapshot's slot i beside the
+      // pairs' slot i (key, its value), and an empty table answers empty
+      // snapshots from both.
+      "sorted 2=2:b,5=5:e,7=7:g len=3/3",
+      "sortedEmpty 0/0",
       "",
     ]);
   });
@@ -873,7 +880,7 @@ gatedDescribe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "collections/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
+      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -989,7 +996,11 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     ["hex", "hex.encodeStr(\"\", false).len()", 600, 1000],
     ["random", "let p = random.nextIntIn(random.xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
     ["bigint", "bigint.fromI64(5).len()", 400, 1000],
-    ["collections/omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    // std/omap (the unit @rho-libs/collections gave std): measured 0
+    // unused at the move — the sibling sort edge retains nothing, where
+    // the old dependency-routed spelling paid the import machinery — and
+    // the calling row still pulls the unit in (measured ~4000).
+    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
     ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's

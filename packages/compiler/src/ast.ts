@@ -837,6 +837,14 @@ export interface CharLitExpr {
 export interface StringLitExpr {
   kind: "StringLitExpr";
   value: string;
+  /**
+   * The token's exact source text when the literal was written as a raw
+   * triple-quoted string (`"""…"""`): the value's own spelling, which the
+   * formatter prints as written — the raw form's lines, indentation and the
+   * `\"""` guard cannot be re-encoded from the stripped value. Undefined for
+   * ordinary quoted literals, which the formatter re-escapes canonically.
+   */
+  raw?: string;
   span: Span;
 }
 

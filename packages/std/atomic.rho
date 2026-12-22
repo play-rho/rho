@@ -113,6 +113,45 @@ pub fn addI32(addr: i32, v: i32) -> i32 {
   atomic_add_i32(addr, v)
 }
 
+/// Atomically subtract `v` from one i32 at `addr`, answering the OLD
+/// value: the fetch-subtract twin of `addI32` (a countdown cursor that
+/// releases exactly once per step).
+#[cfg(threads)]
+pub fn subI32(addr: i32, v: i32) -> i32 {
+  atomic_sub_i32(addr, v)
+}
+
+/// Atomically bit-AND `v` into one i32 at `addr`, answering the OLD value:
+/// flag clearing without a lost update (N workers clearing their own bit
+/// of one mask word every keep their bit).
+#[cfg(threads)]
+pub fn andI32(addr: i32, v: i32) -> i32 {
+  atomic_and_i32(addr, v)
+}
+
+/// Atomically bit-OR `v` into one i32 at `addr`, answering the OLD value:
+/// flag setting without a lost update (N workers setting distinct bits of
+/// one mask word lose none).
+#[cfg(threads)]
+pub fn orI32(addr: i32, v: i32) -> i32 {
+  atomic_or_i32(addr, v)
+}
+
+/// Atomically bit-XOR `v` into one i32 at `addr`, answering the OLD value:
+/// toggling bits without a lost update.
+#[cfg(threads)]
+pub fn xorI32(addr: i32, v: i32) -> i32 {
+  atomic_xor_i32(addr, v)
+}
+
+/// Atomically exchange `v` into one i32 at `addr`, answering the OLD
+/// value: an unconditional `casI32` whose expected never matters —
+/// grabbing a token cell's old contents while posting new ones.
+#[cfg(threads)]
+pub fn xchgI32(addr: i32, v: i32) -> i32 {
+  atomic_xchg_i32(addr, v)
+}
+
 /// Atomically compare-and-swap one i32 at `addr`: when the cell holds
 /// `expected`, store `swap` and answer the old value either way — a miss
 /// answers `expected`'s loser (the value actually read), a hit answers
@@ -163,11 +202,56 @@ pub fn addI64(addr: i32, v: i64) -> i64 {
   atomic_add_i64(addr, v)
 }
 
+/// Atomically subtract `v` from one i64 at `addr`, answering the OLD
+/// value (see subI32; the wide form).
+#[cfg(threads)]
+pub fn subI64(addr: i32, v: i64) -> i64 {
+  atomic_sub_i64(addr, v)
+}
+
+/// Atomically bit-AND `v` into one i64 at `addr`, answering the OLD value
+/// (see andI32; the wide form).
+#[cfg(threads)]
+pub fn andI64(addr: i32, v: i64) -> i64 {
+  atomic_and_i64(addr, v)
+}
+
+/// Atomically bit-OR `v` into one i64 at `addr`, answering the OLD value
+/// (see orI32; the wide form).
+#[cfg(threads)]
+pub fn orI64(addr: i32, v: i64) -> i64 {
+  atomic_or_i64(addr, v)
+}
+
+/// Atomically bit-XOR `v` into one i64 at `addr`, answering the OLD value
+/// (see xorI32; the wide form).
+#[cfg(threads)]
+pub fn xorI64(addr: i32, v: i64) -> i64 {
+  atomic_xor_i64(addr, v)
+}
+
+/// Atomically exchange `v` into one i64 at `addr`, answering the OLD value
+/// (see xchgI32; the wide form).
+#[cfg(threads)]
+pub fn xchgI64(addr: i32, v: i64) -> i64 {
+  atomic_xchg_i64(addr, v)
+}
+
 /// Atomically compare-and-swap one i64 at `addr` (see casI32 for the law;
 /// the wide form).
 #[cfg(threads)]
 pub fn casI64(addr: i32, expected: i64, swap: i64) -> i64 {
   atomic_cas_i64(addr, expected, swap)
+}
+
+/// Park the calling thread until the i64 at `addr` stops holding
+/// `expected`: the wide cell's own wait — memory.atomic.wait64 answers
+/// with the same law `pollI32` pins (0 woken, 1 the value already
+/// differed, the infinite-timeout form), the expected word compared
+/// full-width. 8-aligned addresses keep the wide wait unexceptional.
+#[cfg(threads)]
+pub fn pollI64(addr: i32, expected: i64) -> i32 {
+  atomic_poll_i64(addr, expected)
 }
 
 // ------------------------------------------------------------ handles ---
@@ -200,8 +284,9 @@ pub fn rawI32(addr: i32) -> AtomicI32 {
 }
 
 /// The i32 handle's method surface: one wrapper per free function of the
-/// same name's law (loadI32, storeI32, addI32, casI32, pollI32,
-/// notifyI32), each folding to its primitive at the inliner.
+/// same name's law (loadI32, storeI32, addI32, subI32, andI32, orI32,
+/// xorI32, xchgI32, casI32, pollI32, notifyI32), each folding to its
+/// primitive at the inliner.
 impl AtomicI32 {
   /// The handle's raw address — the form worker bodies take.
   #[cfg(threads)]
@@ -227,6 +312,36 @@ impl AtomicI32 {
     addI32(self.addr, v)
   }
 
+  /// Atomically subtract `v`, answering the OLD value (see subI32).
+  #[cfg(threads)]
+  pub fn sub(self, v: i32) -> i32 {
+    subI32(self.addr, v)
+  }
+
+  /// Atomically bit-AND `v` in, answering the OLD value (see andI32).
+  #[cfg(threads)]
+  pub fn and(self, v: i32) -> i32 {
+    andI32(self.addr, v)
+  }
+
+  /// Atomically bit-OR `v` in, answering the OLD value (see orI32).
+  #[cfg(threads)]
+  pub fn or(self, v: i32) -> i32 {
+    orI32(self.addr, v)
+  }
+
+  /// Atomically bit-XOR `v` in, answering the OLD value (see xorI32).
+  #[cfg(threads)]
+  pub fn xor(self, v: i32) -> i32 {
+    xorI32(self.addr, v)
+  }
+
+  /// Atomically exchange `v` in, answering the OLD value (see xchgI32).
+  #[cfg(threads)]
+  pub fn xchg(self, v: i32) -> i32 {
+    xchgI32(self.addr, v)
+  }
+
   /// Atomically compare-and-swap (see casI32): answers the pre-swap value.
   #[cfg(threads)]
   pub fn cas(self, expected: i32, swap: i32) -> i32 {
@@ -247,8 +362,8 @@ impl AtomicI32 {
 }
 
 /// A typed handle to one i64 cell in the shared region (see AtomicI32 for
-/// the law; the wide form carries no poll — the wait queue primitive is
-/// the i32 word's, and a 64-bit cell parks through an i32 flag beside it).
+/// the law; the wide form parks on the i64 word itself through
+/// memory.atomic.wait64 — see pollI64).
 #[cfg(threads)]
 pub struct AtomicI64 {
   addr: i32,
@@ -267,9 +382,9 @@ pub fn rawI64(addr: i32) -> AtomicI64 {
   AtomicI64 { addr }
 }
 
-/// The i64 handle's method surface: loadI64, storeI64, addI64 and
-/// casI64's laws carried by the handle (the wide form carries no poll —
-/// see AtomicI64's header note).
+/// The i64 handle's method surface: loadI64, storeI64, addI64, subI64,
+/// andI64, orI64, xorI64, xchgI64, casI64 and pollI64's laws carried by
+/// the handle (the wide poll parks through memory.atomic.wait64).
 impl AtomicI64 {
   /// The handle's raw address — the form worker bodies take.
   #[cfg(threads)]
@@ -299,5 +414,42 @@ impl AtomicI64 {
   #[cfg(threads)]
   pub fn cas(self, expected: i64, swap: i64) -> i64 {
     casI64(self.addr, expected, swap)
+  }
+
+  /// Atomically subtract `v`, answering the OLD value (see subI64).
+  #[cfg(threads)]
+  pub fn sub(self, v: i64) -> i64 {
+    subI64(self.addr, v)
+  }
+
+  /// Atomically bit-AND `v` in, answering the OLD value (see andI64).
+  #[cfg(threads)]
+  pub fn and(self, v: i64) -> i64 {
+    andI64(self.addr, v)
+  }
+
+  /// Atomically bit-OR `v` in, answering the OLD value (see orI64).
+  #[cfg(threads)]
+  pub fn or(self, v: i64) -> i64 {
+    orI64(self.addr, v)
+  }
+
+  /// Atomically bit-XOR `v` in, answering the OLD value (see xorI64).
+  #[cfg(threads)]
+  pub fn xor(self, v: i64) -> i64 {
+    xorI64(self.addr, v)
+  }
+
+  /// Atomically exchange `v` in, answering the OLD value (see xchgI64).
+  #[cfg(threads)]
+  pub fn xchg(self, v: i64) -> i64 {
+    xchgI64(self.addr, v)
+  }
+
+  /// Park until the wide cell stops holding `expected` (see pollI64 —
+  /// memory.atomic.wait64 parks on the i64 word itself).
+  #[cfg(threads)]
+  pub fn poll(self, expected: i64) -> i32 {
+    pollI64(self.addr, expected)
   }
 }

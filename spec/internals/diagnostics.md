@@ -26,7 +26,7 @@ anchor to every published diagnostic as the code's "more information" link.
 
 The allocation policy:
 
-- Codes are grouped by phase into blocks: `E0001`–`E0010` lexing, `E0100` parsing,
+- Codes are grouped by phase into blocks: `E0001`–`E0011` lexing, `E0100` parsing,
   `E02xx` type checking and the project driver, `E03xx` capabilities and features
   (a use under a build without the capability — reserved, nothing allocated yet),
   `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
@@ -49,8 +49,8 @@ The allocation policy:
   export closure's boundary family (a reached type carrying a member that
   cannot cross the host boundary, the path named), E0229 the
   generic-declaration family (duplicate or shadowing type parameters, a
-  generic impl's method declaring its own type parameters, runaway
-  instantiation), E0230 the closure-inference family (the light `=>`
+  trait impl method's own type parameters, runaway instantiation), E0230
+  the closure-inference family (the light `=>`
   closure's honest wall), E0231 the Map/Set key-type law family (a key the
   synthesized hash walk cannot prove deterministic), E0232 the
   type-less collection family (a collection built where nothing names its
@@ -101,6 +101,7 @@ The allocation policy:
 | `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
 | `E0009` | lexer | unknown characters | a character that starts no token |
 | `E0010` | lexer | path separators | a double-colon path separator spelled in source — `.` is the one separator, and the pointed error names the dot fix |
+| `E0011` | lexer | raw string layout | the `"""…"""` literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `"""` not on its own line |
 | `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
 | `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
 | `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |
@@ -128,7 +129,7 @@ The allocation policy:
 | `E0223` | type checker | inline enums | an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message |
 | `E0224` | project driver | import file spellings | an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window); the fix names the module spelling |
 | `E0229` | type checker | generic declarations & methods | the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit) |
-| `E0230` | type checker | closure inference | a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form `fn(x: T) -> R { ... }` is the fix |
+| `E0230` | type checker | closure inference | a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent — the typed form `fn(x: T) -> R { ... }` is the fix |
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
 | `E0232` | type checker | collection construction without type information | a collection is built with no type information anywhere at the site — `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new()` / `Set.new()`, an empty array literal `[]`, or an empty map literal `{}`: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type |
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |

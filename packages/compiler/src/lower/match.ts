@@ -39,6 +39,101 @@ return class extends Base {
   }
 
   /**
+   * The switch dispatch: every pre-terminator arm a payload-free variant
+   * pattern (no guard) whose tags are contiguous, the terminator the
+   * wildcard. The match lowers to one IR `switch` node - the `enumTag`
+   * result dispatches through `br_table` at emit time - in place of the
+   * armOk flag chain. The tag is the scrutinee's own clean index (the
+   * `enumTag` read), so out-of-table tags are impossible; the table still
+   * routes them to the fallback, and the table's own length (max tag + 1,
+   * at most eight default-fill entries past the case count) is the shape
+   * gate that keeps sparse matches on the chain path. Returns false (the
+   * caller falls back to the chain) for anything that does not fit.
+   */
+  tryLowerSwitchDispatch(
+    scrutType: RhoType,
+    arms: MatchArm[],
+    terminator: number,
+    matchLocal: IrLocal,
+    dst: IrLocal | undefined,
+    completedReturns = false,
+  ): boolean {
+    if (scrutType.kind !== "enum") return false;
+    if (arms.length === 0) return false;
+    // The fallback arm: the wildcard terminator, or none (the checker
+    // already reported the non-exhaustive match; the fallthrough is the
+    // same `unreachable` the chain spells).
+    let fallbackArm: MatchArm | undefined;
+    if (terminator < arms.length) {
+      const arm = arms[terminator]!;
+      const info = this.check.patternInfo.get(arm.pattern);
+      const wildcard = info === undefined || info.kind === "wildcard";
+      if (!wildcard || arm.guard !== undefined) return false;
+      fallbackArm = arm;
+    }
+    // The case arms: payload-free variant patterns without guards.
+    if (terminator === 0) return false;
+    const tags: number[] = [];
+    const armOfTag = new Map<number, MatchArm>();
+    for (let i = 0; i < terminator; i++) {
+      const arm = arms[i]!;
+      const info = this.check.patternInfo.get(arm.pattern);
+      if (info === undefined || info.kind !== "variant" || info.fields.length > 0 || arm.guard !== undefined) {
+        return false;
+      }
+      if (armOfTag.has(info.variantIndex)) return false; // a duplicated tag
+      tags.push(info.variantIndex);
+      armOfTag.set(info.variantIndex, arm);
+    }
+    tags.sort((a, b) => a - b);
+    const base = tags[0]!;
+    for (let i = 1; i < tags.length; i++) {
+      if (tags[i] !== tags[i - 1]! + 1) return false; // a gap: not contiguous
+    }
+    // Table sparseness: the `base` tags below the case set fill with the
+    // fallback's depth; more than eight of them keeps the match on the
+    // chain path.
+    if (base > 8) return false;
+
+    // The caller's prologue already owns both declares — the scrutinee
+    // carrier (initialized from the evaluated scrutinee) and the match
+    // value's carrier. Re-declaring them here would read as a fresh
+    // uninitialized slot to the RC verifier (a heap enum's bare re-declare
+    // resets its slot law), so the switch shape emits only its own tag
+    // temp.
+    const tag = this.newTemp(I32_TYPE, "matchTag");
+    this.emit({ k: "enumTag", dst: tag.index, local: matchLocal.index });
+
+    const completedTail = (body: MatchArm, list: IrInstr[]): void => {
+      // A completed match-as-tail-expression returns the carrier right from
+      // the arm (the chain spells the same `return` as the flag branch's
+      // completion); a body the checker typed as diverging never reaches it.
+      if (completedReturns && dst !== undefined && !(body.body.kind === "BlockExpr" && blockDiverges(body.body))) {
+        list.push({ k: "return", src: dst.index });
+      }
+    };
+
+    const cases = tags.map((t) => {
+      const arm = armOfTag.get(t)!;
+      const body: IrInstr[] = [];
+      this.intoList(body, () => {
+        this.emitArmBody(arm, dst);
+        completedTail(arm, body);
+      });
+      return { body };
+    });
+    const fallback: IrInstr[] = fallbackArm !== undefined
+      ? (() => {
+          const body: IrInstr[] = [];
+          this.intoList(body, () => this.emitArmBody(fallbackArm!, dst));
+          return body;
+        })()
+      : [{ k: "unreachable" }];
+    this.emit({ k: "switch", cond: tag.index, base, cases, fallback });
+    return true;
+  }
+
+  /**
    * The match dispatch the whole family shares: `match` itself, and the
    * `if let` / `while let` sugar whose bodies arrive as synthesized two-arm
    * lists over the same AST patterns (so the checker's `patternInfo` entries
@@ -78,6 +173,16 @@ return class extends Base {
         terminator = i;
         break;
       }
+    }
+
+    // The switch shape first: every arm before the terminator a payload-free
+    // variant pattern over contiguous tags (no guard), the terminator itself
+    // the wildcard fallback (or nothing - a non-exhaustive match's
+    // fallthrough). One `br_table` dispatch replaces the per-arm test/flag
+    // chain those matches used to spell (see the chain build below for the
+    // shape the general case keeps).
+    if (this.tryLowerSwitchDispatch(scrutType, arms, terminator, matchLocal, dst, completedReturns)) {
+      return;
     }
 
     // The arm chain is assembled BOTTOM-UP so lowering stays O(1) JS stack

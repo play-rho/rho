@@ -24,7 +24,7 @@ import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBas
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
-import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
+import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
 import { buildGlobalSectionPayload } from "./runtimeglobals.js";
 import { buildExportSurface, serializeExportSection } from "./exportsurface.js";
@@ -399,6 +399,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           }
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
+        } else if (instr.k === "switch") {
+          stack.push(...instr.cases.map((c) => c.body), instr.fallback);
         } else if (instr.k === "while") {
           stack.push(instr.body, instr.condInstrs);
         } else if (instr.k === "blockScope") {
@@ -520,6 +522,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           }
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
+        } else if (instr.k === "switch") {
+          stack.push(...instr.cases.map((c) => c.body), instr.fallback);
         } else if (instr.k === "while") {
           stack.push(instr.body, instr.condInstrs);
         } else if (instr.k === "blockScope") {
@@ -572,6 +576,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         for (const instr of stack.pop()!) {
           if (instr.k === "callIndirect") keptIndirect += 1;
           else if (instr.k === "if") stack.push(instr.else, instr.then);
+          else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
           else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
           else if (instr.k === "blockScope") stack.push(instr.body);
         }
@@ -621,50 +626,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `rho_alloc`; the reference-count instructions (`dup`, `dupReg`, `drop`,
   // `dropField`) call the strong or the weak twin depending on the local's
   // static type.
-  const noteDirectHelperCalls = (fn: IrFunc): void => {
-    const stack: IrInstr[][] = [fn.body];
-    while (stack.length > 0) {
-      for (const instr of stack.pop()!) {
-        switch (instr.k) {
-          case "allocStruct":
-          case "allocEnum":
-          case "allocDyn":
-            called.add("rho_alloc");
-            break;
-          case "allocClosure":
-            // A static-closures build folds a non-capturing site to its pool
-            // address (no rho_alloc call in the emitted body), so the helper
-            // is only seeded when this site still allocates.
-            if (!(staticClosuresOn && instr.captures.length === 0)) called.add("rho_alloc");
-            break;
-          case "dup":
-            called.add(isWeak(fn.locals[instr.src!]!.type) ? "rho_weak_dup" : "rho_dup");
-            break;
-          case "dupReg":
-            called.add(isWeak(fn.locals[instr.reg!]!.type) ? "rho_weak_dup" : "rho_dup");
-            break;
-          case "dropField":
-            called.add(instr.weak ? "rho_weak_drop" : "rho_drop");
-            break;
-          case "drop":
-            called.add(isWeak(fn.locals[instr.local!]!.type) ? "rho_weak_drop" : "rho_drop");
-            break;
-          case "if":
-            stack.push(instr.else, instr.then);
-            break;
-          case "while":
-            stack.push(instr.body, instr.condInstrs);
-            break;
-          case "blockScope":
-            stack.push(instr.body);
-            break;
-        }
-      }
-    }
-  };
-  for (const fn of keptFuncs) {
-    noteDirectHelperCalls(fn);
-  }
+  for (const fn of keptFuncs) collectDirectHelpers(fn, called, staticClosuresOn);
   // `__rho_live_objects` is exported from every module (the host's exit-time
   // leak checks read it), so its helper is always in. Its trap-law twin
   // `__rho_trap_leaked` rides along — the specification export that answers

@@ -31,6 +31,7 @@ import {
   ImportDecl,
   IntLitExpr,
   InterpFormatSpec,
+  StringLitExpr,
   InterpPart,
   LoopExpr,
   MapLitEntry,
@@ -68,6 +69,7 @@ import { WASM_FEATURES } from "./features.js";
 import {
   Token,
   TokenKind,
+  rawStringLiteralValue,
   splitInterpBody,
   splitInterpolation,
   tokenize,
@@ -2680,6 +2682,7 @@ class Parser {
       afterLabel === "FloatLit" ||
       afterLabel === "CharLit" ||
       afterLabel === "StringLit" ||
+      afterLabel === "RawStringLit" ||
       afterLabel === "BytesLit";
     if (identTok !== undefined && startsValue) {
       // `break label value;` — a labeled break never carries a value (there
@@ -3341,6 +3344,20 @@ class Parser {
           }
         }
         return { kind: "InterpStringExpr", parts, span: tok.span };
+      }
+
+      case "RawStringLit": {
+        // One verbatim string: no escapes decoded, no interpolation, the
+        // C#/Kotlin indentation already stripped by the value walk. The
+        // token's exact text rides along so the formatter prints the
+        // literal as written.
+        this.advance();
+        return {
+          kind: "StringLitExpr",
+          value: rawStringLiteralValue(tok.text),
+          raw: tok.text,
+          span: tok.span,
+        };
       }
 
       case "BytesLit":
@@ -4407,15 +4424,15 @@ class Parser {
       });
     }
 
-    if (tok.kind === "StringLit") {
+    if (tok.kind === "StringLit" || tok.kind === "RawStringLit") {
       this.advance();
+      const literal: StringLitExpr =
+        tok.kind === "RawStringLit"
+          ? { kind: "StringLitExpr", value: rawStringLiteralValue(tok.text), raw: tok.text, span: tok.span }
+          : { kind: "StringLitExpr", value: unescapeStringLiteral(tok.text), span: tok.span };
       return this.maybeRangePattern({
         kind: "LitPat",
-        value: {
-          kind: "StringLitExpr",
-          value: unescapeStringLiteral(tok.text),
-          span: tok.span,
-        },
+        value: literal,
         span: tok.span,
       });
     }

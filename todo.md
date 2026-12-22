@@ -116,7 +116,7 @@ surface.
 **Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
 `rho.core` and the modules it uses, `<name>.js` (a one-function loader),
 `<name>.d.ts`, `<name>.abi.json`; the loader and the glue import their types
-from `@play-rho/runtime` (item 78); the lane `abi52p4` carries it. (5)
+from `@play-rho/runtime`'s package. (5)
 Cross-module imports — shared memory and table, type IDs through core's
 registry resolved at instantiation by the **structural content hash** of
 the type (item 125's type pool, never a compiler's mangled name), the
@@ -134,8 +134,8 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module
-(lane `stdwasm52`). `[host] wasi = "none" | "streams" | "fs" | "full"`
+rewritten together. (6) The `no_core` bootstrap module.
+`[host] wasi = "none" | "streams" | "fs" | "full"`
 names the manifest spelling over the tier recording that stands
 (`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
 `std/stream` and `std/fs`, a host binding no fs shim refusing by name at
@@ -453,24 +453,6 @@ for the 0.1.x line (documented).
 with a fixed-array field print; the types reference's "literal index"
 sentence changes.
 
-### 68. Raw triple-quoted strings
-
-**Why.** There is no raw or multiline string: embedding WAT, JSON, WGSL,
-regex or SQL in a rho program means escaping every backslash and
-quote, and the site's own examples hand-stitch them.
-
-**Change.** `"""…"""` — verbatim: no escapes decoded, a line terminator
-inside is kept, a common leading indentation is stripped (the C#/Kotlin
-law — a product choice stated in the reference), and `"""` inside is
-written `\"""` — the single exception to verbatim (so a raw string can end
-next to a quote). The lexer gains the token; the string pool, the formatter
-and the syntax highlighter treat it as one token.
-
-**Acceptance.** The lexer/formatter pins (idempotence, a `"""` inside,
-blank lines, indentation stripping); a `tests/syntax` fixture embeds a
-JSON document and a regex and reads them back byte-exact; the VS Code
-grammar and the site's highlighter color it as a string.
-
 ### 69. Path aliases and `#[cfg(target(…))]`
 
 **Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
@@ -487,26 +469,6 @@ law that every `cfg` arm has a fallback or the build refuses by name.
 **Acceptance.** An example aliases a three-deep path and the formatter and
 LSP rename respect it; a file with browser/node/wasmtime arms compiles
 under each target and the capability page shows which arm built.
-
-### 70. Closure parameter inference without an expected type
-
-**Why.** `let f = fn(x) => x * 2;` is E0207 ("no inference for untyped
-closures yet") followed by a second, cascading E0205 (`'<error>' is not
-callable`) — the first is a language gap (Rust and TypeScript both infer
-from the body), the second is noise.
-
-**Change.** An untyped closure's parameters are inferred from the body
-when every use of the parameter agrees: a binary operator with a typed
-operand, a method call on a typed receiver, a return of a typed value, a
-comparison; a disagreement is E0207 naming the two uses. Where inference
-has nothing to go on the parameter stays an error — with one diagnostic,
-never a cascade. The expected-type path (a closure passed to a typed
-parameter) is unchanged.
-
-**Acceptance.** `let f = fn(x) => x * 2;` infers `fn(i32) -> i32` and
-`fn(s) => s.len()` infers `string`; a conflicting use is one error naming
-both; the cascade is gone (pinned as "exactly one diagnostic"); the LSP
-hover shows the inferred type.
 
 ### 73. Variadics
 
@@ -911,47 +873,40 @@ type tests; the security review names the kind.
 
 ## Performance
 
-### 96. Instruction coverage
+### 96. Instruction coverage — the SIMD families remainder
 
-**Why.** The emitter emits a subset of what the engines offer, and some
-of it sub-optimally (`lab/notes/opcode-coverage.md`, to be written with
-the item): i8/i16 narrowing emits `shl 24; shr_s 24` where
-`i32.extend8_s` is one instruction; an enum `match` lowers to nested
-`if/else` with a chain-flag temp (a six-arm match: 16 `if`, 34
-`local.set`) where `br_table` is one; the IR is all-temp (`local.set X;
-local.get X` adjacent 73 times in one probe module against ten
-`local.tee`); identity conversion pairs (`(a as i64) as i32` emits
-`extend; wrap`) are not folded; `std/simd` wraps 24 of the
-fixed-width proposal's 236 instructions — no `f64x2`, no `i16x8`/`i8x16`
-(saturating ops, narrow/extend, shuffles, shifts), no vector compares, no
+**Why.** `std/simd` wraps 24 of the fixed-width proposal's 236
+instructions — no `f64x2`, no `i16x8`/`i8x16` (saturating ops,
+narrow/extend, shuffles, shifts), no `i64x2`, no vector compares, no
 `bitselect`, no conversions or rounding, no extended loads, no
-`i32x4.dot_i16x8_s`; `std/atomic` has no `fetch_sub/and/or/xchg` and no
-`wait64`.
+`i32x4.dot_i16x8_s` — and the auto-vectorizer only ever picks the two
+lane families the surface has. The emitter-side sub-items this item
+once carried are landed (the signed narrow reductions, the
+identity-pair folds, the constant splat's `v128.const`, the IR
+`switch` dispatch to `br_table`, the temp-IR diet's stack ride, the
+atomic rmw family and `wait64` — `lab/notes/opcode-coverage.md` names
+each family's state and the A/B sits in `lab/results/opcodes.json`);
+what the tree still lacks is the library breadth and the widened
+vectorizer.
 
-**Change.** In order of certainty: (1) `extend8_s`/`extend16_s` for
-narrowing; identity-pair folds; `v128.const` for constant splats. (2) An
-IR `switch` node for enum matches with contiguous tags → `br_table`;
-direct `br_if` for conditions; more `local.tee` in the const and if
-shapes (a temp-IR diet, each shape measured against the compile-time
-budget). (3) The SIMD families through `std/simd`:
-`f64x2`, `i16x8`, `i8x16`, `i64x2`, vector compares and `bitselect`, the
-convert/trunc_sat/rounding families, the extended loads, the dot product
-— each as a `std/simd` surface over the existing window machinery, the
-auto-vectorizer widened to use them where the loop's types say so.
-(4) The atomic rmw family and `wait64` in `std/atomic` (item 102 carries
-the futex side). (5) Wide arithmetic (`i64.mul_wide_s`) behind the tier
-item 101 creates, after measuring it against the native `i64.div_s` the
-constant-division strength reduction replaces. Relaxed SIMD stays out (the
-settled question at the end of this file). Every sub-item lands with a
-lab A/B, bit-identical results where the law says so, and the off-tier
-build byte-identical.
+**Change.** The SIMD families through `std/simd`: `f64x2`, `i16x8`,
+`i8x16`, `i64x2`, vector compares and `bitselect`, the
+convert/trunc_sat/rounding families, the extended loads, the dot
+product — each as a `std/simd` surface over the existing window
+machinery, the auto-vectorizer widened to use them where the loop's
+types say so. Wide arithmetic (`i64.mul_wide_s`) has no landing path
+yet: the reserved tier it would ride does not exist in the tree, so
+its measure-against-`i64.div_s` question stays closed until that tier
+lands. Relaxed SIMD stays out (the settled question at the end of this
+file). Every family lands with a lab A/B, bit-identical results where
+the law says so, and the off-tier build byte-identical.
 
-**Acceptance.** `lab/results/opcodes.json` records each family's delta on
-its kernel (the fir tap loop for narrowing, a dispatch kernel for
-`br_table`, the f64 kernel for `f64x2`, an audio kernel for `i16x8`, a
-Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the emit tests pin
-the single instructions; `std/simd`'s reference lists the new families with
-their determinism notes; the engine matrix's SIMD row states the floors.
+**Acceptance.** `lab/results/opcodes.json` records each new family's
+delta on its kernel (the f64 kernel for `f64x2`, an audio kernel for
+`i16x8`, a Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the
+emit tests pin the single instructions; `std/simd`'s reference lists
+the new families with their determinism notes; the engine matrix's
+SIMD row states the floors.
 
 ### 97. Instruction scheduling
 
@@ -1163,27 +1118,6 @@ an app importing only a type from a `.rho` module ships no wasm fetch
 output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
-
-### 106. The ordered map joins std; `ini`'s section index
-
-**Why.** `Map` and `Set` iterate in an order unspecified across toolchain
-versions, and every report, every export and every deterministic test
-wants sorted or insertion order — the ordered map lives in
-`@rho-libs/collections`, a dependency a std-only project must add for
-the one collection every program eventually needs. And `ini` finds
-sections and keys by linear walks — O(S²) on a config file
-(`@rho-libs/ini/ini.rho:166,178`; `lab/notes/stdalg-census.md:86-96`).
-
-**Change.** `omap` moves from `@rho-libs/collections` to std (the package
-catalog's std row grows it; the collections package keeps the rest), and
-`Map.entries()`/`keys()` gain sorted twins (`sortedEntries()`) for the
-unordered map. `ini` indexes sections in a `Map[string, …]` built at
-parse time.
-
-**Acceptance.** A std-only project imports `omap` without a dependency
-(the packages test's acceptance project gains the import); `ini`'s
-`getSection` reads in O(1) after parse (the census's timing row
-re-measured); the packages catalog test and the site's std pages move.
 
 ### 107. The platform libraries' remainder
 
@@ -1460,22 +1394,6 @@ run.
 the interactive lesson runs in the Chrome leg under JSPI and falls back
 without it; each cap's message is pinned and the compile hang has its
 own.
-
-### 122. Examples for the threads tier
-
-**Why.** The threads tier and `std/parallel` are in the tree and no example under
-`examples/` uses `std/atomic`, `std/parallel` or `--workers`
-(`lab/notes/testaudit6.md:107-135`).
-
-**Change.** Two examples on the showcase's law (general capabilities
-only): a parallel image filter over `std/parallel`'s map with the
-deterministic reduction, and a producer/consumer pipeline over the
-shared region; both run single-threaded by default and under
-`rho run --workers N`, with the example tests pinning identical output.
-
-**Acceptance.** `tools/examples.test.mjs` runs both clean and leak-free
-at workers 1 and 4 with byte-identical output; the site's example pages
-carry them.
 
 ### 123. The documentation sync
 
@@ -1900,17 +1818,23 @@ Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   record kind, a pool node kind, a must-understand bit) instead of an
   offset.
 
+Landed — 96's emitter half: the signed narrow reductions are one
+  i32.extend8_s/extend16_s, identity conversion pairs fold, constant
+  splats emit v128.const, an enum match over contiguous payload-free
+  tags dispatches through one IR switch node to br_table, the temp-IR
+  diet rides adjacent producer-consumer pairs on the operand stack,
+  and std/atomic carries the rmw family (sub/and/or/xor/xchg, both
+  widths) plus wait64 — the A/B in lab/results/opcodes.json, the emit
+  pins in the compiler suite's instruction-coverage.test.ts, the
+  families' state in lab/notes/opcode-coverage.md.
+
 In flight (lanes)
-  52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
-  (stdwasm52)
+  73's Chrome leg — the variadic-export round-trip through
+  tools/browser-contract.test.mjs (the item's section stays until it runs)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code ·
-  125 slices 2–4
-
-Wave 1 — the production floor
-  93 overflow ·
-  113 prettier
+  125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·
@@ -1924,20 +1848,20 @@ Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
   collections · 64 char access · 66 slices · 67 fixed
-  arrays · 68 raw strings · 69 aliases and cfg(target) · 70 closure
-  inference · 73 variadics · 74 defer · 129 unwinding traps (after 74) ·
+  arrays · 69 aliases and cfg(target) · 73 variadics ·
+  129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
   (after 67 and 75) · 132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96 instruction coverage · 97 scheduling · 98 devirt · 99 widenings ·
+  96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
   100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
-  55 the site follows the placement · 106 omap and ini ·
+  55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
-  119 security policy · 120 LSP degrade · 121 site · 122 examples ·
+  119 security policy · 120 LSP degrade · 121 site ·
   123's document pass · 51 the libraries' module pages
 ```

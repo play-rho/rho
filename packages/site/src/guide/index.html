@@ -622,8 +622,9 @@ fn main() -> i32 {
           <p data-i18n-html="guide.collections.body3">
             Questions over a collection need not materialize intermediate arrays:
             <code>std/iter</code>'s <code>lazy</code> opens a view over an array,
-            <code>.filter</code>, <code>.map</code> (and <code>iter.lazyMap</code>, the stage
-            that changes the element type) are wraps, not loops, and every terminal —
+            <code>.filter</code>, <code>.map</code> (a method with a type parameter of its
+            own — the stage that changes the element type composes in the chain) are
+            wraps, not loops, and every terminal —
             <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>,
             <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole
             chain: the filter drops what it drops and never builds what it drops.
@@ -662,7 +663,7 @@ fn main() -> i32 {
             </figcaption>
             <pre class="code"><code><!-- @rho
 // The census shape: one eager array — the corpus — and every question
-// after it a lazy view. `.filter` keeps the raw words, `lazyMap` projects
+// after it a lazy view. `.filter` keeps the raw words, `.map` projects
 // to the number a terminal totals, and each terminal runs ONE fused loop,
 // so no intermediate array exists anywhere: the rare-word filter drops
 // the short words and never materializes what it drops. `first()`
@@ -674,10 +675,10 @@ import "std/iter";
 fn main() -> i32 {
   let tokens = ["the", "census", "counts", "a", "page", "vocabulary", "and", "deterministic"];
 
-  // One fused loop per question. The letter totals ride lazyMap because
-  // the stage changes the element type — the free function; the fluent
-  // .map composes same-type stages only.
-  let letters = iter.lazyMap(iter.lazy(tokens), fn(w: string) -> i32 {
+  // One fused loop per question. The letter totals ride `.map` — a method
+  // with a type parameter of its own, so the stage that changes the
+  // element type composes in the fluent chain like any other.
+  let letters = iter.lazy(tokens).map(fn(w: string) -> i32 {
     w.len()
   }).sum();
   let rare = iter.lazy(tokens).filter(fn(w: string) -> bool {
