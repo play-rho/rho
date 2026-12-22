@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the ABI spec rewritten as the four layers, the numbering frozen**
+  (item 125's slice 4, and the item leaves todo.md whole) — spec/abi.md
+  opens with the layer map its chapters serve (Layer 0 the core calling
+  convention, Layer 1 the section as the module's complete
+  self-description, the versioning law, Layers 2/3 the core and the four
+  link cases), and the freeze makes the abi-numbering call: the pair
+  moves 1.2 → 1.3 — the link and core records (kinds 9 and 10) are the
+  third addition, their writers the link landing put behind every
+  `rho build --lib` module, and the law's letter (an addition bumps a
+  minor and never refuses at run time; the build-time gate is the one
+  place a minor refuses) names the writer's landing as the bump, exactly
+  as 1.1 rode the panic-hook and variadic-exports records and 1.2 rode
+  the VALUE alphabet's growth. The chapters write the landed law whole:
+  the kinds table's 9/10 rows carry their payload laws (the doors keyed
+  by signature content hash, the callee and segment lists the consumer's
+  link prunes from, the type-registry rows; the core record's negotiation
+  names), chapter 6 states the four link cases and the consumer's prune
+  (the door verification, the one-binary-dependency window law, the
+  `rho.link.<dep>` import row), chapter 7's export surface gains the
+  doors class, chapter 9 carries the link path's mechanics (the pruned
+  module, the link manifest, the run chain, `[link] separate`,
+  `rho abi`), and chapter 10's conformance gains the link legs. The
+  stale in-flight notes leave (the cross-module link, the `$`-prefixed
+  exports, the no_core bootstrap); the genuinely open work keeps its
+  note (the layouts record, the `by: handle` attribute and the shared
+  type registry — the handle wave's; the post-release reading rules —
+  awaiting the first release). spec/versions.md and
+  spec/internals/abi.md re-state the pair (the retired pre-grammar
+  counter's v1..v10 history leaves the tree), the runtime package's
+  marker and the vite README's example re-stamp 1.3, and the
+  esbuild/vite fixture declarations re-stamp through their own
+  generators. Pins healed naming the mover: drop.test's four sha256
+  re-captured (byte lengths unchanged — the minor is a u16 value, not a
+  width), the conformance file's reader-identity asserts derive from the
+  constants, and capabilities.test's and lib-build's minor pins carry
+  the new narrative. Battery: compiler fast 5260 tests / 5247 pass / 0
+  fail / 13 named wall-load skips; abi-conformance + libpack + versions
+  + package-readmes 102/102; drop 23/23; the compiler's abi/dts/
+  capabilities/features/builddefine/interop/lower-edges/overloads/
+  host-wasi suites 184/184; cli dts-cache/lib-build/link/host-wasi
+  32/32; esbuild 8/8, vite plugin/mode/package 35/35; std-tests-wasm
+  3/3; claimcheck unfiltered GREEN=905 RED=0; the site's deterministic
+  legs and the changelog browser leg green on the healed pins, and the
+  site build renders the rewritten spec through the strict ABI renderer.
+
 - **the link: a package ships its compiled module and another program
   links it through its doors** (item 125's slice 3, the binary-dependency
   half of item 52's phase 5) — a `rho build --lib` module records its link

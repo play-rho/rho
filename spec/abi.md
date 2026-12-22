@@ -11,6 +11,33 @@ document cannot make from the artifacts is not here; where a chapter's
 subject is still in flight, the chapter states the current law and names the
 delta in a short *in flight* note.
 
+**The four layers.** The contract organizes into four, and every chapter
+serves exactly one of them:
+
+- **Layer 0 — the core calling convention.** The rules a value crossing the
+  boundary obeys: the scalars' wasm widths, the three ownership classes
+  (owned blob, owned heap reference, borrow), the boundary's reading laws,
+  the flat wire's thunks and their deterministic trap, the trap record and
+  its read side, and the frozen specification export names. Chapters 3, 4,
+  5, 7 and 8 carry it.
+- **Layer 1 — the section as the module's complete self-description.** The
+  8-byte prologue and the record grammar a host parses to know everything
+  the module offers — its identity, features, capabilities, concrete types,
+  export and import signatures, exported types, and, for a library, its
+  link doors and its core requirements. Chapter 2 carries it.
+- **The versioning law.** How the contract grows without breaking a reader:
+  the two number pairs the prologue carries, what an addition rides, what a
+  break is, and the core pair the dynamic link negotiates. Chapter 1
+  carries it.
+- **Layers 2 and 3 — the core, and the four link cases.** The core is the
+  runtime substrate the code generator emits against — the allocator, the
+  RC header, the container layouts, the trap record, the shadow stack, the
+  type-id registry — frozen within a `coreMajor`. The four link cases are
+  the ways two artifacts meet: rho against rho from source, rho against a
+  precompiled `*.wasm` through its section's link doors, rho against a
+  foreign module over shared memory, and modules of different compiler
+  versions against one core. Chapters 6, 9 and 10 carry them.
+
 ## 1 · Versioning and identity {#versioning}
 
 **Three pairs, each with its own counter.** The ABI versions with two
@@ -36,7 +63,13 @@ them is the package version.
   (its extent is the kind's own payload law), so a pre-1.2 reader
   meeting edge code 15..19 refuses naming the code — that refusal is
   the gate the minor rise announces, and the reason a host reads the
-  prologue's `abiMinor` before it parses a single edge.
+  prologue's `abiMinor` before it parses a single edge. The third addition
+  rides **1.3**: the link and core records (kinds 9 and 10 below) — the
+  self-description every `rho build --lib` module carries of the doors
+  another rho module may call and the core surface it needs. Both carry
+  the must-understand bit and are written only on a library build, so a
+  program module's section is byte-identical to the shape that never knew
+  them, and a 1.2 host that never loads a library meets nothing new.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -67,6 +100,17 @@ ever written. *In flight:* the post-release reading rules are law text
 awaiting the first release — no code implements them, because no release
 exists to be forward- or backward-read across.
 
+**The numbering is frozen here.** The restart at 1.0 and the ride laws
+above are the contract's permanent shape: an addition — a new record kind,
+a new pool node kind, a new VALUE kind — bumps `abiMinor` and never
+refuses a reader at run time. The one place a minor refuses is the
+build-time gate: a package whose shipped `rho` marker names an ABI pair
+other than the compiler building against it is refused naming both pairs,
+and the cure is rebuilding the package with the current toolchain (the
+bundler plugins' gate). The additions so far: 1.1 the panic-hook and
+variadic-exports records, 1.2 the VALUE-kind alphabet's growth, 1.3 the
+link and core records.
+
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law).
 The runtime package this ABI's core layer documents (`@play-rho/core`,
@@ -92,9 +136,9 @@ below the module's recorded requirement, with a `TypeError` naming both
 sides. A newer minor is the additive case: the same major serves the
 module. *In flight:* the emitter's source of truth moving to rho (the
 reference implementation stays the emitter's tables until core.builtins
-ships in rho source; the `no_core` bootstrap module is later work), and
-the cross-module link exports that would let one dynamic module import
-from another (chapter 6's in-flight note).
+ships in rho source; the `no_core` bootstrap module — the heap layer
+itself spelled in rho — already instantiates from plain JavaScript,
+chapter 10).
 
 **The section.** Every compiled module carries one wasm custom section
 (section id 0) named `rho_abi` — the metadata block a host reads first.
@@ -140,14 +184,17 @@ The assigned record kinds, in the fixed order:
 | 6 | exports | yes | `u32:n export^n` |
 | 7 | imports | yes | `u32:n import^n` |
 | 8 | layouts | *in flight* | assigned; its writer lands with the layout slices |
-| 9 | link | *in flight* | assigned (under `--lib`); the `$name` doors land with the link slices |
-| 10 | core | *in flight* | assigned (under `--lib`); the core negotiation lands with the link slices |
+| 9 | link | library builds | `u32 importFuncCount`; `u32 doorCount` × (`name` door, `u32 funcIndex`, `u64 signatureHash`); `u32 funcCount` × (`u32 calleeCount` × `u32` callee, `u32 segCount` × `u32` segment); `u32 keptSegmentCount` × `u32` segment; `u32 registryCount` × (`u32 runtimeTag`, `u64 structuralHash`) — chapter 6's link law |
+| 10 | core | library builds | `u32 nameCount` × `name` — the `rho.core` registry names the module imports, the negotiation list a host provisions a core instance against (chapter 9) |
 | 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
 | 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
-a missing one refuses, naming the record number. Every record the emitter
+a missing one refuses, naming the record number. Kinds 9 and 10 join a
+library build's section, each exactly once, in the fixed order; a program
+module carries neither, and its section is byte-identical to the shape
+that never knew the grammar. Every record the emitter
 of this grammar writes carries the must-understand bit — the exceptions
 are the two optional annotations, the panic-hook record (kind 11) and
 the variadic-exports record (kind 12), each an annotation a 1.0 reader
@@ -254,9 +301,10 @@ element — references only SMALLER ids, so a by-value cycle is detected in
 O(1) and refuses, naming both node ids. A cycle in a shape goes through a
 type-ref leaf at a HANDLE position — the `by: value|handle` attribute's
 spelling — which may reference any id; *in flight:* the handle attribute
-lands with the canonical-boundary slices, and until it does today's
-producer never writes a back-reference (the checker refuses recursive
-shapes at the boundary outright).
+lands with the handle wave, and until it does today's producer never
+writes a back-reference (the checker refuses recursive shapes at the
+boundary outright, and a link door — the flat set only — carries no
+composite at all).
 
 **The exported-type table** (record 5) carries the `#[export]`-annotated
 types' pool ids in the deterministic definition order — the structs in
@@ -264,6 +312,28 @@ declaration order, then the enums — so a host constructs an annotated
 type through `rho_abi_alloc_obj` even when no export's signature
 mentions it (chapter 7's law). A module that annotates no type writes
 the zero count. A row naming an unknown node refuses.
+
+**The link record** (kind 9, library builds only) is the module's offer
+to another rho module. One **door** per host export: the same function
+index the export table carries, under the `$name` spelling no rho
+identifier can spell (chapter 7), keyed by the signature's **content
+hash** — FNV-1a over the boundary signature's structural spelling with
+the module-local runtime tag excluded, so two separately compiled
+modules that spell one boundary signature compute one hash. Behind the
+doors ride the lists the consumer's link prunes from: every function's
+callee set and the data segments it reads, then the module-level kept
+segments, and last the type-registry rows — every pool node's runtime
+tag beside its tag-free structural hash, the pair two separately
+compiled modules compute identically for one shape (chapter 6's link
+law spells what a consumer does with them). A program module writes no
+link record: its section ends at the optional records.
+
+**The core record** (kind 10, library builds only) names the `rho.core`
+registry exports the module imports — the negotiation list a host
+provisions a core instance against, and the exact field set the
+generated loader validates before anything instantiates (chapter 9): a
+core lacking a named field is not a core instance for this module, and
+the refusal names the field.
 
 The capability list's third group carries the **build-policy names**
 the build states about itself (never needs, never source-stateable — no
@@ -524,9 +594,11 @@ per-module: generics monomorphize per module — each instantiation of a
 generic gets its own layout and its own id, and the section's composite
 kinds carry the canonical mangled key (`Pair[i32, string]`) so a consumer
 spells the type without re-deriving it. *In flight:* the shared registry a
-dynamic link deduplicates ids through (one id space across the modules of
-one link) is the cross-module wave's work; today every module owns
-its id space, and cross-module calls do not exist (chapter 6).
+dynamic link deduplicates ids through — type identity resolved at
+instantiation (`rho.core.register_type`) by the structural hash the link
+record's registry rows carry — is the handle wave's work; today every
+module owns its id space, and the link's doors cross the flat kinds only
+(chapter 6's case (b)), which need no id agreement.
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
@@ -797,13 +869,54 @@ the `--web` glue exposes one method per export plus `liveObjects()`,
 
 ## 6 · Cross-module calls {#cross-module}
 
+**The four link cases.** Two rho artifacts meet one of four ways, and
+each has its own law:
+
+- **(a) rho against rho from source.** A `rho.toml` project — or a source
+  dependency — compiles its whole closure into one module: the same
+  compiler, the same core, no boundary at all. This is the default and
+  stays the default; source is what a package whose value is generics or
+  cross-module inlining ships.
+- **(b) rho against a precompiled `*.wasm` with no source.** The
+  dependency ships its compiled module and its section (plus `abi.json`,
+  the section as JSON for tools — the section is the truth). The consuming
+  build reads the section with the one reader, synthesizes the
+  dependency's surface from what it shipped (never a hand-spelled copy),
+  type-checks the call sites against it, and links dynamically through
+  the doors. The surface is concrete: a generic `pub` item of a binary
+  package is callable only in an instantiation the package lists under
+  `[lib.instantiate]` in its `rho.toml` — each listed one compiles into
+  the module under its own `$name` door — and a call whose instantiation
+  is unlisted refuses naming the two fixes (E0239: depend on the
+  package's sources, or ask its owner to list the instantiation). A listed
+  key that is not an instantiation spelling of the package refuses
+  (E0240), and one whose signature leaves the flat door boundary set —
+  the kinds a shared-heap call hands over raw (the scalars, string,
+  Bytes, the scalar arrays); a composite or a fn value has no door
+  spelling — refuses (E0241). Chapter 9 carries the link path's loading
+  mechanics.
+- **(c) rho against a foreign module with no section.** A C-shaped
+  signature under `extern "ns" fn ...` (chapter 8): the foreign module
+  imports rho's `memory` and calls the exported functions through their
+  flat signatures — shared memory is the whole contract. Composites
+  across a foreign boundary are the component model's business (item
+  126), never this ABI's.
+- **(d) modules from different compiler versions.** `abiMinor` never
+  matters at a link. Two modules link when their `coreMajor`s are equal
+  and each side's required `coreMinor` is met by the running core — the
+  core record names the requirement, the loader refuses a differing
+  major or an unmet minor naming both numbers and the fix — and during
+  the toolchain's 0.x a core change rebuilds every dynamic library with
+  the toolchain: the rebuild is the fix. A host may run several core
+  generations side by side in separate memories, with the same reader.
+
 Today's application artifact is **statically whole**: one module carries
-the program, its runtime, and every dependency it imports — a multi-file
-`rho.toml` project compiles its whole source closure into one module — and
-its wasm import section names only host surfaces, never another rho
+the program, its runtime, and every dependency it imports — case (a) —
+and its wasm import section names only host surfaces, never another rho
 module. A **library** built with `rho build --lib` compiles to the
-**dynamic shape**: its import section names the shared core's key plus the
-host surfaces, and nothing else until the cross-module link exists:
+**dynamic shape**: its import section names the shared core's key plus
+the host surfaces, and — when it is linked as a binary dependency — the
+doors of the functions another module reached:
 
 | Import namespace | When | Contents |
 | --- | --- | --- |
@@ -812,6 +925,7 @@ host surfaces, and nothing else until the cross-module link exists:
 | `rho.oom` | hook-OOM builds with allocation reachable | `oom()` — the allocator's failure hook; trap-mode builds (the default) report through the kind-2 record and import nothing |
 | `rho.memory` | threads builds | the one shared `WebAssembly.Memory` every instance and worker must receive |
 | the extern namespaces | one entry per reachable REQUIRED `extern` declaration | the declared host functions (chapter 8); an uncalled extern contributes no import, and an optional extern contributes none even when called — its dispatch lives in the module's exported `rho_optional` table (chapter 8) |
+| `rho.link.<dep>` | an application build that linked binary dependency `<dep>` (case (b)) | one import per `$name` door the program reached — the callee side of the door, bound to the pruned dependency's export at instantiate; the link manifest names the pairs (chapter 9) |
 
 A static module without I/O, without the hook and without a called extern
 loads with the **empty import object** — the conformance path of chapter 10
@@ -827,15 +941,27 @@ data's end, 16-aligned — recorded in its `abi.json`'s `memory` block) into
 the core instance's `g_heap_ptr` global before the first call. Both pools
 sit below the heap and both read immortal to the range check (a pointer
 below the heap base is never counted or freed, chapter 3), so the two
-immortal regions coexist under one bump pointer.
+immortal regions coexist under one bump pointer. Every linked module
+relocates its pool into the same dynamic window, and two pools that
+overlap corrupt each other's literals — so a build links **one** binary
+dependency today and refuses a second naming the window law; the
+all-source build (case (a)) compiles both into one module.
 
-*In flight:* the cross-module import keys — `<package>/<module>` entries
-carrying another rho instance's exports, the shared type-id registry, and
-the `$`-prefixed link exports (chapter 7) — plus the application build's
-`[link] separate` shape. A consumer instantiates the dependency modules
-first and hands their exports under those keys; until that lands, no rho
-artifact imports from another rho instance, and `rho.core` plus the host
-surfaces are the whole import surface a dynamic library names.
+**The consumer's link.** An application build that binds a binary
+dependency compiles against the dependency's synthesized surface, then
+prunes the dependency's module to the doors the program reached: every
+function body no reached door's call graph names becomes three bytes
+`unreachable` (no index remap, no instruction decoded), every data
+segment the pruned functions were the last readers of drops whole, and
+module and section rewrite together — the link record's callee and
+segment lists are the only input the walk reads. Before the prune, the
+build verifies each reached door against the dependency's own record: a
+door the record does not carry, or a signature hash that disagrees,
+refuses naming both sides — the shipped artifact is not the surface the
+program was checked against — and a dependency whose bytes carry no
+readable section or link record refuses naming the rebuild
+(`rho build --lib`). Chapter 9 carries what the build writes and what
+`rho run` chains.
 
 ## 7 · Export naming {#naming}
 
@@ -883,6 +1009,16 @@ The export surface has three classes, and the law separates them:
   a `abiMinor` rise. A scalar-only static module in default mode carries
   the always-on ones (`memory`, `__rho_live_objects`, `__rho_trap_leaked`,
   `rho_trap`, the getters) and none of the conditional ones.
+- **Link doors** — a library build's second spelling of every entry
+  export whose signature crosses the flat door boundary set: the same
+  function index under the `$name` spelling (`$shout` beside `shout`) —
+  a name no rho identifier can spell, so a rho caller and a host caller
+  cannot collide. The section's link record keys each door by its
+  signature's content hash (chapter 2), and the consumer's link binds the
+  program's imports to the pruned module's doors (chapter 6's case (b)).
+  A signature carrying any other shape has no door spelling — the door
+  set is the flat kinds, and an export whose signature leaves it ships
+  no door.
 - **Entry exports** — the names the `#[export]` law puts on the boundary.
   `#[export]` on a root-module `pub fn` exports it under its rho name,
   verbatim; `#[export("jsName")]` renames it — the wasm export section, the
@@ -943,12 +1079,9 @@ function names, imports included) for profilers — with the dynamic
 library's release law: a `rho build --lib` artifact strips it (a shipped
 `<name>.wasm` carries no function names), and `--names` keeps it for
 profilers; every other build keeps the section always.
-*In flight:* the dynamic
-link exports of the cross-module wave (`$a`, `$b`, ... rule-generated, the
-`$` prefix cannot collide with any rho identifier) — until one exists, a
-release library's export surface is the specification names plus the entry
-exports, and the section records the core version pair where the identity
-lives.
+A release library's export surface is the specification names, the entry
+exports, and the doors — the doors riding the link record beside the core
+record's registry names, and the section carrying nothing else.
 
 ## 8 · The host extern protocol {#externs}
 
@@ -1174,16 +1307,36 @@ and patches by hand, and instantiates with `{ "rho.core": coreExports,
 wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,
 no rho package on the page.
 
-*In flight:* the cross-module import keys a consumer's compiler would emit
-imports against (chapter 6's in-flight note) — `<package>/<module>`
-entries carrying another rho instance's exports.
+**The link path (case (b)'s mechanics).** An application build that
+binds a binary dependency — a dependency root carrying `<name>.wasm`
+beside its `<name>.abi.json` and no rho sources — compiles against a
+surface synthesized from the dependency's own section, then writes three
+artifacts beside the application's module: the **pruned dependency**
+(chapter 6's link law — unreached bodies `unreachable`, unreferenced
+segments dropped, module and section rewritten together), the **link
+manifest** (`<app>.link.json`: each dependency's module, its
+`rho.link.<dep>` import key, the doors reached, the memory facts the
+chain aims — each pool's base and the heap start the shared bump pointer
+starts above — and the prune's counts), and the application's own module,
+whose import section names the reached doors. **`rho run`** reads the
+manifest and chains the load: one core instance (a core-provider build),
+then every pruned dependency against it, then the application — the
+linked program's output is bit-identical to the all-source build's.
+**`[link] separate = ["name"]`** builds a SOURCE dependency as its own
+dynamic module (the dependency's own manifest's `[lib.instantiate]`
+applying) and links it through the same path. **`rho abi <file.wasm>`**
+reads any rho module's self-description — the declarations (`.d.ts`), the
+`abi.json` and the capability list, the doors printed for a linkable one
+— the one tool face of chapter 2's records.
 
 ## 10 · Conformance {#conformance}
 
 A conforming implementation of rho-abi-1 satisfies the rows below. All
-three are implemented and ride the fast suite (`tools/abi-conformance.test.mjs`;
-the dynamic rows' black-box legs also ride `tools/libpack.test.mjs` and the
-CLI suite's `packages/cli/test/lib-build.test.mjs`).
+four are implemented: (a)-(c) ride the fast suite
+(`tools/abi-conformance.test.mjs`; the dynamic rows' black-box legs also
+ride `tools/libpack.test.mjs` and the CLI suite's
+`packages/cli/test/lib-build.test.mjs`), and (d)'s legs ride the suites
+named in its row.
 
 - **(a) The static artifact loads from a hand-written import object.**
   Compile a small program (the spec's own fixture), instantiate it with
@@ -1221,10 +1374,22 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   import object is hand-written, the section reads through
   `WebAssembly.Module.imports`. The same block pins the release-artifact
   law: the shipped wasm carries no name section, its export surface is the
-  specification names plus the entry exports plus nothing else (the
-  `$`-prefixed link class is empty until the cross-module link exists),
-  and two `rho build --lib` runs of one source are byte-identical across
-  separate trees.
+  specification names plus the entry exports plus the doors (each door
+  keyed in the link record by its signature's content hash), and two
+  `rho build --lib` runs of one source are byte-identical across separate
+  trees.
+
+- **(d) The link legs.** A consumer that binds a binary dependency links
+  a module whose unreached bodies are `unreachable` and whose
+  unreferenced data segments are gone, with outputs bit-identical to the
+  all-source build's; an instantiation absent from the package's
+  `[lib.instantiate]` list refuses naming the two fixes; a door the
+  dependency's record does not carry, or whose hash disagrees, refuses
+  naming both sides; `rho abi` on the library reproduces the declarations
+  its source build emits and prints the doors. These ride the CLI suite's
+  `packages/cli/test/link.test.mjs`, the compiler's own
+  `packages/compiler/test/link.test.ts`, and the packaged-artifact legs
+  of `tools/libpack.test.mjs`.
 - **(c) A core-version mismatch is refused by name.** The artifact set's
   own loader is offered a core whose `__rho_core_version()` reports a
   major other than the module's recorded one — refused with a `TypeError`
