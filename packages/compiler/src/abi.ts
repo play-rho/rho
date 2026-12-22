@@ -58,17 +58,24 @@ import type { ParamDefault, RhoType } from "./types.js";
  * run time (the unknown records ride their must-understand bits); a BREAK
  * — the prologue, the record header, the meaning of a known kind — bumps
  * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
+ * The additions so far: 1.1 the panic-hook and variadic-exports records,
+ * 1.2 the VALUE-kind alphabet's growth (the tuple and the table-backed
+ * collections), 1.3 the link and core records — the writers slice 3's
+ * landing put behind every `rho build --lib` module (the grammar had
+ * reserved the numbers; the writers' landing is the addition that rides
+ * the minor). The numbering law is frozen at spec/abi.md's chapter 1.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 2;
+export const RHO_ABI_MINOR = 3;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
  * identity law). A kind's bit 7 is the must-understand bit; every kind the
- * emitter writes today carries it set. 8 (layouts), 9 (link) and 10 (core)
- * are assigned numbers whose writers land with the later slices — the
- * grammar reserves the numbers now so those lands ride a minor, never a
- * renumber. 11 (the panic hook's flag) is the one kind written with a CLEAR
+ * emitter writes today carries it set. 9 (link) and 10 (core) write with
+ * `--lib` builds since the link landing (abi 1.3); 8 (layouts) stays an
+ * assigned number whose writer lands with the layout slices — the grammar
+ * reserved the number so that landing rides a minor, never a renumber.
+ * 11 (the panic hook's flag) is the one kind written with a CLEAR
  * bit: it is an annotation a 1.0 host may skip (the trap path's own bytes
  * are major-law, and a host that never learns the flag loses nothing it
  * could act on), so a 1.0 reader skips it and a 1.1 reader reads it.

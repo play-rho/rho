@@ -24,7 +24,7 @@
   "type": "module",
   "sideEffects": false,
   "rho": {
-    "abi": "1.2"
+    "abi": "1.3"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
