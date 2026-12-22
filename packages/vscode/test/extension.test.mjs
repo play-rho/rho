@@ -640,13 +640,13 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(lintUri) ?? []).some(
-          (d) => d.code === "W0204" || d.code === "W0205",
+          (d) => d.code === "W0203" || d.code === "W0204",
         ),
       "the lint warnings",
     );
     const published = fake.diagnostics.get(lintUri);
-    const discarded = published.find((d) => d.code === "W0204");
-    const floatEq = published.find((d) => d.code === "W0205");
+    const discarded = published.find((d) => d.code === "W0203");
+    const floatEq = published.find((d) => d.code === "W0204");
     assert.ok(discarded !== undefined, "the discarded statement warns");
     assert.equal(discarded.severity, fake.vscode.DiagnosticSeverity.Warning, "warnings, never errors");
     assert.deepEqual([discarded.range.start.line, discarded.range.start.character], [4, 2]);

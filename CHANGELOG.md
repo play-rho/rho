@@ -6,7 +6,91 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
+  the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
+  and its trailing-bytes versioning are gone. The section now opens with an
+  8-byte fixed prologue, `[u16 abiMajor][u16 abiMinor][u16 coreMajor]
+  [u16 coreMinor]`, no LEB — a host that only wants the identity compares
+  two u16s and parses nothing — and continues as length-prefixed records
+  (`[u8 kind | bit7 must-understand][u32 byte length][payload]`) in a
+  fixed order: identity (the compiler version with the build id beside it,
+  the slot item 86 fills), the wasm feature set, the capability set, the
+  type pool, the exported-type list, and the export and import tables.
+  The reading law: an unknown record whose must-understand bit is clear
+  skips through its byte length, one whose bit is set refuses naming the
+  record number, a duplicate or missing required record refuses, and every
+  payload is consumed exactly; canonical LEB128 everywhere else, overlong
+  encodings refused. The numbering restarts at abi 1.0 / core 1.0 — an
+  addition now bumps a minor and never refuses at run time (the old counter
+  moved on every append because an old reader's law refused trailing
+  bytes); a major break refuses naming both pairs. The section's concrete
+  types live in a length-framed TYPE POOL — node id = index, by-value
+  edges reference only smaller ids so a by-value cycle refuses in O(1),
+  one node per monomorphization keyed by the structural hash of the node's
+  canonical encoding (never a compiler mangled name), signatures carry
+  composites as `type-ref` leaves, and an unknown pool node kind makes the
+  exports that reach it uncallable, never the module. The old fields ride
+  the new grammar unchanged: the same identity, features, capabilities,
+  exported types and boundary signatures are recorded, only the shape
+  moved (the byte counts moved +42 with it — the byte-count and sha256
+  pins re-recorded on the composite naming both movers, the grammar and
+  the trap-law landing that shared the window, and the vite/esbuild
+  fixture declarations re-stamp `rho ABI 1.0`). ONE READER:
+  `readRhoAbi` is rewritten once in the compiler's abi.ts and names its
+  refusals through an optional callback the host loader and the CLI gate
+  speak through; `readRhoAbiVersion` and `readRhoAbiFeatures` are deleted
+  (their callers read the one reader), the generated glue's load-time
+  guard reads the prologue's two u16s and nothing else, and
+  tools/reliability.test.mjs's hand parser is deleted — the one duplicate
+  the law allows is tools/abi-conformance.test.mjs's parser, rewritten
+  from spec/abi.md chapter 2 alone. `RhoAbiMismatch` carries both pairs
+  (`moduleVersion`/`hostVersion` as `{major, minor}`); the installed
+  package marker's `abi` field carries the `"1.0"` string; records 8
+  (layouts), 9 (link) and 10 (core) are assigned numbers whose writers
+  land with the later slices. The rho-side reader lands with the same
+  grammar: std/wasm's walk reads the prologue, the record spans and the
+  framed pool, materializes `type-ref` nodes back into the flat pool the
+  unit has always answered (a node-id-to-row map, because a node's leaf
+  edges land before its own row), exposes the build id the identity
+  record carries, and its hand-built fixture suite
+  (`std/tests/wasm_api.rho`) is rebuilt on the records — the empty
+  module's section, the defaulted parameters, the pool's struct/enum
+  nodes, the unknown edge refusal and the skippable unknown node all
+  spelled byte by byte, the replay leg pinning the decode against the
+  compiler's own reader field by field. The forward-compatibility legs
+  ride the conformance file: an unknown clear-bit record spliced into a
+  real artifact's section skips (the module still instantiates and runs
+  leak-free), the same record with the must-understand bit refuses
+  naming 42, and a reserved VALUE code in edge position refuses naming
+  the number, over a payload spelled from the spec chapter alone. The
+  load-time gates everywhere speak the pair: the compiler's host, the
+  runtime package's `instantiateModule` and `checkAbiVersion` refuse a
+  differing `abiMajor` naming both numbers and load a higher
+  `abiMinor`; the generated glue passes its generation-time pair and no
+  longer emits its own walk.
+
 ### Added
+
+- **the float literal fit law, and five reserved words** — a float literal
+  whose digits round (IEEE round-to-nearest, ties to even) to infinity, or
+  a non-zero literal whose digits round to zero, is a compile error (E0234,
+  page in docs/errors.md) naming the two nearest representable neighbors,
+  with `inf` and `0.0` spelled explicitly — `1e999` and `1e-400` refuse
+  where they used to compile to `inf` and `0.0` silently, while `1e308` and
+  `1e-308` compile; the same law holds at `f32` for a literal that fits f64
+  but not f32, and it reaches every literal position (a binding, a const
+  initializer, a default parameter, an array element, a match pattern at
+  the scrutinee's width, an overload adaptation at the chosen width). The
+  width is the literal's own: a suffix decides, an expected `f32`/`f64`
+  types an unsuffixed literal, and without either the literal is f64.
+  Alongside, `defer`, `use`, `ext`, `async` and `await` join `derive` as
+  reserved words — keywords of the lexer, refused in every position an
+  identifier is expected with a pointed diagnostic naming the construct
+  each is saved for (the defer statement, the use declaration, the ext
+  extension impl, the async/await call forms) — so the roadmap's unwired
+  constructs cannot drift into use as identifiers before they land.
 
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The
@@ -135,6 +219,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   signature, and colors the keyword; the grammar and the playground
   highlighter color it with the keywords.
 
+- **std/memory — the heap's statistics** — the question "how much heap is my
+  program using" has a surface. The allocator keeps counters beside its free
+  lists (allocations, deallocations, live bytes, the high-water mark, the
+  per-size-class histogram) in a bump-reserved region; every module exports
+  the read-side as six specification functions (`__rho_stats_allocs`,
+  `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`,
+  `__rho_stats_pages`, `__rho_stats_hist`) beside `__rho_live_objects`, and
+  the identity is the allocator's own: `allocations - deallocations` answers
+  the live counter at every pause, so the exit-time leak check and the
+  statistics agree by construction — a clean run reads zero everywhere, a
+  leaking run names its leak in both voices. `std/memory` is the
+  program-facing surface (`stats()`, the scalar readers, `classCount(i)`);
+  the scalar readers allocate nothing and need no host group. `rho run
+  --mem-report` prints the totals after the run — under a failure too, the
+  memory surviving a trap — with one line per class still holding live
+  objects. The exports ride the export table the `rho_abi` section already
+  keeps (no new record kind), the browser playground and the docs pages
+  serve the unit through their std layers, and the dynamic-core shape reads
+  the counters through the shared core. Item 94's ring half stays in the
+  todo.
 - **the ergonomics batch** — the eight small walls a user hit in the first
   week come down. Collections built without any type information refuse
   with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
@@ -6843,6 +6947,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   warning surface.
 
 ### Removed
+
+- **the deprecated bare constructors, their lint and the std's deprecation
+  marks** — the four legacy bare constructor spellings (`array_new`,
+  `map_new`, `set_new`, `bytes_new`) leave the language together with the
+  W0202 lint that warned on them: a pre-release has nothing published, so
+  there is nothing to deprecate. The bare name now refuses outright
+  everywhere (std's own files included) with E0205 naming the
+  `Type.new()` constructor spelling that replaces it (`Array.new()`,
+  `Map.new()`, `Set.new()`, `Bytes.new()`), a user declaration shadowing
+  the name keeps winning with the spelling linted like any underscore
+  name, and the W02 warning block renumbers gap-free (the language
+  server's lint rows take W0202–W0205, the struct-reference-cycle lint
+  W0206, `rho lint`'s documentation-coverage and manual-index-loop lints
+  W0207–W0209, module shadowing W0210, the redundant-widening-cast lint
+  W0211, the manual-unwrap-or lint W0212, the unknown-build-define warning
+  W0213). With them go the seventeen `# Deprecated` doc marks in std (the
+  test suite's free-function wrappers and json's byte helpers stay as
+  ordinary wrappers over the method surface). The deprecation lint returns
+  with the 0.1.0 freeze, when there is a published surface to deprecate
+  against.
 
 - **the Chinese changelog and spec twins** — `CHANGELOG.zh.md`, the
   `spec/zh/` directory and the site's Chinese bodies for `/changelog`,

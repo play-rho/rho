@@ -18,7 +18,7 @@
  *   symbols, references, go-to-definition, quick fixes (the lightbulb's code
  *   actions, applied for real until the program compiles), the semantic
  *   token grid decoded against the server's own legend, the inferred-type
- *   inlay hints, and the style lints' warnings (W0204, W0205),
+ *   inlay hints, and the style lints' warnings (W0203, W0204),
  * - the imported std units sort and iter surface their real fns: member
  *   completion on a typed array value answers the builtin Array methods,
  *   `sort.` offers byCmp with its generic signature, `iter.` offers the
@@ -330,7 +330,7 @@ function run() {
 
     // ---------------------------------------------------------------------
     // The camelCase lint in the real editor: the naming warnings surface
-    // with their W0203 code and Warning severity, each carries a rename
+    // with their W0202 code and Warning severity, each carries a rename
     // quick fix, and applying them (re-asking between, the lightbulb's own
     // walk) leaves a compiling program.
     // ---------------------------------------------------------------------
@@ -343,7 +343,7 @@ function run() {
       "the camel fixture's rho diagnostics",
       () => vscode.languages.getDiagnostics(camelUri).some((d) => d.source === "rho"),
     );
-    const camelDiags = vscode.languages.getDiagnostics(camelUri).filter((d) => d.code === "W0203");
+    const camelDiags = vscode.languages.getDiagnostics(camelUri).filter((d) => d.code === "W0202");
     assert.equal(camelDiags.length, 2, `both declarations warn: ${JSON.stringify(camelDiags.map((d) => d.message))}`);
     assert.equal(camelDiags[0].severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
     assert.match(camelDiags[0].message, /'Double' is not camelCase/);
@@ -372,7 +372,7 @@ function run() {
 
     // ---------------------------------------------------------------------
     // The semantic surface in the real editor: the diagnostics carry the
-    // style lints' warnings (W0204 discarded result, W0205 float equality),
+    // style lints' warnings (W0203 discarded result, W0204 float equality),
     // the registered semantic-token provider answers a real grid whose
     // types decode against the server's own legend (the data the theme
     // colors), and the inlay-hint provider prints the inferred type after
@@ -392,8 +392,8 @@ function run() {
     );
 
     const semanticsDiags = vscode.languages.getDiagnostics(semanticsUri).filter((d) => d.source === "rho");
-    const discarded = semanticsDiags.find((d) => d.code === "W0204");
-    const floatEq = semanticsDiags.find((d) => d.code === "W0205");
+    const discarded = semanticsDiags.find((d) => d.code === "W0203");
+    const floatEq = semanticsDiags.find((d) => d.code === "W0204");
     assert.ok(discarded !== undefined, `the discarded statement warns: ${JSON.stringify(semanticsDiags.map((d) => [d.code, d.message]))}`);
     assert.equal(discarded.severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
     assert.match(discarded.message, /'i32' is discarded/);

@@ -235,7 +235,7 @@ describe("panic hook: the program-facing trap seam", () => {
     );
     assert.equal(singleFile.ok, false, "a single-file registration refuses");
     assert.ok(
-      singleFile.diagnostics.some((d) => d.code === "E0234" && d.message.includes("project")),
+      singleFile.diagnostics.some((d) => d.code === "E0235" && d.message.includes("project")),
       JSON.stringify(singleFile.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
   });

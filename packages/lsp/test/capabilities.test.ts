@@ -405,11 +405,11 @@ describe("code actions", () => {
     "",
   ].join("\n");
 
-  it("the missing-doc lint publishes W0208 for the open buffer and its quick fix yields compiling code", () => {
+  it("the missing-doc lint publishes W0207 for the open buffer and its quick fix yields compiling code", () => {
     const h = createHarness();
     h.open(MISSING_DOC_URI, MISSING_DOC_SOURCE);
     const published = h.lastDiagnostics(MISSING_DOC_URI)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "W0208");
+    const hit = published.find((d) => d.code === "W0207");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.code)));
     assert.match(hit.message, /'area' carries no doc paragraph/);
 
@@ -425,7 +425,7 @@ describe("code actions", () => {
     // and the lint goes quiet on it.
     const rechecked = check(fixed, { lints: { all: true } });
     assert.equal(
-      rechecked.diagnostics.some((d) => d.code === "W0208"),
+      rechecked.diagnostics.some((d) => d.code === "W0207"),
       false,
       JSON.stringify(rechecked.diagnostics.map((d) => [d.code, d.message])),
     );
@@ -1657,7 +1657,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       const uri = pathToFileURL(join(dir, "app.rho")).href;
       const source = [
         'import "lib";',
-        "pub fn use(i: lib.Lib) -> i32 {",
+        "pub fn draw(i: lib.Lib) -> i32 {",
         "  i.n",
         "}",
         "",

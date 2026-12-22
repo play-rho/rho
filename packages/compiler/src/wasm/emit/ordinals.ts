@@ -186,17 +186,30 @@ export const FN_RHO_GC_CHILD = 85;
 export const FN_RHO_TRAP_LEAKED = 86;
 
 /**
- * The panic hook's pair (appended so the existing ordinals never move).
+ * The memory statistics' counting helpers (ordinals appended so the existing
+ * ones never move; see STATS_BASE_ADDR in ir.ts for the region and the
+ * counting law). `__rho_stats_alloc`/`__rho_stats_free` are the helpers the
+ * allocation tail and the recycle sites call; the six getters are the
+ * specification exports every module carries beside `__rho_live_objects`
+ * (their bodies read the shared region, so a dynamic-core build imports
+ * them like any other non-module-shaped fixed helper).
+ */
+export const FN_RHO_STATS_ALLOC = 87;
+export const FN_RHO_STATS_FREE = 88;
+
+/**
+ * The panic hook's pair (appended after the statistics block, 89..94 being
+ * the getters' rows, so the existing ordinals never move).
  * `__rho_panic_hook_set(ptr)` moves the registered closure into the hook
  * slot (releasing the previous registration); included exactly when a
  * module's reachable code contains a `setPanicHook` call, which is also the
  * mark that switches `__rho_trap` to its hook-firing body.
- * `__rho_fn_table_slot(closure) -> i32` reads the funcref-table slot word
- * every closure object carries at +12 — the dispatch operand the fire
- * path's call_indirect pushes.
+ * `__rho_panic_dispatch(hook, info)` reads the funcref-table slot word every
+ * closure object carries at +12 — the dispatch operand the fire path's
+ * call_indirect pushes.
  */
-export const FN_RHO_PANIC_HOOK_SET = 87;
-export const FN_RHO_PANIC_DISPATCH = 88;
+export const FN_RHO_PANIC_HOOK_SET = 95;
+export const FN_RHO_PANIC_DISPATCH = 96;
 
 /**
  * Imported functions come first in the function index space: up to the four

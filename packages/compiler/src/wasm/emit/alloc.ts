@@ -4,7 +4,7 @@ import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_INIT_CAP, ALLOC_LOG_MAX_LOAD_D
 import { ALLOC_LOG_ENTRY_SIZE, TRAP_KIND_OOM } from "../../ir.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FC, OP_RETURN, OP_SELECT, OP_UNREACHABLE, RT_BULK_FILL_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
-import { FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_TRAP } from "./ordinals.js";
+import { FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_STATS_ALLOC, FN_RHO_STATS_FREE, FN_RHO_TRAP } from "./ordinals.js";
 import { TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { allocLogEmit, fixedMemoryEmit, fnRhoOom, gcEmit, gcRawHeads, globalGcHead, heapBase, oomEmit, rt } from "./state.js";
 import { encodeLocals } from "./typetable.js";
@@ -611,6 +611,16 @@ export function emitRhoAllocBody(): Uint8Array {
   emitBumpPath(w, base + 1, base + 6, base + 2, siteL);
   w.byte(OP_END); // end $block
 
+  // The statistics tail: count the allocation (the region reserves itself on
+  // the first call — a raw bump advance, so the count lands after the block
+  // is already taken and before the header write; see STATS_BASE_ADDR). idx
+  // (base+4) and classSize (base+6) are exactly the ladder's outputs here —
+  // the gc branch below spends base+6 as the trailer address, so the call
+  // must precede it. An oversized block (idx >= 32) counts the event only.
+  w.byte(OP_LOCAL_GET).u32(base + 4);
+  w.byte(OP_LOCAL_GET).u32(base + 6);
+  w.byte(OP_CALL).u32(rt(FN_RHO_STATS_ALLOC));
+
   // Zero + header + live count (+ alloc-log put, + gc link) + return (shared
   // by both paths; ptr in base+1, end bound in base+2 for the word loop). A
   // gc build zeroes ptr + (classSize - 8) bytes — the class-end trailer's
@@ -638,6 +648,22 @@ export function emitRhoAllocBody(): Uint8Array {
   return w.bytes;
 }
 
+
+/**
+ * The statistics call the object-recycle sites share: with the block's
+ * stated byte size in `sizeL`, count the recycle (see `__rho_stats_free`).
+ * Gated on the size being known — an unknown tag abandons the block, never
+ * misclassified, and abandons its count with it (the one shape where the
+ * statistics and `__rho_live_objects` can differ, and a well-formed heap
+ * never produces it).
+ */
+export function emitStatsFreeCall(w: ByteWriter, sizeL: number): void {
+  w.byte(OP_LOCAL_GET).u32(sizeL);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(sizeL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_STATS_FREE));
+  w.byte(OP_END);
+}
 
 /**
  * Emit `rho_dup(ptr: i32)`: null-safe increment of `strong_rc` at `ptr + 0`.

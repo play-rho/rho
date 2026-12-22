@@ -203,7 +203,7 @@ describe("diagnostics code census", () => {
     assert.equal(failures.length, 0, `reproducers that raised nothing:\n${failures.join("\n")}`);
   });
 
-  it("the server's lint rows continue the warning block: W0200-W0202 checker, W0203-W0206 server, W0207-W0210 checker and rho lint", () => {
+  it("the server's lint rows continue the warning block: W0200-W0202 checker, W0202-W0205 server, W0206-W0209 checker and rho lint", () => {
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     );
@@ -213,7 +213,7 @@ describe("diagnostics code census", () => {
     for (const row of compilerWarnings) assert.ok(row.code.startsWith("W02"), row.code);
     assert.deepEqual(
       serverLints.map((row) => row.code),
-      ["W0203", "W0204", "W0205", "W0206"],
+      ["W0202", "W0203", "W0204", "W0205"],
       "the server's lint rows must continue the warning block append-only",
     );
   });
@@ -264,23 +264,26 @@ describe("diagnostics code census", () => {
     // light `=>` closure's wall), E0231 the Map/Set key-type law, E0232 the
     // type-less collection construction family (the ergonomics landing —
     // nothing defaults silently to i32), E0233 the build-time constant
-    // override family (the build-define landing's mismatch law), and E0234
-    // the panic hook's composite-only registration family; the next new
-    // family takes E0235.
-    for (let n = 200; n <= 234; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // override family (the build-define landing's mismatch law), E0234
+    // the float literal fit family (a literal that rounds to infinity, or a
+    // non-zero literal that rounds to zero, refuses naming the neighbors),
+    // and E0235 the panic hook's composite-only registration family; the
+    // next new family takes E0236.
+    for (let n = 200; n <= 235; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
-    // voice, W0201 the naming-style lint, W0202 the deprecation lint for the
-    // legacy bare constructor builtins, and the language server's lint voice
-    // continues the block append-only — W0203 the camelCase law, W0204 the
-    // discarded statement values, W0205 the float equality, W0206 the
-    // reference cycles; W0207 the struct-reference-cycle lint, W0208-W0210
+    // voice and W0201 the naming-style lint (the deprecation lint that held
+    // W0202 left with the bare constructor builtins it warned on, and the
+    // block renumbered), and the language server's lint voice
+    // continues the block append-only — W0202 the camelCase law, W0203 the
+    // discarded statement values, W0204 the float equality, W0205 the
+    // reference cycles; W0206 the struct-reference-cycle lint, W0207-W0209
     // the lint command's documentation-coverage and manual-index-loop lints,
-    // W0211 the driver's module-shadowing lint, W0212 the redundant-widening
-    // cast, W0213 the manual-unwrap-or style lint, and W0214 the checker's
+    // W0210 the driver's module-shadowing lint, W0211 the redundant-widening
+    // cast, W0212 the manual-unwrap-or style lint, and W0213 the checker's
     // unknown-build-time-override warning (the build-define landing). The
-    // next lint family takes W0215.
-    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // next lint family takes W0214.
+    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

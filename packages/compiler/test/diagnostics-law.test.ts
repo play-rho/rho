@@ -89,21 +89,23 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0215 for warnings, E0235 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0236 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
-    // The compiler's warning rows ran through W0202 (the deprecation lint),
-    // the language server's lint voice continued the block append-only
-    // through W0206 (camelCase, discarded result, float equality, reference
-    // cycles), the checker's struct-reference-cycle lint took W0207, and
-    // the lint command's voice took W0208-W0210 (the two documentation-
+    // The compiler's warning rows run through W0201 (the naming lint; the
+    // deprecation lint that held W0202 left with the bare constructors it
+    // warned on, and the block renumbered), the language server's lint
+    // voice continued the block append-only
+    // through W0205 (camelCase, discarded result, float equality, reference
+    // cycles), the checker's struct-reference-cycle lint took W0206, and
+    // the lint command's voice took W0207-W0209 (the two documentation-
     // coverage lints and the manual-index-loop lint), and the project
-    // driver's module-shadowing warning took W0211, and the checker's
-    // redundant-widening-cast lint took W0212, and the manual-unwrap-or
-    // style lint took W0213, and the checker's unknown-build-time-override
-    // warning took W0214, so the warning block's next
-    // family takes W0215; the checker block ran through
+    // driver's module-shadowing warning took W0210, and the checker's
+    // redundant-widening-cast lint took W0211, and the manual-unwrap-or
+    // style lint took W0212, and the checker's unknown-build-time-override
+    // warning took W0213, so the warning block's next
+    // family takes W0214; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -113,8 +115,9 @@ describe("diagnostics numbering law", () => {
     // family (E0229), closure inference (E0230), the Map/Set key-type law
     // (E0231), the type-less collection construction family (E0232 —
     // nothing defaults silently to i32) and the build-time constant
-    // override family (E0233) and the panic hook's registration family
-    // (E0234) — so its next family takes E0235 —
+    // override family (E0233), the float literal fit family (E0234) and
+    // the panic hook's registration family (E0235) — so its next family
+    // takes E0236 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -140,8 +143,8 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0215");
-    assert.equal(documented.get("E02"), "E0235");
+    assert.equal(documented.get("W02"), "W0214");
+    assert.equal(documented.get("E02"), "E0236");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

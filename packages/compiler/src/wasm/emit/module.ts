@@ -4,15 +4,14 @@ import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../a
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
 import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
 import { EmitOptions, EmitReport, ReportFunction } from "./options.js";
-import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
+import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_STATS_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
 import { OP_END, OP_I32_CONST, OP_I64_CONST, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
-import { RHO_ABI_VERSION } from "../../host.js";
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
-import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
@@ -662,6 +661,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // export surface's order).
   called.add("__rho_live_objects");
   called.add("__rho_trap_leaked");
+  // The memory statistics' specification exports join it: every module
+  // carries the six getters (the host's `--mem-report` and std/memory both
+  // read them), so their bodies are always in. The counting helpers ride
+  // the allocators' dependency edges instead — a module that cannot
+  // allocate counts nothing, and its getters answer zeros (a correct
+  // statistic).
+  for (const statsExport of STATS_EXPORT_NAMES) called.add(statsExport);
   // The gc exports: `rho_gc_collect` only in a cycle-collector build,
   // `rho_abi_reset` only in a heap-reset one. Either flag's registry
   // machinery (the alloc/link/dead writes) rides the allocator bodies, whose
@@ -951,7 +957,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (
       oomEmit === "trap" &&
       (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH ||
-        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT || ord === FN_RHO_GC_PUSH)
+        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT || ord === FN_RHO_GC_PUSH ||
+        ord === FN_RHO_STATS_ALLOC)
     ) {
       out.push(FN_RHO_TRAP);
     }
