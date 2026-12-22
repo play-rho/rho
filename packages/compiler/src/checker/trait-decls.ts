@@ -250,9 +250,12 @@ export const SELF_ONLY: readonly string[] = ["Self"];
  * Whether `dyn Trait` can be written for this trait. A trait object's flat
  * vtable needs every method signature concrete, and one that names `Self`
  * (the predefined operator traits all do) is only known per implementing
- * type.
+ * type. A trait that declares associated types or consts has no object form
+ * for the same reason one step up: the members are per-impl names, so no
+ * single vtable can spell the signatures that read them (`Option[Item]`).
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
+  if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
   return trait.methods.every(
     (method) =>
       method.params.every(

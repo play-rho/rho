@@ -20,6 +20,7 @@ import { WithMono } from "./checker/mono.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
+import { WithAssoc } from "./checker/assoc.js";
 import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
@@ -87,6 +88,7 @@ const CheckerFull =
   WithVariadics(
   WithDefaults(
   WithImpls(
+  WithAssoc(
   WithTypes(
   WithExpressions(
   WithShow(
@@ -108,6 +110,7 @@ const CheckerFull =
   WithPatterns(
   WithStatements(
     Checker,
+  )
   )
   )
   )

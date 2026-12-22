@@ -175,6 +175,9 @@ return class extends Base {
         // same mutability — the agreement law sits where impls register
         // their methods.
       }
+      // The associated members (`type Item;`, `const CAP: i32;`) validate
+      // like the methods: names, uniqueness, the const's integer law.
+      this.validateTraitAssocMembers(item);
       this.traits.set(item.name, item);
     }
 
@@ -223,16 +226,16 @@ return class extends Base {
     // Pass 2: validate generic members now that every name is registered.
     for (const item of module.items) {
       if (item.kind === "StructDecl" && this.isGenericDecl(item.typeParams)) {
-        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
         if (item.fields.length === 0) {
           this.warning(`struct '${item.name}' has no fields`, item.nameSpan);
         }
         for (const field of item.fields) {
-          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`);
+          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`, item.typeParamBounds);
         }
         this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
-        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
         if (item.variants.length === 0) {
           this.error(`enum '${item.name}' has no variants`, item.nameSpan);
         }
@@ -241,7 +244,7 @@ return class extends Base {
           this.lintName(variant.name, variant.nameSpan, "member");
           for (const payload of variant.payload ?? []) {
             payloadTypes.push(payload);
-            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`);
+            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds);
           }
         }
         this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, payloadTypes, "variant payload");
@@ -454,7 +457,7 @@ return class extends Base {
    * with well-formed arguments, or one of the declaration's type parameters
    * (which never takes arguments of its own).
    */
-  validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
+  validateTypeExprInScope(te: TypeExpr, params: string[], where: string, bounds?: TypeParamBound[]): void {
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
         this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
@@ -462,7 +465,7 @@ return class extends Base {
       return;
     }
     if (te.kind === "TupleTypeExpr") {
-      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where);
+      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where, bounds);
       return;
     }
     if (te.kind !== "NamedType") return;
@@ -472,6 +475,32 @@ return class extends Base {
         this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0220");
       }
       return;
+    }
+    // The associated-type projection (`T.Item`): the head is a type
+    // parameter of the declaration and the tail names an associated type one
+    // of its bound traits declares. A head in scope whose bounds declare no
+    // such member refuses here — the pointed voice for a projection that
+    // names nothing (the resolution-time check carries the same law).
+    if (te.typeArgs.length === 0 && te.name.includes(".")) {
+      const dot = te.name.indexOf(".");
+      const head = te.name.slice(0, dot);
+      const member = te.name.slice(dot + 1);
+      if (params.includes(head)) {
+        const bound = bounds?.find((b) => b.param === head);
+        const declaring = (bound?.traits ?? []).filter(
+          (t) => this.assocMemberOf(this.traits.get(t.name) ?? { kind: "TraitDecl", isPub: true, name: "<error>", nameSpan: { start: 0, end: 0 }, methods: [], span: { start: 0, end: 0 } }, member) === "type",
+        );
+        if (declaring.length === 0) {
+          this.error(
+            bound === undefined
+              ? `the projection '${te.name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
+              : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
+            te.span,
+            "E0200",
+          );
+        }
+        return;
+      }
     }
     const builtinArity: Record<string, number> = {
       Option: 1, Result: 2, Weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
@@ -502,7 +531,7 @@ return class extends Base {
         );
       }
       for (const arg of te.typeArgs) {
-        this.validateTypeExprInScope(arg, params, where);
+        this.validateTypeExprInScope(arg, params, where, bounds);
       }
       return;
     }
@@ -542,7 +571,7 @@ return class extends Base {
    * Declaration-time check of a type parameter bound list: every named trait
    * must exist, and one parameter's list may not name the same trait twice.
    */
-  validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string): void {
+  validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params: string[] = []): void {
     if (bounds === undefined) return;
     for (const bound of bounds) {
       const seen = new Set<string>();
@@ -562,6 +591,10 @@ return class extends Base {
         seen.add(trait.name);
       }
     }
+    // The bounds' associated-type constraints (`T: Iter[Item = i32]`):
+    // every constrained name must be an associated type of its trait, and
+    // the required binding resolves as a type of the declaring scope.
+    this.validateAssocConstraints(bounds, params, declName);
   }
 
   /**
@@ -643,6 +676,10 @@ return class extends Base {
         }
       }
     }
+    // The bound constraints' projection half: a `T: Iter[Item = i32]` bound
+    // holds at this instantiation exactly when the concrete argument's impl
+    // binds `Item` as `i32`.
+    this.checkAssocConstraintsSatisfied(bounds, bindings, span, declName);
   }
 
   /**
@@ -723,11 +760,24 @@ return class extends Base {
     if (typeExpr.kind === "ArrayTypeExpr") {
       // The fixed-array type `[T; N]`: an inline, unboxed sequence of exactly
       // N elements. The parser guarantees a plain positive integer literal
-      // for N; `[T; 0]` is refused here (an inline group of zero elements
+      // for N — or the associated-const projection `T.CAP`, which resolves
+      // per instantiation through the head's bound traits and lands the
+      // value in `length` (the resolved fields the downstream passes read).
+      // `[T; 0]` is refused here (an inline group of zero elements
       // has no layout to name). The element law is the value-struct
       // eligibility law extended: non-heap T only, checked at EVERY
       // resolution site — declarations, annotations, parameters, and every
       // generic instantiation re-resolves its field types through here.
+      if (typeExpr.lengthProj !== undefined) {
+        const n = this.assocConstValue(
+          typeExpr.lengthProj.head,
+          typeExpr.lengthProj.member,
+          typeExpr.lengthProj.headSpan,
+        );
+        if (n === undefined) return { kind: "error" };
+        typeExpr.length = n;
+        typeExpr.lengthText = String(n);
+      }
       if (typeExpr.length === 0) {
         this.error(
           `'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element`,
@@ -759,6 +809,26 @@ return class extends Base {
     if (typeExpr.typeArgs.length === 0 && this.typeBindings !== undefined) {
       const bound = this.typeBindings.get(typeExpr.name);
       if (bound !== undefined) return bound;
+    }
+    // A bare ASSOCIATED name (`Item` inside the trait's own requirement
+    // signatures): the active trait context answers it through the impl
+    // being checked. Everything else keeps the ordinary resolution.
+    if (typeExpr.typeArgs.length === 0 && this.assocTraitContext !== undefined) {
+      const traitDecl = this.traits.get(this.assocTraitContext);
+      if (traitDecl !== undefined && this.assocMemberOf(traitDecl, typeExpr.name) === "type") {
+        const answer = this.resolveSelfAssocProjection(typeExpr.name, typeExpr.span);
+        if (answer !== undefined) return answer;
+        return { kind: "error" };
+      }
+    }
+    // A dotted name that spells an associated-type projection (`T.Item`,
+    // `Self.Item`): the head is `Self` inside an impl or a bounded type
+    // parameter of the generic declaration being resolved, and the tail
+    // names an associated type one of those bounds' traits declares. Any
+    // other dotted spelling keeps the module-qualified path below.
+    if (typeExpr.name.includes(".") && typeExpr.typeArgs.length === 0) {
+      const projected = this.tryResolveAssocProjection(typeExpr);
+      if (projected !== undefined) return projected;
     }
     if (typeExpr.typeArgs.length > 0) {
       if (typeExpr.name === "Option") {
@@ -1036,9 +1106,15 @@ return class extends Base {
       return { kind: "error" };
     }
     if (!canBeTraitObject(traitDecl)) {
-      const why = OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-        ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
-        : `a method signature names 'Self', which only the implementing type resolves`;
+      const assocNames = [
+        ...(traitDecl.assocTypes ?? []).map((m) => `type ${m.name}`),
+        ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`),
+      ];
+      const why = assocNames.length > 0
+        ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
+        : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
+          : `a method signature names 'Self', which only the implementing type resolves`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,

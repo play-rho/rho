@@ -189,7 +189,9 @@ return class extends Base {
   /** Resolve and lay out the fields of a fresh struct instantiation. */
   fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void {
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.activeBounds = decl.typeParamBounds;
     try {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
       const seen = new Set<string>();
@@ -220,13 +222,16 @@ return class extends Base {
       target.def.size = updated.size;
     } finally {
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
   }
 
   /** Resolve and lay out the variants of a fresh enum instantiation. */
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void {
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.activeBounds = decl.typeParamBounds;
     try {
       const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
       const seen = new Set<string>();
@@ -259,6 +264,7 @@ return class extends Base {
       this.indexEnumVariants(target.def);
     } finally {
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
   }
 
@@ -312,8 +318,12 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    // The method signature resolves against the type's own bounds (a
+    // projection on a bounded parameter reads them).
+    this.activeBounds = genericDecl.typeParamBounds;
     let clone: FnDecl;
     let sig: FnSignature;
     try {
@@ -347,6 +357,7 @@ return class extends Base {
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
 
     this.functions.set(mangled, sig);
@@ -444,8 +455,14 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    // The impl materializes against the TYPE's own bounds (a projection on a
+    // bounded parameter of the signature reads them) under the trait's
+    // associated-member context (the requirement's bare `Item` and
+    // `Self.Item` answer through this impl's bindings).
+    this.activeBounds = genericDecl.typeParamBounds;
     let clone: FnDecl;
     let sig: FnSignature;
     let reqRet: RhoType;
@@ -471,13 +488,17 @@ return class extends Base {
       sig.traitName = traitName;
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
-      // must agree with the impl's concrete signature.
-      reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+      // must agree with the impl's concrete signature. Associated members in
+      // the requirement's spelling resolve through this impl's bindings.
+      reqRet = this.withAssocTraitContext(traitName, () =>
+        req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+      );
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
     if (!typesEqual(sig.returnType, reqRet)) {
       this.error(
@@ -612,9 +633,13 @@ return class extends Base {
       const prevBindings = this.typeBindings;
       const prevSelf = this.currentSelfType;
       const prevParamBounds = this.instanceParamBounds;
+      const prevBounds = this.activeBounds;
       this.typeBindings = instance.bindings;
       this.currentSelfType = instance.selfType;
       this.instanceParamBounds = instance.paramBounds;
+      // The body's type positions resolve against the declaration's own
+      // bounds (a projection `T.Item` reads the traits bounding `T`).
+      this.activeBounds = instance.decl.typeParamBounds;
       this.instanceDepth = instance.depth;
       try {
         this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);
@@ -623,6 +648,7 @@ return class extends Base {
         this.typeBindings = prevBindings;
         this.currentSelfType = prevSelf;
         this.instanceParamBounds = prevParamBounds;
+        this.activeBounds = prevBounds;
       }
     }
     this.pendingInstances = []; // fully drained; release the consumed entries
@@ -636,6 +662,19 @@ return class extends Base {
    * as they are met.
    */
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
+    // The call's signature resolution (argument expectations, the partial
+    // slot resolutions) reads the declaration's own bounds — a projection
+    // `T.Item` on a bounded parameter answers through them.
+    const prevBounds = this.activeBounds;
+    this.activeBounds = decl.typeParamBounds;
+    try {
+      return this.checkGenericFnCallInner(expr, decl, _expected);
+    } finally {
+      this.activeBounds = prevBounds;
+    }
+  }
+
+  checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
     const paramNames = decl.typeParams!;
     const bindings = new Map<string, RhoType | undefined>(paramNames.map((p) => [p, undefined]));
 
@@ -1402,7 +1441,7 @@ return class extends Base {
           this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
           continue;
         }
-        this.validateTypeParamBounds(decl.typeParamBounds, decl.name);
+        this.validateTypeParamBounds(decl.typeParamBounds, decl.name, decl.typeParams ?? []);
         const paramNames = new Set<string>();
         for (const param of decl.params) {
           if (paramNames.has(param.name)) {
@@ -1410,15 +1449,15 @@ return class extends Base {
             continue;
           }
           paramNames.add(param.name);
-          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`);
+          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`, decl.typeParamBounds);
         }
         if (decl.returnType !== undefined) {
-          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`);
+          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`, decl.typeParamBounds);
         }
         // A never-called generic function is never instantiated, so its body's
         // own type annotations are validated up front.
         walkBodyTypeExprs(decl.body, (te) => {
-          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`);
+          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`, decl.typeParamBounds);
         });
         // A type parameter that appears in no parameter type is legal since
         // explicit type arguments exist: no argument can infer it, so every
