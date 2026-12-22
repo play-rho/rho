@@ -496,6 +496,20 @@ export const optimizer = [
   ["opt/acc-transfer-refused",
     'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(2); xs.push(2); xs.push(2);\n  let mut a: i32 = 0;\n  let mut s: i32 = 0;\n  a += xs.get(0);\n  s += a;\n  a += xs.get(1);\n  s += a;\n  a += xs.get(2);\n  s += a;\n  return s * 10 + a;\n}\n',
     "", 126],
+  // A single-write temp an ALLOCATION also reads keeps its store. The plan's
+  // fold laws judge a temp by its total read count, and the read-count scan
+  // missed the operand sources of allocStruct fields / allocEnum payloads /
+  // allocClosure captures (its enumeration twin counted them): the same
+  // `u16 as u32` cast spelled twice — once feeding an adjacent comparison,
+  // once an ESCAPING struct's field — commoned into one temp that looked
+  // read once, the pair fold suppressed its store, and the construction's
+  // `local.get` answered the unwritten slot (0). Observed live in std/wasm's
+  // rho-side ABI reader (the prologue's version read again by the Abi
+  // construction answered 0); the compiler suite holds the same law as
+  // alloc-field-read.test.ts.
+  ["opt/alloc-field-read-fresh",
+    'struct Out {\n  v: u32,\n}\nfn main() -> i32 {\n  let x: u16 = 1;\n  if x as u32 != 1 {\n    return 1;\n  }\n  let mut sink: Array[Out] = Array.new();\n  sink.push(Out { v: x as u32 });\n  let o = sink.get(0);\n  if o.v != 1 {\n    return 2;\n  }\n  0\n}\n',
+    "", 0],
   // The interleaved-accumulators refusal, as a value: three chains stepping
   // in alternation keep every set/get round-trip (the span law refuses each
   // chain), so the answers are the un-fused arithmetic — n=3, s=9.

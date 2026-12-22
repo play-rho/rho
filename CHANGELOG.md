@@ -6544,6 +6544,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A temp an allocation reads keeps its store: the emit plan's read-count
+  scan missed the operand reads of `allocStruct` fields, `allocEnum`
+  payloads and `allocClosure` captures** — the plan's fold laws judge a
+  single-write temp by its total read count (a producer suppresses its
+  trailing `local.set`, the value riding the operand stack into the
+  adjacent consumer, only when the temp is read exactly once), but the
+  scan that counts reads noted only the three allocation shapes'
+  destination writes, while its enumeration twin (`instrReadLocals`) and
+  the consumer-boundary predicate (`instrReadsLocal`) both count their
+  field/payload/capture sources. A temp read by an adjacent comparison AND
+  by a surviving struct construction therefore looked single-read: the
+  fold suppressed the store and the construction's `local.get` answered
+  the unwritten wasm local — zero — where the spelling demands the
+  produced value. The miscompile needed every leg together: the same
+  operand expression spelled twice (the constant/GVN pass commons the two
+  `u16 as u32` casts into the first's temp), the first instance consumed
+  by an adjacent comparison (the pair fold's consumer), and an escaping
+  construction (a non-escaping struct is dissolved into frame slots whose
+  `declareLocal` init the scan already counted, which is why the shape
+  hid). Observed live in std/wasm's rho-source ABI reader: the prologue's
+  `abiMajor as u32` — compared once early, then read again by the `Abi`
+  construction ~340 lines later — answered 0, not the 1 the compare had
+  accepted (the lane that met it bound the value into a local early as a
+  workaround — `recordedVersion`, bound before the record walk — and this
+  fix retires it: std/wasm spells the natural `version: abiMajor as u32`
+  at the construction again, the replay leg and the reading-law suite
+  answering green on the natural spelling). The scan
+  now counts the three allocation shapes' operand reads, in step with its
+  enumeration twin; counting more reads only refuses folds, so every
+  other fold decision keeps its shape. The same audit closed the walk's
+  one remaining count-honesty gap: a `callIndirect`'s optional `dst` was
+  never noted as a write — refuse-or-inert by construction (no fold can
+  key on it, `callIndirect` is not a `producerDst`), but the honest count
+  guards the single-write producer map against a multi-write local
+  masquerading as single-write. Pinned by
+  `packages/compiler/test/alloc-field-read.test.ts` (the minimized
+  program and the call-heavy-walk form, compiled and run) and the claim
+  probe `opt/alloc-field-read-fresh`.
+
 - **The module law's browser leg catches up: the four Chrome-only reds the
   landing left behind** — the law's copy moved without the artifacts and
   pins only the browser suite reads (`pnpm --filter @play-rho/site
