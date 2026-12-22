@@ -1,0 +1,125 @@
+// title: language — the error context: error.Context[E], the context wrap, the chain
+//
+// In-code pins for the error-context surface in the std/test form whose
+// exit status is the verdict: one context wrap answering the wrapped
+// Result with the ok value untouched, the chain printing newest-message
+// first through three `?` hops (`boot: staging: reading config: Missing`),
+// the ok path flowing through a wrap unchanged, the inner error staying
+// matched-able through the Context's field, and the ordinary `impl From`
+// bridge lifting a Context-wrapped error into the function's own
+// Context-typed error at the crossing.
+
+import "std/error";
+import "std/test";
+
+// The deepest unit's error, matched by variant.
+enum ReadErr {
+  Missing,
+}
+
+enum AppErr {
+  Wrapped(ReadErr),
+}
+
+fn read() -> Result[i32, ReadErr] {
+  Result.Err(ReadErr.Missing)
+}
+
+fn stage() -> Result[i32, error.Context[ReadErr]] {
+  Result.Ok(read().context("reading config")?)
+}
+
+// The chain through three `?` hops: each hop wraps, `?` propagates the
+// same-typed Context, the next layer wraps again.
+fn hop2() -> Result[i32, error.Context[error.Context[ReadErr]]] {
+  Result.Ok(stage().context("staging")?)
+}
+
+fn hop3() -> Result[i32, error.Context[error.Context[error.Context[ReadErr]]]] {
+  Result.Ok(hop2().context("boot")?)
+}
+
+// The From surface: a Context-wrapped error lifts into the function's own
+// Context-typed error through the ordinary bridge, no mapErr anywhere.
+impl From[error.Context[ReadErr]] for error.Context[AppErr] {
+  fn from(e: error.Context[ReadErr]) -> error.Context[AppErr] {
+    match e.inner {
+      ReadErr.Missing => error.Context[AppErr] { msg: e.msg, inner: AppErr.Wrapped(ReadErr.Missing) },
+    }
+  }
+}
+
+fn app() -> Result[i32, error.Context[AppErr]] {
+  Result.Ok(stage()?)
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The wrap on an ok value: the value flows through untouched, no layer.
+  let ok = Result.Ok(0).context("never read");
+  let mut okShape = "err";
+  match ok {
+    Result.Ok(v) => {
+      okShape = "${v}";
+    },
+    Result.Err(_) => {},
+  }
+  let s = test.eqStr(s, "an Ok flows through the wrap untouched", "0", okShape);
+
+  let wrapped = read().context("reading config");
+  let mut msg = "";
+  let mut inner = "";
+  match wrapped {
+    Result.Err(c) => {
+      msg = c.msg;
+      match c.inner {
+        ReadErr.Missing => {
+          inner = "Missing";
+        },
+      }
+    },
+    Result.Ok(_) => {},
+  }
+  let s = test.eqStr(s, "the wrap carries the site's message", "reading config", msg);
+  let s = test.eqStr(s, "the inner error stays matched-able through the layer", "Missing", inner);
+
+  // The chain through three `?` hops, printed newest-message-first.
+  let chain = hop3();
+  let mut chainText = "ok";
+  match chain {
+    Result.Err(e) => {
+      chainText = "${e}";
+    },
+    Result.Ok(_) => {},
+  }
+  let s = test.eqStr(
+    s,
+    "the chain prints through three ? hops, newest message first",
+    "boot: staging: reading config: Missing",
+    chainText,
+  );
+
+  // The From surface: a Context-wrapped error lifts into the function's own
+  // Context-typed error through the ordinary bridge, no mapErr anywhere.
+  let lifted = app();
+  let mut liftedShape = "ok";
+  match lifted {
+    Result.Err(e) => {
+      liftedShape = "${e.msg}";
+      match e.inner {
+        AppErr.Wrapped(ReadErr.Missing) => {},
+      }
+    },
+    Result.Ok(_) => {},
+  }
+  let s = test.eqStr(
+    s,
+    "the From bridge lifts a Context-wrapped error at the crossing",
+    "reading config",
+    liftedShape,
+  );
+
+  println(test.report(s));
+  test.exitCode(s)
+}

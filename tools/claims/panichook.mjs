@@ -1,7 +1,9 @@
-// The trap hook: the runtime's last-word seam. The hook probes run through
-// the real project pipeline ("PANIC-HOOK " marker — the fire path rides the
-// composite's core route, so a single-file compile cannot arm one), and the
-// registration refusal rides the plain compile's DIAG voice.
+// The trap hook and the error context: the runtime's last-word seam and the
+// std/error context wrap. The hook probes run through the real project
+// pipeline ("PANIC-HOOK " marker — the fire path rides the composite's core
+// route, so a single-file compile cannot arm one); the context chain rides
+// the plain std-import pass (STDDEP), and the registration refusal rides the
+// plain compile's DIAG voice.
 //
 // Part of the claimcheck registry: tools/claim-registry.mjs assembles the
 // one P array from these area files, in registry order.
@@ -119,6 +121,42 @@ export const panichook = [
   // A reachable registration with no trap costs nothing at runtime: the run
   // is clean and the section names the hook's presence.
   ["panic/armed-no-trap-runs-clean", "PANIC-HOOK " + armedNoTrap, "", { hookPath: true, ret: 4, out: "" }],
+  // The error context: `context` wraps the error carrying the site's
+  // message, `?` carries a same-typed Context through, and the Show chain
+  // prints newest-message-first. Three hops, one line.
+  [
+    "stderror/context-chain-three-hops",
+    "STDDEP " + `import "std/error";
+
+enum ReadErr {
+  Missing,
+}
+
+fn read() -> Result[i32, ReadErr] {
+  Result.Err(ReadErr.Missing)
+}
+
+fn stage() -> Result[i32, error.Context[ReadErr]] {
+  Result.Ok(read().context("reading config")?)
+}
+
+fn hop2() -> Result[i32, error.Context[error.Context[ReadErr]]] {
+  Result.Ok(stage().context("staging")?)
+}
+
+fn main() -> i32 {
+  match hop2() {
+    Result.Err(e) => {
+      println("\${e}");
+    },
+    Result.Ok(_) => {},
+  }
+  0
+}
+`,
+    "staging: reading config: Missing\n",
+    0,
+  ],
   // The registration surface resolves in a project build only — the fire
   // path rides the composite's core route, so a lone file's compile refuses
   // with the move-to-a-project voice.

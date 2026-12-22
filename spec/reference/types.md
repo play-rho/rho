@@ -264,6 +264,24 @@ generics section) ride the same machinery: `impl Add for Vec2
     law a heap payload could default to. Every method lowers through the ordinary
     call/alloc machinery (`?`'s own shape): heap payloads ride the reference
     counter, and a temporary receiver dies the way it would after `?`.
+- The **error context**, `error.Context[E]` (std/error): an ordinary library
+  type — `struct Context[E] { msg: string, inner: E }` — that names WHERE an
+  error passed through. `err.context("reading config")` wraps the error side
+  of any `Result` in a fresh Context carrying the site's message and the
+  original error as `inner` (an `Ok` flows through untouched); `Show` prints
+  newest-message-first — `"reading config: Missing"` — so a chain of wraps
+  reads as the path the error took, and the method spelling rides the same
+  unit-method sugar any imported unit's free function does: `r.context(msg)`
+  is `error.context(r, msg)`, no compiler involvement. `?` composes with the
+  wrap through the ordinary `From` surface above: a same-typed Context
+  propagates untouched (`stage().context("staging")?` inside a function
+  returning `Result[T, Context[E]]`), and a Context-wrapped error lifts into
+  the caller's own Context-typed error the way any error does — one
+  `impl From[Context[E]] for Context[F]` written the ordinary way. Because
+  the type is a library struct, `context` is always in scope only when
+  `std/error` is imported; nothing about the wrap is built into the
+  language, and the inner error stays matched-able through the Context's
+  field at any depth.
 - `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
   `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
   removed — out of range they are undefined within the sandbox). The additions:
