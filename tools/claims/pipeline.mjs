@@ -244,6 +244,39 @@ export const pipeline = [
   ["extern/rich-dead-no-helpers", 'extern "env" fn ghost(s: string) -> Bytes;\nfn main() {\n  7;\n}\n',
     "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
 
+  // ---- optional externs (ABI v10's optional cell + the rho_optional table) ----
+  // The probe program is one program for both arms: it probes
+  // `externBound` and takes the rho fallback when the pair is unbound.
+  // The unbound host instantiates the module (expectImports pins the
+  // optional extern contributing NO wasm import — only the status
+  // relay rides), the probe answers false, the fallback runs, and the
+  // heap stays clean.
+  ["extern/optional-unbound-fallback", 'extern "env" optional fn bonus(x: i32) -> i32;\nfn main() -> i32 {\n  if externBound("env", "bonus") { bonus(7) } else { 41 }\n}\n',
+    "EXTERN-RUN", { env: {}, expectImports: ["wasi_snapshot_preview1.proc_exit"], want: 41 }],
+  // The same program on a host that binds the pair: the loader writes the
+  // binding into the module's rho_optional table post-instantiation (a
+  // surplus `imports.env` entry — the module carries no wasm import for
+  // it), the probe answers true, and the call dispatches through the
+  // table to the real host function.
+  ["extern/optional-bound-crosses", 'extern "env" optional fn bonus(x: i32) -> i32;\nfn main() -> i32 {\n  if externBound("env", "bonus") { bonus(7) } else { 41 }\n}\n',
+    "EXTERN-RUN", { env: { bonus: (x) => x * 6 }, want: 42 }],
+  // The unbound-call law: a call to an unbound optional extern traps
+  // BEFORE the dispatch, and the kind-12 record names the extern in its
+  // message at the call site's offset.
+  ["extern/optional-unbound-trap", 'extern "env" optional fn bonus(x: i32) -> i32;\nfn main() -> i32 {\n  bonus(1)\n}\n',
+    "TRAP-KIND", { kind: 12, msg: "unbound optional extern 'env.bonus'" }],
+
+  // ---- the extern parameter side's composite and typed-array kinds ----
+  // A struct and a typed scalar array cross INTO a host function: the
+  // host decodes the struct's inline fields (+12, +16 — the object
+  // header is the 12-byte triple) and the array's header (length +12,
+  // data pointer +20) into the exact class view, DURING the call (the
+  // borrow law — the objects recycle when it returns). The folded sum
+  // pins that every value crossed correctly, and the leak check pins
+  // the caller's ownership.
+  ["extern/composite-typed-param-roundtrip", 'pub struct Point {\n  x: i32,\n  y: i32\n}\nextern "env" fn probe(p: Point, xs: Array[i32]) -> i32;\nfn main() -> i32 {\n  probe(Point { x: 10, y: 20 }, [4, 5, 3])\n}\n',
+    "EXTERN-RICH", { host: (box) => ({ probe: (p, xs) => { const { memory } = box.ex; const v = new DataView(memory.buffer); const x = v.getInt32(p + 12, true); const y = v.getInt32(p + 16, true); const len = v.getUint32(xs + 12, true); const data = v.getUint32(xs + 20, true); const arr = new Int32Array(memory.buffer, data, len); return x + y + arr[0] + arr[1] + arr[2]; } }), want: 42 }],
+
   // ---- build report and run report (`rho build --report`, `rho run     ----
   // ---- --report`): the report's weights are the code section's own     ----
   // ---- entry sizes, so the sums pin against an independent decode; the ----

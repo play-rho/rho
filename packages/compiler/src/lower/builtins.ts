@@ -195,6 +195,19 @@ return class extends Base {
         emitCall("rho_read_line", []);
         return;
       }
+      case "extern_bound": {
+        // The runtime helper walks the module's kept optional externs and
+        // answers whether the named pair's table slot is bound. The
+        // arguments evaluate like any call's (computed strings are legal —
+        // the comparison is content-based); the bool result lands in `dst`
+        // like any call answer, and a discarded call drops it through the
+        // ordinary discarded-result path.
+        const ns = this.evalToTemp(expr.args[0]!, "externBound.ns");
+        const name = this.evalToTemp(expr.args[1]!, "externBound.name");
+        if (ns === undefined || name === undefined) return;
+        emitCall("__rho_extern_bound", [ns.index, name.index]);
+        return;
+      }
       case "assert":
       case "debug_assert":
       case "unreachable": {
@@ -301,6 +314,27 @@ return class extends Base {
       case "atomic_notify_i32": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      // The memory statistics' primitives: each lowers to the plain call of
+      // its fixed-runtime getter — the very function the module exports
+      // under its specification name, so the std surface, the host's
+      // `--mem-report` and any embedder read one counter through one body.
+      // live_objects is the leak counter's own export; the histogram's
+      // out-of-range and unreserved laws live in the getter.
+      case "mem_stats_live_objects": {
+        const args = evalArgs();
+        emitCall("__rho_live_objects", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      case "mem_stats_allocs":
+      case "mem_stats_frees":
+      case "mem_stats_live_bytes":
+      case "mem_stats_high_water":
+      case "mem_stats_pages":
+      case "mem_stats_hist": {
+        const args = evalArgs();
+        emitCall(`__rho_stats_${info.kind.slice("mem_stats_".length)}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
       // The core route's raw bootstrap vocabulary (the checker's core-only

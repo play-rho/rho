@@ -35,13 +35,9 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
   const refusals: readonly [string, string, string][] = [
     ["weak_new", "Weak.new(v)", "struct S { x: i32 }\nfn main() -> i32 { let w = weak_new(S { x: 1 }); 0 }"],
     ["weak_upgrade", "w.upgrade()", "fn main() -> i32 { weak_upgrade(0) }"],
-    ["array_new", "Array.new()", "fn main() -> i32 { let a: Array[i32] = array_new(); 0 }"],
     ["array_push", "a.push(v)", "fn main() -> i32 { array_push(0, 1); 0 }"],
     ["str_len", "s.len()", 'fn main() -> i32 { str_len("x") }'],
     ["str_from_bytes", "string.fromBytes(b)", 'fn main() -> i32 { str_from_bytes(Bytes.new()); 0 }'],
-    ["map_new", "Map.new()", "fn main() -> i32 { let m: Map[i32, i32] = map_new(); 0 }"],
-    ["set_new", "Set.new()", "fn main() -> i32 { let s: Set[i32] = set_new(); 0 }"],
-    ["bytes_new", "Bytes.new()", "fn main() -> i32 { let b = bytes_new(); 0 }"],
     ["f64_from_bits", "f64.fromBits(b)", "fn main() -> i32 { f64_from_bits(1i64); 0 }"],
     ["f32_from_bits", "f32.fromBits(b)", "fn main() -> i32 { f32_from_bits(1); 0 }"],
   ];
@@ -69,7 +65,7 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
 
   it("the primitives resolve inside a std-rooted compile and still compile the surface beside them", () => {
     const result = checkInStd(
-      'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  array_push(a, 7);\n  let w = weak_new(a);\n  return match weak_upgrade(w) { Some(v) => v.len(), None => 0 };\n}',
+      'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  array_push(a, 7);\n  let w = weak_new(a);\n  return match weak_upgrade(w) { Some(v) => v.len(), None => 0 };\n}',
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
   });
@@ -92,6 +88,7 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
       "debug_assert",
       "eprint",
       "eprintln",
+      "externBound",
       "print",
       "println",
       "readLine",

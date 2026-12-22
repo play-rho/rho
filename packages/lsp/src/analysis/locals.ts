@@ -662,6 +662,9 @@ function collectLocalsInStmt(
         collectLocalsInExpr(stmt.value, offset, analysis, locals);
       }
       return;
+    case "DeferStmt":
+      collectLocalsInStmt(stmt.stmt, offset, analysis, locals);
+      return;
     case "ExprStmt":
       collectLocalsInExpr(stmt.expr, offset, analysis, locals);
       return;
@@ -753,6 +756,8 @@ export function deferredAssignmentSeen(fn: FnDecl, name: string, before: number)
       }
       case "ReturnStmt":
         return stmt.value !== undefined && seen(stmt.value);
+      case "DeferStmt":
+        return seenStmt(stmt.stmt);
       case "ExprStmt":
         return seen(stmt.expr);
       case "LetStmt":
@@ -1183,6 +1188,8 @@ function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
       return stmt.value !== undefined
         ? findContextInExpr(stmt.value, offset)
         : undefined;
+    case "DeferStmt":
+      return findContextInStmt(stmt.stmt, offset);
     case "ExprStmt":
       return findContextInExpr(stmt.expr, offset);
     default:

@@ -420,9 +420,19 @@ return class extends Base {
     const arg = this.newTemp(selfType, "vsRecv");
     let argLocal = arg;
     let argReady = false;
-    const binding = this.resolveGroupBindingPlace(recvExpr);
+    // A defer action's replay: the captured receiver IS the place — the copy
+    // the `defer` took reads its argument, and the writeback lands in the
+    // copy (a value struct's captured state is the defer-time scalars, so a
+    // mutation the exits replay writes the captured group, never the
+    // original binding).
+    const capRecv = this.deferReplay?.get(recvExpr);
+    const binding =
+      capRecv !== undefined
+        ? { local: capRecv, start: 0 }
+        : this.resolveGroupBindingPlace(recvExpr);
     const memory = binding === undefined ? this.resolveGroupMemoryPlace(recvExpr) : undefined;
-    if (binding !== undefined && binding.start === 0 && recvExpr.kind === "IdentExpr") {
+    const isPlaceRoot = capRecv !== undefined || recvExpr.kind === "IdentExpr";
+    if (binding !== undefined && binding.start === 0 && isPlaceRoot) {
       // The place IS the binding (its own type is the receiver's): its own
       // locals are the argument — no read, and the writeback is one
       // whole-group storeLocal.
@@ -504,7 +514,7 @@ return class extends Base {
     }
 
     // The write lands member-wise through the place — the mirror of the read.
-    if (binding !== undefined && binding.start === 0 && recvExpr.kind === "IdentExpr") {
+    if (binding !== undefined && binding.start === 0 && isPlaceRoot) {
       this.emit({ k: "storeLocal", dst: binding.local.index, src: writeback.index, wasm: "i32" });
       return;
     }

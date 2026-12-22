@@ -17,6 +17,13 @@ The eight visible builtins (`print`, `println`, `eprint`, `eprintln`,
 I/O and checking vocabulary — camelCase or law words — and resolve in every
 file. `rho doc --builtins` lists them and nothing else from this table.
 
+Four rows carry the `(sugar)` mark: the collection constructors left the
+bare-spelling surface entirely (the pre-release carried no deprecations, so
+`array_new()`, `map_new()`, `set_new()` and `bytes_new()` were removed with
+the lint that warned on them — no std file spells them anymore). The row's
+first column is the constructor sugar itself; the runtime export answers to
+the sugar's lowering, and no snake spelling resolves anywhere.
+
 ## The table
 
 | Primitive | Lowers to | User surface |
@@ -28,7 +35,7 @@ file. `rho doc --builtins` lists them and nothing else from this table.
 | `str_from_bytes(b)` | `rho_str_from_bytes` | `string.fromBytes(b)` |
 | `str_from_bytes_lossy(b)` | `rho_str_from_bytes` (lossy flag) | `string.fromBytesLossy(b)` |
 | `str_into_bytes(s)` | `rho_str_into_bytes` | `string.intoBytes(s)` or `s.intoBytes()` |
-| `array_new[T]()` | `rho_array_new` | `Array.new[T]()` |
+| `Array.new[T]()` (sugar) | `rho_array_new` | `Array.new[T]()` |
 | `array_new_cap[T](n)` | `rho_array_new_cap` | `Array.new[T](capacity)` |
 | `array_new_fill[T](n, v)` | `rho_array_new_cap` + stores | `Array.new[T](count, fill)` |
 | `array_new_tabulate[T](n, f)` | `rho_array_new_cap` + calls | `Array.new[T](count, fn(i) => …)` |
@@ -37,14 +44,14 @@ file. `rho doc --builtins` lists them and nothing else from this table.
 | `array_get(a, i)` | `rho_array_get` | `a.get(i)` (or `a[i]`) |
 | `array_set(a, i, v)` | `rho_array_set` | `a.set(i, v)` (or `a[i] = v`) |
 | `array_len(a)` | `rho_array_len` | `a.len()` |
-| `bytes_new()` | `rho_bytes_new` | `Bytes.new()` |
+| `Bytes.new()` (sugar) | `rho_bytes_new` | `Bytes.new()` |
 | `bytes_new_cap(n)` | `rho_bytes_new_cap` | `Bytes.new(capacity)` |
 | `bytes_new_fill(n, v)` | `rho_bytes_new_fill` | `Bytes.new(count, fill)` |
 | `bytes_push(b, v)` | `rho_bytes_push` | `b.push(v)` |
 | `bytes_get(b, i)` | `rho_bytes_get` | `b.get(i)` (or `b[i]`) |
 | `bytes_set(b, i, v)` | `rho_bytes_set` | `b.set(i, v)` (or `b[i] = v`) |
 | `bytes_len(b)` | `rho_bytes_len` | `b.len()` |
-| `map_new[K, V]()` | `rho_map_new` | `Map.new[K, V]()` |
+| `Map.new[K, V]()` (sugar) | `rho_map_new` | `Map.new[K, V]()` |
 | `map_new_cap[K, V](n)` | `rho_map_new_cap` | `Map.new[K, V](capacity)` |
 | `map_set(m, k, v)` | `rho_map_set` | `m.set(k, v)` |
 | `map_get(m, k)` | `rho_map_get` | `m.get(k)` |
@@ -54,7 +61,7 @@ file. `rho doc --builtins` lists them and nothing else from this table.
 | `map_remove(m, k)` | `rho_map_remove` | `m.remove(k)` |
 | `map_keys(m)` | `rho_map_keys` | `m.keys()` |
 | `map_values(m)` | `rho_map_values` | `m.values()` |
-| `set_new[T]()` | `rho_set_new` | `Set.new[T]()` |
+| `Set.new[T]()` (sugar) | `rho_set_new` | `Set.new[T]()` |
 | `set_new_cap[T](n)` | `rho_set_new_cap` | `Set.new[T](capacity)` |
 | `set_add(s, v)` | `rho_set_add` | `s.add(v)` |
 | `set_has(s, v)` | `rho_set_has` | `s.has(v)` |
@@ -70,8 +77,10 @@ language — the compiler's `builtins-doc` tables carry them
 (`rho doc --builtins`, the website's API reference, the editors' hovers),
 and the runtime's own export names live in the ABI
 (`spec/internals/abi.md`, the module boundary). Inside the standard library's own
-files the bare spellings stay accepted for the runtime's own code; the
-deprecation lint (W0202) still prefers the `Type.new()` sugar there.
+files the bare spellings stay accepted for the runtime's own code; the four
+bare constructor spellings are the exception — removed with the deprecation
+lint that used to prefer the `Type.new()` sugar there, the name refusing
+everywhere (std included) with the sugar named.
 
 ## The weak-reference type
 
@@ -81,7 +90,7 @@ The lowercase `weak[T]` form refuses with a pointed error naming `Weak[T]`.
 `Some` of the object while its strong count is positive, `None` after the
 last strong reference dropped. The memory-model law (the weak count in the
 object header, the drop timing) is `spec/internals/memory.md`'s; the cycle
-lint's remedy text (W0207) names this surface.
+lint's remedy text (W0206) names this surface.
 
 ## core.builtins — the method surface in rho
 

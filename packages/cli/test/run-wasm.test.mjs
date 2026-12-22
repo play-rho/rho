@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RHO_ABI_VERSION, readRhoAbiVersion } from "@play-rho/compiler";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -73,10 +73,11 @@ const OOM_PROGRAM =
  * The byte offset of the `rho_abi` section's version field in a compiled
  * module — the LEB128 byte that follows the section's name — so a test can
  * rewrite it and hand `rho run` a module "another compiler generation"
- * built. Returns -1 when the module carries no such section (then the test
- * using it fails loudly, as it should).
+ * built. The offset is the rho_abi payload's first byte — the prologue's
+ * abiMajor low half. Returns -1 when the module carries no such section
+ * (then the test using it fails loudly, as it should).
  */
-function abiVersionByteOffset(wasm) {
+function abiMajorByteOffset(wasm) {
   const name = Buffer.from("rho_abi");
   const at = wasm.indexOf(name);
   return at < 0 ? -1 : at + name.length;
@@ -160,20 +161,21 @@ describe("rho run on a compiled module", () => {
     await inScratch((dir) => {
       const out = build(dir, "hello", HELLO);
       const bytes = readFileSync(out);
-      const at = abiVersionByteOffset(bytes);
+      const at = abiMajorByteOffset(bytes);
       assert.ok(at >= 0, "the compiled module carries a rho_abi section");
-      assert.equal(bytes[at], RHO_ABI_VERSION, "the version byte sits where the walker says");
-      // 99 still fits one LEB128 byte, so the section's size is untouched.
-      bytes[at] = 99;
+      assert.equal(bytes[at], RHO_ABI_MAJOR, "the prologue's abiMajor sits where the walker says");
+      // One past the host's major: a different generation, refused.
+      bytes[at] = RHO_ABI_MAJOR + 1;
       const other = join(dir, "other.wasm");
       writeFileSync(other, bytes);
-      assert.equal(readRhoAbiVersion(readFileSync(other)), 99, "the patched module reads as version 99");
+      const patched = readRhoAbi(readFileSync(other), { refuse: () => {} });
+      assert.equal(patched, undefined, "the patched module refuses");
       const proc = rho("run", other);
       assert.equal(proc.status, 1);
       assert.equal(
         proc.stderr,
-        "error: module needs rho ABI version 99, this host implements " +
-          `${RHO_ABI_VERSION} — recompile the module\n`,
+        "error: module needs rho ABI " +
+          `${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}, this host implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR} — recompile the module\n`,
       );
     });
   });

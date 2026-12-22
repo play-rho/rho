@@ -7,7 +7,7 @@ import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LI
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { dropHookIndices, gcEmit, rt } from "./state.js";
-import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject } from "./alloc.js";
+import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject, emitStatsFreeCall } from "./alloc.js";
 import { emitBuiltinObjSize } from "./objects.js";
 import { encodeLocals } from "./typetable.js";
 
@@ -467,6 +467,7 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
     w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
     w.byte(OP_LOCAL_GET).u32(8);
     w.byte(OP_IF).byte(BLOCK_VOID);
+    emitStatsFreeCall(w, 8);
     emitFreeListPush(w, 10, 8, 1, 4);
     w.byte(OP_END);
     w.byte(OP_END);
@@ -481,6 +482,7 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
   w.byte(OP_LOCAL_GET).u32(8);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  emitStatsFreeCall(w, 8);
   emitFreeListPush(w, 10, 8, 1, 4);
   w.byte(OP_END);
   w.byte(OP_END);

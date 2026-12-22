@@ -60,12 +60,12 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
               // Match: length, then distance, then the byte copy.
               let li = sym - 257;
               let eb = le[li];
-              let ext = take(r, eb);
-              r = ext.1;
+              let extBits = take(r, eb);
+              r = extBits.1;
               if r.bad {
                 err = "unexpected end of input";
               } else {
-                let ml = lb[li] + ext.0;
+                let ml = lb[li] + extBits.0;
                 // Decode one distance symbol, bit by bit.
                 let mut dsym = -1;
                 let mut dcode = 0;

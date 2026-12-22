@@ -10,7 +10,7 @@ fn fir_checksum(n_samples: i32) -> i64 {
   let one: f32 = 1.0;
   let sample_scale: f32 = one / 8388608.0;
   let coeff_scale: f32 = one / 524288.0;
-  let mut xs: Array[f32] = array_new();
+  let mut xs: Array[f32] = Array.new();
   let mut state: i32 = 123456789;
   let mut i = 0;
   while i < total {
@@ -19,7 +19,7 @@ fn fir_checksum(n_samples: i32) -> i64 {
     xs.push(u as f32 * sample_scale - one);
     i += 1;
   }
-  let mut cs: Array[f32] = array_new();
+  let mut cs: Array[f32] = Array.new();
   let mut cstate: i32 = 987654321;
   let mut k = 0;
   while k < taps {

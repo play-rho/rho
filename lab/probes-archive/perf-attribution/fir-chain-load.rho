@@ -5,7 +5,7 @@ fn outputs() -> i32 {
 
 fn probe(n: i32) -> i64 {
   let taps = 32;
-  let mut cs: Array[f32] = array_new();
+  let mut cs: Array[f32] = Array.new();
   let mut cstate: i32 = 987654321;
   let mut k = 0;
   while k < taps {

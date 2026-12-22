@@ -114,6 +114,8 @@ export const STD_COPY: Copy = {
     "std.unit.xml":
       "a lenient XML/HTML tokenizer in rholex's recovery style: a flat character scan that never traps and never stops, and a positioned recovery note for everything the input got wrong.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
+    "std.unit.memory":
+      "the heap's statistics: what the allocator has counted since the module started, answered through the same specification exports the hosts read.",
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
     "std.unit.parallel":
@@ -244,6 +246,8 @@ export const STD_COPY: Copy = {
     "std.unit.xml":
       "rholex 恢复风格的宽大 XML/HTML 词法分析器：绝不陷阱、绝不停下的平面字符扫描，输入错在哪里都有一份带位置的恢复记录。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
+    "std.unit.memory":
+      "堆的统计：分配与回收次数、存活字节与对象数、高水位与分配器自带的按大小类直方图，经宿主可读的同一批规范导出作答——不依赖任何宿主组，标量读取本身零分配。",
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
     "std.unit.parallel":

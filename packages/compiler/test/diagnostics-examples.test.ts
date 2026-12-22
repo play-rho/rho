@@ -145,12 +145,12 @@ const SECONDARY_REPROS: Record<string, DiagnosticRepro> = {
   // methods", the primary's local reads "locals").
   W0201: { source: "fn text_sub() -> i32 { 0 }\nfn main() -> i32 { text_sub() }" },
   // The missing-doc lint with the example's own fn name.
-  W0208: {
+  W0207: {
     source: "pub fn shout(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
     lint: true,
   },
   // The missing-module-example lint with the example's own unit name.
-  W0209: {
+  W0208: {
     source:
       "/// A tiny unit.\n///\n/// Prose but no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }",
     path: "/rho-std-root/hex.rho",
@@ -158,7 +158,7 @@ const SECONDARY_REPROS: Record<string, DiagnosticRepro> = {
     lint: true,
   },
   // The shadowing lint with the example's own module name.
-  W0211: {
+  W0210: {
     source:
       'import "json";\nfn main() -> i32 {\n  let json = json.make();\n  let _ = json.used();\n  0\n}',
     path: "main.rho",
@@ -254,15 +254,15 @@ describe("diagnostics example census", () => {
     assert.equal(spell.file, "main.rho");
     assert.deepEqual([spell.start, spell.end], [0, 'import "json.rho";'.length]);
 
-    // W0211 spans the shadowing binding's name.
-    const w0211 = compileRepro(SECONDARY_REPROS.W0211!);
-    const shadow = w0211.diagnostics.find((d) => d.code === "W0211") as (CoreDiagnostic & { file?: string });
+    // W0210 spans the shadowing binding's name.
+    const w0211 = compileRepro(SECONDARY_REPROS.W0210!);
+    const shadow = w0211.diagnostics.find((d) => d.code === "W0210") as (CoreDiagnostic & { file?: string });
     assert.equal(shadow.file, "main.rho");
-    const shadowSrc = SECONDARY_REPROS.W0211!.source!;
+    const shadowSrc = SECONDARY_REPROS.W0210!.source!;
     assert.equal(
       shadow.start,
       shadowSrc.indexOf("let json") + "let ".length,
-      "W0211 spans the binding name",
+      "W0210 spans the binding name",
     );
     assert.equal(shadow.end, shadow.start + "json".length);
   });

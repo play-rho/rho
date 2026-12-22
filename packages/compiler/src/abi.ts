@@ -1,99 +1,94 @@
 /**
- * The `rho_abi` custom section's reader: the metadata block every compiled
- * module carries — the format version, the compiler version, and one entry
- * per export with its boundary signature in rho's own terms (an i32 parameter
- * reads back as the scalar `"i32"`, a string parameter as the rich
- * `"string"`, not the pair of wasm i32s it rides).
+ * The `rho_abi` custom section's READER — the one walker the law allows in
+ * the tree: every consumer that walks a section
+ * (the host loader, the feature probes, the declarations, the glue, the
+ * vite plugin, the CLI gate, `abi.json`) imports this and nothing else
+ * hand-parses the payload.
  *
- * The layout this implements (ABI v6 — as the emitter writes it in
- * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
- * format version, the compiler version string (u32 byte length + bytes),
- * the module's wasm feature set (v5: a u32 count and that many names), the
- * module's capability set (v6: a u32 count and that many names — the tiers
- * plus the built-in host groups, capabilities.ts carries the vocabulary),
- * then a u32 export count and, per export, the name, an export-kind byte
- * (0 fn, 2 memory), a u32 parameter count with one VALUE per parameter
- * followed by the parameter's SOURCE NAME (a v2 addition — the rho source's
- * parameter identifier, empty when the producer has none, so generated
- * declarations spell `add(a, b)` instead of a positional `arg0`), and
- * a has-result byte with the result value when it is set; then a u32 import
- * count and, per import, the module name, the field name, the parameter
- * values each with its source name, and the optional result — the boundary
- * signatures of the module's
- * reachable `extern` declarations, so a binding generator types the host
- * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
- * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte,
- * 8..13 the typed scalar arrays (`Array[i32]`, `Array[i64]`, `Array[f32]`,
- * `Array[f64]`, `Array[bool]`, `Array[char]` — the element type IS the kind,
- * so no payload rides along; the alloc protocol derives the object's slot
- * width and runtime type tag from the code, see wasm/abiwrappers.ts),
- * and the composite kinds, each spelling its own shape so a
- * host builds and reads the module's heap objects without re-implementing
- * the layout rules: 4 struct (the name, then [u32 size][u32 type tag][u32
- * field count], then per field the field name, its absolute byte offset from
- * the object start, and the field's VALUE — offsets recorded, never
- * recomputed); 5 enum (the name, then [u32 size][u32 type tag][u32 variant
- * count], then per variant the name, a u32 payload count, and per payload an
- * absolute offset plus its VALUE; the variant's tag is its declaration
- * index, packed into the type-tag word's high half — the +8 word reads
- * `tag | (variant << 16)` — and payload slots begin at +12); 6 option
- * ([u32 size][u32 type tag][u32 Some-slot offset] and the inner VALUE — None
- * is variant 1 packed into the tag word's high half); 7 result ([u32 size]
- * [u32 type tag][u32 Ok-slot offset][u32 Err-slot offset] and the ok then
- * the err VALUE — Ok is variant 0, Err is variant 1). Each EXPORT parameter
- * carries, after its source name, a v4 has-default byte and — when set — the
- * trailing default's folded constant VALUE (a row kind byte: 0 scalar, the
- * prim name then the value in its own width; 1 string, length-prefixed
- * UTF-8): the declaration generators spell the parameter optional
- * (`width?: number`) and the generated glue fills an omitted JS argument
- * with this exact value, the same constant the rho source's call sites
- * inline. The import table carries no default bytes (an extern refuses
- * defaults). The struct/enum names
- * are the declared
- * names, so a declaration generator spells a named interface/union without
- * re-deriving one. The layout was numbered 1..5 while the language was in
- * development, renumbered to 1 as the first published ABI, version 2
- * added the parameter names (v1 carried kinds only, so a v1 module's
- * declarations cannot be spelled with source names), version 3 recorded
- * the Option/Result slot offsets (the packed variant makes the slot
- * width-dependent), version 4 added the export parameters' trailing
- * defaults, and version 5 added the module's WASM FEATURE set — a u32 count
- * and that many names right after the compiler version string, before the
- * export table: the optional wasm tiers the module's code needs, so a host
- * probes each with `WebAssembly.validate` over a tiny probe module before
- * instantiating and refuses naming the missing ones (see features.ts);
- * version 6 added the module's CAPABILITY set right after the feature list —
- * a u32 count and that many names, the feature list's tiers plus the
- * built-in host groups among the import table's namespaces, in canonical
- * order (see capabilities.ts) — the self-describing "what runs where" list
- * `rho doc --capabilities` and the capability page read; version 7 added
- * the EXPORTED-TYPE table at the payload's end — a u32 count and that many
- * composite shape records, one per `#[export]`-annotated struct or enum of
- * the module (the `#[export]` host-surface law, todo item 51's phase b), so
- * JavaScript can construct a type even when no export's signature mentions
- * it; a reader that only
- * implements an earlier version refuses a later section loudly rather than
- * guessing, and this reader refuses a v1 section the same way. Version 9
- * appended the BUILD IDENTITY — one string at the payload's end, after the
- * core version pair: the build's `EmitOptions.buildId` (a literal, the
- * content digest over source and defines, the module-hash digest over the
- * module's pre-section bytes; empty when the build names none), the
- * identity field the glue reports, the capability page shows and `rho run
- * --build-info` prints.
+ * The format it implements is the record grammar of spec/abi.md chapter 2:
+ * an 8-byte fixed prologue with no LEB — `[u16 abiMajor][u16 abiMinor]
+ * [u16 coreMajor][u16 coreMinor]`, little-endian — so a host that only
+ * wants the identity compares two u16s and parses nothing; then a sequence
+ * of length-prefixed records `[u8 kind | bit7 must-understand][u32 byte
+ * length][payload]` in a fixed order. A reader skips an unknown record
+ * whose must-understand bit is clear, refuses one whose bit is set naming
+ * the record number, refuses a duplicate or a missing required record, and
+ * every record's payload must be consumed exactly. The records carry what
+ * the pre-grammar layout carried (same fields, same meaning — only the
+ * shape moved): the identity (compiler version string; the build id rides
+ * beside it, empty when the build recorded none), the module's wasm feature
+ * set, the module's capability set, the TYPE POOL — the module's concrete
+ * types as a DAG of nodes (node id = index; a by-value edge references
+ * only smaller ids, so a cycle refuses in O(1); a handle edge goes through
+ * a `type-ref` VALUE and may close a cycle; one node per monomorphization,
+ * keyed by the structural hash of the node's canonical encoding), the
+ * exported-type list (the `#[export]`-annotated types' pool ids), then the
+ * export and import tables with their boundary signatures.
  *
- * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
- * fast path for `instantiateRho`), but every read is bounds-checked and the
- * reader never throws: a module without the section, with a truncated or
- * otherwise malformed one, or naming a format version this reader does not
- * implement comes back as undefined. `readRhoAbiVersion` reports such a
- * module's version either way, and `instantiateRho` refuses a mismatched
- * one loudly.
+ * A composite value no longer recurses inline inside a signature: the
+ * signature carries a `type-ref` VALUE naming a pool node, and this reader
+ * materializes the node's shape record back into the tree the decoded
+ * surface has always exposed (`RhoAbiValueType`), so the declaration
+ * generators, the glue and `abi.json` read the same shapes as before. A
+ * pool node whose kind this reader does not know is skipped (its byte
+ * length makes it skippable) and every export whose signature reaches it
+ * is marked uncallable — naming the kind and its feature name — never the
+ * module. A `type-ref` edge that closes a cycle materializes as the
+ * `{kind: "type-ref"}` leaf (a cyclic shape has no finite descriptor
+ * literal) and marks its export uncallable the same way.
+ *
+ * The reader never throws and keeps the `undefined` contract every caller
+ * has today: a module without the section, with a truncated or otherwise
+ * malformed one, or naming an `abiMajor` this reader does not implement
+ * comes back as undefined. The refusal REASON — the spec's refusals name
+ * their numbers and their fix — is reported through the optional
+ * `refuse` callback (host.ts's loader and the CLI gate pass one to build
+ * the loud error; nobody else needs it).
  *
  * Zero Node-only dependencies for browser compatibility.
  */
 
-import { RHO_ABI_VERSION } from "./host.js";
 import type { ParamDefault, RhoType } from "./types.js";
+
+/**
+ * The section's ABI version pair — `abiMajor.abiMinor` — as this compiler
+ * writes and reads it. The numbering restarted at 1.0 when the section
+ * gained its record grammar (the pre-grammar counter's 1..8 are history):
+ * an ADDITION to the section bumps `RHO_ABI_MINOR` and never refuses at
+ * run time (the unknown records ride their must-understand bits); a BREAK
+ * — the prologue, the record header, the meaning of a known kind — bumps
+ * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
+ */
+export const RHO_ABI_MAJOR = 1;
+export const RHO_ABI_MINOR = 0;
+
+/**
+ * The record kinds, in the fixed order the emitter writes them (the byte
+ * identity law). A kind's bit 7 is the must-understand bit; every kind the
+ * emitter writes today carries it set. 8 (layouts), 9 (link) and 10 (core)
+ * are assigned numbers whose writers land with the later slices — the
+ * grammar reserves the numbers now so those lands ride a minor, never a
+ * renumber.
+ */
+export const ABI_RECORD = {
+  /** Compiler version string + the build id (empty when none). */
+  identity: 1,
+  /** The module's wasm feature tiers (features.ts's canonical order). */
+  features: 2,
+  /** The module's capability set (capabilities.ts's canonical order). */
+  capabilities: 3,
+  /** The type pool: the module's concrete types as a DAG of nodes. */
+  types: 4,
+  /** The `#[export]`-annotated types, as pool node ids. */
+  exportedTypes: 5,
+  /** The export table with boundary signatures. */
+  exports: 6,
+  /** The import table (the reachable externs) with boundary signatures. */
+  imports: 7,
+} as const;
+
+/** The must-understand bit of a record kind byte. */
+export const ABI_RECORD_MUST_UNDERSTAND = 0x80;
 
 /**
  * The boundary value kinds the `rho_abi` section records, with the one-byte
@@ -126,6 +121,19 @@ export const ABI_VALUE_KIND_CODES = {
   "array-f64": 11,
   "array-bool": 12,
   "array-char": 13,
+  /**
+   * A reference to a type-pool node (the payload is the node's u32 id). On
+   * the WIRE this is how a composite value appears inside a signature (the
+   * pool node carries the shape) and how a pool node's handle edge closes a
+   * cycle (the node itself carries the shape on the current path). The
+   * decoded surface materializes DAG references back into shape trees; an
+   * edge that closes a cycle stays a `type-ref` leaf, and its export is
+   * uncallable — a cyclic shape has no finite descriptor literal. The
+   * kind's feature name is `handle` (the ownership attribute the later
+   * slice assigns to by-handle positions), so a refusal over it says
+   * "needs `handle`".
+   */
+  "type-ref": 14,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -218,6 +226,11 @@ export type RhoAbiValueType =
       ok: RhoAbiValueType;
       /** The `Err` payload's value (variant tag 1). */
       err: RhoAbiValueType;
+    }
+  | {
+      kind: "type-ref";
+      /** The referenced type-pool node's id (its index in the pool). */
+      node: number;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
@@ -255,10 +268,20 @@ export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiVal
 export interface RhoAbiExport {
   /** The wasm export's name. */
   name: string;
-  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (ABI v8, the core provider's surface). */
-  kind: "fn" | "memory" | "global";
+  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (the core provider's surface), `"table"` for the optional externs' dispatch table — `rho_optional`, no signature row. */
+  kind: "fn" | "memory" | "global" | "table";
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
+  /**
+   * Present only when the export is UNCALLABLE for this reader: the reason,
+   * naming the boundary value kind and its feature name. An uncallable
+   * export's signature rows read empty (no params, no result) — the module
+   * loads and every other export stays callable; the caller that would call
+   * this one refuses with this string. Today's producer never writes it
+   * (every kind it writes is known here); it fires for a future minor's
+   * unknown pool kinds and for cyclic handle shapes.
+   */
+  uncallable?: string;
   /**
    * The parameters' source names, in the same order as `params` (v2): the
    * rho source's parameter identifier, or `""` when the producer recorded
@@ -305,12 +328,42 @@ export interface RhoAbiImport {
   paramNames: string[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
+  /**
+   * The optional cells: an `optional` extern's row carries the 1 byte and
+   * the slot's index in the module's exported `rho_optional` table — the
+   * cell a loader reads to bind the pair's host function after
+   * instantiation. An optional extern contributes NO wasm import (the host
+   * may omit it — that is the point) and binds through the table instead.
+   * Absent for a required extern: its row spells a hard import the engine
+   * refuses to instantiate without.
+   */
+  optional?: { slot: number };
+  /**
+   * Present only when the import's signature cannot be decoded for this
+   * reader (an unknown pool kind on its edge): the named reason, with the
+   * signature rows read empty. The same law an uncallable export lives by.
+   */
+  uncallable?: string;
 }
 
 /** What a module's `rho_abi` section says, decoded. */
 export interface RhoAbi {
-  /** The section's format version (`RHO_ABI_VERSION` for anything this reads). */
-  version: number;
+  /**
+   * The section's ABI version pair, off the prologue's two leading u16s.
+   * This reader implements major `RHO_ABI_MAJOR`; a module whose major
+   * differs is refused (undefined + `refuse`), a higher minor loads and
+   * its unknown records ride the must-understand bits.
+   */
+  abiVersion: { major: number; minor: number };
+  /**
+   * The build identity, the identity record's second name: the string the
+   * build's `--build-id` spelled — a literal, the content digest over the
+   * compile's source and defines, or the module-hash digest over the
+   * module's pre-section bytes; empty when the build named none (the
+   * byte-identity default). The glue reports it, the capability page shows
+   * it, and `rho run --build-info` prints it (`none` for the empty string).
+   */
+  buildId: string;
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -346,31 +399,24 @@ export interface RhoAbi {
    */
   imports: RhoAbiImport[];
   /**
-   * The exported types' shape records (v7): one composite value per
+   * The exported types' shape records: one composite value per
    * `#[export]`-annotated struct or enum of the module, in the emitter's
-   * deterministic order — the same record payload a signature's composite
-   * value spells, so JavaScript can construct the type even when no export's
-   * signature mentions it. Empty when the module annotates no type.
+   * deterministic order — materialized from the type pool (the
+   * exported-types record carries the nodes' ids), the same shapes a
+   * signature's composite value spells, so JavaScript can construct the
+   * type even when no export's signature mentions it. Empty when the
+   * module annotates no type.
    */
   types: RhoAbiValueType[];
   /**
-   * The core version pair (v8): the toolchain major.minor identity the
-   * module's runtime carries, as the section's two trailing u32s (major
-   * first — dynamiccore.ts's `coreVersionPair`). A dynamic module's loader
+   * The core version pair, off the prologue's trailing u16s: the
+   * major.minor identity the module's core layer carries
+   * (dynamiccore.ts's `coreVersionPair`). A dynamic module's loader
    * refuses a core instance whose major differs or whose minor does not
    * meet the module's, naming both sides; `abi.json` repeats the pair so a
    * consumer reads the identity without parsing the section.
    */
   coreVersion: { major: number; minor: number };
-  /**
-   * The build identity (v9): the string the build's `EmitOptions.buildId`
-   * spelled — a literal, the content digest over the compile's source and
-   * defines, or the module-hash digest over the module's pre-section bytes;
-   * empty when the build named none (the byte-identity default). The glue
-   * reports it, the capability page shows it, and `rho run --build-info`
-   * prints it (`none` for the empty string).
-   */
-  buildId: string;
 }
 
 /**
@@ -667,6 +713,8 @@ function extendActive(active: Set<object>, def: object): Set<object> {
 
 /** Export kind bytes, as the wasm export section spells them. */
 const KIND_FN = 0x00;
+/** A table export (the optional externs' `rho_optional` dispatch table). */
+const KIND_TABLE = 0x01;
 const KIND_MEMORY = 0x02;
 /** A global export (v8: the core provider's runtime globals ride the export table too). */
 const KIND_GLOBAL = 0x03;
@@ -694,39 +742,129 @@ for (const [kind, code] of Object.entries(ABI_VALUE_KIND_CODES) as [RhoAbiValueK
   KIND_BY_CODE[code] = kind;
 }
 
+/** Options of `readRhoAbi`. */
+export interface ReadRhoAbiOptions {
+  /**
+   * Called at each refusal with the reason the spec's reading law names —
+   * the record number, the abiMajor pair, the truncated record. The loader
+   * and the CLI gate pass a collector so their refusal says the fix;
+   * callers that only want the decoded surface (the generators, the glue)
+   * omit it and see plain `undefined`.
+   */
+  refuse?: (reason: string) => void;
+  /**
+   * Called once when the prologue has been read, with its identity pair —
+   * before any record parse (and before a major-mismatch refusal). The
+   * loader captures the module's pair here so its refusal names the
+   * numbers the section actually carries.
+   */
+  onPrologue?: (abiVersion: { major: number; minor: number }, coreVersion: { major: number; minor: number }) => void;
+}
+
+/** One parsed pool node, before signature resolution. */
+interface PoolNode {
+  /**
+   * The node's shape as a tree whose composite edges are still
+   * `{kind: "type-ref"}` leaves (unresolved ids). Present only for a node
+   * whose kind this reader knows and whose body parsed.
+   */
+  tree?: RhoAbiValueType;
+  /** Present for a node this reader skipped: the named reason. */
+  unknown?: string;
+}
+
+/** Internal signal: the section is refused; `reason` is the spec's named voice. */
+class AbiRefusal extends Error {
+  constructor(reason: string) {
+    super(reason);
+  }
+}
+
+/** Internal signal: one export's signature cannot be decoded for this reader. */
+class ExportUncallable extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
 /**
  * Decode a compiled module's `rho_abi` section, or return undefined when
- * there is nothing readable: no such custom section, any overrun or bad byte
- * in one (truncated payload, an unknown kind, trailing bytes after the
- * last export), or a format version other than `RHO_ABI_VERSION`, whose
- * layout would be guessed at. Custom sections other than `rho_abi` are
- * stepped over; where several name themselves `rho_abi`, the first decides.
+ * there is nothing readable: no such custom section, any refusal the
+ * reading law names (a truncated or otherwise malformed section, an
+ * out-of-order, duplicate, missing or must-understand-unknown record, a
+ * payload not consumed exactly, an `abiMajor` this reader does not
+ * implement). Custom sections other than `rho_abi` are stepped over; where
+ * several name themselves `rho_abi`, the first decides. The reason for a
+ * refusal goes to `opts.refuse` when given.
  */
-export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
-  // Every helper below abandons the parse on the first surprise; the walk's
-  // own signal stays internal, and the caller only ever sees undefined.
-  class AbiOverrun extends Error {}
-  let p = 8; // the fixed magic + version header, as readRhoAbiVersion walks it
+export function readRhoAbi(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | undefined {
+  try {
+    return readRhoAbiWalk(wasm, opts);
+  } catch (error) {
+    if (error instanceof AbiRefusal) {
+      opts?.refuse?.(error.message);
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/** The walk behind `readRhoAbi`; every refusal throws `AbiRefusal` (the outer catch reports it). */
+function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | undefined {
+  const refuse: (reason: string) => never = (reason) => {
+    throw new AbiRefusal(reason);
+  };
+  let p = 8; // the fixed magic + version header
 
   const readByte = (): number => {
-    if (p >= wasm.length) throw new AbiOverrun();
+    if (p >= wasm.length) throw new AbiRefusal("the section ends mid-record");
     return wasm[p++]!;
   };
 
+  /** Canonical unsigned LEB128 — overlong and truncated encodings refuse. */
   const readU32 = (): number => {
     let result = 0;
     let shift = 0;
+    let bytes = 0;
+    let lastGroup = 0;
     for (;;) {
       const byte = readByte();
-      result |= (byte & 0x7f) << shift;
+      bytes += 1;
+      if (bytes > 5) refuse("an overlong LEB128 (a u32 in more than five bytes)");
+      lastGroup = byte & 0x7f;
+      result += lastGroup * 2 ** shift;
       shift += 7;
-      if ((byte & 0x80) === 0) return result;
+      if ((byte & 0x80) === 0) {
+        // A fifth byte may only carry bits 28..31; anything above is out of
+        // the u32 range.
+        if (bytes === 5 && (lastGroup & 0x70) !== 0) refuse("a u32 LEB128 carries bits above 32");
+        // The encoding must be the shortest one: a value the earlier bytes
+        // already determine spells an overlong encoding.
+        if (bytes > 1 && result < 2 ** (7 * (bytes - 1))) refuse("an overlong LEB128 (a shorter encoding exists)");
+        return result;
+      }
     }
+  };
+
+  /** Fixed-width little-endian u16 (the prologue's four fields). */
+  const readU16 = (): number => {
+    if (p + 2 > wasm.length) throw new AbiRefusal("the section ends mid-field");
+    const value = wasm[p]! | (wasm[p + 1]! << 8);
+    p += 2;
+    return value;
+  };
+
+  /** Fixed-width little-endian u32 (the frame lengths; the byte identity law). */
+  const readRawU32 = (): number => {
+    if (p + 4 > wasm.length) throw new AbiRefusal("the section ends mid-field");
+    const value = (wasm[p]! | (wasm[p + 1]! << 8) | (wasm[p + 2]! << 16) | (wasm[p + 3]! << 24)) >>> 0;
+    p += 4;
+    return value;
   };
 
   const readName = (): string => {
     const len = readU32();
-    if (p + len > wasm.length) throw new AbiOverrun();
+    if (p + len > wasm.length) refuse("a name runs past the section's end");
     let text = "";
     for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
     return text;
@@ -772,14 +910,396 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     return new Float64Array(new Uint8Array(bytes).buffer)[0]!;
   };
 
+  // -- locate the section -------------------------------------------------
+
+  let sectionStart = -1;
+  let sectionEnd = -1;
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const size = readU32();
+    const bodyEnd = p + size;
+    // A section body must fit in the module; anything else is a malformed
+    // binary (this also rules out a corrupt size rewinding the cursor).
+    if (bodyEnd > wasm.length) break;
+    if (id === 0) {
+      const name = readName();
+      if (name === "rho_abi") {
+        sectionStart = p;
+        sectionEnd = bodyEnd;
+        break;
+      }
+    }
+    p = bodyEnd;
+  }
+  if (sectionStart < 0) {
+    opts?.refuse?.("the module carries no rho_abi section");
+    return undefined;
+  }
+  p = sectionStart;
+
+  // -- the prologue ---------------------------------------------------------
+
+  if (p + 8 > sectionEnd) refuse("the prologue is truncated (the section holds fewer than 8 bytes)");
+  const abiVersion = { major: readU16(), minor: readU16() };
+  const coreVersion = { major: readU16(), minor: readU16() };
+  opts?.onPrologue?.(abiVersion, coreVersion);
+  if (abiVersion.major !== RHO_ABI_MAJOR) {
+    refuse(
+      `module needs rho ABI ${abiVersion.major}.${abiVersion.minor}, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR} — recompile the module`,
+    );
+  }
+
+  // -- the records ----------------------------------------------------------
+
   /**
-   * Decode one default-parameter record (v4): a row kind byte — 0 scalar
-   * (the prim name, then the value in its own width: bool as a byte, the
-   * 32-bit scalars as s32, i64 as s64, f32/f64 in IEEE bytes), 1 string
-   * (length-prefixed UTF-8) — or undefined for a row the reader does not
-   * implement (a later producer's section is refused wholesale anyway).
+   * The pool parsed from the types record, indexed by node id. Filled
+   * before the export/import tables (the fixed record order), so their
+   * `type-ref` values resolve in one pass.
    */
-  const readParamDefault = (): ParamDefault => {
+  const pool: PoolNode[] = [];
+  let exportedTypeIds: number[] = [];
+  let exports: RhoAbiExport[] = [];
+  let imports: RhoAbiImport[] = [];
+  let compilerVersion = "";
+  let buildId = "";
+  const features: string[] = [];
+  const capabilities: string[] = [];
+  let lastKind = 0; // the kinds must appear in strictly increasing order
+  const seen = new Set<number>();
+
+  while (p < sectionEnd) {
+    if (p + 5 > sectionEnd) refuse("a record header runs past the section's end");
+    const kindByte = readByte();
+    const kind = kindByte & 0x7f;
+    const mustUnderstand = (kindByte & ABI_RECORD_MUST_UNDERSTAND) !== 0;
+    const length = readRawU32();
+    const recordEnd = p + length;
+    if (recordEnd > sectionEnd) refuse(`record ${kind} runs past the section's end`);
+    if (kind === 0) refuse("record 0 is not a record (the numbering starts at 1)");
+    if (kind <= ABI_RECORD.imports) {
+      // A known kind of this ABI major: it must carry the must-understand
+      // bit, appear once, and appear in the fixed order.
+      if (!mustUnderstand) refuse(`record ${kind} carries a clear must-understand bit`);
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      seen.add(kind);
+      switch (kind) {
+        case ABI_RECORD.identity: {
+          compilerVersion = readName();
+          buildId = readName();
+          break;
+        }
+        case ABI_RECORD.features: {
+          const count = readU32();
+          for (let i = 0; i < count; i++) features.push(readName());
+          break;
+        }
+        case ABI_RECORD.capabilities: {
+          const count = readU32();
+          for (let i = 0; i < count; i++) capabilities.push(readName());
+          break;
+        }
+        case ABI_RECORD.types: {
+          readPool(recordEnd);
+          break;
+        }
+        case ABI_RECORD.exportedTypes: {
+          const count = readU32();
+          exportedTypeIds = [];
+          for (let i = 0; i < count; i++) {
+            const id = readU32();
+            if (id >= pool.length) refuse(`exported-type row ${i} names pool node ${id}, past the pool's end`);
+            const node = pool[id]!;
+            if (node.tree === undefined) {
+              refuse(`exported-type row ${i} names pool node ${id}, which this reader does not know: ${node.unknown}`);
+            }
+            exportedTypeIds.push(id);
+          }
+          break;
+        }
+        case ABI_RECORD.exports: {
+          exports = readExports();
+          break;
+        }
+        case ABI_RECORD.imports: {
+          imports = readImports();
+          break;
+        }
+      }
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (mustUnderstand) {
+      // An unknown kind the producer marked must-understand: refuse naming
+      // the record number — never guess at what the payload means.
+      refuse(`unknown record ${kind} carries the must-understand bit — rebuild with a rho that knows it`);
+    }
+    // An unknown kind with a clear bit: skip its payload via the record's
+    // byte length (the forward-compatibility law) and keep walking.
+    p = recordEnd;
+  }
+
+  // Every required record appeared exactly once (the order check covered
+  // the ones that did); anything missing refuses naming the record.
+  for (let kind = 1; kind <= ABI_RECORD.imports; kind++) {
+    if (!seen.has(kind)) refuse(`missing required record ${kind}`);
+  }
+
+  // The exported types: materialized cycle-tolerantly — a shape that closes
+  // a cycle keeps its `type-ref` leaf here (the construction shape is still
+  // visible), while a SIGNATURE that reaches it goes uncallable.
+  const types = exportedTypeIds.map((id) => materializeTolerant(pool[id]!.tree!));
+  return { abiVersion, buildId, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
+
+  // -- the type pool --------------------------------------------------------
+
+  /** Parse the pool spanning [cursor, recordEnd); fills `pool`. */
+  function readPool(recordEnd: number): void {
+    const count = readU32();
+    pool.length = 0;
+    for (let i = 0; i < count; i++) {
+      // The node's frame: an 8-byte structural hash (the node's canonical
+      // encoding, FNV-1a — recorded so the later slice's registry reads it
+      // without re-deriving it), the body's fixed-width byte length, then
+      // the kind byte — the length sits before the kind so an unknown kind
+      // is skippable.
+      if (p + 12 > recordEnd) refuse(`pool node ${i}'s frame runs past the record's end`);
+      p += 8; // the structural hash, recorded
+      const bodyLength = readRawU32();
+      const nodeEnd = p + bodyLength;
+      if (nodeEnd > recordEnd) refuse(`pool node ${i}'s body runs past the record's end`);
+      const kindCode = wasm[p++]!;
+      const kindName = KIND_BY_CODE[kindCode];
+      if (kindName === "struct" || kindName === "enum" || kindName === "option" || kindName === "result") {
+        const tree = readNodeBody(kindName, i);
+        if (p !== nodeEnd) refuse(`pool node ${i}'s body was not consumed exactly`);
+        pool.push({ tree });
+      } else if (kindName === undefined) {
+        // Unknown node kind: skip the framed body, name the node, and let
+        // the exports that reach it go uncallable — never the module.
+        pool.push({ unknown: `boundary value kind ${kindCode} (feature 'abi-kind-${kindCode}')` });
+      } else {
+        // A leaf kind (scalar, string, the arrays) is not a shape: the pool
+        // holds the module's concrete types only.
+        refuse(`pool node ${i} carries leaf kind ${kindCode} — the pool holds composite shapes only`);
+      }
+      p = nodeEnd;
+    }
+  }
+
+  /**
+   * One node body: the kind's own payload, with every composite edge as a
+   * `{kind: "type-ref"}` leaf naming a smaller node (a by-value edge; the
+   * O(1) cycle law). Inline composite kinds in edge position refuse.
+   */
+  function readNodeBody(kind: "struct" | "enum" | "option" | "result", self: number): RhoAbiValueType {
+    /** One edge: an inline leaf, or a type-ref honoring the smaller-id law. */
+    const readEdge = (): RhoAbiValueType => {
+      const code = readByte();
+      const name = KIND_BY_CODE[code];
+      if (name === "scalar") return { kind: "scalar", name: readName() };
+      if (name === "string" || name === "bytes" || name === "array-byte") return { kind: name };
+      if (
+        name === "array-i32" || name === "array-i64" || name === "array-f32" ||
+        name === "array-f64" || name === "array-bool" || name === "array-char"
+      ) {
+        return { kind: name };
+      }
+      if (name === "type-ref") {
+        const id = readU32();
+        // The by-value law first: a back-reference names the cycle, not the
+        // range (a node's own id is never smaller than itself).
+        if (id >= self) {
+          refuse(
+            `pool node ${self} references pool node ${id} — a by-value edge references only smaller ids (a by-value cycle)`,
+          );
+        }
+        if (id >= pool.length) {
+          refuse(`pool node ${self} references pool node ${id}, past the pool's end`);
+        }
+        return { kind: "type-ref", node: id };
+      }
+      if (name === undefined) {
+        // The edge alphabet is frozen at this ABI major: an unknown byte in
+        // edge position is a refusal naming the number (the node frame
+        // cannot recover an unframed edge's extent).
+        refuse(`unknown boundary value kind ${code} in edge position`);
+      }
+      refuse(`boundary value kind ${code} is a pool node kind, not an inline edge`);
+    };
+    if (kind === "struct") {
+      const name = readName();
+      const size = readU32();
+      const tag = readU32();
+      const fieldCount = readU32();
+      const fields: RhoAbiStructField[] = [];
+      for (let i = 0; i < fieldCount; i++) {
+        const fieldName = readName();
+        const offset = readU32();
+        fields.push({ name: fieldName, offset, value: readEdge() });
+      }
+      return { kind, name, size, tag, fields };
+    }
+    if (kind === "enum") {
+      const name = readName();
+      const size = readU32();
+      const tag = readU32();
+      const variantCount = readU32();
+      const variants: RhoAbiEnumVariant[] = [];
+      for (let i = 0; i < variantCount; i++) {
+        const variantName = readName();
+        const payloadCount = readU32();
+        const payloads: RhoAbiEnumVariant["payloads"] = [];
+        for (let j = 0; j < payloadCount; j++) {
+          const offset = readU32();
+          payloads.push({ offset, value: readEdge() });
+        }
+        variants.push({ name: variantName, payloads });
+      }
+      return { kind, name, size, tag, variants };
+    }
+    if (kind === "option") {
+      const size = readU32();
+      const tag = readU32();
+      const offset = readU32();
+      return { kind, size, tag, offset, inner: readEdge() };
+    }
+    const size = readU32();
+    const tag = readU32();
+    const okOffset = readU32();
+    const errOffset = readU32();
+    return { kind, size, tag, okOffset, errOffset, ok: readEdge(), err: readEdge() };
+  }
+
+  /**
+   * Resolve a node-body tree's `type-ref` leaves into the referenced
+   * shapes. An unknown referent, or a reference that closes a cycle (the
+   * handle case — the shape has no finite descriptor), raises
+   * `ExportUncallable` naming why.
+   */
+  function materialize(value: RhoAbiValueType, at: string, path: Set<number> = new Set()): RhoAbiValueType {
+    if (value.kind === "type-ref") {
+      const node = pool[value.node]!;
+      if (node.unknown !== undefined) {
+        throw new ExportUncallable(
+          `${at} reaches pool node ${value.node}, which this reader does not know: ${node.unknown}`,
+        );
+      }
+      if (path.has(value.node)) {
+        throw new ExportUncallable(
+          `${at} closes a cycle at pool node ${value.node} (feature 'handle') — the shape has no finite descriptor`,
+        );
+      }
+      const next = new Set(path);
+      next.add(value.node);
+      return materialize(node.tree!, at, next);
+    }
+    if (value.kind === "struct") {
+      return { ...value, fields: value.fields.map((f) => ({ ...f, value: materialize(f.value, at, path) })) };
+    }
+    if (value.kind === "enum") {
+      return {
+        ...value,
+        variants: value.variants.map((v) => ({
+          name: v.name,
+          payloads: v.payloads.map((s) => ({ offset: s.offset, value: materialize(s.value, at, path) })),
+        })),
+      };
+    }
+    if (value.kind === "option") return { ...value, inner: materialize(value.inner, at, path) };
+    if (value.kind === "result") {
+      return { ...value, ok: materialize(value.ok, at, path), err: materialize(value.err, at, path) };
+    }
+    return value;
+  }
+
+  /**
+   * The cycle-tolerant materialization the exported-type table reads with:
+   * a `type-ref` whose cycle closes stays a leaf (the shape remains
+   * visible), an unknown referent stays a leaf naming its reason.
+   */
+  function materializeTolerant(value: RhoAbiValueType, path: Set<number> = new Set()): RhoAbiValueType {
+    if (value.kind === "type-ref") {
+      const node = pool[value.node]!;
+      if (node.unknown !== undefined || path.has(value.node)) return value;
+      const next = new Set(path);
+      next.add(value.node);
+      return materializeTolerant(node.tree!, next);
+    }
+    if (value.kind === "struct") {
+      return { ...value, fields: value.fields.map((f) => ({ ...f, value: materializeTolerant(f.value, path) })) };
+    }
+    if (value.kind === "enum") {
+      return {
+        ...value,
+        variants: value.variants.map((v) => ({
+          name: v.name,
+          payloads: v.payloads.map((s) => ({ offset: s.offset, value: materializeTolerant(s.value, path) })),
+        })),
+      };
+    }
+    if (value.kind === "option") return { ...value, inner: materializeTolerant(value.inner, path) };
+    if (value.kind === "result") {
+      return { ...value, ok: materializeTolerant(value.ok, path), err: materializeTolerant(value.err, path) };
+    }
+    return value;
+  }
+
+  /** Decode one export's signature rows, or mark the export uncallable. */
+  function decodeSignature(
+    name: string,
+    read: () => { params: RhoAbiValueType[]; paramNames: string[]; result?: RhoAbiValueType },
+  ): Pick<RhoAbiExport, "params" | "paramNames" | "paramDefaults" | "result" | "uncallable"> {
+    try {
+      const raw = read();
+      return {
+        params: raw.params.map((v) => materialize(v, `export '${name}'`)),
+        paramNames: raw.paramNames,
+        ...(raw.result !== undefined ? { result: materialize(raw.result, `export '${name}'`) } : {}),
+      };
+    } catch (error) {
+      if (error instanceof ExportUncallable) {
+        return { params: [], paramNames: [], uncallable: error.reason };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * One EDGE in a signature: the inline leaves, a type-ref into the pool,
+   * and refusals for everything else — a composite kind outside the pool,
+   * the reserved range, the refused range (naming the number).
+   */
+  function readSignatureEdge(): RhoAbiValueType {
+    const code = readByte();
+    const name = KIND_BY_CODE[code];
+    if (name === "scalar") return { kind: "scalar", name: readName() };
+    if (name === "string" || name === "bytes" || name === "array-byte") return { kind: name };
+    if (
+      name === "array-i32" || name === "array-i64" || name === "array-f32" ||
+      name === "array-f64" || name === "array-bool" || name === "array-char"
+    ) {
+      return { kind: name };
+    }
+    if (name === "type-ref") {
+      const id = readU32();
+      if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
+      return { kind: "type-ref", node: id };
+    }
+    if (name === undefined) {
+      if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
+      refuse(`reserved boundary value kind ${code} (15..127 is reserved)`);
+    }
+    refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
+  }
+
+  /**
+   * Decode one default-parameter row: 0 scalar (the prim name, then the
+   * value in its own width), 1 string (length-prefixed UTF-8).
+   */
+  function readParamDefault(): ParamDefault {
     const row = readByte();
     if (row === 0) {
       const name = readName();
@@ -793,207 +1313,101 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       return { kind: "scalar", name, value: readS32() };
     }
     if (row === 1) return { kind: "string", value: readName() };
-    throw new AbiOverrun();
-  };
-
-  /** Decode one boundary value: a kind byte, plus the kind's own payload. */
-  const readValue = (): RhoAbiValueType => {
-    const kind = KIND_BY_CODE[readByte()];
-    if (kind === undefined) throw new AbiOverrun();
-    if (kind === "scalar") return { kind, name: readName() };
-    if (kind === "string") return { kind: "string" };
-    if (kind === "bytes") return { kind: "bytes" };
-    if (kind === "array-byte") return { kind: "array-byte" };
-    // The typed scalar arrays (8..13): the element type IS the kind, no
-    // payload rides along.
-    if (
-      kind === "array-i32" || kind === "array-i64" || kind === "array-f32" ||
-      kind === "array-f64" || kind === "array-bool" || kind === "array-char"
-    ) {
-      return { kind };
-    }
-    if (kind === "struct") {
-      const name = readName();
-      const size = readU32();
-      const tag = readU32();
-      const count = readU32();
-      const fields: RhoAbiStructField[] = [];
-      for (let i = 0; i < count; i++) {
-        const fieldName = readName();
-        const offset = readU32();
-        fields.push({ name: fieldName, offset, value: readValue() });
-      }
-      return { kind, name, size, tag, fields };
-    }
-    if (kind === "enum") {
-      const name = readName();
-      const size = readU32();
-      const tag = readU32();
-      const count = readU32();
-      const variants: RhoAbiEnumVariant[] = [];
-      for (let i = 0; i < count; i++) {
-        const variantName = readName();
-        const payloadCount = readU32();
-        const payloads: RhoAbiEnumVariant["payloads"] = [];
-        for (let j = 0; j < payloadCount; j++) {
-          const offset = readU32();
-          payloads.push({ offset, value: readValue() });
-        }
-        variants.push({ name: variantName, payloads });
-      }
-      return { kind, name, size, tag, variants };
-    }
-    if (kind === "option") {
-      const size = readU32();
-      const tag = readU32();
-      const offset = readU32();
-      return { kind, size, tag, offset, inner: readValue() };
-    }
-    // kind === "result": the ok/err slot offsets, then the ok VALUE and the err VALUE.
-    const size = readU32();
-    const tag = readU32();
-    const okOffset = readU32();
-    const errOffset = readU32();
-    const ok = readValue();
-    const err = readValue();
-    return { kind, size, tag, okOffset, errOffset, ok, err };
-  };
-
-  try {
-    while (p < wasm.length) {
-      const id = readByte();
-      const size = readU32();
-      const bodyEnd = p + size;
-      // A section body must fit in the module; anything else is a malformed
-      // binary (this also rules out a corrupt size rewinding the cursor).
-      if (bodyEnd > wasm.length) return undefined;
-      if (id === 0) {
-        // readName consumes the length prefix and the name bytes, leaving
-        // the cursor at the payload — where parsePayload wants it — or, on
-        // a mismatch, where bodyEnd picks the walk back up.
-        if (readName() === "rho_abi") {
-          return parsePayload(bodyEnd);
-        }
-      }
-      p = bodyEnd;
-    }
-    return undefined;
-  } catch {
-    return undefined;
+    refuse(`a default row carries row byte ${row} (0 scalar, 1 string)`);
   }
 
-  /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
-  function parsePayload(end: number): RhoAbi {
-    const version = readU32();
-    // The layout below is version 7's; a different version is not guessed at
-    // (a v1 module names no parameter sources, so its declarations cannot be
-    // spelled — refuse, never approximate).
-    if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
-    const compilerVersion = readName();
-    // v5's feature set: a u32 count, then that many names — the optional
-    // wasm tiers the module's code needs (features.ts carries the tier law
-    // and the probes a host applies to the names).
-    const featureCount = readU32();
-    const features: string[] = [];
-    for (let f = 0; f < featureCount; f++) {
-      features.push(readName());
-    }
-    // v6's capability set: a u32 count, then that many names — the feature
-    // list's tiers plus the built-in host groups among the import table's
-    // namespaces, in canonical order (capabilities.ts carries the
-    // vocabulary; the capability page and `rho doc --capabilities` read it).
-    const capabilityCount = readU32();
-    const capabilities: string[] = [];
-    for (let c = 0; c < capabilityCount; c++) {
-      capabilities.push(readName());
-    }
+  function readExports(): RhoAbiExport[] {
     const count = readU32();
-    const exports: RhoAbiExport[] = [];
+    const rows: RhoAbiExport[] = [];
     for (let k = 0; k < count; k++) {
       const name = readName();
       const kindByte = readByte();
-      if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) throw new AbiOverrun();
+      if (kindByte !== KIND_FN && kindByte !== KIND_TABLE && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) {
+        refuse(`export '${name}' carries export-kind byte ${kindByte} (0 fn, 1 table, 2 memory, 3 global)`);
+      }
       const paramCount = readU32();
-      const params: RhoAbiValueType[] = [];
       const paramNames: string[] = [];
-      // v4 rows, parallel to `params`: undefined where required, the folded
-      // constant where the parameter carries a trailing default.
       const paramDefaults: (ParamDefault | undefined)[] = new Array(paramCount).fill(undefined);
+      let anyDefault = false;
+      const rawParams: RhoAbiValueType[] = [];
+      const rawResult: RhoAbiValueType[] = [];
       for (let i = 0; i < paramCount; i++) {
-        params.push(readValue());
+        rawParams.push(readSignatureEdge());
         paramNames.push(readName());
-        // v4: the parameter's trailing default — a has-default byte, then
-        // the folded constant value when set. The import table carries no
-        // such bytes (an extern refuses defaults), so only the export walk
-        // reads them.
+        // The trailing default: a has-default byte, then the folded
+        // constant value when set. The import table carries no such bytes
+        // (an extern refuses defaults), so only the export walk reads them.
         const hasDefault = readByte();
-        if (hasDefault !== 0 && hasDefault !== 1) throw new AbiOverrun();
-        if (hasDefault === 1) paramDefaults[i] = readParamDefault();
+        if (hasDefault !== 0 && hasDefault !== 1) refuse(`a has-default byte reads ${hasDefault} (0 or 1)`);
+        if (hasDefault === 1) {
+          paramDefaults[i] = readParamDefault();
+          anyDefault = true;
+        }
       }
       const hasResult = readByte();
-      if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
-      const result = hasResult === 1 ? readValue() : undefined;
-      exports.push({
-        name,
-        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : "fn",
-        params,
+      if (hasResult !== 0 && hasResult !== 1) refuse(`a has-result byte reads ${hasResult} (0 or 1)`);
+      if (hasResult === 1) rawResult.push(readSignatureEdge());
+      const sig = decodeSignature(name, () => ({
+        params: rawParams,
         paramNames,
-        ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
-        ...(result !== undefined ? { result } : {}),
+        ...(rawResult.length === 1 ? { result: rawResult[0] } : {}),
+      }));
+      rows.push({
+        name,
+        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : kindByte === KIND_TABLE ? "table" : "fn",
+        ...sig,
+        ...(anyDefault ? { paramDefaults } : {}),
       });
     }
-    // The import table: the boundary signatures of the module's
-    // reachable `extern` declarations, keyed by the (module, field) pair.
-    const importCount = readU32();
-    const imports: RhoAbiImport[] = [];
-    for (let k = 0; k < importCount; k++) {
+    return rows;
+  }
+
+  function readImports(): RhoAbiImport[] {
+    const count = readU32();
+    const rows: RhoAbiImport[] = [];
+    for (let k = 0; k < count; k++) {
       const impModule = readName();
       const impName = readName();
       const paramCount = readU32();
-      const params: RhoAbiValueType[] = [];
       const paramNames: string[] = [];
+      const rawParams: RhoAbiValueType[] = [];
+      const rawResult: RhoAbiValueType[] = [];
       for (let i = 0; i < paramCount; i++) {
-        params.push(readValue());
+        rawParams.push(readSignatureEdge());
         paramNames.push(readName());
       }
       const hasResult = readByte();
-      if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
-      const result = hasResult === 1 ? readValue() : undefined;
-      imports.push({
+      if (hasResult !== 0 && hasResult !== 1) refuse(`a has-result byte reads ${hasResult} (0 or 1)`);
+      if (hasResult === 1) rawResult.push(readSignatureEdge());
+      // The optional cells: a 0 byte spells the hard import every earlier
+      // row carried; a 1 byte spells the `optional` extern, whose row then
+      // carries the slot's index in the module's exported `rho_optional`
+      // table — the loader binds the pair by writing that slot after
+      // instantiation, and leaves it null when the host omits the group.
+      const optionalByte = readByte();
+      if (optionalByte !== 0 && optionalByte !== 1) refuse(`an optional byte reads ${optionalByte} (0 or 1)`);
+      const optional = optionalByte === 1 ? { slot: readU32() } : undefined;
+      // The row is consumed whole before the pool references resolve, so an
+      // uncallable import cannot leave the cursor mid-row.
+      const at = `import '${impModule}.${impName}'`;
+      let sig: ReturnType<typeof decodeSignature>;
+      try {
+        sig = {
+          params: rawParams.map((v) => materialize(v, at)),
+          paramNames,
+          ...(rawResult.length === 1 ? { result: materialize(rawResult[0]!, at) } : {}),
+        };
+      } catch (error) {
+        if (!(error instanceof ExportUncallable)) throw error;
+        sig = { params: [], paramNames: [], uncallable: error.reason };
+      }
+      rows.push({
         module: impModule,
         name: impName,
-        params,
-        paramNames,
-        ...(result !== undefined ? { result } : {}),
+        ...sig,
+        ...(optional !== undefined ? { optional } : {}),
       });
     }
-    // v7's type table: the `#[export]`-annotated types' shape records, one
-    // composite value each (kind byte struct|enum, then the kind's own
-    // payload — the same records a signature's composite value spells). A
-    // type the closure law refused never reaches here, so only the two
-    // composite kinds appear.
-    const typeCount = readU32();
-    const types: RhoAbiValueType[] = [];
-    for (let t = 0; t < typeCount; t++) {
-      const value = readValue();
-      if (value.kind !== "struct" && value.kind !== "enum") throw new AbiOverrun();
-      types.push(value);
-    }
-    // v8's core version pair, the payload's last field: the toolchain
-    // major.minor identity as two u32s (major first). A global export row
-    // (v8's widened kind byte) spells like a plumbing fn row — a u32 0
-    // param count and a 0 has-result byte — so the export walk above reads
-    // it unchanged.
-    const coreVersion = { major: readU32(), minor: readU32() };
-    // v9's build identity, the payload's last field: the build's
-    // `EmitOptions.buildId` — a literal, the content digest, the module-hash
-    // digest, or the empty string when the build named none. Read back as
-    // the opaque string it is; `rho run --build-info`, the glue and the
-    // capability page report it.
-    const buildId = readName();
-    // The emitter ends the payload at the build identity; trailing bytes
-    // mean the section is not the one this reader implements.
-    if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
+    return rows;
   }
 }

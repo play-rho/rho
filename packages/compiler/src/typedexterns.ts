@@ -2,37 +2,47 @@
  * Typed extern imports: the marshaling layer that lets a host implement a
  * rho `extern` declaration in natural JavaScript values and never touch the
  * module's linear memory. The raw law (see wasm/abiwrappers.ts) hands a rich
- * `string`/`Bytes`/`Array[byte]` parameter across as ONE i32 — the heap
- * object's pointer, length in the header at +12, payload inline at +20 (a
- * string) or behind the data pointer at +20 (the byte kinds) — and expects a
- * rich result back as a pointer the host allocated first through the
- * module's exported `rho_abi_alloc(len, kind)`, 0 reporting allocation
- * failure. Those addresses are the ABI's business, not a host application's:
- * this module wraps each declared extern the caller's table covers so the
- * callback receives a decoded `string`, a copied `Uint8Array`, or the plain
- * scalars (`bool` as a JS boolean, everything else the engine's own number /
- * bigint), and may answer with those same natural shapes.
+ * parameter across as ONE i32 — the heap object's pointer, length in the
+ * header at +12, payload inline at +20 (a string) or behind the data pointer
+ * at +20 (the buffer kinds) — and expects a rich result back as a pointer
+ * the host allocated first through the module's exported
+ * `rho_abi_alloc(len, kind)`, 0 reporting allocation failure. Those
+ * addresses are the ABI's business, not a host application's: this module
+ * wraps each declared extern the caller's table covers so the callback
+ * receives a decoded `string`, a copied `Uint8Array`, a copied typed array
+ * (`Array[i32]` arrives as a fresh `Int32Array` the host owns — the COPY
+ * half of the view-or-copy law; the generated glue hands out the views), a
+ * decoded composite (a struct a plain object field by field, an enum the
+ * variant name or the `{ tag, f0, ... }` object, an `Option` its inner or
+ * `null`), or the plain scalars (`bool` as a JS boolean, everything else the
+ * engine's own number / bigint), and may answer with those same natural
+ * shapes.
  *
  * The signatures come from the module's own `rho_abi` section import table —
  * one entry per reachable extern declaration — so the wrapper always marshals
  * exactly what the module declared, and an entry of the caller's table that
  * no declaration names is ignored (the same surplus-key law a raw `imports`
- * object lives by). A declared extern the table does not cover is left
+ * object lives by). A required extern the table does not cover is left
  * unbound, so instantiation fails with the engine's missing-import error and
- * the usual named cure, never a silently wrong call. Scalars ride unwrapped
- * except the `bool` cells, converted between the JS boolean and the wasm i32
- * exactly like the generated glue converts them; `char` keeps its code-point
- * number and `byte` its 0..255 number on both sides.
+ * the usual named cure, never a silently wrong call. An OPTIONAL extern the
+ * table does not cover is simply left unbound — that is what optional means:
+ * the row's `optional.bindings` entry names the pair and the host (or
+ * `instantiateRho`, which wires this automatically) leaves the slot null.
+ * Scalars ride unwrapped except the `bool` cells, converted between the JS
+ * boolean and the wasm i32 exactly like the generated glue converts them;
+ * `char` keeps its code-point number and `byte` its 0..255 number on both
+ * sides.
  *
  * A rich RESULT accepts the natural JS value (`string`, `Uint8Array`) or
  * `null`/`undefined`, which crosses as 0 — the boundary's allocation-failure
  * report the call site traps on with the kind-6 record. Anything else throws
  * a `TypeError` naming `module.field`, validation on the JavaScript side of
- * the boundary. A `Bytes`/`Array[byte]` PARAMETER arrives as a fresh copy (a
- * `Uint8Array` the host may retain), not a view: the convenience layer pays
- * the copy so no host can hold a detached buffer past a memory growth; a
- * borrow-view host that minds the copy's cost implements the raw law
- * directly instead (the `imports` option stays the escape hatch).
+ * the boundary. A rich PARAMETER arrives as a fresh copy (a `Uint8Array`, a
+ * typed array, a decoded object tree — values the host may retain), not a
+ * view: the convenience layer pays the copy so no host can hold a detached
+ * buffer past a memory growth; a borrow-view host that minds the copy's cost
+ * implements the raw law directly instead (the `imports` option stays the
+ * escape hatch).
  *
  * The alloc/free ownership law is unchanged — see wasm/abiwrappers.ts. The
  * wrapper allocates through the module's own `rho_abi_alloc` (a module whose
@@ -79,14 +89,23 @@ function resultTypeError(key: string, want: string): TypeError {
  *
  * Returns the import object holding the wrappers (merge it UNDER a raw
  * `imports` object — the raw form wins a (namespace, field) collision — and
- * beside the WASI shims) and the `attach` hook that hands the wrappers their
- * instance, exactly like `wasiImports`' own attach: call it once the
- * instance exists, before any module code can run.
+ * beside the WASI shims), the `attach` hook that hands the wrappers their
+ * instance (call it once the instance exists, before any module code can
+ * run), and `optionalBindings` — the covered OPTIONAL externs' table slots
+ * and wrappers, which the host writes into the module's exported
+ * `rho_optional` table after instantiation (`instantiateRho` does this
+ * automatically; a hand-rolled host reads the rows and sets them).
  */
 export function typedExternImports(
   wasm: Uint8Array,
   typed: WebAssembly.Imports,
-): { imports: WebAssembly.Imports; attach: (instance: WebAssembly.Instance) => void; covered: string[] } {
+): {
+  imports: WebAssembly.Imports;
+  attach: (instance: WebAssembly.Instance) => void;
+  covered: string[];
+  /** One covered OPTIONAL extern per row: the table slot and its wrapper. */
+  optionalBindings: { module: string; name: string; slot: number; wrapper: (...args: unknown[]) => unknown }[];
+} {
   const abi = readRhoAbi(wasm);
   const declared = abi?.imports ?? [];
   let instance: WebAssembly.Instance | undefined;
@@ -112,17 +131,101 @@ export function typedExternImports(
     return (fn as (len: number, kind: number) => number)(len, kind);
   };
 
-  /** Decode one borrowed rich parameter into the natural JS value. */
-  const param = (value: RhoAbiValueType, ptr: number): unknown => {
+  /** The typed scalar-array kinds' exact JS class, or null for bool. */
+  const ARRAY_CLASSES: Record<string, any> = {
+    "array-i32": Int32Array,
+    "array-i64": BigInt64Array,
+    "array-f32": Float32Array,
+    "array-f64": Float64Array,
+    "array-bool": null,
+    "array-char": Uint32Array,
+  };
+
+  /**
+   * Decode one borrowed parameter into the natural JS value — recursively
+   * for the composite kinds, every leaf a fresh COPY (the convenience law:
+   * the host may retain the whole tree; nothing aliases module memory).
+   * `ptr` is the parameter's heap object pointer; scalars arrive inline from
+   * the wasm call and never reach this walk.
+   */
+  const decodeParam = (value: RhoAbiValueType, ptr: number): unknown => {
     const { view, bytes } = views();
-    const len = view.getUint32(ptr + 12, true);
     if (value.kind === "string") {
+      const len = view.getUint32(ptr + 12, true);
       return decoder.decode(bytes.subarray(ptr + 20, ptr + 20 + len));
     }
-    // Bytes / Array[byte]: the payload rides the indirect data pointer at +20.
-    // A COPY, per the module header: the host may retain what it receives.
-    const data = view.getUint32(ptr + 20, true);
-    return bytes.slice(data, data + len);
+    if (value.kind === "bytes" || value.kind === "array-byte") {
+      // A COPY, per the module header: the host may retain what it receives.
+      const len = view.getUint32(ptr + 12, true);
+      const data = view.getUint32(ptr + 20, true);
+      return bytes.slice(data, data + len);
+    }
+    if (value.kind.startsWith("array-")) {
+      const len = view.getUint32(ptr + 12, true);
+      const data = view.getUint32(ptr + 20, true);
+      const ctor = ARRAY_CLASSES[value.kind];
+      if (ctor === null) {
+        // Array[bool]: word slots of 0/1, no JS typed array — a plain copy.
+        const out = new Array<boolean>(len);
+        for (let j = 0; j < len; j++) out[j] = view.getUint32(data + 4 * j, true) !== 0;
+        return out;
+      }
+      // A fresh typed array the host owns: the COPY half of the
+      // view-or-copy law the generated glue's views live beside.
+      return new ctor(bytes.buffer, data, len).slice();
+    }
+    if (value.kind === "struct") {
+      const out: Record<string, unknown> = {};
+      for (const field of value.fields) {
+        out[field.name] = decodeSlot(field.value, ptr, field.offset);
+      }
+      return out;
+    }
+    if (value.kind === "enum") {
+      const variantIndex = view.getUint32(ptr + 8, true) >>> 16;
+      const variant = value.variants[variantIndex];
+      if (variant === undefined) {
+        throw new TypeError(`rho enum ${value.name}: variant tag ${variantIndex} is outside the declared set`);
+      }
+      if (variant.payloads.length === 0) return variant.name;
+      const out: Record<string, unknown> = { tag: variant.name };
+      variant.payloads.forEach((payload, j) => {
+        out[`f${j}`] = decodeSlot(payload.value, ptr, payload.offset);
+      });
+      return out;
+    }
+    if (value.kind === "option") {
+      const none = (view.getUint32(ptr + 8, true) >>> 16) !== 0;
+      return none ? null : decodeSlot(value.inner, ptr, value.offset);
+    }
+    // A nested Result never crosses (the boundary refuses the shape); only a
+    // hand-built section could carry one, and it is refused, not misread.
+    throw new TypeError("rho Result crosses only as an export's result or parameter");
+  };
+
+  /** Read one slot (an absolute value cell) of a borrowed composite. */
+  const decodeSlot = (value: RhoAbiValueType, base: number, off: number): unknown => {
+    const { view } = views();
+    if (value.kind === "scalar") {
+      switch (value.name) {
+        case "i32":
+          return view.getInt32(base + off, true);
+        case "i64":
+          return view.getBigInt64(base + off, true);
+        case "f32":
+          return view.getFloat32(base + off, true);
+        case "f64":
+          return view.getFloat64(base + off, true);
+        case "byte":
+          return view.getUint8(base + off);
+        case "bool":
+          return view.getUint32(base + off, true) !== 0;
+        default:
+          return view.getUint32(base + off, true); // char: the code point
+      }
+    }
+    // Every other kind rides the cell's pointer into the object walk.
+    return decodeParam(value, view.getUint32(base + off, true));
   };
 
   /** Marshal one rich result into the pointer the module receives. */
@@ -148,6 +251,8 @@ export function typedExternImports(
 
   const imports: WebAssembly.Imports = {};
   const covered: string[] = [];
+  /** One covered OPTIONAL extern: the table slot and its wrapper. */
+  const optionalBindings: { module: string; name: string; slot: number; wrapper: (...args: unknown[]) => unknown }[] = [];
   for (const imp of declared) {
     const group = typed[imp.module] as Record<string, unknown> | undefined;
     if (group === undefined) continue;
@@ -162,15 +267,12 @@ export function typedExternImports(
     if (typeof provided !== "function") continue;
     const key = `${imp.module}.${imp.name}`;
     const fn = provided as (...args: unknown[]) => unknown;
-    imports[imp.module] ??= {};
-    (imports[imp.module] as Record<string, (...args: unknown[]) => unknown>)[imp.name] = (
-      ...raw: unknown[]
-    ): unknown => {
+    const wrapper = (...raw: unknown[]): unknown => {
       if (instance === undefined) {
         throw new Error(`extern ${key} ran before its instance was attached`);
       }
       const args = imp.params.map((p, i) => {
-        if (p.kind !== "scalar") return param(p, raw[i] as number);
+        if (p.kind !== "scalar") return decodeParam(p, raw[i] as number);
         if (p.name === "bool") return (raw[i] as number) !== 0;
         return raw[i];
       });
@@ -188,10 +290,21 @@ export function typedExternImports(
       }
       return result(res, key, ret);
     };
+    if (imp.optional !== undefined) {
+      // An optional extern contributes NO wasm import: the wrapper joins the
+      // module's exported `rho_optional` table at the row's slot (the host —
+      // or `instantiateRho`, which wires this automatically — writes it after
+      // instantiation). The table not being covered leaves the slot null,
+      // which is exactly what optional means.
+      optionalBindings.push({ module: imp.module, name: imp.name, slot: imp.optional.slot, wrapper });
+    } else {
+      imports[imp.module] ??= {};
+      (imports[imp.module] as Record<string, (...args: unknown[]) => unknown>)[imp.name] = wrapper;
+    }
     covered.push(key);
   }
   if (covered.length === 0) {
-    return { imports: {}, attach: () => {}, covered };
+    return { imports: {}, attach: () => {}, covered, optionalBindings: [] };
   }
   return {
     imports,
@@ -199,5 +312,6 @@ export function typedExternImports(
       instance = next;
     },
     covered,
+    optionalBindings,
   };
 }

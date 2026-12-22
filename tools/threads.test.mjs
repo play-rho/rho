@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import {
   compileProject,
   instantiateRho,
-  readRhoAbiFeatures,
+  readRhoAbi,
   readSharedMemoryImport,
   wasmFeatureProbe,
 } from "../packages/compiler/dist/src/index.js";
@@ -90,7 +90,7 @@ describe("threads tier: the build shapes", () => {
     // byte is 0x00 (no maximum, not shared) for an auto-fitted default
     // build — and no rho_abi feature at all.
     assert.equal(memorySectionFlags(wasm), 0x00, "the default build's memory is a plain defined memory");
-    assert.deepEqual(readRhoAbiFeatures(wasm), [], "the default build records no features");
+    assert.deepEqual(readRhoAbi(wasm).features, [], "the default build records no features");
   });
 
   it("the threads build imports a shared memory, exports it, and records the tier", () => {
@@ -100,7 +100,7 @@ describe("threads tier: the build shapes", () => {
     const limits = readSharedMemoryImport(wasm);
     assert.ok(limits !== undefined, "the threads build imports its memory");
     assert.equal(limits.maximum >= limits.initial && limits.initial >= 1, true, "the shared memory declares initial and a maximum (the proposal's rule)");
-    assert.deepEqual(readRhoAbiFeatures(wasm), ["threads"], "the declared tier is recorded for the host probe");
+    assert.deepEqual(readRhoAbi(wasm).features, ["threads"], "the declared tier is recorded for the host probe");
     assert.equal(memorySectionFlags(wasm), -1, "no memory section — the memory is an import");
     // The "memory" export still exists (it exports the imported memory),
     // so every consumer that reads exports.memory keeps working.
@@ -118,7 +118,7 @@ describe("threads tier: the build shapes", () => {
     assert.equal(withImport.result.ok, true, "a threads-off build imports std/atomic cleanly (the unit compiles to nothing)");
     assert.equal(withImport.result.wasm.length, plain.result.wasm.length, "the dropped unit costs zero bytes of module");
     assert.equal(readSharedMemoryImport(withImport.result.wasm), undefined, "no shared memory import");
-    assert.deepEqual(readRhoAbiFeatures(withImport.result.wasm), [], "no features recorded");
+    assert.deepEqual(readRhoAbi(withImport.result.wasm).features, [], "no features recorded");
     assert.equal(memorySectionFlags(withImport.result.wasm), 0x00, "the memory stays a plain defined memory");
   });
 });

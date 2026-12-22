@@ -77,7 +77,7 @@ const IMPL_SOURCE = [
 ].join('\n');
 
 /**
- * The camelCase leg starts from declarations the naming lint (W0203) warns
+ * The camelCase leg starts from declarations the naming lint (W0202) warns
  * on: the warnings must surface with their code, and the rename quick fixes
  * must apply into a compiling program.
  */
@@ -222,8 +222,8 @@ const TEST_SUITE_SOURCE = [
 
 /**
  * The semantic-surface leg: one compiling program carrying a declared struct
- * and a used one, a discarded statement (W0204) and a float comparison
- * (W0205), and two unannotated `let`s for the inlay hints. The runner drives
+ * and a used one, a discarded statement (W0203) and a float comparison
+ * (W0204), and two unannotated `let`s for the inlay hints. The runner drives
  * the editor's own semantic-token, inlay-hint and diagnostic pipelines over
  * it.
  */

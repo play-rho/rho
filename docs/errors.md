@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0234` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0234 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0235` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint, W0213 the manual-unwrap-or style lint, W0214 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0215` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0214` |
 
 ## The codes
 
@@ -541,14 +541,14 @@ main.rho:1:10: error[E0201]: exported function 'f' takes a 'Map[i32, i32]' param
 
 an `extern` declaration violates the host ABI boundary
 
-**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across
+**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)
 
 **Fix.** keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim
 
 **Example message.**
 
 ```text
-extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)
+extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -559,7 +559,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:19: error[E0202]: extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)
+main.rho:1:19: error[E0202]: extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
 ```
 
 <a id="E0203"></a>
@@ -1504,6 +1504,34 @@ fn main() -> i32 { RELEASE }
 main.rho:1:7: error[E0233]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0233); spell a value the declared type accepts, or drop the override
 ```
 
+<a id="E0234"></a>
+
+### E0234 — float-literal-fit
+
+`E0234` · type checker · float literal fit
+
+a float literal that does not fit its width: a literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names
+
+**Cause.** the literal's digits need more range or more precision than its width carries — `1e999` is past f64's largest finite value, `1e-400` is below f64's smallest non-zero magnitude — so the compiled constant would hold `inf` or `0.0` where the source spelled a finite, non-zero number; the same law holds at f32 for a literal that fits f64 but not f32
+
+**Fix.** write the nearest representable neighbor the message names — the largest finite value for an overflow, the smallest non-zero value for an underflow — or restructure the computation (a bit-pattern build through `f64.fromBits`, a computed ratio); an `f32` literal may also drop the suffix and keep the f64 value
+
+**Example message.**
+
+```text
+float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i64 { let x: f64 = 1e999; 0 }
+```
+
+```text
+main.rho:1:33: error[E0234]: float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'
+```
+
 <a id="E0900"></a>
 
 ### E0900 — rc-balance-tripwire
@@ -1583,37 +1611,9 @@ main.rho:1:24: warning[W0201]: 'text_sub' carries an underscore — locals are c
 
 <a id="W0202"></a>
 
-### W0202 — deprecated-builtin
+### W0202 — camelcase-law
 
-`W0202` · type checker · deprecation
-
-a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's
-
-**Cause.** the program calls a legacy bare constructor builtin — `array_new`, `map_new`, `set_new` or `bytes_new` — whose `Type.new()` spelling replaces; the alias resolves only where the std-only law lets the snake_case primitives answer
-
-**Fix.** write the constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`
-
-**Example message.**
-
-```text
-'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-fn main() -> i32 { let a: Array[i32] = array_new(); 0 }
-```
-
-```text
-main.rho:1:40: warning[W0202]: 'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)
-```
-
-<a id="W0203"></a>
-
-### W0203 — camelcase-law
-
-`W0203` · language server · camelCase law
+`W0202` · language server · camelCase law
 
 a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer
 
@@ -1627,13 +1627,13 @@ a value or function name that starts uppercase — the camelCase law of spec/sty
 'Total' is not camelCase — locals are camelCase per spec/style.md's naming laws (write 'total')
 ```
 
-**Reproducer.** none — W0203 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0202 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0204"></a>
+<a id="W0203"></a>
 
-### W0204 — discarded-result
+### W0203 — discarded-result
 
-`W0204` · language server · discarded statement values
+`W0203` · language server · discarded statement values
 
 an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes
 
@@ -1647,13 +1647,13 @@ an expression statement's non-unit value is computed and dropped — the lint vo
 this statement's value of type 'i32' is discarded — no call produced it, so nothing else can read it (assign it, 'let _ = ...;', if the discard is deliberate)
 ```
 
-**Reproducer.** none — W0204 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0203 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0205"></a>
+<a id="W0204"></a>
 
-### W0205 — float-equality
+### W0204 — float-equality
 
-`W0205` · language server · float equality
+`W0204` · language server · float equality
 
 exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold
 
@@ -1667,13 +1667,13 @@ exact `==`/`!=` between two computed float operands, where rounding makes equali
 '==' on computed 'f64' operands compares floats exactly — rounding makes it almost never hold; compare with an epsilon (e.g. '(a - b).abs() < eps'), or anchor one side to a written constant if the exact comparison is intended
 ```
 
-**Reproducer.** none — W0205 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0204 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0206"></a>
+<a id="W0205"></a>
 
-### W0206 — reference-cycle
+### W0205 — reference-cycle
 
-`W0206` · language server · reference cycles
+`W0205` · language server · reference cycles
 
 a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check
 
@@ -1687,17 +1687,17 @@ a store that ties a reference-counted object to itself — `a.next = Option.Some
 this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)
 ```
 
-**Reproducer.** none — W0206 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0205 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0207"></a>
+<a id="W0206"></a>
 
-### W0207 — struct-reference-cycle
+### W0206 — struct-reference-cycle
 
-`W0207` · type checker · struct reference cycles
+`W0206` · type checker · struct reference cycles
 
 two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free
 
-**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
+**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0205 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
 
 **Fix.** make one direction of the cycle weak: declare that field `Weak[T]`, store it with `Weak.new(value)` and read it back with `.upgrade()` — or restructure so one struct no longer names the other
 
@@ -1716,14 +1716,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:12: warning[W0207]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
+main.rho:1:12: warning[W0206]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
 ```
 
-<a id="W0208"></a>
+<a id="W0207"></a>
 
-### W0208 — missing-doc
+### W0207 — missing-doc
 
-`W0208` · documentation · missing doc paragraphs
+`W0207` · documentation · missing doc paragraphs
 
 a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it: the pub surface is the module's contract, and an undocumented item is a contract nobody wrote
 
@@ -1745,14 +1745,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: warning[W0208]: 'area' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn area'; the LSP's quick fix inserts the skeleton)
+main.rho:1:8: warning[W0207]: 'area' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn area'; the LSP's quick fix inserts the skeleton)
 ```
 
-<a id="W0209"></a>
+<a id="W0208"></a>
 
-### W0209 — missing-module-example
+### W0208 — missing-module-example
 
-`W0209` · documentation · module example coverage
+`W0208` · documentation · module example coverage
 
 a std unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs
 
@@ -1777,14 +1777,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: warning[W0209]: std unit 'probe' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
+main.rho:1:1: warning[W0208]: std unit 'probe' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
 ```
 
-<a id="W0210"></a>
+<a id="W0209"></a>
 
-### W0210 — manual-index-loop
+### W0209 — manual-index-loop
 
-`W0210` · style lint · manual index loops
+`W0209` · style lint · manual index loops
 
 a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk
 
@@ -1814,14 +1814,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:4:3: warning[W0210]: 'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)
+main.rho:4:3: warning[W0209]: 'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)
 ```
 
-<a id="W0211"></a>
+<a id="W0210"></a>
 
-### W0211 — module-shadowing
+### W0210 — module-shadowing
 
-`W0211` · project driver · module shadowing
+`W0210` · project driver · module shadowing
 
 a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding
 
@@ -1847,14 +1847,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:3:7: warning[W0211]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib" as libMod') and spell its uses through the alias
+main.rho:3:7: warning[W0210]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib" as libMod') and spell its uses through the alias
 ```
 
-<a id="W0212"></a>
+<a id="W0211"></a>
 
-### W0212 — redundant-widening-cast
+### W0211 — redundant-widening-cast
 
-`W0212` · type checker · redundant widening casts
+`W0211` · type checker · redundant widening casts
 
 a scalar cast the implicit widening absorbs: the value already widens to (or already carries) the cast's target where it flows, so the written `as` spells a conversion the language inserts for free
 
@@ -1880,14 +1880,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:4:17: warning[W0212]: cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
+main.rho:4:17: warning[W0211]: cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
 ```
 
-<a id="W0213"></a>
+<a id="W0212"></a>
 
-### W0213 — manual-unwrap-or
+### W0212 — manual-unwrap-or
 
-`W0213` · style lint · manual unwrap-or matches
+`W0212` · style lint · manual unwrap-or matches
 
 a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand
 
@@ -1918,14 +1918,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:6:11: warning[W0213]: match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
+main.rho:6:11: warning[W0212]: match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
 ```
 
-<a id="W0214"></a>
+<a id="W0213"></a>
 
-### W0214 — unknown-build-define
+### W0213 — unknown-build-define
 
-`W0214` · type checker · unknown build-time overrides
+`W0213` · type checker · unknown build-time overrides
 
 a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for
 
@@ -1936,7 +1936,7 @@ a build-time constant override — `--set NAME=value`, `[build.define]` or a bun
 **Example message.**
 
 ```text
-build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override
+build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1947,5 +1947,5 @@ fn main() -> i32 { RELEASE }
 ```
 
 ```text
-main.rho:1:1: warning[W0214]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override
+main.rho:1:1: warning[W0213]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override
 ```

@@ -5,7 +5,8 @@ import {
   compileProject,
   instantiateRho,
   readRhoAbi,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   sha256BytesHex,
   sha256Hex,
 } from "../src/index.js";
@@ -147,11 +148,11 @@ describe("build-time constant overrides", () => {
     assert.equal(stdout.trim(), "v=-8");
   });
 
-  it("an unknown override name is the W0214 warning naming the key; the build still succeeds", () => {
+  it("an unknown override name is the W0213 warning naming the key; the build still succeeds", () => {
     const result = compile(SOURCE, { build: { define: { NOT_DECLARED: "1" } } });
     assert.equal(result.ok, true);
-    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0214");
-    assert.ok(warning, "expected the W0214 warning");
+    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0213");
+    assert.ok(warning, "expected the W0213 warning");
     assert.ok(warning.message.includes("'NOT_DECLARED'"), "the warning names the key");
   });
 
@@ -170,13 +171,13 @@ describe("build-time constant overrides", () => {
   });
 });
 
-describe("build identity (rho_abi v9)", () => {
+describe("build identity", () => {
   it("a literal build id records verbatim; the default records the empty string", () => {
     const plain = compile(SOURCE);
     const marked = compile(SOURCE, { build: { buildId: "v2.3.1" } });
     assert.ok(plain.wasm && marked.wasm);
     assert.equal(readRhoAbi(plain.wasm)!.buildId, "");
-    assert.equal(readRhoAbi(plain.wasm)!.version, RHO_ABI_VERSION);
+    assert.deepEqual(readRhoAbi(plain.wasm)!.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     assert.equal(readRhoAbi(marked.wasm)!.buildId, "v2.3.1");
   });
 
