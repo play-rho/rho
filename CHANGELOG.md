@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the emitter's instruction coverage grows its first families** (item 96's
+  emitter half — the SIMD-library remainder stays in the item) — every
+  signed narrow reduction (a cast to `i8`/`i16`, the binop-law masks) emits
+  ONE `i32.extend8_s`/`i32.extend16_s` where the shift pair
+  (`const N; shl; const N; shr_s`) spelled four instructions, the values the
+  same two's-complement readings; an enum `match` whose pre-terminator arms
+  are all payload-free variant patterns over contiguous tags (the
+  terminator the wildcard, or nothing) lowers to one IR `switch` node the
+  emitter spells as ONE `br_table` over one nested block per target — the
+  per-arm flag chain it replaced built a test `if` per arm (the item's
+  six-arm probe: 16 `if`, 34 `local.set`) — with every tag outside the case
+  set routed to the fallback and sparse matches (more than eight fill
+  entries), payload patterns and guards keeping the O(N) chain; a splat
+  whose operand the plan serves as a constant emits the whole vector as
+  one `v128.const` literal (the lane value replicated little-endian; the
+  scanner decodes it and the re-recorded sweep pins that 12 occurs while
+  `i8x16.shuffle` still never does); identity conversion pairs
+  (`(a as i64) as i32` and every widen-to-64-then-read-back chain) fold to
+  the second convert's own effect on the original word — the extend is
+  dead; and the temp-IR diet: a producer whose sole read is the ADJACENT
+  next instruction's condition, store source or return source loses its
+  trailing `local.set` and the consumer loses its `local.get` (the value
+  rides the operand stack one step — the while-condition fold's
+  straight-line twin), the compile-time budget one linear walk and the
+  compile-scaling pins holding. std/atomic grows the fetch family's
+  remainder: `subI32/I64`, `andI32/I64`, `orI32/I64`, `xorI32/I64` and
+  `xchgI32/I64` (every one answering the OLD value through the plan's
+  one-instruction `atomicRmw` inline: 0x25/0x26, 0x2c/0x2d, 0x33/0x34,
+  0x3a/0x3b, 0x41/0x42) and `memory.atomic.wait64` as `pollI64`/
+  `AtomicI64.poll`, so the wide cell parks on the i64 word itself instead
+  of an i32 flag beside it. Each shape is bit-identical where the law says
+  so and the byte deltas are the folds' own — the byte-identity pins
+  re-recorded with the mover named (structs −4, weak −4, strings −12,
+  Option[string] −4, the signfix probe's gap 20→19), the emit-and-run pins
+  in the compiler suite's `instruction-coverage.test.ts` (the extends
+  present with the shift-pair byte shape asserted absent, the six-arm
+  dispatch's `br_table` with every arm answering exactly case by case, the
+  literal consumed, main's body free of adjacent set/get pairs over one
+  temp), the one-scratch-build A/B in `lab/results/opcodes.json` (the
+  dispatch kernel −185 bytes with `br_table` 0→1, the fir tap narrowing
+  kernel −20 with the extends 0→1/0→3, the const splat +22 bytes for −2
+  instructions recorded as measured), and `lab/notes/opcode-coverage.md`
+  naming every family's state with the SIMD remainder's floor. Threads
+  13/13 through the shared emitter, claimcheck unfiltered GREEN=890 RED=0,
+  compiler fast 5151/0.
 - **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
   the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
   and its trailing-bytes versioning are gone. The section now opens with an
