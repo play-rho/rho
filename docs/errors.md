@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0240 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the binary dependency link families, E0239 the [lib.instantiate] instantiation lists, E0240 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0241` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0241 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the binary dependency link families, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0242` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -963,16 +963,16 @@ main.rho:4:25: error[E0214]: cannot capture a 'P' value in a closure: a value st
 
 `E0215` · type checker · fixed-array indexing
 
-a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)
+a fixed array's index the compiler can already judge, or cannot lower: an out-of-range literal (the check is a compile-time law — a literal the compiler knows the answer for never reaches a runtime trap) or a runtime index whose receiver serves neither lowering (a long local group: a group of wasm locals has no address and no compact dispatch past 16 elements — iterate with `for v in arr`, move the data under a heap object, or copy to a heap array with `arr.toArray()`; a runtime index on a short group or on a heap-object field compiles and traps instead)
 
-**Cause.** a fixed array `[T; N]` is indexed outside the compile-time law — a literal outside `0..N-1`, or an index that is not a compile-time literal, where no runtime bounds check exists to trap into
+**Cause.** a fixed array `[T; N]` is indexed by a literal outside `0..N-1` (the compile-time law), or by a runtime expression whose receiver is a longer local group — the one storage shape neither runtime path addresses
 
-**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed
+**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, move the array under a heap object (a struct field) when the index is computed at length, or copy to a heap array with `arr.toArray()`
 
 **Example message.**
 
 ```text
-fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -982,7 +982,7 @@ fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }
 ```
 
 ```text
-main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 <a id="E0216"></a>
@@ -1662,9 +1662,39 @@ main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in t
 
 <a id="E0238"></a>
 
-### E0238 — binary-dependency-link
+### E0238 — host-surface
 
-`E0238` · type checker, project driver · binary dependency link surfaces
+`E0238` · type checker · the host surface's wasi-tier gate
+
+a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting
+
+**Cause.** the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written
+
+**Fix.** raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)
+
+**Example message.**
+
+```text
+'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() {
+  print("hello");
+}
+```
+
+```text
+main.rho:2:3: error[E0238]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
+```
+
+<a id="E0239"></a>
+
+### E0239 — binary-dependency-link
+
+`E0239` · type checker, project driver · binary dependency link surfaces
 
 a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship
 
@@ -1686,14 +1716,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0238]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+main.rho:1:1: error[E0239]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
 ```
 
-<a id="E0239"></a>
+<a id="E0240"></a>
 
-### E0239 — lib-instantiate-key
+### E0240 — lib-instantiate-key
 
-`E0239` · type checker · [lib.instantiate] instantiation lists
+`E0240` · type checker · [lib.instantiate] instantiation lists
 
 a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve
 
@@ -1714,14 +1744,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0239]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+main.rho:1:1: error[E0240]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
-<a id="E0240"></a>
+<a id="E0241"></a>
 
-### E0240 — link-door-boundary
+### E0241 — link-door-boundary
 
-`E0240` · type checker · the link door boundary
+`E0241` · type checker · the link door boundary
 
 a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)
 
@@ -1744,7 +1774,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0240]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+main.rho:1:1: error[E0241]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
 ```
 
 <a id="E0900"></a>

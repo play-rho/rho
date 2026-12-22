@@ -56,6 +56,7 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
   const build = {
     ...gate,
     ...(repro.define !== undefined ? { define: repro.define } : {}),
+    ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
   const lints = repro.lint === true ? { all: true } : undefined;
@@ -275,17 +276,19 @@ describe("diagnostics code census", () => {
     // override family (the build-define landing's mismatch law), E0234
     // the float literal fit family (a literal that rounds to infinity, or a
     // non-zero literal that rounds to zero, refuses naming the neighbors),
-    // E0235 the panic hook's composite-only registration family, E0236
-    // the associated-member binding law (an impl binds exactly its trait's
+    // E0235 the panic hook's composite-only registration family, E0236 the
+    // associated-member binding law (an impl binds exactly its trait's
     // associated types and consts), E0237 the impl-ownership and
-    // extension-method families (the generic-methods landing's ownership
-    // laws), E0238 the binary dependency link families (no readable
-    // section or link record, an unlisted generic call), E0239 the
-    // [lib.instantiate] instantiation list family (a key that is not an
-    // instantiation spelling of the package), and E0240 the link door
-    // boundary family (an instantiation whose signature leaves the flat
-    // boundary set); the next new family takes E0241.
-    for (let n = 200; n <= 240; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // extension-method families (the generic-methods landing), E0238
+    // the host surface's wasi-tier gate (the build's [host] wasi setting
+    // refuses every need whose tier it withholds), E0239 the binary
+    // dependency link families (no readable section or link record, an
+    // unlisted generic call), E0240 the [lib.instantiate] instantiation
+    // list family (a key that is not an instantiation spelling of the
+    // package), and E0241 the link door boundary family (an instantiation
+    // whose signature leaves the flat boundary set); the next new family
+    // takes E0242.
+    for (let n = 200; n <= 241; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

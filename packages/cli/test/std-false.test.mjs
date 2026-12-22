@@ -1,6 +1,5 @@
 /**
- * Black-box tests of the manifest's `std = false` removal (todo item 52,
- * phase 3's acceptance leg): a project whose rho.toml turns the builtin std
+ * Black-box tests of the manifest's `std = false` removal: a project whose rho.toml turns the builtin std
  * dependency OFF — `std = false` in `[dependencies]` — compiles and runs
  * code that uses arrays, maps and sets, because the builtin method surface
  * is core.builtins (rho source the compiler carries; see
@@ -75,7 +74,7 @@ const MAIN = [
   "",
 ].join("\n");
 
-describe("the manifest's std = false removal (item 52 phase 3)", () => {
+describe("the manifest's std = false removal", () => {
   it("a project with std = false runs arrays, maps and sets — std removes std alone", async () =>
     inScratch(async (dir) => {
       writeFileSync(

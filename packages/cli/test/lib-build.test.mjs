@@ -480,7 +480,7 @@ describe("rho build --lib", () => {
       writeFileSync(source, "pub fn shout(s: string) -> string {\n  s + \"!\"\n}\n");
       const run = rhoIn(dir, "build", "--lib", "textlib.rho", "--out", "out");
       assert.equal(run.status, 0, run.stderr);
-      for (const file of ["textlib.wasm", "textlib.js", "textlib.d.ts", "package.json"]) {
+      for (const file of ["textlib.wasm", "textlib.js", "textlib.d.ts", "textlib.abi.json", "package.json"]) {
         assert.ok(readFileSync(join(dir, "out", file)).length > 0, `out/${file} must exist`);
       }
       const manifest = JSON.parse(readFileSync(join(dir, "out", "package.json"), "utf8"));

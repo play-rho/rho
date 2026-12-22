@@ -274,7 +274,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
       );
       const appBuild = rhoIn(app, "build");
       assert.notEqual(appBuild.status, 0, "the unlisted generic call refuses");
-      assert.match(appBuild.stderr, /E0238/);
+      assert.match(appBuild.stderr, /E0239/);
       assert.match(
         appBuild.stderr,
         /'dup' is a generic item of the binary dependency 'image'[\s\S]*depend on the package's sources[\s\S]*\[lib\.instantiate\]/,

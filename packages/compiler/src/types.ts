@@ -582,6 +582,19 @@ export function isFixArray(type: RhoType): type is FixArrayType {
 }
 
 /**
+ * The longest fixed array whose runtime-indexed element access dispatches
+ * through the index `switch` (one `br_table` over the group's member reads,
+ * the out-of-range index taking the trap fallback). A group of wasm locals
+ * has no address, so a runtime index over one must either dispatch member by
+ * member — compact while the member count is small — or ride a memory-backed
+ * receiver (a heap struct's inline field). Past this length a group-valued
+ * receiver refuses with E0215 naming the workarounds; a memory-backed
+ * receiver of any length addresses by arithmetic through the `rho_fix_getg`/
+ * `rho_fix_setg` family, whose per-element cost does not grow with N.
+ */
+export const FIX_INDEX_SWITCH_MAX = 16;
+
+/**
  * A slice type `Slice[T]` — the narrowed view `isSlice` guards to. It names
  * exactly the structs whose def carries the `slice` marker, so the
  * predicate's FALSE branch keeps plain structs (and every other kind) in
@@ -1579,13 +1592,17 @@ export class TypeContext {
   }
 
   /**
-   * Intern a closure capture layout for the given capture type list. Two
-   * closure sites with the same capture types share one `typeId`, which is
-   * what `rho_drop` dispatches on; the layout is created on first use and
-   * reused afterwards.
+   * Intern a closure capture layout for the given capture type list. The
+   * interning key is the captures' layout content (alignment, size, heap-ness,
+   * weakness per capture), not their nominal names: two closure shapes whose
+   * captures lay out identically — generic instantiations included — share one
+   * registered type id, so the registry and the drop dispatch carry one row
+   * for them. A closure object's behavior lives in the funcref-table slot the
+   * instance stores at +12, never in the layout, so the sharing is invisible
+   * to dispatch: only the allocation's tag and the disposal branch merge.
    */
   closureLayout(captureTypes: RhoType[]): ClosureDef {
-    const key = captureTypes.map(typeName).join("|");
+    const key = captureTypes.map((t) => this.layoutKeyOf(t)).join("|");
     const existing = this.closureLayouts.get(key);
     if (existing !== undefined) return existing;
     const typeId = this.mintTypeId();
@@ -1595,21 +1612,37 @@ export class TypeContext {
   }
 
   /**
+   * The layout-relevant content of one field type: the alignment, the size,
+   * the heap-ness and the weakness — the four facts `layoutStructFields`
+   * reads and the drop dispatch's branch reads back. Two types that agree
+   * here lay out identically, dispose identically and take one registry
+   * row; instantiations over same-layout types share the interning key
+   * regardless of their nominal names.
+   */
+  private layoutKeyOf(type: RhoType): string {
+    return `${alignOfType(type)}/${sizeOfType(type)}/${isHeap(type) ? 1 : 0}/${isWeak(type) ? 1 : 0}`;
+  }
+
+  /**
    * The heap cell type a mutably captured `let mut` variable lives in: a
    * one-field struct (`value: T`) allocated at the declaration. The enclosing
    * function and every capturing closure hold strong references to the cell;
    * `rho_drop` releases the boxed value through the ordinary struct drop
    * dispatch. Cells are invisible to the type system (a boxed variable still
    * has type `T` everywhere) and are not registered as user-writable names.
+   * The interning key is the layout content, not the value type's name: two
+   * cells over same-layout types (generic instantiations included) share one
+   * registered type id, so the registry and the drop dispatch carry one row
+   * where the nominal spellings would have carried two.
    */
   cellDef(valueType: RhoType): StructDef {
-    const key = typeName(valueType);
+    const key = `cell|${this.layoutKeyOf(valueType)}`;
     const existing = this.cellLayouts.get(key);
     if (existing !== undefined) return existing;
     const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
     const def = layoutStructFields([{ name: "value", type: valueType, nameSpan: zeroSpan }], typeId);
-    def.name = `Cell[${key}]`;
+    def.name = `Cell[${typeName(valueType)}]`;
     this.cellLayouts.set(key, def);
     return def;
   }

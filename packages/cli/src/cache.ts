@@ -240,19 +240,22 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
 }
 
 /**
- * The cache key for one compile: the toolchain version and the compiler's
- * ABI pair (an output-dialect change — the section's grammar moved — must
- * invalidate every entry even while the npm version stands still), the
- * root source's hash, the manifest's hash, the mode string, the resolved
- * emit options and the std setting, hashed over their stable JSON. The
- * root file's own directory rides the key — two same-named files in
- * different directories resolving imports differently must not thrash one
- * shared entry.
+ * The cache key for one compile: the key's own version, the toolchain
+ * version and the compiler's ABI pair (an output-dialect change — the
+ * section's grammar moved — must invalidate every entry even while the npm
+ * version stands still), the root source's hash, the manifest's hash, the
+ * mode string, the resolved emit options and the std setting, hashed over
+ * their stable JSON. The root file's own directory rides the key — two
+ * same-named files in different directories resolving imports differently
+ * must not thrash one shared entry. `v` is the key's own bump: an output
+ * change that moves neither the toolchain version nor the ABI pair — the
+ * object-layout moves do exactly that — invalidates every entry once, the
+ * way v2 rode the string header's +24 move.
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
-      v: 1,
+      v: 2,
       toolchain: VERSION,
       abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),

@@ -50,6 +50,7 @@ export interface CommandManual {
 /** The [build] override flags rho build, rho run, rho test and rho package share. */
 const BUILD_OVERRIDES: HelpOption[] = [
   { flag: "--profile <name>", text: "layer a [profiles.<name>] table over [build]; flags win last" },
+  { flag: "--opt <level>", text: "the optimization level: speed (default), size (growth passes down), none (for debugging the compiler); results are identical at every level" },
   { flag: "--initial-pages <N>", text: "override [build] initial-pages (wasm pages)" },
   { flag: "--max-pages <N>", text: "override [build] max-pages" },
   { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },

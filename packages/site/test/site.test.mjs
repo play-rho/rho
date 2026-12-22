@@ -2840,8 +2840,11 @@ describe("built website", () => {
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
     // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers.
-    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
+    // the composite with all four movers. The link landing's compiler-side
+    // surface joins on top (the section's link and core records, the door
+    // planners and the checker's instantiation seed — 351.95 on the link
+    // union); 356 records the composite with all five movers.
+    assert.ok(gzipKb("compiler") < 356, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

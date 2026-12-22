@@ -1351,6 +1351,11 @@ return class extends Base {
       case "println":
       case "eprint":
       case "eprintln": {
+        // The host-surface gate (E0238): the whole family lowers to the
+        // emitted `rho_print*` helpers over the `fd_write` import, so a
+        // build whose `[host] wasi` setting withholds the streams tier
+        // refuses at the call, naming the setting.
+        this.refuseWasiNeed("wasi-streams", "fd_write", `'${name}'`, expr.span, "drop the call");
         // The heterogeneous builtins of any arity: each argument formats
         // through its own law — a scalar rides the direct print helper (no
         // heap string), anything else renders through its Show — and the
@@ -1396,6 +1401,9 @@ return class extends Base {
         return this.ctx.unit;
       }
       case "readLine": {
+        // The host-surface gate (E0238): readLine lowers to the emitted
+        // reader over the `fd_read` import — the streams tier.
+        this.refuseWasiNeed("wasi-streams", "fd_read", "'readLine'", expr.span, "drop the call");
         if (expr.args.length !== 0) {
           this.error(`readLine expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);

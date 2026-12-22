@@ -328,6 +328,11 @@ export function rhoHostContextForFile(
       build: {
         ...emitOptionsFromBuild(decision.base),
         ...(gated ? gate : {}),
+        // The manifest's `[host]` table rides the compile options: the
+        // host-surface setting (`wasi = "none" | "streams" | "fs" | "full"`)
+        // gates the WASI needs at their sites, the same shape a CLI build
+        // gets.
+        ...(manifest.host.wasi !== undefined ? { host: manifest.host } : {}),
         ...(opts.define !== undefined
           ? {
               define: {

@@ -48,6 +48,7 @@ function compileRepro(repro) {
   const build = {
     ...gate,
     ...(repro.define !== undefined ? { define: repro.define } : {}),
+    ...(repro.host !== undefined ? { host: repro.host } : {}),
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
   const lints = repro.lint === true ? { all: true } : undefined;

@@ -266,7 +266,7 @@ return class extends Base {
           const suggestion = closestName(name, candidates);
           // A link dependency's generic item called through an unlisted
           // spelling (the door surface offers only the listed
-          // instantiations, under their `__`-mangled names): E0238 names the
+          // instantiations, under their `__`-mangled names): E0239 names the
           // two fixes — depend on the package's sources, or ask its owner to
           // list the instantiation — instead of a plain undefined name.
           const dot = name.indexOf(".");
@@ -278,7 +278,7 @@ return class extends Base {
               this.error(
                 `'${item}' is a generic item of the binary dependency '${head}', and no listed instantiation answers this call — a binary package offers only the instantiations its [lib.instantiate] lists, each under its own mangled door name. Fix one of two ways: depend on the package's sources (a source dependency compiles the instantiation into your program), or ask its owner to list it under [lib.instantiate] in its rho.toml and rebuild`,
                 expr.callee.span,
-                "E0238",
+                "E0239",
               );
               for (const arg of expr.args) this.checkExpr(arg, undefined);
               return { kind: "error" };

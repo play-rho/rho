@@ -5,7 +5,7 @@ import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { F32_SLOT, F64_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore } from "./collections.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
-import { GroupArrayLayout, layoutFromWidths, parseGroupArrayHelper } from "../../grouparray.js";
+import { GroupArrayLayout, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { emitBoundsCheck } from "./traps.js";
 import { encodeLocals } from "./typetable.js";
@@ -240,6 +240,110 @@ export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean
 
 /** Valtype byte the group-family signatures speak (module level: the builder runs per module). */
 export const GROUP_I32 = ValType.I32;
+
+// ---------------------------------------------------------------------------
+// The fixed-array access family (`rho_fix_getg<sig>` / `rho_fix_setg<sig>`).
+//
+// A fixed array's runtime-indexed element access over a MEMORY-BACKED
+// receiver — the elements are the object's own bytes at `off + idx * stride`
+// (a heap struct's inline field, or the by-index loop's snapshot buffer).
+// The body is the static length's whole bounds story: one unsigned compare
+// of the index against the length parameter and the OOB trap (negatives wrap
+// huge and take the same branch), then the member loads or stores at the
+// layout the suffix spells. The object reference rides the owned-call law —
+// the body releases it with `rho_drop`, and the disposal walk frees the
+// buffer (every member a scalar) exactly once.
+// ---------------------------------------------------------------------------
+
+/** Emit `rho_fix_getg<sig>(obj, off, idx, len, stride) -> <members>` (the `_b` twin skips the release). */
+export function emitFixArrayGetBody(layout: GroupArrayLayout, dropReceiver: boolean): Uint8Array {
+  const w = new ByteWriter();
+  // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride; local: 5 = base
+  w.raw(encodeLocals([ValType.I32]));
+  emitBoundsCheck(w, 2, 0, "staged", 3);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(5);
+  for (const m of layout.members) {
+    w.byte(OP_LOCAL_GET).u32(5);
+    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_fix_setg<sig>(obj, off, idx, len, stride, <members>)` (the `_b` twin skips the release). */
+export function emitFixArraySetBody(layout: GroupArrayLayout, dropReceiver: boolean): Uint8Array {
+  const n = layout.members.length;
+  // params: 0 = obj, 1 = off, 2 = idx, 3 = len, 4 = stride, 5..5+n = members; local: 5+n = base
+  const BASE = n + 5;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  emitBoundsCheck(w, 2, 0, "staged", 3);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(BASE);
+  for (let k = 0; k < n; k++) {
+    const m = layout.members[k]!;
+    w.byte(OP_LOCAL_GET).u32(BASE);
+    w.byte(OP_LOCAL_GET).u32(k + 5);
+    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * One fixed-array helper descriptor, built from its name — the same law the
+ * group family's builder carries: the parsed suffix IS the layout, so the
+ * name the lowering emitted fully determines the signature and the body.
+ * The `_b` twin keeps the check and drops nothing (the borrowed-receiver
+ * law: the caller keeps its own reference across the calls).
+ */
+export function buildFixArrayHelper(name: string): {
+  name: string;
+  params: number[];
+  results: number[];
+  calls: string[];
+  body: (indexOf: (name: string) => number) => Uint8Array;
+} {
+  const parsed = parseFixArrayHelper(name)!;
+  const layout = layoutFromWidths(parsed.widths);
+  const memberParams = parsed.widths.map((wasm) => valTypeByte(wasm));
+  const calls = parsed.borrowed ? ["__rho_trap"] : ["rho_drop", "__rho_trap"];
+  if (parsed.kind === "get") {
+    return {
+      name,
+      params: [GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32],
+      results: memberParams,
+      calls,
+      body: () => emitFixArrayGetBody(layout, !parsed.borrowed),
+    };
+  }
+  return {
+    name,
+    params: [GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, GROUP_I32, ...memberParams],
+    results: [],
+    calls,
+    body: () => emitFixArraySetBody(layout, !parsed.borrowed),
+  };
+}
 
 /**
  * One group-family helper descriptor, built from its name: the parsed suffix

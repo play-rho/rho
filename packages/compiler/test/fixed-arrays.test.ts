@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, instantiateRho, formatResult } from "../src/index.js";
-import type { IrModule } from "../src/ir.js";
+import { TRAP_KIND_INDEX_OOB, TRAP_RECORD_ADDR, type IrModule } from "../src/ir.js";
 
 function errorsOf(source: string): { code: string; message: string }[] {
   return check(source)
@@ -538,36 +538,61 @@ describe("fixed arrays: the E0215 index law", () => {
     );
   });
 
-  it("refuses a non-constant index on a read, naming the honest alternatives", () => {
-    expectE0215(
-      "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let i = 1; a[i] }",
-      "compile-time integer literal",
+  it("a non-literal index compiles: the runtime dispatch, the trap its fallback", async () => {
+    // The runtime index law: a computed index on a group receiver dispatches
+    // member-wise (one index switch, the OOB trap its fallback) — in range
+    // it reads the element, out of range (negative included: the dispatch
+    // reads the index unsigned) it traps with the index-ob record.
+    const src = `
+      fn pick(n: i32) -> i32 {
+        let a: [i32; 3] = [10, 20, 30];
+        a[n]
+      }
+      fn main() -> i32 { pick(1) + pick(0) * 100 }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 20 + 1000);
+    await assert.rejects(
+      () => run(`fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let i = 5; a[i] }`),
+      (err: unknown) => err instanceof WebAssembly.RuntimeError,
     );
-    expectE0215(
-      "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[0 + 1] }",
-      "compile-time integer literal",
+    // A negative computed index wraps huge under the unsigned dispatch and
+    // takes the same trap.
+    await assert.rejects(
+      () => run(`fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[0 - 1] }`),
+      (err: unknown) => err instanceof WebAssembly.RuntimeError,
     );
-  });
-
-  it("refuses a non-constant index on a write", () => {
-    expectE0215(
-      "fn main() -> i32 { let mut a: [i32; 2] = [1, 2]; let i = 0; a[i] = 3; a[0] }",
-      "compile-time integer literal",
-    );
-  });
-
-  it("computed spellings take the non-constant branch of the same law", () => {
-    // The literal law keys on the literal TOKEN: `0 - 1` is a computed
-    // expression, so it takes the non-constant branch — the same E0215,
-    // naming the same alternatives. `-1` folds into a negative literal at
-    // parse time, so it takes the out-of-range literal branch instead.
-    expectE0215(
-      "fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[0 - 1] }",
-      "compile-time integer literal",
-    );
+    // A negative LITERAL is still the compile-time law: the compiler knows
+    // the answer before anything runs.
     expectE0215(
       "fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[-1] }",
       "fixed-array index -1 is out of range",
+    );
+  });
+
+  it("a non-literal index on a write takes the same dispatch, out of range traps", async () => {
+    const { ret } = await run(`
+      fn main() -> i32 {
+        let mut a: [i32; 4] = [1, 2, 3, 4];
+        let i = 2;
+        a[i] = 30;
+        a[i] * 10 + a[0]
+      }
+    `);
+    assert.equal(ret, 301);
+  });
+
+  it("a long local group refuses the runtime index, naming the workarounds", () => {
+    // Past the dispatch budget a group of locals has no address to compute
+    // and no compact dispatch: the refusal names the by-index for, the
+    // heap-object route and toArray().
+    expectE0215(
+      "fn main() -> i32 { let a: [f64; 100] = [0.0; 100]; let i = 3; a[i] as i32 }",
+      "needs a receiver the compiler can address",
+    );
+    expectE0215(
+      "fn main() -> i32 { let mut a: [f64; 100] = [0.0; 100]; let i = 3; a[i] = 1.0; 0 }",
+      "needs a receiver the compiler can address",
     );
   });
 });
@@ -871,5 +896,323 @@ describe("fixed arrays: the multi-value return ABI", () => {
     // (1+2), then (3+4): 0*10+3 = 3 -> 3*10+7 = 37.
     assert.equal(ret, 37);
     assert.equal(liveObjects, 0);
+  });
+});
+
+// The runtime-index law's trap record: the same fixed 24-byte record every
+// checked access reports through `__rho_trap` (the layout ir.ts documents),
+// read straight out of linear memory after the (expected) trap.
+async function trapRecordOf(source: string): Promise<{ kind: number; index: number; length: number; offset: number }> {
+  const compiled = compile(source, { path: "test-fixarr-trap.rho" });
+  assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+  const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+  try {
+    (instance.exports["main"] as () => unknown)();
+  } catch {
+    // The trap is the point.
+  }
+  const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+  return {
+    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+    length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+    offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+  };
+}
+
+/** One loop body copy of `for v in a` over the array binding, in the IR. */
+function loopBodyCopies(ir: IrModule, name: string): number {
+  const fn = ir.funcs.find((f) => f.name === name);
+  assert.ok(fn !== undefined, `function ${name} missing`);
+  let copies = 0;
+  const walk = (instrs: { k: string }[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "while") copies += 1;
+      for (const key of ["then", "else", "body", "condInstrs"] as const) {
+        const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+        if (sub !== undefined) walk(sub);
+      }
+    }
+  };
+  walk(fn.body);
+  return copies;
+}
+
+describe("fixed arrays: the runtime index", () => {
+  it("dispatches a computed read member-wise, in range and out", async () => {
+    const src = `
+      fn pick(n: i32) -> i32 {
+        let a: [i32; 5] = [10, 20, 30, 40, 50];
+        a[n]
+      }
+      fn main() -> i32 { pick(0) + pick(4) * 100 }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 10 + 5000);
+    assert.equal(liveObjects, 0, "the dispatch never allocates");
+    // The trap record: index 3 is in range, index 5 reports (5, 5) — the
+    // record's index word carries the failing index, the length the static N.
+    const rec = await trapRecordOf("fn main() -> i32 { let a: [i32; 5] = [1, 1, 1, 1, 1]; let i = 5; a[i] }");
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 5);
+    assert.equal(rec.length, 5);
+    assert.ok(rec.offset > 0, "the indexing site's offset is recorded");
+    // A negative computed index wraps huge under the unsigned dispatch.
+    const neg = await trapRecordOf("fn main() -> i32 { let a: [i32; 4] = [1, 1, 1, 1]; a[0 - 1] }");
+    assert.equal(neg.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(neg.length, 4);
+  });
+
+  it("writes a computed index in place: the binding's own members move", async () => {
+    const src = `
+      fn main() -> i32 {
+        let mut a: [i32; 4] = [1, 2, 3, 4];
+        let i = 1;
+        a[i] = 20;
+        a[i] += 5;
+        a[i] * 1000 + a[0] * 100 + a[2] * 10 + a[3]
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 25134);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("addresses a heap struct's field by arithmetic at any length", async () => {
+    // The memory path: one bounds compare inside the helper, the element
+    // addressed at (object + field offset + idx * stride) — 40 elements
+    // written and read back through a computed index, zero elements copied.
+    const src = `
+      struct Kernel { taps: [f64; 40], order: i32 }
+      fn main() -> i32 {
+        let mut k = Kernel { taps: [0.0; 40], order: 6 };
+        let mut i = 0;
+        while i < 40 {
+          k.taps[i] = (i * i) as f64;
+          i += 1;
+        }
+        (k.taps[7] + k.taps[1]) as i32 + k.order
+      }
+    `;
+    const compiled = compile(src, { path: "test-fixarr-mem.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    // The writes and reads ride the helper family; the only allocation is
+    // the Kernel object itself.
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 50 + 6);
+    assert.equal(liveObjects, 0);
+    // An out-of-range index through the field traps with the field's length.
+    const rec = await trapRecordOf(`
+      struct Kernel { taps: [f64; 40], order: i32 }
+      fn main() -> i32 {
+        let k = Kernel { taps: [0.0; 40], order: 0 };
+        let i = 40;
+        k.taps[i] as i32
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 40);
+    assert.equal(rec.length, 40);
+  });
+
+  it("walks a nested runtime index: the flat fold and the composed read", async () => {
+    // The WRITE folds the literal row step into a flat index the helper
+    // checks against n_outer * n_inner (exact: the outer stride is exactly
+    // n_inner inner strides); the READ composes — the outer dispatch (or
+    // helper) yields the row, the inner step reads it.
+    const src = `
+      struct Grid { rows: [[i32; 2]; 30], tag: i32 }
+      fn main() -> i32 {
+        let mut g = Grid { rows: [[0; 2]; 30], tag: 1 };
+        let mut i = 0;
+        while i < 30 {
+          g.rows[i][0] = i;
+          g.rows[i][1] = i * 2;
+          i += 1;
+        }
+        let r = 10;
+        g.rows[r][0] * 100 + g.rows[r][1] * 2 + g.tag
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 1000 + 40 + 1);
+    assert.equal(liveObjects, 0);
+    // The composed read's OUTER step checks first: row 30 (out of range)
+    // traps with the field's own length, before the inner step runs.
+    const rec = await trapRecordOf(`
+      struct Grid { rows: [[i32; 2]; 30], tag: i32 }
+      fn main() -> i32 {
+        let g = Grid { rows: [[0; 2]; 30], tag: 0 };
+        let i = 30;
+        g.rows[i][0]
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 30);
+    assert.equal(rec.length, 30);
+  });
+
+  it("a member step above the runtime index addresses the element's own member", async () => {
+    const src = `
+      value struct P { x: i32, y: i32 }
+      fn main() -> i32 {
+        let mut pts: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }];
+        let i = 2;
+        pts[i].x = 50;
+        pts[i].y += 10;
+        pts[i].x * 100 + pts[i].y
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 5016);
+    assert.equal(liveObjects, 0);
+    // The same shape through a heap object's field, any length.
+    const src2 = `
+      value struct P { x: i32, y: i32 }
+      struct Row { pts: [P; 40], tag: i32 }
+      fn main() -> i32 {
+        let mut row = Row { pts: [P { x: 0, y: 0 }; 40], tag: 2 };
+        let i = 7;
+        row.pts[i].x = 70;
+        row.pts[i].y = row.pts[i].x + 1;
+        row.pts[i].y * 100 + row.tag
+      }
+    `;
+    const { ret: ret2 } = await run(src2);
+    assert.equal(ret2, 7102);
+  });
+
+  it("[f64; 4096] sums in one loop body: the by-index for never unrolls here", async () => {
+    // The for over a fixed array lowers as the real 0..N loop — one body —
+    // and the unroll pass's flat-body gate refuses the dispatch-based reads,
+    // so the budget never expands it. Past the dispatch budget the loop
+    // snapshots the array once into a heap buffer and reads by address.
+    const src = `
+      fn main() -> i32 {
+        let a: [f64; 4096] = [1.5; 4096];
+        let mut s = 0.0;
+        for v in a { s += v; }
+        s as i32
+      }
+    `;
+    const compiled = compile(src, { path: "test-fixarr-for4096.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    assert.equal(loopBodyCopies(compiled.ir, "main"), 1, "one loop, one body");
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 6144);
+    // The snapshot buffer allocates and releases with the loop: the run
+    // ends leak-free.
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a short for stays zero-allocation: the dispatch rides the group temp", async () => {
+    // The IR scan pins the zero-alloc law over the by-index loop at
+    // dispatchable lengths: no allocStruct, no rho_alloc anywhere.
+    const src = `
+      fn main() -> i32 {
+        let mut a: [i32; 3] = [1, 2, 3];
+        let mut t = 0;
+        for v in a { t += v; }
+        for i, v in a { t += i * 10; }
+        a[0] + t
+      }
+    `;
+    const compiled = compile(src, { path: "test-fixarr-for3.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    let n = 0;
+    const walk = (instrs: { k: string }[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+        if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") n++;
+        for (const key of ["then", "else", "body", "condInstrs"] as const) {
+          const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+          if (sub !== undefined) walk(sub);
+        }
+        if (ins.k === "switch") {
+          const sw = ins as unknown as { cases: { body: { k: string }[] }[]; fallback: { k: string }[] };
+          for (const c of sw.cases) walk(c.body);
+          walk(sw.fallback);
+        }
+        if (ins.k === "blockScope") walk((ins as unknown as { body: { k: string }[] }).body);
+      }
+    };
+    for (const f of compiled.ir.funcs) {
+      if (f.extern !== undefined) continue;
+      walk(f.body);
+    }
+    assert.equal(n, 0, "a dispatchable fixed-array loop never allocates");
+    const { ret } = await run(src);
+    assert.equal(ret, 1 + 6 + 30);
+  });
+
+  it("a struct holding a fixed array prints, and the array prints alone", async () => {
+    const src = `
+      struct P { vals: [i32; 3], tag: i32 }
+      fn main() -> i32 {
+        let a: [i32; 3] = [1, 2, 3];
+        println(a);
+        let p = P { vals: [4, 5, 6], tag: 7 };
+        println(p);
+        0
+      }
+    `;
+    const { stdout, ret, liveObjects } = await run(src);
+    assert.equal(stdout, "[1, 2, 3]\nP { vals: [4, 5, 6], tag: 7 }\n");
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    // The printer's own surface: `.show()` answers the same string, composites
+    // render through their own printers, and a long array prints through the
+    // snapshot read.
+    const src2 = `
+      value struct V { x: i32 }
+      struct L { vals: [i32; 40], v: V }
+      fn main() -> i32 {
+        let v: [V; 2] = [V { x: 1 }, V { x: 2 }];
+        println(v);
+        let n: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+        println(n);
+        let mut l = L { vals: [0; 40], v: V { x: 9 } };
+        let mut i = 0;
+        while i < 40 { l.vals[i] = i + 1; i += 1; }
+        let s = l.vals.show();
+        println(s.len() as i32);
+        println(l);
+        l.v.x
+      }
+    `;
+    const { stdout: stdout2, ret: ret2 } = await run(src2);
+    assert.ok(stdout2.startsWith("[V { x: 1 }, V { x: 2 }]\n[[1, 2], [3, 4]]\n"), stdout2);
+    assert.ok(stdout2.includes("[1, 2, 3, 4, 5,"), stdout2);
+    assert.equal(ret2, 9);
+  });
+
+  it("break and labeled jumps ride the real loop's machinery", async () => {
+    // The by-index for is a real while now: a plain break branches, a
+    // labeled break out of the fixed-array loop ends the enclosing while —
+    // the same answers the unrolled copies gave, one body instead of N.
+    const src = `
+      fn main() -> i32 {
+        let a: [i32; 5] = [5, 1, 3, 7, 9];
+        let mut t = 0;
+        for v in a {
+          if v == 3 { break; }
+          if v == 1 { continue; }
+          t = t * 10 + v;
+        }
+        let b: [i32; 3] = [1, 2, 3];
+        outer: while t < 100000 {
+          for v in b {
+            t += v * 1000;
+            if t > 4000 { break outer; }
+          }
+        }
+        t
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 5 + 1000 + 2000 + 3000);
   });
 });

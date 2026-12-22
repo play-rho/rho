@@ -11,6 +11,7 @@
 // file keeps the module path every compiler import site uses.
 
 import { Module } from "./ast.js";
+import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
 import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
@@ -159,6 +160,10 @@ export function checkModule(
     cfgDropped?: ReadonlyMap<string, string>;
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
+    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0238 host-surface gate. */
+    hostWasi?: WasiSetting;
+    /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
+    libraryBuild?: boolean;
     /**
      * The library build's `[lib.instantiate]` keys (the manifest's table):
      * each names a generic item instantiation compiled into the module
@@ -170,7 +175,7 @@ export function checkModule(
     /**
      * The link dependencies' generic items, by the surface modules' internal
      * names: the inventory the unknown-name diagnostics consult for the
-     * E0236 refusal (an unlisted instantiation of a binary dependency's
+     * E0239 refusal (an unlisted instantiation of a binary dependency's
      * generic item names the two fixes instead of a plain undefined name).
      */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;

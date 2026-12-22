@@ -1058,17 +1058,35 @@ run with the status, never returning. A hand-written import object of these
 three functions is the whole host a static program needs — chapter 10's
 conformance leg (a) is exactly that host.
 
-*In flight:* the manifest's `[host]` table (`wasi = "none" | "streams" |
-"fs" | "full"`) has not landed; the `none` tier (which makes `print`
-a compile error naming the setting) and the glue's generated-for-the-declared-
-subset law are that work's next steps. What stands: preview1's functions
-are declared `extern "wasi_snapshot_preview1"` in exactly two std units —
-`std/stream` (fd 0/1/2) and `std/fs` (the path functions and the file
-`fd_*`) — and the section's capability list records the two tiers
-(`wasi-streams`, `wasi-fs`, the same names the capability matrix carries),
-so a host binding no fs shim refuses the module by name at instantiate
-and never as a bare missing-import trap. Extern groups stay declared in
-source in every tier.
+**The host tiers.** The manifest's `[host]` table names the surface the
+build's host offers: `wasi = "none" | "streams" | "fs" | "full"` (an
+absent table or key is `full` — byte-identical to the shape before the
+key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
+that plus the file functions; `full` everything the seam declares —
+today the fs set, the spelling naming the whole surface so a future
+tier lands without a new word. The compiler enforces the named surface
+at every need (E0238): `print`/`println`/`eprint`/`eprintln` and
+`readLine` refuse at their call sites under `none` (their emitted
+`fd_write`/`fd_read`), a status-returning `main` refuses at the entry
+point under `none` (its `_start` wrapper imports `proc_exit`; a unit
+main's wrapper imports nothing and compiles, and a library build — no
+wrapper at all — keeps its main), and a `wasi_snapshot_preview1` extern
+declaration refuses at the declaration when its tier is withheld — the
+file functions under `streams`, any preview1 function under `none`. A
+module built under `none` instantiates from the empty import object.
+The section's capability list records the tiers the import section
+carries, fixed imports included (print's `fd_write` records
+`wasi-streams` in a module that declares no extern at all; a status
+main's `proc_exit` does the same), so a host binding no fs shim refuses
+the module by name at instantiate — `RhoFsUnavailable`, naming the fs
+functions and the cure (bind a shim over `wasi_snapshot_preview1`:
+node:fs on Node, the Origin-Private File System or an in-memory map on
+a page) — on `rho run`'s own load path and on the shared loader's
+(`@play-rho/runtime`'s `instantiateModule`) alike, and never as a bare
+missing-import trap. The glue's wasi shims are generated for exactly
+the declared subset (the streams trio, each emitted only when the
+module imports it), and extern groups stay declared in source in every
+tier.
 
 ## 9 · Loading paths {#loading}
 
@@ -1217,10 +1235,7 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   anything instantiates, so a refused load leaves the offered core
   untouched.
 
-*In flight:* the `[host]` build tiers of chapter 8 (`wasi = "none"`
-making `print` a compile error naming the setting) have not landed; the
-tiers stand as recorded capabilities (chapter 8), and leg (a)'s
-import-section assertion is the artifact-level form of the placement law. What stands: `@play-rho/core`
+What stands: `@play-rho/core`
 exists at the toolchain's version, the embedded runtime is its documented
 surface (`packages/core/SURFACE.md`, generated from the emitter's
 registry), the method surface's rho source rides every compile

@@ -24,7 +24,7 @@ import {
   TypeExpr,
   UnaryExpr,
 } from "../ast.js";
-import { statedRequires } from "../capabilities.js";
+import { statedRequires, wasiTierForFunction } from "../capabilities.js";
 
 /**
  * Whether `expr` is the builtin collection constructor sugar spelled with no
@@ -140,7 +140,7 @@ return class extends Base {
    * import is the caller, resolved at link time): it roots the dead-code
    * walk and owns a `$name` door in the section's link record, never a
    * host export. A key that names no generic item of the package refuses
-   * with E0239 naming the fix.
+   * with E0240 naming the fix.
    */
   seedLinkInstantiations(keys: readonly string[]): void {
     for (const key of keys) {
@@ -149,7 +149,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' is not an instantiation spelling — write the item's name with its type arguments in brackets ('map[i32]', 'Pair[i32, string]') and rebuild the package's library`,
           ZERO_SPAN,
-          "E0239",
+          "E0240",
         );
         continue;
       }
@@ -158,7 +158,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key`,
           ZERO_SPAN,
-          "E0239",
+          "E0240",
         );
         continue;
       }
@@ -166,7 +166,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' carries ${parsed.args.length} type argument(s) but '${parsed.name}' declares ${decl.typeParams.length}`,
           ZERO_SPAN,
-          "E0239",
+          "E0240",
         );
         continue;
       }
@@ -178,7 +178,7 @@ return class extends Base {
           this.error(
             `the [lib.instantiate] key '${key}' spells the type argument ${i + 1} as '${parsed.args[i]}', which does not resolve as a rho type of this package`,
             ZERO_SPAN,
-            "E0239",
+            "E0240",
           );
           bad = true;
           return;
@@ -199,7 +199,7 @@ return class extends Base {
           this.error(
             `the [lib.instantiate] door '${key}' cannot carry '${typeName(value)}' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key`,
             ZERO_SPAN,
-            "E0240",
+            "E0241",
           );
           bad = true;
           break;
@@ -1286,6 +1286,24 @@ return class extends Base {
    */
   collectExternSignature(decl: ExternDecl, ordinal: number): void {
     if (decl.optional === true) this.optionalExternsDeclared = true;
+    // The host-surface gate (E0238): a preview1 declaration IS the import
+    // need — the declared function rides the module's import section when
+    // reachable — so a declaration whose seam tier the build's `[host]
+    // wasi` setting withholds refuses here, naming the setting. The tier
+    // derives from the WASM field name (`wasmName`, the plain declared
+    // name preview1 binds by — the merged mangled name prefixes imported
+    // modules' rho names, and the import section keeps the plain one), the
+    // same derivation the capability recording applies. The two std seam
+    // units (std/stream's fd_read/fd_write, std/fs's file functions)
+    // declare preview1 and nowhere else; a user declaration of the same
+    // functions is the same need and refuses the same way.
+    if (decl.module === "wasi_snapshot_preview1") {
+      const wasmName = decl.wasmName ?? decl.name;
+      const tier = wasiTierForFunction(wasmName);
+      if (tier !== undefined) {
+        this.refuseWasiNeed(tier, wasmName, `extern '${decl.name}'`, decl.nameSpan, "drop the declaration");
+      }
+    }
     // An extern cannot join an overload set, from either side: it imports one
     // fixed host function, so same-named functions have nothing to dispatch
     // between. (The fn-arrives-over-extern side is reported where the fn
@@ -1735,6 +1753,30 @@ return class extends Base {
                 decl.nameSpan,
               );
             }
+          }
+        }
+        // The host-surface gate (E0238): a status-returning main's `_start`
+        // wrapper calls WASI's proc_exit (a unit main's wrapper returns to
+        // the engine and imports nothing), so a PROGRAM build whose
+        // `[host] wasi` setting withholds the streams tier refuses at the
+        // entry point, naming the setting. A library build has no wrapper —
+        // its main is inert — so the gate skips it.
+        if (!this.libraryBuild && returnType.kind !== 'error') {
+          const result = resultMainShape(returnType);
+          const statusOk =
+            returnType.kind === 'prim' && (returnType.name === 'i32' || returnType.name === 'i64');
+          const resultStatusOk =
+            result !== undefined &&
+            result[0]!.kind === 'prim' &&
+            (result[0]!.name === 'i32' || result[0]!.name === 'i64');
+          if (statusOk || resultStatusOk) {
+            this.refuseWasiNeed(
+              'wasi-streams',
+              'proc_exit',
+              'main',
+              decl.nameSpan,
+              "return unit instead (a unit main's wrapper imports nothing)",
+            );
           }
         }
       }

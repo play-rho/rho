@@ -33,7 +33,8 @@
     "regex",
     "text",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/.rho-cache"
   ],
   "scripts": {
     "build": "node scripts/copy-std.mjs",
