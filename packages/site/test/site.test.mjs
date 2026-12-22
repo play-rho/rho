@@ -832,11 +832,12 @@ describe("built website", () => {
     // std unit joins or an example joins the gallery: the renumbered
     // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
     // payload, process joins with its ?std= arrival, and memory joins with
-    // its ?std= arrival and its unit fence — 384 unique payloads, 34
-    // ?std= arrivals, 36 multi-file arrivals (2 project cards + the 34
-    // unit arrivals).
+    // its ?std= arrival and its unit fence, beside the composite's other
+    // card growth the two unions carry — 387 unique payloads, 34 ?std=
+    // arrivals, 36 multi-file arrivals (2 project cards + the 34 unit
+    // arrivals).
     assert.equal(stdPayloads, 34, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 384, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 387, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 36, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2637,9 +2638,9 @@ describe("built website", () => {
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
     // version's section. The day's landings' entries — the runtime
-    // package, the trap law, the synthesized Clone, the build defines and
-    // the memory statistics — moved it past the 192 recording (measures
-    // 192.49).
+    // package, the trap law, the synthesized Clone, the build defines, the
+    // memory statistics and the housekeeping's additions and removal —
+    // moved it past the 192 recording (measures 193.45).
     assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
