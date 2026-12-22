@@ -41,6 +41,80 @@ fn main() -> i32 {
   let s = test.eqI32(s, "a write through the view lands in the owner's memory", 9, target[0]);
   let s = test.eqI32(s, "the untouched elements keep their values", 5, target[1] + target[2]);
 
+  // The move ends at the view's scope: inside the block the root stays
+  // silenced (only reads observe), and the scope's pop is the root's reset —
+  // push, write, reassign and a fresh root view are all legal again.
+  let mut owner = [1, 2, 3, 4];
+  {
+    let seen = owner[0..2];
+    let s = test.eqI32(s, "a read of the root observes in place", 12, seen[0] * 10 + owner[1]);
+  }
+  owner[3] = 40;
+  let mut againSum = 0;
+  {
+    let again = owner[2..4];
+    againSum = again[0] * 100 + again[1];
+  }
+  let s = test.eqI32(s, "the root is usable again after the view's scope", 340, againSum);
+  owner = [5, 6];
+  let s = test.eqI32(
+    s,
+    "the root can even be rebound once no view is live",
+    11,
+    owner[0] + owner[1],
+  );
+
+  // A fill over a view window: the recognition turns the bounds-proven loop
+  // into one bulk fill, byte-exact against the element loop.
+  let mut buf = Bytes.new();
+  let mut fill = 0;
+  while fill < 80 {
+    buf.push(1);
+    fill += 1;
+  }
+  let mut paint = buf[8..72];
+  let painted = paint.len();
+  let color = 7;
+  let mut p = 0;
+  while p < painted {
+    paint[p] = color;
+    p += 1;
+  }
+  let mut wrong = 0;
+  let mut q = 0;
+  while q < 80 {
+    let want = if q >= 8 && q < 72 { 7 } else { 1 };
+    if buf[q] as i32 != want {
+      wrong += 1;
+    }
+    q += 1;
+  }
+  let s = test.eqI32(s, "a fill over the view paints the window and only the window", 0, wrong);
+
+  // A SIMD window rides the view's own words: the element index of an
+  // f32 view selects a 4-element window, a byte view's index a 16-byte
+  // window, both checked against the view's length.
+  let mut floats: Array[f32] = Array.new();
+  let mut fi = 0;
+  while fi < 12 {
+    floats.push(0.0);
+    fi += 1;
+  }
+  let mut fview = floats[4..12];
+  fview.storeF32x4(0, 1.5f32.f32x4Splat());
+  let s = test.eqF64(
+    s,
+    "a window store through the view lands in the owner",
+    1.5,
+    floats.get(5) as f64,
+  );
+  let s = test.eqF64(
+    s,
+    "a window load reads the view's window",
+    1.5,
+    fview.loadF32x4(0).f32x4ExtractLane(1) as f64,
+  );
+
   println(test.report(s));
   test.exitCode(s)
 }

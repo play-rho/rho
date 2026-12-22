@@ -192,6 +192,7 @@ describe("tree-sitter rho lockstep", () => {
       ["item attributes and module inner attribute", '#![requires(threads)]\n#[cfg(simd)]\nfn fast() -> i32 {\n  1\n}\n#[cfg(not(relaxed-simd))]\nfn mid() -> i32 {\n  2\n}\nstruct S {\n  n: i32,\n}\nimpl S {\n  #[requires(simd)]\n  pub fn n(self: S) -> i32 {\n    self.n\n  }\n}\n'],
       ["loop expression with break value", 'fn f() -> i32 {\n  let found = loop {\n    if true {\n      break 7;\n    }\n  };\n  loop {\n    break;\n  }\n  found\n}\n'],
       ["zip for over two sequences", 'fn f() -> i32 {\n  let mut acc = 0;\n  outer: for a, b in [1, 2], [10, 20] {\n    acc += a * b;\n  }\n  acc\n}\n'],
+      ["raw triple-quoted strings", 'fn f() -> string {\n  let one = """a "b" c""";\n  let multi = """\n    {\n      "k": "v",\n      "re": "^\\\\d{3}$"\n    }\n    """;\n  let guarded = """a\\"""b""";\n  let tail = """abc\\"""";\n  one + multi + guarded + tail\n}\n'],
     ];
     const failures = [];
     for (const [name, source] of guards) {

@@ -703,16 +703,45 @@ describe("user-defined generics: inherent impls and methods", () => {
     assert.equal(concrete.ok, true, JSON.stringify(concrete.diagnostics));
   });
 
-  it("errors on an impl block of a generic type with concrete arguments", () => {
+  it("compiles a fixed-argument impl beside the parameterized one, and both dispatch", async () => {
+    // The impl-ownership law: an inherent impl may fix some of the type's
+    // parameters — `impl Box[i32]` is the i32-only surface beside the
+    // generic `impl Box[T]`, and a call on `Box[i32]` resolves to the most
+    // specific matching impl.
+    const { value, live } = await runMain(`
+      struct Box[T] { v: T }
+
+      impl Box[T] {
+        fn get(self) -> T { return self.v; }
+      }
+
+      impl Box[i32] {
+        fn double(self) -> i32 { return self.v * 2; }
+      }
+
+      fn main() -> i32 {
+        let b: Box[i32] = Box { v: 21 };
+        let s: Box[string] = Box { v: "ok" };
+        return b.double() + b.get() + s.get().len();
+      }
+    `);
+    assert.equal(value, 42 + 21 + 2);
+    assert.equal(live, 0);
+  });
+
+  it("refuses two equally specific inherent impls of one pattern", () => {
     expectError(
       `
       struct Box[T] { v: T }
-      impl Box[i32] {
-        fn get(self) -> i32 { return self.v; }
+      impl Box[T] {
+        fn get(self) -> T { return self.v; }
+      }
+      impl Box[T] {
+        fn get2(self) -> T { return self.v; }
       }
       fn main() -> i32 { return 0; }
       `,
-      "must be parameterized by its type parameters",
+      "spell the same pattern",
     );
   });
 });

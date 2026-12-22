@@ -23,7 +23,7 @@ import {
   STRING_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
-import type { BlockExpr, CheckResult, ConstDecl, EnumDecl, FnDecl, ForStmt, IdentExpr, ImplDecl, LetStmt, RhoType, StructDecl, TraitDecl } from "./compiler-types.js";
+import type { BlockExpr, CheckResult, ConstDecl, EnumDecl, FnDecl, ForStmt, IdentExpr, ImplDecl, LetStmt, RhoType, StructDecl, TraitDecl, TypeExpr } from "./compiler-types.js";
 import {
   CompletionItemKind,
   constructorCompletionItems,
@@ -376,7 +376,37 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
   const receiverArgs = typeArgsText(typeName);
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
+  const pushMethod = (method: { name: string; params: { name: string; type: TypeExpr }[]; returnType?: TypeExpr; typeParams?: string[] }, paramNames: string[]): void => {
+    if (method.name === "<error>" || seen.has(method.name)) return;
+    seen.add(method.name);
+    // `self` is the receiver: the shown signature starts at the first argument.
+    const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
+    const params = method.params
+      .slice(selfFirst)
+      .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+      .join(", ");
+    const ret = method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit";
+    // A method with type parameters of its own spells the list — the call
+    // may pin it (`xs.map[string](...)`), so the detail shows the form.
+    const own = method.typeParams !== undefined && method.typeParams.length > 0 ? `[${method.typeParams.join(", ")}]` : "";
+    const detail = substituteTypeTexts(`fn ${method.name}${own}(${params}) -> ${ret}`, paramNames, receiverArgs);
+    items.push({
+      label: method.name,
+      kind: CompletionItemKind.Method,
+      detail,
+      ...methodCallFields(detail),
+    });
+  };
   for (const item of doc.module.items) {
+    if (item.kind === "ExtDecl") {
+      // An ext block's methods join the target type's surface: listed beside
+      // the type's own, found by the same lookup at the call site.
+      if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
+        continue;
+      }
+      for (const method of item.methods) pushMethod(method, []);
+      continue;
+    }
     if (item.kind !== "ImplDecl") continue;
     if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
       continue;
@@ -386,24 +416,7 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
     const paramNames = item.targetType.typeArgs
       .filter((arg) => arg.kind === "NamedType" && arg.typeArgs.length === 0)
       .map((arg) => (arg as { name: string }).name);
-    for (const method of item.methods) {
-      if (method.name === "<error>" || seen.has(method.name)) continue;
-      seen.add(method.name);
-      // `self` is the receiver: the shown signature starts at the first argument.
-      const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
-      const params = method.params
-        .slice(selfFirst)
-        .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
-        .join(", ");
-      const ret = method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit";
-      const detail = substituteTypeTexts(`fn ${method.name}(${params}) -> ${ret}`, paramNames, receiverArgs);
-      items.push({
-        label: method.name,
-        kind: CompletionItemKind.Method,
-        detail,
-        ...methodCallFields(detail),
-      });
-    }
+    for (const method of item.methods) pushMethod(method, paramNames);
   }
   return items;
 }

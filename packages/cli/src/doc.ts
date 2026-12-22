@@ -312,8 +312,9 @@ export interface ApiConstDoc {
 }
 
 export interface ApiImplDoc {
-  kind: "impl";
-  /** The impl heading as written: `impl Eq for Bitset`. */
+  /** `impl` for an impl block, `ext` for an extension block (`ext[T] List[T]`). */
+  kind: "impl" | "ext";
+  /** The heading as written: `impl Eq for Bitset`, `ext[T] List[T]`. */
   name: string;
   /** The implemented trait's name, when the impl is a trait impl. */
   traitName?: string;
@@ -489,6 +490,27 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
       }
       case "ImplDecl": {
         impls.push(withDoc(implDoc(item, doc), doc(item.span.start)));
+        break;
+      }
+      case "ExtDecl": {
+        // An extension block lists beside the impl blocks, under its target
+        // type: the `ext` header (the block's own parameters riding the
+        // keyword) and the methods, spelled like an impl's.
+        const target = typeText(item.targetType);
+        const params = item.typeParams !== undefined && item.typeParams.length > 0 ? `[${item.typeParams.join(", ")}]` : "";
+        impls.push(
+          withDoc(
+            {
+              kind: "ext",
+              name: `ext${params} ${target}`,
+              typeName: target,
+              methods: item.methods.map((m) =>
+                withDoc({ name: m.name, signature: fnSignature(m) }, doc(m.span.start)),
+              ),
+            },
+            doc(item.span.start),
+          ),
+        );
         break;
       }
       case "ConstDecl": {

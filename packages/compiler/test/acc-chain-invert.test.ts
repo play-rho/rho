@@ -345,7 +345,11 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
-    assert.equal(wasm.length, 5489);
+    // +101 on the constant-time character access landing: rho_drop's
+    // string branch (the side-index slot's raw buffer release — one
+    // load-compare-branch per dying string, the free-list push beside the
+    // bytes one) rides every module's disposal walk.
+    assert.equal(wasm.length, 5590);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

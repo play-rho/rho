@@ -105,6 +105,20 @@ export function structuralSpelling(value: RhoAbiValueType): string {
         `result ${value.size} ok@${value.okOffset}=${structuralSpelling(value.ok)}` +
         ` err@${value.errOffset}=${structuralSpelling(value.err)}`
       );
+    case "array-string":
+      return "array-string";
+    case "array-ref":
+      return `array-ref(${structuralSpelling(value.elem)})`;
+    case "map":
+      return `map(${structuralSpelling(value.key)}=${structuralSpelling(value.value)})`;
+    case "set":
+      return `set(${structuralSpelling(value.elem)})`;
+    case "tuple":
+      return (
+        `tuple ${JSON.stringify(value.name)} ${value.size} [` +
+        value.elems.map((e) => `${e.offset}=${structuralSpelling(e.value)}`).join(",") +
+        "]"
+      );
     case "type-ref":
       // A decoded surface materializes references whole; a hand-built tree
       // that still carries a leaf spells its node id — stable within one

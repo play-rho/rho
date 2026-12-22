@@ -26,7 +26,7 @@ anchor to every published diagnostic as the code's "more information" link.
 
 The allocation policy:
 
-- Codes are grouped by phase into blocks: `E0001`–`E0010` lexing, `E0100` parsing,
+- Codes are grouped by phase into blocks: `E0001`–`E0011` lexing, `E0100` parsing,
   `E02xx` type checking and the project driver, `E03xx` capabilities and features
   (a use under a build without the capability — reserved, nothing allocated yet),
   `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0238` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0240` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -49,8 +49,8 @@ The allocation policy:
   export closure's boundary family (a reached type carrying a member that
   cannot cross the host boundary, the path named), E0229 the
   generic-declaration family (duplicate or shadowing type parameters, a
-  generic impl's method declaring its own type parameters, runaway
-  instantiation), E0230 the closure-inference family (the light `=>`
+  trait impl method's own type parameters, runaway instantiation), E0230
+  the closure-inference family (the light `=>`
   closure's honest wall), E0231 the Map/Set key-type law family (a key the
   synthesized hash walk cannot prove deterministic), E0232 the
   type-less collection family (a collection built where nothing names its
@@ -62,16 +62,22 @@ The allocation policy:
   representable neighbors), E0235 the panic hook's registration family (a
   `setPanicHook` registration in a compile that carries no core route — the
   single-file path, whose module has no composite and therefore no fire path
-  for the trap body to dispatch), E0236 the binary dependency link family
-  (a link through a binary dependency that cannot answer it — its bytes
-  carry no readable `rho_abi` section or no link record, or a call under an
-  instantiation its `[lib.instantiate]` list does not ship), E0237 the
-  `[lib.instantiate]` instantiation list family (a key that is not an
-  instantiation spelling of the package — not `item[T]`, naming no generic
-  function, the wrong arity, or an unresolvable type argument), E0238 the
-  link door boundary family (an instantiation whose signature leaves the
-  flat boundary set the two modules' shared-heap call hands over raw)),
-  and the next
+  for the trap body to dispatch), and E0236 the associated-member binding
+  law (an impl of a trait that declares associated members binds each exactly
+  once, with the member the trait declares — the projection `T.Item` and the
+  array length `[f32; T.CAP]` read the binding the impl makes), E0237 the
+  impl-ownership and extension-method families (an inherent impl outside the
+  type's own module, a trait impl in a third module, an ext header that fixes
+  a type parameter, an ext method shadowing the type's own), E0238 the binary
+  dependency link family (a link through a binary dependency that cannot
+  answer it — its bytes carry no readable `rho_abi` section or no link
+  record, or a call under an instantiation its `[lib.instantiate]` list does
+  not ship), E0239 the `[lib.instantiate]` instantiation list family (a key
+  that is not an instantiation spelling of the package — not `item[T]`,
+  naming no generic function, the wrong arity, or an unresolvable type
+  argument), and E0240 the link door boundary family (an instantiation whose
+  signature leaves the flat boundary set the two modules' shared-heap call
+  hands over raw)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -107,6 +113,7 @@ The allocation policy:
 | `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
 | `E0009` | lexer | unknown characters | a character that starts no token |
 | `E0010` | lexer | path separators | a double-colon path separator spelled in source — `.` is the one separator, and the pointed error names the dot fix |
+| `E0011` | lexer | raw string layout | the `"""…"""` literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `"""` not on its own line |
 | `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
 | `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
 | `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |
@@ -133,16 +140,18 @@ The allocation policy:
 | `E0222` | type checker | trait impl membership | a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0206) |
 | `E0223` | type checker | inline enums | an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message |
 | `E0224` | project driver | import file spellings | an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window); the fix names the module spelling |
-| `E0229` | type checker | generic declarations & methods | the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit) |
-| `E0230` | type checker | closure inference | a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form `fn(x: T) -> R { ... }` is the fix |
+| `E0229` | type checker | generic declarations & methods | the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit) |
+| `E0230` | type checker | closure inference | a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent — the typed form `fn(x: T) -> R { ... }` is the fix |
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
 | `E0232` | type checker | collection construction without type information | a collection is built with no type information anywhere at the site — `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new()` / `Set.new()`, an empty array literal `[]`, or an empty map literal `{}`: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type |
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
 | `E0234` | type checker | float literal fit | a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — `1e999` is past f64's largest finite value, `1e-400` below its smallest non-zero magnitude, and the same law holds at `f32` for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with `inf` and `0.0` spelled explicitly |
 | `E0235` | type checker | the panic hook's registration surface | a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a `rho.toml` naming the files) or drop the registration |
-| `E0236` | type checker, project driver | binary dependency link surfaces | a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable `rho_abi` section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship, so no door answers the call; rebuild the dependency with `rho build --lib`, depend on its sources, or ask its owner to list the instantiation |
-| `E0237` | type checker | `[lib.instantiate]` instantiation lists | a `[lib.instantiate]` key that is not an instantiation spelling of the package — not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its `$name` link door, so anything else has no door to write |
-| `E0238` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
+| `E0236` | type checker | associated types and consts | an impl that does not answer its trait's associated members exactly: a member the trait declares (`type Item;`, `const CAP: i32;`) left unbound, a binding naming a member the trait does not declare, one member bound twice, an associated const declared over a non-integer type, or an associated binding carried in an impl that declares no trait — the projection (`T.Item`, `Self.Item`, the fixed-array length `[f32; T.CAP]`) reads the binding the impl makes, so the omission refuses at the impl with the binding spelling named |
+| `E0237` | type checker | impl ownership & extension methods | the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare |
+| `E0238` | type checker, project driver | binary dependency link surfaces | a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable `rho_abi` section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship, so no door answers the call; rebuild the dependency with `rho build --lib`, depend on its sources, or ask its owner to list the instantiation |
+| `E0239` | type checker | `[lib.instantiate]` instantiation lists | a `[lib.instantiate]` key that is not an instantiation spelling of the package — not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its `$name` link door, so anything else has no door to write |
+| `E0240` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
 
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

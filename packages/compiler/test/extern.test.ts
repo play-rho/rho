@@ -244,15 +244,17 @@ describe("extern: checking (E0202)", () => {
   });
 
   it("rejects anything past the boundary set, naming the offending parameter", () => {
+    // Array[string] crosses as a borrowed parameter now; an array over enum
+    // elements stays outside (the boundary set's own message).
     expectDiagnostic(
-      "extern \"env\" fn g(xs: Array[string]);",
-      "extern 'g' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
+      "pub enum E { A(string) }\nextern \"env\" fn g(xs: Array[E]);",
+      "extern 'g' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
       "E0202",
       "xs",
     );
     expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
-      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
+      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
       "E0202",
       "obj",
     );
@@ -290,7 +292,7 @@ describe("extern: checking (E0202)", () => {
     const structRet = "pub struct P { x: i32 }\nextern \"env\" fn p() -> P;";
     expectDiagnostic(
       structRet,
-      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
+      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
       "E0202",
       "P",
       structRet.indexOf("-> "),
@@ -300,13 +302,13 @@ describe("extern: checking (E0202)", () => {
       // carries the pin; the inline-enum spelling (payload-less E) refuses
       // first with the E0223 boundary wording.
       "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
-      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
+      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
       "E0202",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
-      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
+      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)",
       "E0202",
       "Map[string, i32]",
     );
@@ -694,7 +696,7 @@ function fill(
   payload: Uint8Array,
   kind: number,
 ): number {
-  const at = kind === KIND_STRING ? ptr + 20 : h.view().getUint32(ptr + 20, true);
+  const at = kind === KIND_STRING ? ptr + 24 : h.view().getUint32(ptr + 20, true);
   h.bytes().set(payload, at);
   return ptr;
 }
@@ -718,7 +720,7 @@ describe("extern: rich parameters are borrowed, not consumed", () => {
           const inst = currentInstance!;
           const h = hostOf(inst);
           const len = h.view().getUint32(p + 12, true);
-          seen = new TextDecoder().decode(h.bytes().subarray(p + 20, p + 20 + len));
+          seen = new TextDecoder().decode(h.bytes().subarray(p + 24, p + 24 + len));
           return len;
         },
       },

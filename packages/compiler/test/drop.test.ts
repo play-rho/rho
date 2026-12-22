@@ -14,7 +14,12 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * only, one `fn drop(mut self)`, no return value, no generic-parameter
  * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
  * release build to the pre-hook shape for Drop-free programs: the hashes
- * were captured from master f501a32c's compiler and must not move.
+ * were captured from master f501a32c's compiler and re-captured whenever a
+ * deliberate whole-module shape lands (last: the constant-time character
+ * access landing — the string header's side-index slot moved every string
+ * object's layout and rho_drop gained the side-index release branch, so
+ * every Drop-free hash moved; trivial, which carries no drop walk delta,
+ * held).
  */
 
 function errorsOf(source: string): { code: string; message: string }[] {
@@ -534,8 +539,19 @@ describe("drop hooks: the byte-identity law", () => {
   // addition, the panic-hook record): one byte per module — the minor
   // half-word's low byte — with the sizes and the codegen untouched, and
   // the four hashes re-recorded on the composite with that mover named.
+  // The tuple/collection boundary kinds then bumped it to 1.2 (the reserved
+  // band's first allocations, the same one-byte prologue mover): the sizes
+  // hold and the four hashes re-record on the composite with that mover.
+  // Item 96's temp-IR diet then shaved each allocating pin (structs −4,
+  // weak −4, strings −12): the
+  // adjacent fold pairs `local.set T; local.get T` for the if/store/return
+  // shapes away (the producer rides the operand stack into its consumer,
+  // the while-condition fold's straight-line twin), two bytes per pair on
+  // each site the pins' bodies spell — trivial stays byte-exact (its body
+  // has no producer-consumer pair). Hashes recomputed over the same
+  // sources on the union, both movers named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "ba378ce113b35a53dc5bd6466307111ae906ef91b8e3ed4bce48a6fc30459cf8" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "e0aa05acaae5093483296563cb3672f6cbcfe798fc110687909b6bc067f6a404" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -552,7 +568,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6581, sha256: "e673d2ab35e70319fc73e2b0509ca1b776b1d1acb66f09df67c4573c6ba6bdd2" },
+`, bytes: 6686, sha256: "48026028afdfc6e7569854182faedf5f796726fc69c40f3bac090840d64eebd1" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -562,7 +578,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5181, sha256: "c5fd861d75d6dc990746dae028a9c9d40c8288dcb847cbfcf0351316a8257eb1" },
+`, bytes: 5278, sha256: "201dbd0804f861b8ff99626bb035c09e76aee4c4af41af35a891de87a74aeb0b" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -580,7 +596,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8738, sha256: "f77124174700be73437d6f32212180dedb31f5e6d1c29b8521f6a12412ac9373" },
+`, bytes: 8831, sha256: "5e11d2c235c4926560a31dc61e9c4dd37a0da95f4ece2e8dc9704714945d3739" },
   ];
 
   for (const pin of PINS) {

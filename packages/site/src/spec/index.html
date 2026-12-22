@@ -51,6 +51,11 @@
               <li><a href="#match"><code>match</code></a></li>
               <li><a href="#closures">Closures and function values</a></li>
               <li><a href="#generics">Generics</a></li>
+              <li><a href="#generic-methods">Methods with their own type parameters</a></li>
+              <li><a href="#impl-ownership">Impl ownership and extension methods</a></li>
+              <li><a href="#generic-fn-values">Generic functions as values</a></li>
+              <li><a href="#ext-methods">Extension methods</a></li>
+              <li><a href="#associated">Associated types and consts</a></li>
               <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
               <li><a href="#strings">Strings</a></li>
@@ -1295,8 +1300,11 @@ fn main() -> i32 {
               single expression body, and takes every type from the expected fn type at the site:
               an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
               return position. It lowers to exactly the closure the annotated spelling names.
-              Where no fn type is known the compiler refuses with a pointed wall — annotate the
-              parameter's fn type (no inference for untyped closures yet) — and never guesses.
+              Where no fn type is known the bare parameters infer from the body — every use of a
+              parameter must agree on one type (a typed operand beside it, the parameter as a
+              method-call receiver racing the concrete builtin surfaces in the table's order, the
+              tail's own type for the return) — and a parameter nothing pins keeps the pointed
+              wall with the body unchecked, one diagnostic and no cascade.
             </li>
             <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
@@ -1398,6 +1406,73 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="generic-methods">Methods with their own type parameters</h3>
+          <p>
+            A method of an inherent impl may declare type parameters of its own —
+            <code>impl Lazy[T, U] { fn map[V](self, g: (U) -&gt; V) -&gt; Lazy[T, V] }</code>
+            compiles, and so does the same shape on a concrete type's impl and in an ext
+            block. The instance binds the impl's parameters, the call's arguments bind the
+            method's own (exactly a generic call's inference; an explicit list pins the
+            head, <code>xs.map[string](...)</code>), and a parameter nothing binds refuses
+            naming the valve. The instance materializes per call site under the
+            monomorphizer's budget — the method's key gains the own bindings'
+            spellings (<code>Lazy[i32, string]__map__f64</code>). Bounds ride both
+            families; a trait impl method declares none (the trait's requirement
+            signature is concrete), and a method with its own parameters has no value
+            form until they are named.
+          </p>
+
+          <h3 id="impl-ownership">Impl ownership and extension methods</h3>
+          <p>
+            The four ownership laws, each with its refusal: an inherent impl — generic or
+            concrete — is written only in the type's own module (a block in a third
+            module refuses by name, E0237, naming the fix: move it, or spell the method
+            as an <code>ext</code> block); an inherent impl may fix some of the type's
+            parameters (<code>impl List[T]</code> beside <code>impl List[i32]</code>),
+            and a call resolves to the most specific matching impl — two equally specific
+            impls that both declare the method refuse, E0200 naming both, and identical
+            patterns refuse at the collection; two impls of one trait for one type never
+            overlap (coherence, the same E0200 — two concrete impls, a blanket template
+            beside a concrete instantiation impl, two templates of one trait); and a
+            trait impl of a user trait is written only in the trait's module or the
+            type's (the orphan rule) — the compiler-provided traits keep their
+            module-free law. Across a binary package the boundary is the packaging law's:
+            a generic item is a source-package item, generics do not cross a binary
+            interface.
+          </p>
+
+          <h3 id="generic-fn-values">Generic functions as values</h3>
+          <p>
+            A generic function named with its type arguments is a first-class fn value:
+            <code>id[i32]</code> has type <code>fn(i32) -&gt; i32</code> — the instance's
+            zero-capture closure object, storable and callable exactly like a bare
+            function name's value. A bare reference (<code>let f = id;</code>) has no
+            single type and refuses (E0220) naming the instantiation to write, with the
+            inference from the expected fn type where one is given
+            (<code>let g: fn(string) -&gt; string = id;</code> takes the
+            <code>id[string]</code> instance). Nothing is inferred from an impl's
+            existence: a type argument comes from the call site or the expected type.
+          </p>
+
+          <h3 id="ext-methods">Extension methods</h3>
+          <p>
+            An ext block adds methods to a type from a module that does not own it:
+            <code>ext[T] List[T] { fn sum() -&gt; T { ... } }</code> makes <code>.sum()</code>
+            an ordinary method of every <code>List</code> instantiation — static dispatch
+            through the ordinary method lookup after the type's own surface misses,
+            listed by <code>rho doc</code> under the type and offered by the dot
+            completions. The header takes the type's parameter form whole (the block's
+            parameters bind the target's positionally; a non-generic target takes none);
+            <code>ext List[i32]</code> refuses — a fixed-argument ext is a
+            specialization, and specialization belongs to the inherent impls, which only
+            the type's own module writes. The methods carry the impl methods' laws
+            (<code>self</code> first, no variadic rest, defaults, own type parameters), a
+            method name is unique per type across its impls and every ext block (the
+            type's own wins; an ext that shadows refuses; two ext blocks adding the same
+            name refuse as the ambiguity they are), and the block takes no
+            <code>pub</code> and its methods no <code>#[export]</code>.
+          </p>
+
           <h3 id="fn-overloads">Function overloads</h3>
           <p>
             Several <code>fn</code> declarations sharing a name inside one module form an overload
@@ -1467,6 +1542,54 @@ fn main() -> i32 {
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
 
+          <h3 id="associated">Associated types and consts</h3>
+          <ul class="spec-list">
+            <li>
+              A trait can name its own members: <code>trait Iter { type Item; fn next(mut self) ->
+              Option[Item]; }</code> declares an associated type, and <code>trait Buf { const CAP:
+              i32; }</code> declares an associated const — a name and a type, with no value anywhere
+              in the trait body (the parser refuses the <code>=</code> shapes; the member is a
+              REQUIREMENT, and the impls set it). The member names are in scope inside the trait's
+              own signatures, spelled bare (<code>Option[Item]</code>) or as
+              <code>Self.Item</code> — the same member either way.
+            </li>
+            <li>
+              Every impl of the trait binds each member exactly once: <code>impl Iter for Counter
+              { type Item = i32; ... }</code>, <code>impl Buf for Ring { const CAP: i32 = 4; type
+              Page = i64; ... }</code>. The binding's type resolves in the impl's own scope — a
+              generic impl's binding may name its own parameters (<code>type Item = U;</code>).
+              An impl that omits a member, invents one the trait does not declare, or binds one
+              twice refuses (E0236, naming the binding spelling that works). An associated const
+              declares an integer type — its value inlines into the type positions that read it —
+              and its initializer follows the constant law.
+            </li>
+            <li>
+              A generic body bounded by the trait reads the binding through the projection:
+              <code>T.Item</code> where <code>T: Iter</code> is the impl's bound type, usable in
+              every type position (<code>let p: T.Page</code>, <code>Option[T.Item]</code>), and
+              <code>T.CAP</code> reads an associated const. Inside an impl, <code>Self.Item</code>
+              reads the impl's own binding. The projection resolves per instantiation, and a
+              projection whose head bounds no trait declaring the member refuses with the bound
+              named. A fixed-array length and a repeat-literal count read an associated const
+              through the projection (<code>[f32; T.CAP]</code>, <code>[0.0; T.CAP]</code>): the
+              length resolves per instantiation from the impl's binding, and the resolved value
+              rides the ordinary literal fields.
+            </li>
+            <li>
+              A bound may constrain the associated type: <code>fn drive[T: Iter[Item = i32]](it:
+              T)</code> accepts only instantiations whose impl binds <code>Item</code> exactly as
+              <code>i32</code> (the type equality law, checked at the instantiation). The
+              constraint names an associated type the trait declares; a trait takes no plain type
+              arguments, so a bare type in the bound's brackets refuses with the pair shape named.
+            </li>
+            <li>
+              Associated members have no trait-object form: a flat vtable needs every signature
+              concrete, and a member is a name only the implementing type's impl resolves —
+              <code>dyn Iter</code> is rejected (E0206) the same way a <code>Self</code>-naming
+              signature is. Static dispatch through a bound is the form; the mangled names and the
+              call sites are the trait impl's, exactly like any other impl method's.
+            </li>
+          </ul>
           <h3 id="dyn">Dynamic dispatch: <code>dyn Trait</code></h3>
           <ul class="spec-list">
             <li>
@@ -1533,9 +1656,12 @@ fn main() -> i32 {
             <li>
               A signature may name <code>Self</code>
               (<code>fn join(self, other: Self) -&gt; Self</code>), which only the implementing type
-              can resolve: such a trait — every predefined operator trait among them — has no trait
-              object form in 0.1 (<code>dyn Join</code> is rejected) and is reached through a bound
-              (<code>[T: Join]</code>) or an impl.
+              can resolve, and a trait may declare associated members (<code>type Item;</code>,
+              <code>const CAP: i32;</code>), which are per-impl names for the same reason: such a
+              trait — every predefined operator trait among the <code>Self</code> half, the lazy
+              view's <code>View</code> among the associated half — has no trait object form in 0.1
+              (<code>dyn Join</code>, <code>dyn View</code> are rejected) and is reached through a
+              bound (<code>[T: Join]</code>) or an impl.
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
@@ -2297,7 +2423,7 @@ fn main() -&gt; i32 {
           </p>
           <ul class="spec-list">
             <li>
-              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0010</code> lexing,
+              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0011</code> lexing,
               <code>E0100</code> parsing, <code>E02xx</code> type checking and the project driver,
               <code>E0900</code> emission, <code>W02xx</code> checker warnings.
             </li>
@@ -2305,7 +2431,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0238</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0240</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2318,9 +2444,10 @@ fn main() -&gt; i32 {
               E0232 the type-less collection family, E0233 the build-time
               constant override family, E0234 the float literal fit
               family, E0235 the panic hook's registration family, E0236 the
-              binary dependency link family, E0237 the
-              <code>[lib.instantiate]</code> instantiation list family, E0238
-              the link door boundary family), and
+              associated-member binding family, E0237 the impl-ownership and
+              extension-method families, E0238 the binary dependency link
+              family, E0239 the <code>[lib.instantiate]</code> instantiation
+              list family, E0240 the link door boundary family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2382,7 +2509,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0006</code></th>
                   <td>lexer</td>
                   <td>string literals</td>
-                  <td>unterminated string literal</td>
+                  <td>unterminated string literal (quoted or raw triple-quoted)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0007</code></th>
@@ -2407,6 +2534,12 @@ fn main() -&gt; i32 {
                   <td>lexer</td>
                   <td>path separators</td>
                   <td>a double-colon path separator spelled in source — <code>.</code> is the one separator, and the pointed error names the dot fix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0011</code></th>
+                  <td>lexer</td>
+                  <td>raw string layout</td>
+                  <td>the <code>"""…"""</code> literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing <code>"""</code> not on its own line</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0100</code></th>
@@ -2630,18 +2763,30 @@ fn main() -&gt; i32 {
                 </tr>
                 <tr>
                   <th scope="row"><code>E0236</code></th>
+                  <td>type checker</td>
+                  <td>associated types and consts</td>
+                  <td>an impl that does not answer its trait's associated members exactly: a member the trait declares (<code>type Item;</code>, <code>const CAP: i32;</code>) left unbound, a binding naming a member the trait does not declare, one member bound twice, an associated const declared over a non-integer type, or an associated binding carried in an impl that declares no trait — the projection (<code>T.Item</code>, <code>Self.Item</code>, the fixed-array length <code>[f32; T.CAP]</code>) reads the binding the impl makes, so the omission refuses at the impl with the binding spelling named</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0237</code></th>
+                  <td>type checker</td>
+                  <td>impl ownership &amp; extension methods</td>
+                  <td>the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — <code>ext[T] List[T]</code> — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0238</code></th>
                   <td>type checker, project driver</td>
                   <td>binary dependency link surfaces</td>
                   <td>a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable <code>rho_abi</code> section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its <code>[lib.instantiate]</code> list does not ship, so no door answers the call; rebuild the dependency with <code>rho build --lib</code>, depend on its sources, or ask its owner to list the instantiation</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>E0237</code></th>
+                  <th scope="row"><code>E0239</code></th>
                   <td>type checker</td>
                   <td><code>[lib.instantiate]</code> instantiation lists</td>
                   <td>a <code>[lib.instantiate]</code> key that is not an instantiation spelling of the package — not spelled as <code>item[T]</code> (or the checker's <code>__</code>-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its <code>$name</code> link door, so anything else has no door to write</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>E0238</code></th>
+                  <th scope="row"><code>E0240</code></th>
                   <td>type checker</td>
                   <td>the link door boundary</td>
                   <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>

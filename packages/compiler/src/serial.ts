@@ -577,8 +577,8 @@ export function rhoSerialGroupFor(
       const size = mem.byteLength;
       if (p + 24 > size) return SERIAL_EINVAL;
       const len = view.getUint32(p + 12, true);
-      if (p + 20 + len > size) return SERIAL_EINVAL;
-      const path = decoder.decode(mem.subarray(p + 20, p + 20 + len));
+      if (p + 24 + len > size) return SERIAL_EINVAL;
+      const path = decoder.decode(mem.subarray(p + 24, p + 24 + len));
       const alreadyOpen = [...handlePaths.values()].some((open) => open === path);
       if (alreadyOpen) return SERIAL_EBUSY;
       const device = makeDevice(path);

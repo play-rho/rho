@@ -406,6 +406,17 @@ describe(
         const core = (await WebAssembly.instantiate(provider.wasm, {
           wasi_snapshot_preview1: { fd_write: () => {}, fd_read: () => new Uint8Array(0), proc_exit: () => {} },
         })).instance.exports;
+        // The shared-memory law any raw host of a dynamic module applies
+        // before instantiating (spec/abi.md chapter 9; the generated loader
+        // and the conformance host both spell it): grow the core instance's
+        // memory over the module's relocated static data, then start the
+        // shared bump heap above it. The module's own segments at the
+        // dynamic pool base need the grown page to even instantiate.
+        const libHeapStart = JSON.parse(readFileSync(join(plainOut, "lib.abi.json"), "utf8")).memory.heapStart;
+        const needPages = Math.ceil(libHeapStart / 65536);
+        const havePages = core.memory.buffer.byteLength / 65536;
+        if (havePages < needPages) core.memory.grow(needPages - havePages);
+        core.g_heap_ptr.value = libHeapStart;
         const coreImports = { imports: { rho: { oom: () => {} }, "rho.core": core } };
         const plainInst = await instantiateRho(readFileSync(join(plainOut, "lib.wasm")), () => {}, () => null, coreImports);
         const optInst = await instantiateRho(readFileSync(join(optOut, "lib.wasm")), () => {}, () => null, coreImports);

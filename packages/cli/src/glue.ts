@@ -190,6 +190,7 @@ import {
   INTERRUPT_REFUSAL_MESSAGE,
   RHO_CORE_MODULE,
   isArrayValue,
+  isCollectionValue,
   isObjectValue,
   RHO_ARRAY_TS_TYPES,
   RHO_SCALAR_TS_TYPES,
@@ -369,6 +370,19 @@ function flatShapeOf(value: RhoAbiValueType): FlatShape | undefined {
     for (const f of value.fields) {
       if (f.value.kind !== "scalar") return undefined;
       fields.push({ name: f.name, scalar: f.value.name! });
+    }
+    if (fields.length === 0) return undefined;
+    return { kind: "struct", fields };
+  }
+  // A tuple is the flat wire's positional struct: one value per element in
+  // declaration order, the JS side spelling the fixed-length array. The
+  // thunk door re-assembles the tuple object under its own tag exactly like
+  // a struct's.
+  if (value.kind === "tuple") {
+    const fields: { name: string; scalar: string }[] = [];
+    for (const e of value.elems) {
+      if (e.value.kind !== "scalar") return undefined;
+      fields.push({ name: String(fields.length), scalar: e.value.name! });
     }
     if (fields.length === 0) return undefined;
     return { kind: "struct", fields };
@@ -585,6 +599,12 @@ function isChar(value: RhoAbiValueType | undefined): boolean {
  * wrong object is refused with a message that says what to pass instead.
  */
 function descExpected(value: RhoAbiValueType): string {
+  // The leaves resolve through the same ABI table the generated validator
+  // walks (a table phrase must name the kinds its keys and values carry,
+  // never the fallback): a scalar rides its name, the byte kinds their own
+  // table rows.
+  const leaf = LEAF_EXPECTED[value.kind === "scalar" ? (value.name ?? "i32") : value.kind];
+  if (leaf !== undefined) return leaf;
   if (value.kind === "struct") {
     const fields = value.fields.map((f) => f.name);
     return `a ${value.name} object with exactly the fields ${fields.join(", ")}`;
@@ -602,6 +622,22 @@ function descExpected(value: RhoAbiValueType): string {
   }
   if (value.kind === "result") {
     return `an Ok payload (${descExpected(value.ok)}) or a RhoError carrying the Err payload (${descExpected(value.err)})`;
+  }
+  if (value.kind === "tuple") {
+    const elems = value.elems.map((_, i) => `element ${i} = ${JSON.stringify(String(i))}`);
+    return `a ${value.name} tuple as a fixed-length array [${elems.join(", ")}]`;
+  }
+  if (value.kind === "array-string") {
+    return "a string[] (an array of strings)";
+  }
+  if (value.kind === "array-ref") {
+    return `an array whose elements are each ${descExpected(value.elem)}`;
+  }
+  if (value.kind === "map") {
+    return `a Map whose keys are each ${descExpected(value.key)} and whose values are each ${descExpected(value.value)}`;
+  }
+  if (value.kind === "set") {
+    return `a Set whose elements are each ${descExpected(value.elem)}`;
   }
   return "a value this module's boundary table maps";
 }
@@ -673,6 +709,33 @@ function descNode(value: RhoAbiValueType): unknown {
     // the walk must stay total. Spell a null shape the runtime blocks.
     return { k: "unmaterialized", n: "type-ref", s: 0, t: 0, x: [], v: [] };
   }
+  if (value.kind === "tuple") {
+    // Positional: element j's [offset, descriptor] pair, the JS side the
+    // fixed-length array.
+    return {
+      k: "tuple",
+      n: value.name,
+      s: value.size,
+      t: value.tag,
+      x: descExpected(value),
+      e: value.elems.map((e) => [e.offset, descNode(e.value)]),
+    };
+  }
+  if (value.kind === "array-string") {
+    return { k: "array-string", x: descExpected(value) };
+  }
+  if (value.kind === "array-ref") {
+    return { k: "array-ref", x: descExpected(value), e: descNode(value.elem) };
+  }
+  if (value.kind === "map") {
+    // t carries the object's table tag (4..7, by the key/value heap-ness) —
+    // the fresh-table door's first argument; the wide bit the build derives
+    // from the value kind.
+    return { k: "map", t: tableTagOf(value), x: descExpected(value), kt: descNode(value.key), vt: descNode(value.value) };
+  }
+  if (value.kind === "set") {
+    return { k: "set", t: tableTagOf(value), x: descExpected(value), e: descNode(value.elem) };
+  }
   return {
     k: "result",
     n: "Result",
@@ -684,6 +747,53 @@ function descNode(value: RhoAbiValueType): unknown {
     ok: descNode(value.ok),
     err: descNode(value.err),
   };
+}
+
+/**
+ * The table object's runtime tag for one map/set descriptor: 4..7 the map
+ * key/value heap shapes (heap = the slot rides a pointer — a string, a
+ * buffer, a typed array, a composite or a nested collection; the wide
+ * i64/f64 value slots are a slot-size concern, not a tag one), 8..9 the two
+ * set shapes (heap elements on 9).
+ */
+function tableTagOf(value: Extract<RhoAbiValueType, { kind: "map" | "set" }>): number {
+  const HEAP_KINDS = new Set([
+    "string",
+    "bytes",
+    "array-byte",
+    "array-i32",
+    "array-i64",
+    "array-f32",
+    "array-f64",
+    "array-bool",
+    "array-char",
+    "array-string",
+    "array-ref",
+    "struct",
+    "enum",
+    "option",
+    "tuple",
+    "map",
+    "set",
+    "result",
+  ]);
+  if (value.kind === "set") {
+    const heap = value.elem.kind !== "scalar";
+    return heap ? 9 : 8;
+  }
+  const keyHeap = value.key.kind !== "scalar";
+  const valueHeap = HEAP_KINDS.has(value.value.kind);
+  if (keyHeap && valueHeap) return 7;
+  if (keyHeap) return 5;
+  if (valueHeap) return 6;
+  return 4;
+}
+
+/** The linear-memory span one shape-backed result object occupies (the read path's span check). */
+function shapeSpanBytes(value: RhoAbiValueType): number {
+  if (value.kind === "map" || value.kind === "set") return 40;
+  if (value.kind === "array-string" || value.kind === "array-ref") return 24;
+  return isObjectValue(value) ? value.size : 24;
 }
 
 function descLiteral(value: RhoAbiValueType): string {
@@ -699,9 +809,13 @@ function descLiteral(value: RhoAbiValueType): string {
 function containsArrayValue(value: RhoAbiValueType): boolean {
   if (isArrayValue(value)) return true;
   if (value.kind === "struct") return value.fields.some((f) => containsArrayValue(f.value));
+  if (value.kind === "tuple") return value.elems.some((e) => containsArrayValue(e.value));
   if (value.kind === "enum") return value.variants.some((v) => v.payloads.some((p) => containsArrayValue(p.value)));
   if (value.kind === "option") return containsArrayValue(value.inner);
   if (value.kind === "result") return containsArrayValue(value.ok) || containsArrayValue(value.err);
+  if (value.kind === "array-ref") return containsArrayValue(value.elem);
+  if (value.kind === "map") return containsArrayValue(value.key) || containsArrayValue(value.value);
+  if (value.kind === "set") return containsArrayValue(value.elem);
   return false;
 }
 
@@ -1053,6 +1167,25 @@ class CompositeTsTypes {
     if (value.kind === "option") {
       return `${this.type(value.inner, side)} | null`;
     }
+    if (value.kind === "tuple") {
+      // The fixed-length array, positional: element j's own row.
+      return `[${value.elems.map((e) => this.type(e.value, side)).join(", ")}]`;
+    }
+    if (value.kind === "array-string") {
+      return "string[]";
+    }
+    if (value.kind === "array-ref") {
+      return `${this.type(value.elem, side)}[]`;
+    }
+    if (value.kind === "map") {
+      // The entry law's insertion order: a parameter builds the module's
+      // table in the JS Map's order; a result reads it back in the table's
+      // own slot order (the documented, deliberately unspecified one).
+      return `Map<${this.type(value.key, side)}, ${this.type(value.value, side)}>`;
+    }
+    if (value.kind === "set") {
+      return `Set<${this.type(value.elem, side)}>`;
+    }
     if (value.kind === "type-ref") {
       // An unmaterializable edge (a handle cycle): the export carrying it is
       // uncallable and never reaches the declarations, but the walk stays
@@ -1150,9 +1283,9 @@ export function generateGlueDeclarations(
     const paramNames = method.params.map((_, i) => tsParamName(method.paramNames[i], i, paramTaken));
     const params = method.params.map((t, i) => {
       const raw = rawParam(i);
-      // A composite parameter spells through its shape (the char mapping is
-      // a top-level scalar configuration and never meets one).
-      if (raw !== undefined && isObjectValue(raw)) return types.type(raw);
+      // A composite or collection parameter spells through its shape (the
+      // char mapping is a top-level scalar configuration and never meets one).
+      if (raw !== undefined && (isObjectValue(raw) || isCollectionValue(raw))) return types.type(raw);
       return charInfo !== undefined && charInfo.params.includes(i) && t === "number" ? "string" : t;
     });
     // ABI v4's trailing defaults: the declaration marks the parameter
@@ -1185,6 +1318,10 @@ export function generateGlueDeclarations(
       } else {
         result = types.type(method.rawResult, "result");
       }
+    } else if (method.rawResult !== undefined && isCollectionValue(method.rawResult)) {
+      // The element-walking collections spell their natural rows (the
+      // insertion-order law the Map/Set rows carry in their doc text).
+      result = types.type(method.rawResult, "result");
     } else if (method.rawResult !== undefined && isArrayValue(method.rawResult)) {
       // A typed scalar-array result comes back as exactly the typed-array
       // class the glue builds (a fresh JS-owned copy, never a view over
@@ -1241,7 +1378,7 @@ export function generateGlueDeclarations(
   // it — so the error class is untouched here).
   for (const imp of walked.imports) {
     for (const p of imp.params) {
-      if (isObjectValue(p)) types.type(p);
+      if (isObjectValue(p) || isCollectionValue(p)) types.type(p);
     }
   }
   if (types.decls.length > 0 || types.hasResult) {
@@ -1422,10 +1559,10 @@ export function generateGlueDeclarations(
         const paramTaken = new Set<string>();
         const params = imp.params
           .map((t, i) => {
-            // A composite parameter spells through its shape — the same
-            // interned interface/union the export side of the type uses
-            // (the wrapper decodes the borrowed object into that shape).
-            if (isObjectValue(t)) return types.type(t);
+            // A composite or collection parameter spells through its shape —
+            // the same interned interface/union the export side of the type
+            // uses (the wrapper decodes the borrowed object into that shape).
+            if (isObjectValue(t) || isCollectionValue(t)) return types.type(t);
             return rhoValueTsType(t) ?? "number";
           })
           .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${t}`)
@@ -1696,20 +1833,27 @@ export function generateGlue(
     /** Per-parameter descriptor-const name, or undefined for a non-composite. */
     params: (string | undefined)[];
     /** The result's descriptor-const name and kind, when composite. */
-    result?: { name: string; kind: "struct" | "enum" | "option" | "result" };
+    result?: { name: string; kind: "struct" | "enum" | "option" | "result" | "tuple" | "array-string" | "array-ref" | "map" | "set" };
   }
+  /** True when the value crosses as ONE pointer the shape records describe (the shape kinds plus the collections). */
+  const isShapeValue = (value: RhoAbiValueType): boolean => isObjectValue(value) || isCollectionValue(value);
   const compositeInfo = new Map<string, CompositeInfo>();
   /** The import side's composite parameters, keyed "module.field". */
   const importCompositeInfo = new Map<string, { params: (string | undefined)[] }>();
   let hasComposites = false;
   let hasResultClass = false;
   let hasArrayComposites = false;
+  /** A map or set descriptor exists: the table doors wire into the walk. */
+  let hasTables = false;
   for (const exp of abi.exports) {
     if (exp.kind !== "fn" || !declaredNames.has(exp.name)) continue;
-    const params = exp.params.map((p) => (isObjectValue(p) ? descOf(p) : undefined));
+    const params = exp.params.map((p) => (isShapeValue(p) ? descOf(p) : undefined));
     const result =
-      exp.result !== undefined && isObjectValue(exp.result)
-        ? { name: descOf(exp.result), kind: exp.result.kind as "struct" | "enum" | "option" | "result" }
+      exp.result !== undefined && isShapeValue(exp.result)
+        ? {
+            name: descOf(exp.result),
+            kind: exp.result.kind as "struct" | "enum" | "option" | "result" | "tuple" | "array-string" | "array-ref" | "map" | "set",
+          }
         : undefined;
     if (params.some((p) => p !== undefined) || result !== undefined) {
       compositeInfo.set(exp.name, { params, ...(result !== undefined ? { result } : {}) });
@@ -1723,6 +1867,12 @@ export function generateGlue(
       ) {
         hasArrayComposites = true;
       }
+      if (
+        exp.params.some((p, i) => params[i] !== undefined && (p.kind === "map" || p.kind === "set")) ||
+        (result !== undefined && exp.result !== undefined && (exp.result.kind === "map" || exp.result.kind === "set"))
+      ) {
+        hasTables = true;
+      }
     }
   }
   // The IMPORT side joins the same descriptor law: an extern's composite
@@ -1732,7 +1882,7 @@ export function generateGlue(
   // composite result, so neither the error class nor the result slots
   // concern this walk).
   for (const imp of abi.imports) {
-    const params = imp.params.map((p) => (isObjectValue(p) ? descOf(p) : undefined));
+    const params = imp.params.map((p) => (isShapeValue(p) ? descOf(p) : undefined));
     if (params.some((p) => p !== undefined)) {
       importCompositeInfo.set(`${imp.module}.${imp.name}`, { params });
       hasComposites = true;
@@ -2417,7 +2567,7 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_RESULT_ERR}: {`);
     emit(`        const p = index;`);
     emit(`        let payload;`);
-    emit(`        if (p > 0) { const { view: rv, bytes: rb } = V(); const len = rv.getUint32(p + 12, true); if (len > 0 && p + 20 + len <= rb.length) payload = __DEC.decode(rb.subarray(p + 20, p + 20 + len)); }`);
+    emit(`        if (p > 0) { const { view: rv, bytes: rb } = V(); const len = rv.getUint32(p + 12, true); if (len > 0 && p + 24 + len <= rb.length) payload = __DEC.decode(rb.subarray(p + 24, p + 24 + len)); }`);
     emit(`        what = payload !== undefined ? "main returned Err('" + payload + "')" : "main returned Err";`);
     emit(`        break;`);
     emit(`      }`);
@@ -2640,6 +2790,13 @@ export function generateGlue(
       emit("  };");
     }
     emit("  const ALLOC_OBJ = M.rho_abi_alloc_obj;");
+    if (hasTables) {
+      // The table doors (a map/set crossed somewhere): the parameter tables
+      // build through them — the module's own fresh-table and insert law,
+      // never re-made in JavaScript.
+      emit("  const TABLE_NEW = M.rho_abi_table_new;");
+      emit("  const TABLE_INSERT = M.rho_abi_table_insert;");
+    }
     // The one check/build/read trio every composite parameter, result and
     // class surface walks — the runtime's makeCompositeWalk, bound to this
     // instance's machinery. The per-module shape records above stay in the
@@ -2653,6 +2810,10 @@ export function generateGlue(
     emit("    enc: ENC,");
     emit(`    error: ${hasResultClass ? names.error : "Error"},`);
     emit("    fail,");
+    if (hasTables) {
+      emit("    tableNew: TABLE_NEW,");
+      emit("    tableInsert: TABLE_INSERT,");
+    }
     emit("  });");
   }
 
@@ -2858,7 +3019,8 @@ export function generateGlue(
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
-    // buffer's payload sits inline at ptr+20; a Bytes payload lives behind
+    // buffer's payload sits inline at ptr+24 (the header carries the
+    // side-index slot at +20); a Bytes payload lives behind
     // the data pointer at obj+20, byte-packed; an Array[byte] payload is
     // byte-packed the same way — one byte per element behind the same
     // pointer (the allocator zeroed the slots, so the host writes each
@@ -2871,7 +3033,7 @@ export function generateGlue(
       const kindCode = ABI_VALUE_KIND_CODES[param.kind];
       emit(`    const ${b.ptr} = ALLOC(${b.len}, ${kindCode});`);
       if (param.kind === "string") {
-        emit(`    V().bytes.set(${b.encoded}, ${b.ptr} + 20);`);
+        emit(`    V().bytes.set(${b.encoded}, ${b.ptr} + 24);`);
       } else if (param.kind === "bytes") {
         emit(`    { const v = V(); v.bytes.set(${b.encoded}, v.view.getUint32(${b.ptr} + 20, true)); }`);
       } else if (isArrayValue(param)) {
@@ -2968,13 +3130,21 @@ export function generateGlue(
       // refuses naming it instead of silently reading as either arm.
       // The section guarantees a shape-backed result here (the composite
       // boundary kinds carry `size`); the narrow spells it for the checker.
-      const shape = exp.result! as RhoAbiValueType & { size: number; name?: string };
-      const shownName = shape.kind === "struct" || shape.kind === "enum" ? shape.name : shape.kind === "option" ? "Option" : "Result";
+      const shape = exp.result!;
+      const shownName =
+        shape.kind === "struct" || shape.kind === "enum" || shape.kind === "tuple"
+          ? shape.name
+          : shape.kind === "option"
+            ? "Option"
+            : shape.kind === "result"
+              ? "Result"
+              : shape.kind;
       const what = JSON.stringify(`${exp.name}: the returned ${shownName} object at `);
+      const spanBytes = shapeSpanBytes(shape);
       if (resultInfo.kind === "result") {
         emit(`    const r = ${call};`);
         emit("    const { view: rv, size: rs } = V();");
-        emit(`    checkSpan(rs, r, ${shape.size}, ${what} + r);`);
+        emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
         emit("    const tag = rv.getUint32(r + 8, true) >>> 16;");
         emit("    if (tag === 1) {");
         emit(`      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`);
@@ -2990,7 +3160,7 @@ export function generateGlue(
       } else {
         emit(`    const r = ${call};`);
         emit("    const { size: rs } = V();");
-        emit(`    checkSpan(rs, r, ${shape.size}, ${what} + r);`);
+        emit(`    checkSpan(rs, r, ${spanBytes}, ${what} + r);`);
         emit(`    const out = readObj(${resultInfo.name}, r);`);
         emit("    FREE(r);");
         emit("    return out;");
@@ -3027,8 +3197,8 @@ export function generateGlue(
         emit("    const { view: rv, bytes: rb, size: rs } = V();");
         emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned string object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
-        emit(`    checkSpan(rs, r + 20, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`);
-        emit("    const text = DEC.decode(rb.subarray(r + 20, r + 20 + len));");
+        emit(`    checkSpan(rs, r + 24, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`);
+        emit("    const text = DEC.decode(rb.subarray(r + 24, r + 24 + len));");
         emit("    FREE(r);");
         emit("    return text;");
       } else if (conf?.result === true) {

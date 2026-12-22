@@ -425,7 +425,7 @@ describe("rho projects", () => {
       const cases = [
         ['[package]\nname "x"\n', /rho\.toml:2:6: expected '=' after key 'name'/],
         ["[package]\nnmae = \"typo\"\n", /unknown '\[package\]' key 'nmae' — known keys: name, version, entry/],
-        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[web\]', '\[dependencies\]' and '\[profiles\.<name>\]' tables/],
+        ["[packages]\n", /unknown table '\[packages\]' — rho\.toml only has '\[package\]', '\[build\]', '\[abi\]', '\[web\]', '\[dependencies\]' and '\[profiles\.<name>\]' tables/],
         ["[package]\nname = \"x\"\nversion = 1\n", /'version' must be a quoted string, found integer/],
         ["[package]\nname = \"x\"\nversion = \"1\"\n", /invalid version '1' — use three numbers like '0\.1\.0'/],
         ["[package]\nname = \"bad name!\"\n", /invalid package name 'bad name!'/],
@@ -728,14 +728,17 @@ describe("rho check's file-argument shapes", () => {
       const lone = join(dir, "lone.rho");
       writeFileSync(
         lone,
-        "pub struct Item {\n  n: i32,\n}\n\npub fn shout(lines: Array[string]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
+        "pub struct Item {\n  n: i32,\n}\n\npub fn index(m: Map[Item, i32]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
       );
       // `pub` on a type is the module-surface notation everywhere now; the
       // root law's other half — the export ABI shapes on `pub fn` — holds.
+      // The refusing shape is a Map keyed by a composite (Array[string]
+      // itself crossed into the export set when the collection boundary
+      // kinds landed), so the closure walk still refuses the signature.
       const result = rho("check", lone);
       assert.equal(result.status, 1);
       assert.doesNotMatch(result.stderr, /'pub' on a/);
-      assert.match(result.stderr, /error\[E0201\]: exported function 'shout' takes a 'Array\[string\]' parameter/);
+      assert.match(result.stderr, /error\[E0228\]: exported function 'index' takes a 'Map\[Item, i32\]'/);
     }));
 
   it("a compiled module refuses as before — in a project too, before any manifest is read", () =>

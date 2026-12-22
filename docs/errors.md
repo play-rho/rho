@@ -27,9 +27,9 @@ commit that adds the raise site.
 
 | block | phase | covers |
 |---|---|---|
-| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
+| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the binary dependency link families, E0237 the [lib.instantiate] instantiation lists, E0238 the link door boundary) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0239` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0237 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0238` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -183,11 +183,11 @@ main.rho:1:29: error[E0005]: unknown escape sequence '\q'
 
 `E0006` · lexer · string literals
 
-unterminated string literal
+unterminated string literal (quoted or raw triple-quoted)
 
-**Cause.** a `"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it
+**Cause.** a `"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it. A raw triple-quoted string `"""…"""` spans lines and reports the same code when its closing `"""` never arrives
 
-**Fix.** close the string with `"`; rho strings do not span lines
+**Fix.** close the string with `"` (a quoted literal does not span lines; for multi-line text use the raw `"""…"""` form)
 
 **Example message.**
 
@@ -437,6 +437,40 @@ fn main() -> i32 { let x = json::parse(""); 0 }
 main.rho:1:32: error[E0010]: a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)
 ```
 
+<a id="E0011"></a>
+
+### E0011 — raw-string-layout
+
+`E0011` · lexer · raw string literals
+
+raw string layout: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `"""` not on its own line
+
+**Cause.** a raw triple-quoted string's value is the C#/Kotlin law: the whitespace the closing `"""` line carries is the indentation stripped from every content line, so a content line with less indentation has no value to spell, a blank line whose whitespace mixes kinds with that indentation is ambiguous, a literal that spans lines must open with a blank first line, and the closing `"""` must sit on its own line
+
+**Fix.** indent every content line to at least the closing line's indentation, keep blank lines' whitespace inside (or a prefix of) it, open the multi-line form with a blank first line, and close on a fresh line
+
+**Example message.**
+
+```text
+a raw string content line carries less indentation than the closing '"""' — every content line starts with the whitespace the closing line carries
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 {
+  let s = """
+short
+    ok
+    """;
+  0
+}
+```
+
+```text
+main.rho:3:1: error[E0011]: a raw string content line carries less indentation than the closing '"""' — every content line starts with the whitespace the closing line carries
+```
+
 <a id="E0100"></a>
 
 ### E0100 — syntax-error
@@ -512,25 +546,25 @@ main.rho:1:33: error[E0200]: initializing 'x': expected 'i32', found 'string'
 
 a `pub fn` export violates the export contract
 
-**Cause.** a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (only scalars, bool, char, string, Bytes and the boundary's arrays cross)
+**Cause.** a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (the scalars, bool, char, string, Bytes, the boundary's arrays, the tuples and the element-walking collections cross)
 
-**Fix.** keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string)
+**Fix.** keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string, a `Map` keyed by a boundary key kind)
 
 **Example message.**
 
 ```text
-exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far
+exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-pub fn f(m: Map[i32, i32]) -> i32 { 0 }
+pub fn f(m: Array[Array[i32]]) -> i32 { 0 }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:10: error[E0201]: exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far
+main.rho:1:10: error[E0201]: exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far
 ```
 
 <a id="E0202"></a>
@@ -541,25 +575,26 @@ main.rho:1:10: error[E0201]: exported function 'f' takes a 'Map[i32, i32]' param
 
 an `extern` declaration violates the host ABI boundary
 
-**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)
+**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays, the element-walking collections and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)
 
 **Fix.** keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim
 
 **Example message.**
 
 ```text
-extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
+extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-extern "env" fn f(xs: Array[string]);
+pub enum E { A(string) }
+extern "env" fn f(xs: Array[E]);
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:19: error[E0202]: extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
+main.rho:2:19: error[E0202]: extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far
 ```
 
 <a id="E0203"></a>
@@ -1331,7 +1366,7 @@ main.rho:1:8: error[E0227]: exported function 'decode' returns a 'Image' whose e
 
 `E0228` · type checker · the export closure (the boundary)
 
-a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])
+a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Weak reference, an array over enum or array elements, a table keyed outside the boundary key kinds, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])
 
 **Cause.** the export closure walks every composite an exported signature touches, member by member, and one member has no host ABI kind: the section spells each field's and payload's shape inline, so a member outside the boundary value set (or a recursive shape with no finite record) refuses with the path named
 
@@ -1340,19 +1375,20 @@ a type an export's signature reaches carries a member that cannot cross the host
 **Example message.**
 
 ```text
-exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters
+exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-pub fn decode() -> Image { Image { pixels: Bytes.new() } }
-pub struct Image { pixels: Map[i32, i32] }
+pub fn draw() -> Image { Image { sprites: Array.new() } }
+pub enum Sprite { P(string) }
+pub struct Image { sprites: Array[Sprite] }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: error[E0228]: exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters
+main.rho:1:8: error[E0228]: exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields
 ```
 
 <a id="E0229"></a>
@@ -1361,28 +1397,28 @@ main.rho:1:8: error[E0228]: exported function 'decode' returns a 'Image' whose e
 
 `E0229` · type checker · generic declarations & methods
 
-the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)
+the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)
 
-**Cause.** a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a generic impl's methods take the impl's parameters (nested parameter lists would shadow per instance), or the program instantiates recursively without bound so no finite instance set exists
+**Cause.** a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a trait impl's method must match the trait's concrete requirement signature, or the program instantiates recursively without bound so no finite instance set exists
 
-**Fix.** rename the offending parameter, drop the method's own `[T]` list (the impl's parameters are in scope), or break a runaway recursion by making the recursion's types concrete at a finite depth
+**Fix.** rename the offending parameter, move the own-parameter method into an inherent impl or an ext block (a trait impl's method carries exactly the trait's concrete signature), or break a runaway recursion by making the recursion's types concrete at a finite depth
 
 **Example message.**
 
 ```text
-methods of a generic impl cannot declare their own type parameters
+method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
 struct P[T] { v: T }
-impl P[T] { fn get[U](self) -> T { return self.v; } }
+impl P[T] { fn get[T](self) -> T { return self.v; } }
 fn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }
 ```
 
 ```text
-main.rho:2:16: error[E0229]: methods of a generic impl cannot declare their own type parameters
+main.rho:2:16: error[E0229]: method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
 ```
 
 <a id="E0230"></a>
@@ -1391,16 +1427,16 @@ main.rho:2:16: error[E0229]: methods of a generic impl cannot declare their own 
 
 `E0230` · type checker · closure inference
 
-a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet
+a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type
 
-**Cause.** the `=>` spelling takes its parameter types from the expected fn type (a parameter annotation, a call's declared parameter), and the site carries no such expectation — a `let` with no annotation, or an expected type that is not a fn type
+**Cause.** the `=>` spelling takes its parameter types from the expected fn type where one exists (a parameter annotation, a call's declared parameter); without one, the body's own uses must agree — a binary or comparison operand beside a typed operand, the parameter as a method-call receiver racing the concrete builtin surfaces in the table's order, the tail's own type for the return — and a parameter no use pins, two uses disagreeing on one type, or a method no builtin surface carries leaves the type unnamed; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent
 
-**Fix.** use the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; inside a generic call the declared fn parameter supplies the types
+**Fix.** write the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; make the body's uses of the parameter agree on one type
 
 **Example message.**
 
 ```text
-a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)
+closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1413,7 +1449,7 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:11: error[E0230]: a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)
+main.rho:2:11: error[E0230]: closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected
 ```
 
 <a id="E0231"></a>
@@ -1565,89 +1601,63 @@ main.rho:2:3: error[E0235]: `setPanicHook` resolves in a project build — the h
 
 <a id="E0236"></a>
 
-### E0236 — binary-dependency-link
+### E0236 — unbound-associated-member
 
-`E0236` · type checker, project driver · binary dependency link surfaces
+`E0236` · type checker · associated types and consts
 
-a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship
+an impl that omits (or invents, or duplicates) a binding for one of its trait's associated members — `type Item;` / `const CAP: i32;` are requirements the impl answers with `type Item = i32;` / `const CAP: i32 = 64;`
 
-**Cause.** a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind
+**Cause.** a trait declared an associated type or const (`type Item;`, `const CAP: i32;`) and an `impl` of that trait does not bind it, binds a name the trait does not declare, binds one member twice, declares an associated const of a non-integer type, or carries an associated binding in an impl that declares no trait at all — the projection (`T.Item`, `[f32; T.CAP]`) reads the binding the impl makes, so an unbound member leaves every use site without an answer
 
-**Fix.** rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild
+**Fix.** bind the member in the impl with the impl-side spelling — `type Item = <the type>;` or `const CAP: <type> = <value>;` — drop the binding if no trait declares it, and keep one binding per member
 
 **Example message.**
 
 ```text
-the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "image";
+trait Iter { type Item; fn next(mut self) -> Option[Item]; }
+struct Counter { n: i32 }
+impl Iter for Counter { fn next(mut self) -> Option[i32] { Option.None } }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0236]: the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'
+main.rho:3:6: error[E0236]: unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl
 ```
 
 <a id="E0237"></a>
 
-### E0237 — lib-instantiate-key
+### E0237 — impl-ownership-error
 
-`E0237` · type checker · [lib.instantiate] instantiation lists
+`E0237` · type checker · impl ownership & extension methods
 
-a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve
+the impl-ownership and ext-header laws: an inherent impl written outside the type's own module (the reader of one module resolves every inherent call from the type's own source), a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — because a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare
 
-**Cause.** each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write
+**Cause.** the cross-module method surface needs one owner per name: an inherent impl is the type's own module's law, a trait impl may sit only beside its trait or its type, an ext block extends a user type from any module but never specializes it, and an ext method cannot shadow a method the type already declares
 
-**Fix.** spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key
+**Fix.** move the impl into the module that owns the type (or the trait), or spell the method as an ext block (`ext[T] List[T] { ... }`) — and rename the ext method when the type's own impls already declare that name
 
 **Example message.**
 
 ```text
-the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { 0 }
+import "pair";
+impl pair.Pair { fn sum(self) -> i32 { return self.a + self.b; } }
+fn main() -> i32 { let p = pair.Pair { a: 1, b: 2 }; return p.sum(); }
 ```
 
 ```text
-main.rho:1:1: error[E0237]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
-```
-
-<a id="E0238"></a>
-
-### E0238 — link-door-boundary
-
-`E0238` · type checker · the link door boundary
-
-a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)
-
-**Cause.** a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door
-
-**Fix.** drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door
-
-**Example message.**
-
-```text
-the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-struct S { a: i32 }
-fn make[T](v: T) -> T { v }
-fn main() -> i32 { 0 }
-```
-
-```text
-main.rho:1:1: error[E0238]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
 ```
 
 <a id="E0900"></a>

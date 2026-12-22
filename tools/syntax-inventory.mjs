@@ -370,6 +370,21 @@ export const SYNTAX_INVENTORY = [
     sections: ["Composite types"],
   },
   {
+    file: "associated-types.rho",
+    group: "composite",
+    spellings: [
+      "trait Iter { type Item; }",
+      "impl Iter for Counter { type Item = i32; }",
+      "const CAP: i32 = 4;",
+      "fn drive[T: Iter[Item = i32]](it: T)",
+      "let mut p: T.Page",
+      "[f32; T.CAP]",
+    ],
+    spec: ["associated types", "associated const", "binds each member", "the projection resolves per instantiation"],
+    readme: [],
+    sections: ["Associated types and consts"],
+  },
+  {
     file: "dyn-trait.rho",
     group: "composite",
     spellings: ["dyn Shape", "Array[dyn Shape]"],
@@ -408,6 +423,22 @@ export const SYNTAX_INVENTORY = [
     spec: ["id[i32](5)", "Map.new[string, i32]()", "Result.Err[i32, string](e)"],
     readme: [],
     sections: ["Generics"],
+  },
+  {
+    file: "generic-methods.rho",
+    group: "composite",
+    spellings: ["fn project[V](self, g: (U) -> V) -> View[T, V]", "impl View[T, i32] { }", "xs.project[string](g)", "let f = id[i32]"],
+    spec: ["generic methods", "own type parameters", "most specific matching impl", "generic functions as values"],
+    readme: [],
+    sections: ["Methods with their own type parameters", "Impl ownership and extension methods", "Generic functions as values"],
+  },
+  {
+    file: "ext-methods.rho",
+    group: "composite",
+    spellings: ["ext[T] Seq[T] { }", "ext Pt { }"],
+    spec: ["extension methods", "ext[T] List[T]", "the orphan rule", "specialization belongs to the inherent impls"],
+    readme: [],
+    sections: ["Extension methods", "Impl ownership and extension methods"],
   },
 
   // --- collections ----------------------------------------------------------
@@ -509,8 +540,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "strings.rho",
     group: "strings",
-    spellings: ["s.len()", "s.charsCount()", "s.charAt(i)"],
-    spec: ["strings", "charsCount()", "charAt(i)"],
+    spellings: ["s.len()", "s.charsCount()", "s.charAt(i)", "s.byteAt(i)", "s.byteLen()", "s.sliceBytes(a, b)", "s.charIndexAt(b)"],
+    spec: ["strings", "charsCount()", "charAt(i)", "byteAt(i)", "sliceBytes(a, b)", "charIndexAt(b)"],
     sections: ["Strings"],
   },
   {
@@ -541,6 +572,13 @@ export const SYNTAX_INVENTORY = [
     spellings: ["\"${x:.2}\"", "\"${x:08}\"", "\"${n:,}\""],
     spec: ["format specs", "${expr:spec}", "42:08 is 00000042"],
     readme: ['"${x:.2}"'],
+    sections: ["Strings"],
+  },
+  {
+    file: "raw-strings.rho",
+    group: "strings",
+    spellings: ['"""…"""', '\\"""'],
+    spec: ["raw string", '"""', '\\"""', "indentation whitespace", "blank line"],
     sections: ["Strings"],
   },
 

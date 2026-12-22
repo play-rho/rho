@@ -207,7 +207,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       }
     } else {
       for (const item of parsed.module.items) {
-        if (item.kind === "ImplDecl") {
+        if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
           // The impl's own run decides first: a cfg'd-out impl is the
           // dropped variant of the whole block, and every method it carries
@@ -863,8 +863,8 @@ function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): strin
   const mem = runMemory(instance);
   if (mem === undefined) return undefined;
   const len = mem.view.getUint32(ptr + 12, true);
-  if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
-  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+  if (len <= 0 || ptr + 24 + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 24, ptr + 24 + len));
 }
 
 /** One shadow-stack frame a debug build left behind: the calling function's name and the call site's source offset. */
@@ -1271,14 +1271,16 @@ export {
   unescapeStringLiteral,
   unescapeBytesLiteral,
   unescapeCharLiteral,
+  rawStringLiteralValue,
+  rawStringParts,
 } from "./lexer.js";
-export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";
+export type { Token, TokenKind, LexResult, CommentToken, InterpPiece, RawStringLayoutError } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
+export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
 export { reviveCheckResult } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
@@ -1315,13 +1317,13 @@ export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
-export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue } from "./abi.js";
+export { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR, ABI_RECORD, ABI_VALUE_KIND_CODES, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, isObjectValue, isArrayValue, isCollectionValue } from "./abi.js";
 export { doorNameOf, linkImportModule, signatureContentHash, structuralSpelling, fnv1a64Hex, pruneLinkedModule, verifyLinkDoors } from "./link.js";
 export type { RhoAbiLink, RhoAbiLinkDoor, RhoAbiLinkFuncEdges, RhoAbiCoreRequires } from "./abi.js";
 export { hostFunctionBridge, bridgeValType } from "./hostbridge.js";
 export { OPTIONAL_TABLE_EXPORT } from "./wasm/emit/exportsurface.js";
 export type { BridgeValType } from "./hostbridge.js";
-export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
+export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind, RhoAbiCollectionKind } from "./abi.js";
 export { generateAbiJson } from "./abijson.js";
 export type { AbiJsonOptions, AbiJsonDynamic } from "./abijson.js";
 export { DYNAMIC_POOL_BASE, RHO_CORE_MODULE, CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, RHO_CORE_MAJOR, RHO_CORE_MINOR, coreVersionPair, packedCoreVersion, unpackedCoreVersion } from "./wasm/emit/dynamiccore.js";

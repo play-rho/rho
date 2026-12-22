@@ -58,6 +58,7 @@ import {
   RETIRED_UNSIGNED_METHODS,
   SIMD_ARRAY_METHODS,
   SIMD_BYTES_METHODS,
+  SIMD_SLICE_METHODS,
   SIMD_SPLAT_METHODS,
   laneIndexOf,
 } from "./surfaces.js";
@@ -75,13 +76,33 @@ return class extends Base {
    */
   isObservingReadCall(recvType: RhoType, methodName: string): boolean {
     if (recvType.kind === "array" || recvType.kind === "bytes") {
-      return methodName === "len" || methodName === "get" || methodName === "getUnchecked";
+      return this.isObservingReadMethod(recvType.kind, methodName);
     }
     if (recvType.kind === "struct") {
       const sig = this.methods.get(typeName(recvType))?.get(methodName);
       return sig !== undefined && sig.mutSelf !== true;
     }
     return false;
+  }
+
+  /**
+   * The observing-read method names of one collection family: the read
+   * surface a live slice view's root (or field path) may serve — reads
+   * extend nothing, move nothing, and write nothing. The SIMD window LOADS
+   * are reads of sixteen bytes through the binding's own slot, exactly
+   * `get`'s law at window width; the window STORES are writes and stay out.
+   */
+  isObservingReadMethod(family: "array" | "bytes" | "slice", methodName: string): boolean {
+    void family;
+    return (
+      methodName === "len" ||
+      methodName === "get" ||
+      methodName === "getUnchecked" ||
+      methodName === "loadF32x4" ||
+      methodName === "loadI32x4" ||
+      methodName === "loadF32x4Unchecked" ||
+      methodName === "loadI32x4Unchecked"
+    );
   }
 
   checkMethodCallExpr(
@@ -119,32 +140,19 @@ return class extends Base {
       if (stat !== undefined) return stat;
     }
 
-    // A method call never takes explicit type arguments (`d.pushBack[T](x)`):
-    // the receiver's type fixes every method's parameters, and the one typed
-    // call surface is the constructor sugar above (plus generic free fns).
-    if (expr.typeArgs !== undefined) {
-      this.error(
-        `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
-        this.typeArgsSpan(expr),
-        "E0220",
-        { data: { fix: "remove-type-args" } },
-      );
-      for (const a of expr.args) this.checkExpr(a, undefined);
-      return { kind: "error" };
-    }
-
     const methodName = callee.field;
     // An observing read of a slice view's root (`b.len()`, `b.get(i)`,
-    // `b.getUnchecked(i)` on the moved-from binding): the guard lets the
-    // receiver's use pass `noteLocalUse` as a read. Every other method on
-    // the moved-from binding (push, pop, set, setUnchecked, ...) still
-    // refuses there — the view forbids mutation, not observation.
+    // `b.getUnchecked(i)`, the SIMD window loads on the moved-from
+    // binding): the guard lets the receiver's use pass `noteLocalUse` as a
+    // read. Every other method on the moved-from binding (push, pop, set,
+    // setUnchecked, the window stores, ...) still refuses there — the view
+    // forbids mutation, not observation.
     const recvLocal = callee.object.kind === "IdentExpr" ? this.lookupLocal(callee.object.name) : undefined;
     const readGuard =
       recvLocal !== undefined &&
       recvLocal.moved &&
       recvLocal.movedKind === "slice" &&
-      (methodName === "len" || methodName === "get" || methodName === "getUnchecked");
+      this.isObservingReadMethod("slice", methodName);
     if (readGuard) this.sliceOwnerReadDepth++;
     // A call on a frozen field path runs the receiver under the navigation
     // guard, then judges: an observing read (`len`/`get`/`getUnchecked`, or
@@ -159,11 +167,35 @@ return class extends Base {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return recvType;
     }
+
     if (recvFrozen !== undefined && !this.isObservingReadCall(recvType, methodName)) {
       this.error(
         `cannot call '${methodName}' on '${this.fieldPathSpelling(callee.object)}': a slice view is live over this region — the call may rewrite or reallocate what the view borrows; read in place or wait for the view's scope to end`,
         expr.span,
         "E0216",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    // Explicit type arguments on a method call are legal exactly when the
+    // resolved method declares type parameters of its own — the one place
+    // the receiver's type does not fix every parameter (`v.map[V](...)`).
+    // The probe runs before the builtin dispatch, so a list on a builtin
+    // surface (`arr.push[T](x)`) still refuses; everywhere else the law is
+    // the one the early gate carried: the receiver's type fixes every
+    // parameter, and the list misfits (E0220).
+    if (expr.typeArgs !== undefined && (recvType.kind === "struct" || recvType.kind === "enum")) {
+      const template = this.findMethodTemplate(recvType, methodName, this.typeArgsSpan(expr));
+      if (template !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
+      }
+    }
+    if (expr.typeArgs !== undefined) {
+      this.error(
+        `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
+        this.typeArgsSpan(expr),
+        "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -512,6 +544,54 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "slice_set_unchecked", isMethod: true, typeArgs: [elem] });
         return this.ctx.unit;
       }
+      // SIMD window load/store over a slice view: the ELEMENT index of a
+      // Slice[f32]/Slice[i32] selects a 4-element window, the byte index of
+      // a Slice[byte] a 16-byte window — the same window width per carrier
+      // the array and Bytes surfaces check. Bounds-checked like element
+      // access with the window's width, against the view's own length; the
+      // explicit Unchecked spellings skip the view's check and nothing else
+      // (the owner array's header stays the truth about the region's life).
+      if (SIMD_SLICE_METHODS.has(methodName)) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
+        const shape = SIMD_SLICE_METHODS.get(methodName)!;
+        // The carrier law: an element view answers only its own element's
+        // lane family; a byte view carries both (the Bytes window's law —
+        // the 16 bytes reinterpret as either lane family).
+        const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
+        const byteView = elem.kind === "prim" && elem.name === "byte";
+        if (!byteView && !(elem.kind === "prim" && elem.name === wantElem)) {
+          this.error(
+            `SIMD method '${methodName}' is only defined on Slice[${wantElem}] (and on Slice[byte], which reinterprets either family), found '${typeName(recvType)}'`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        // Arity before indexing: parser recovery can hand over a call with
+        // fewer arguments than the shape wants, and the window methods'
+        // E0206 voice keeps the report graceful.
+        const wantArgs = shape.store ? 2 : 1;
+        if (expr.args.length !== wantArgs) {
+          this.error(
+            `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Slice.${methodName} index`, expr.args[0]!);
+        if (shape.store) {
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
+          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Slice.${methodName} value`);
+          this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "slice_unchecked" : "slice", typeArgs: [elem] });
+          return this.ctx.unit;
+        }
+        this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "slice_unchecked" : "slice", typeArgs: [elem] });
+        return this.ctx.v128;
+      }
     }
     if (recvType.kind === "map") {
       if (methodName === "set" && expr.args.length === 2) {
@@ -664,8 +744,15 @@ return class extends Base {
         return optType;
       }
     }
-    if (recvType.kind === "prim" && recvType.name === "string") {
+      if (recvType.kind === "prim" && recvType.name === "string") {
       if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_len", isMethod: true });
+        return this.ctx.i32;
+      }
+      // byteLen() is len()'s own byte count under the byte-level spelling —
+      // the pair the byte surface (byteAt / sliceBytes / charIndexAt) reads
+      // its bounds against.
+      if (methodName === "byteLen" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_len", isMethod: true });
         return this.ctx.i32;
       }
@@ -687,6 +774,36 @@ return class extends Base {
       }
       if (methodName === "charsCount" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: true });
+        return this.ctx.i32;
+      }
+      // byteAt(i) reads the ONE UTF-8 byte at the byte offset `i`; out of
+      // range is a trap with the located kind-1 record (the element-access
+      // law, not charAt's None).
+      if (methodName === "byteAt" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.byteAt index", expr.args[0]!);
+        this.builtinCalls.set(expr, { kind: "str_byte_at", isMethod: true });
+        return this.ctx.byte;
+      }
+      // sliceBytes(a, b) copies the byte window [a, b) verbatim into a fresh
+      // string, validated at creation with the slice sugar's own law (the
+      // all-signed bounds trap).
+      if (methodName === "sliceBytes" && expr.args.length === 2) {
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "String.sliceBytes start", expr.args[0]!);
+        const bt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(bt, this.ctx.i32, expr.args[1]!.span, "String.sliceBytes end", expr.args[1]!);
+        this.builtinCalls.set(expr, { kind: "str_slice_bytes", isMethod: true });
+        return this.ctx.string;
+      }
+      // charIndexAt(b) maps a byte offset back to a character index; the
+      // offset is bounds-checked inclusive (b == byteLen answers
+      // charsCount()), and an offset inside a multi-byte scalar names the
+      // scalar containing it.
+      if (methodName === "charIndexAt" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.charIndexAt offset", expr.args[0]!);
+        this.builtinCalls.set(expr, { kind: "str_char_index_at", isMethod: true });
         return this.ctx.i32;
       }
       // intoBytes() moves the string's UTF-8 bytes into a fresh exact-length
@@ -928,8 +1045,18 @@ return class extends Base {
       // imported-unit sugar, then the plain no-method error.
     }
 
-    // User-defined impl / trait method
+    // User-defined impl / trait method. A method with type parameters of
+    // its own probes FIRST — the eager table caches the LAST
+    // materialization of the name (one methods-table row per type), and a
+    // second call binding different type arguments must resolve a fresh
+    // instance, not the cached one.
     const tName = typeName(recvType);
+    if (recvType.kind === "struct" || recvType.kind === "enum") {
+      const template = this.findMethodTemplate(recvType, methodName, callee.fieldSpan);
+      if (template !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
+      }
+    }
     let sig = this.methods.get(tName)?.get(methodName);
     if (
       sig === undefined &&
@@ -941,6 +1068,11 @@ return class extends Base {
       sig = this.instantiateGenericMethod(recvType, methodName, callee.fieldSpan);
       if (sig === undefined) {
         sig = this.instantiateGenericTraitMethod(recvType, methodName, callee.fieldSpan);
+      }
+      // The ext blocks last: an ext method joins the type's surface only
+      // where the type's own misses (the ordinary method lookup's order).
+      if (sig === undefined) {
+        sig = this.instantiateExtMethod(recvType, methodName, callee.fieldSpan);
       }
     }
     if (sig === undefined) {

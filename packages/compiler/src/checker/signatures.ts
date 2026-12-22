@@ -1,6 +1,6 @@
 // Export and extern signature diagnostics plus the value-struct carrier types — moved verbatim from checker.ts.
 
-import { ARRAY_ELEMENT_KINDS, boundaryAbiValue, isArrayValue, isObjectValue } from "../abi.js";
+import { ARRAY_ELEMENT_KINDS, boundaryAbiValue, isArrayValue, isCollectionValue, isObjectValue } from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
 import { RhoType, isSlice, isV128, typeName } from "../types.js";
@@ -50,13 +50,17 @@ function boundaryMemberClause(member: RhoType): string {
     return "a slice view is a borrowing three-i32 group with no host ABI kind — export the owning array, or flatten the bounds into scalar parameters";
   }
   if (member.kind === "map" || member.kind === "set") {
-    return "a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters";
+    return "a Map/Set crosses the boundary only over the key kinds its table row serves (the integer scalars, bool, char, string, Bytes) — a composite key has no equality the boundary's insert door can carry; key the entries by a scalar or a string, or export the pairs as a plain struct";
   }
   if (member.kind === "weak") {
     return "a weak reference is a borrow the host cannot own — export the strong value, or drop the member from the exported shape";
   }
   if (member.kind === "array") {
-    return "the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module";
+    const elem = member.elem;
+    if (elem.kind === "enum") {
+      return "an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields";
+    }
+    return "the boundary carries Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string] and Array over an exported struct — an array over this element has no element kind; flatten the elements into a plain struct's fields, or keep the member inside the module";
   }
   if (member.kind === "enum" && member.def.genericBase === "Result") {
     return "a Result nested inside a composite has no throw to ride — the error-throwing mapping only works at a signature's top level; move the Result to the export's own result type, or carry the arms in a plain struct";
@@ -176,6 +180,32 @@ export function exportClosureWalk(
    */
   const visit = (type: RhoType, path: string[], active: Set<object>, nested: boolean): boolean => {
     if (type.kind === "error") return false;
+    // The element-walking collections: each rides its own section kind, so
+    // the walk judges the key/elem against the boundary key law (the same
+    // one abi.ts's mapping applies — the integer scalars, bool, char, string
+    // and Bytes; a composite or float key has no insert-door equality) and
+    // descends into the value edge like any member position.
+    if (type.kind === "map") {
+      const keyOk =
+        type.key.kind === "bytes" ||
+        (type.key.kind === "prim" && type.key.name !== "unit" && type.key.name !== "f32" && type.key.name !== "f64");
+      if (!keyOk) {
+        voice.member([...path, `${typeName(type)}.key`], type.key, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      if (visit(type.val, [...path, `${typeName(type)}.value`], active, true)) return true;
+      return false;
+    }
+    if (type.kind === "set") {
+      const elemOk =
+        type.elem.kind === "bytes" ||
+        (type.elem.kind === "prim" && type.elem.name !== "unit" && type.elem.name !== "f32" && type.elem.name !== "f64");
+      if (!elemOk) {
+        voice.member([...path, `${typeName(type)}.elem`], type.elem, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      return false;
+    }
     // Composites are the only kinds the walk ENTERS; everything else is one
     // leaf judgement (in the set, or refused with its kind's clause).
     if (type.kind === "struct") {
@@ -275,7 +305,14 @@ export function exportClosureWalk(
     if (type.kind === "bytes") return false;
     if (type.kind === "array") {
       const elem = type.elem;
-      if (elem.kind === "prim" && isBoundaryArrayElem(elem.name)) return false;
+      // The element kinds the boundary carries: byte-packed, the typed
+      // scalar arrays, the string elements (their own kind) — and an
+      // exported struct or tuple element, whose own walk (privacy, members)
+      // runs like a member position.
+      if (elem.kind === "prim" && (isBoundaryArrayElem(elem.name) || elem.name === "string")) return false;
+      if (elem.kind === "struct" && elem.def.value !== true) {
+        return visit(elem, path, active, true);
+      }
       voice.member(path, type, "E0228", boundaryMemberClause(type));
       return true;
     }
@@ -295,6 +332,10 @@ export function exportClosureWalk(
 function isClosureComposite(type: RhoType): boolean {
   if (type.kind === "struct") return type.def.value !== true;
   if (type.kind === "enum") return type.def.inline !== true;
+  // A table kind walks its key/value edges through the closure walk (the
+  // key law, then the value edges' privacy and member law), so its refusal
+  // spells the path that reached the trouble like any composite's.
+  if (type.kind === "map" || type.kind === "set") return true;
   return false;
 }
 
@@ -346,7 +387,7 @@ export function exportSignatureDiagnostics(
           name,
           isV128(param.type)
             ? `takes a V128 parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
+            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -379,7 +420,7 @@ export function exportSignatureDiagnostics(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
+            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         nameSpan,
         "E0201",
@@ -392,9 +433,10 @@ export function exportSignatureDiagnostics(
  * The checks every extern declaration must pass before its call sites compile
  * to a wasm import: a PARAMETER stays inside the boundary value set
  * (`boundaryAbiValue`) — scalars plus `string`, `Bytes`, `Array[byte]`, the
- * typed scalar arrays (`Array[i32]` and friends) and the composite kinds
- * `struct`/`enum`/`Option` — plus `unit` as a result, whose set stays FLAT
- * (scalars, `string`, `Bytes`, `Array[byte]`). Every value crosses as ONE
+ * typed scalar arrays (`Array[i32]` and friends), the element-walking
+ * collections (`Array[string]`, `Array[struct]`, `Map`, `Set`) and the
+ * composite kinds `struct`/`tuple`/`enum`/`Option` — plus `unit` as a
+ * result, whose set stays FLAT (scalars, `string`, `Bytes`, `Array[byte]`). Every value crosses as ONE
  * wasm i32 — the heap object's pointer, its length in the header at +12 — so
  * the import keeps the flat scalar shape an import section spells; the
  * ownership law is the export side's read backwards: a rich parameter is a
@@ -414,8 +456,8 @@ export function exportSignatureDiagnostics(
  * extern has no result position the host answers — its Err arm has no
  * receiver.
  *
- * Anything richer still (a tuple, an Array[string], a closure/fn-typed
- * parameter) has no mapping layer to travel by.
+ * Anything richer still (a closure/fn-typed parameter) has no mapping layer
+ * to travel by.
  * Each diagnostic names the offending parameter (unlike the export wording,
  * which names only the type): an extern's params come from a signature the
  * author wrote, and the fix is per parameter.
@@ -465,7 +507,7 @@ export function externSignatureDiagnostics(
           name,
           isV128(param.type)
             ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far`,
+            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far`,
         ),
         param.nameSpan,
         "E0202",
@@ -485,14 +527,14 @@ export function externSignatureDiagnostics(
     const ok =
       value === undefined
         ? returnType.kind === "prim" && returnType.name === "unit"
-        : !isObjectValue(value) && !isArrayValue(value);
+        : !isObjectValue(value) && !isArrayValue(value) && !isCollectionValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)`,
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only)`,
         ),
         returnSpan,
         "E0202",

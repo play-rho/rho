@@ -105,6 +105,7 @@ import {
   BlockExpr,
   DestructurePattern,
   Expr,
+  ExtDecl,
   FnDecl,
   ImplDecl,
   ImportDecl,
@@ -556,7 +557,7 @@ interface LoaderState {
   /**
    * The generic items each link dependency offers over the link, by the
    * VIRTUAL MODULE's internal name — the inventory the checker's
-   * unknown-name diagnostics consult for the E0236 refusal (an unlisted
+   * unknown-name diagnostics consult for the E0238 refusal (an unlisted
    * instantiation names the two fixes instead of a plain undefined name).
    */
   linkDepGenericItems: Map<string, string[]>;
@@ -935,7 +936,7 @@ function loadModuleFile(
     // The link dependencies: an import whose path names a binary dependency
     // binds the dependency's synthesized surface module — no candidates, no
     // resolver. The surface is built once from the dep's own section; its
-    // generic items join the checker's E0236 inventory.
+    // generic items join the checker's E0238 inventory.
     const linkDep = state.options.linkDeps?.find((d) => d.name === decl.path);
     if (linkDep !== undefined) {
       let surface = state.linkDepSurfaces.get(linkDep.name);
@@ -946,7 +947,7 @@ function loadModuleFile(
             state.diagnostics,
             `the binary dependency '${linkDep.name}' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'`,
             decl.span,
-            "E0236",
+            "E0238",
           );
           fileScope.failedImports.add(localName);
           continue;
@@ -1535,6 +1536,9 @@ function rewriteModule(
     } else if (item.kind === "ImplDecl") {
       rewriteImplDecl(item, ctx);
       out.push(item);
+    } else if (item.kind === "ExtDecl") {
+      rewriteExtDecl(item, ctx);
+      out.push(item);
     }
   }
   emitShadowLints(ctx);
@@ -1589,6 +1593,11 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
 
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   rewriteTypeExpr(decl.targetType, ctx);
+  // The impl's own module, recorded for the impl-ownership law: the merged
+  // header names no origin (a third module's `impl pair.Pair` and the pair
+  // module's own `impl Pair` spell the same merged target), so the law's
+  // evidence rides the declaration.
+  decl.originModule = ctx.mod.prefix;
   if (decl.traitName !== undefined) {
     if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
       decl.traitName = ctx.mod.prefix + decl.traitName;
@@ -1596,6 +1605,17 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
     }
   }
+  for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
+}
+
+function rewriteExtDecl(decl: ExtDecl, ctx: RewriteContext): void {
+  // The target type rewrites like an impl header's; the block's own type
+  // parameters are plain names with no rewrite (a target argument is one of
+  // them by the header law, and a type parameter never collides with a
+  // module type this law accepts). The ext carries its origin module like an
+  // impl does — the rho doc listing and the diagnostic voices read it.
+  rewriteTypeExpr(decl.targetType, ctx);
+  decl.originModule = ctx.mod.prefix;
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
 }
 
@@ -2226,12 +2246,14 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         errorAt(state.diagnostics, "main is only valid in the program's root file", item.nameSpan);
         continue;
       }
-      if (item.kind === "ImplDecl") {
+      if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
         const target = selectionTargetTypeName(item);
         // The impl's own run decides first: a cfg'd-out impl is the dropped
         // variant of the whole block, and every method it carries joins the
         // dropped table (keyed `T.m`, the way the checker's method
-        // resolution spells a miss) before the block disappears.
+        // resolution spells a miss) before the block disappears. An ext
+        // block selects the same way — its methods join the type's surface
+        // exactly like an impl's.
         const implVariant = firstFailingCfg(item.attributes, state.features);
         if (implVariant !== undefined) {
           if (target !== undefined) {
@@ -2287,7 +2309,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   for (const { info, mod, file, kept } of plans) {
     const withoutOrphanImpls: Item[] = [];
     for (const item of kept) {
-      if (item.kind === "ImplDecl") {
+      if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
         const target = selectionTargetMergedName(item, mod, file);
         if (target !== undefined && droppedTypeNames.has(target)) {
           for (const method of item.methods) {
@@ -2328,7 +2350,7 @@ function selectionItemName(item: Item): string | undefined {
  * drops use (`prefix + T.m`, the merged spelling for a bare target and the
  * qualified one for a header that names the module).
  */
-function selectionTargetTypeName(item: ImplDecl): string | undefined {
+function selectionTargetTypeName(item: ImplDecl | ExtDecl): string | undefined {
   const target = item.targetType;
   return target.kind === "NamedType" ? target.name : undefined;
 }
@@ -2339,7 +2361,7 @@ function selectionTargetTypeName(item: ImplDecl): string | undefined {
  * not). The orphan pass compares against the project's kept type names.
  */
 function selectionTargetMergedName(
-  item: ImplDecl,
+  item: ImplDecl | ExtDecl,
   mod: ModuleScope,
   file: FileScope,
 ): string | undefined {

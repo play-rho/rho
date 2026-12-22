@@ -48,6 +48,7 @@ export function writerOf(instr: IrInstr): number | undefined {
 export function subLists(instr: IrInstr): IrInstr[][] {
   if (instr.k === "if") return [instr.then, instr.else];
   if (instr.k === "while") return [instr.condInstrs, instr.body];
+  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
   if (instr.k === "blockScope") return [instr.body];
   return [];
 }
@@ -127,6 +128,7 @@ export function readCount(instrs: IrInstr[], target: number): number {
         break;
       case "if":
       case "while":
+      case "switch":
         note(instr.cond);
         break;
       case "return":

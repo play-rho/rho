@@ -527,7 +527,7 @@ export function semanticTokensOf(doc: AnalysisDoc): SemanticTokenSpan[] {
     let mods: Set<string> = new Set<string>();
     if (KEYWORD_TOKEN_KINDS.has(tok.kind)) type = "keyword";
     else if (tok.kind === "IntLit" || tok.kind === "FloatLit") type = "number";
-    else if (tok.kind === "StringLit" || tok.kind === "CharLit") type = "string";
+    else if (tok.kind === "StringLit" || tok.kind === "RawStringLit" || tok.kind === "CharLit") type = "string";
     else if (OPERATOR_TOKEN_KINDS.has(tok.kind)) type = "operator";
     else if (tok.kind === "Ident") {
       const classified = classifyIdentToken(doc, i, open, declNames);
