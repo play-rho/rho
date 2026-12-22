@@ -11,8 +11,6 @@ import { suggestionClause } from "./names.js";
 import {
   BARE_BUILTIN_NAMES,
   CYCLE_LINT_CODE,
-  DEPRECATED_BARE_BUILTINS,
-  DEPRECATION_LINT_CODE,
   NAMING_LINT_CODE,
   camelCaseSuggestion,
   isStylePascalCase,
@@ -107,25 +105,6 @@ return class extends Base {
   }
 
   /**
-   * The deprecation lint (W0202, see DEPRECATION_LINT_CODE above): one
-   * warning per call site that spells a builtin constructor the legacy bare
-   * way. Keyed by the callee's span start, so a generic function's body —
-   * checked once per monomorphized instance — still warns each site a
-   * single time.
-   */
-  lintDeprecatedBare(name: string, nameSpan: Span): void {
-    const modern = DEPRECATED_BARE_BUILTINS.get(name);
-    if (modern === undefined) return;
-    if (this.deprecatedWarned.has(nameSpan.start)) return;
-    this.deprecatedWarned.add(nameSpan.start);
-    this.warning(
-      `'${name}' is deprecated — write '${modern}' (spec/style.md prefers the Type.new() constructor spellings)`,
-      nameSpan,
-      DEPRECATION_LINT_CODE,
-    );
-  }
-
-  /**
    * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
    * declaration that breaks spec/style.md's naming laws. `kind` picks the
    * law — "function"/"local" outlaw underscores in the name, "type"/"member"
@@ -181,7 +160,7 @@ return class extends Base {
   }
 
   /**
-   * The struct-reference-cycle lint (W0207, see CYCLE_LINT_CODE above): the
+   * The struct-reference-cycle lint (W0206, see CYCLE_LINT_CODE above): the
    * struct field-type graph's SCC check. The graph's nodes are the program's
    * concrete struct declarations (a merged project contributes every file's,
    * module-qualified names included); S has a strong edge to T when one of

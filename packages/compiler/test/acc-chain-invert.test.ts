@@ -340,8 +340,8 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // +42 on the rho_abi record grammar's reshaping (the 8-byte prologue
     // plus the length-framed records), +87 more on the trap-law composite
     // (the __rho_trap_leaked export entry, its name-section entry and body,
-    // and main's live-count store).
-    assert.equal(wasm.length, 4384);
+    // and main's live-count store); then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
+    assert.equal(wasm.length, 5317);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

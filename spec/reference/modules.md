@@ -9,9 +9,9 @@ constructs — their pins live in the compiler and CLI suites. The section's
 rules name their diagnostic families inline — E0201 (export boundary),
 E0202 (extern boundary), E0209 (modules and paths), E0210 (import paths and
 module names), E0211 (unresolved imports), E0212 (ambiguous imports),
-E0217 (top-level constants), E0221 (the drop hook's impl law), W0202
-(deprecation), W0211 (module shadowing); the registry — one row per code,
-the single source of truth — is `spec/internals/diagnostics.md`.
+E0217 (top-level constants), E0221 (the drop hook's impl law), W0206
+(the struct cycle lint), W0210 (module shadowing); the registry — one row
+per code, the single source of truth — is `spec/internals/diagnostics.md`.
 
 A program is a root file that exports a `main` function; its return value — an `i32`, an
 `i64` or `unit`, or a `Result[T, E]` over one of those — is the result of the program;
@@ -502,7 +502,7 @@ helpers`; a prebuilt module without the log reports the live count and names the
 build flags. Types resolve by name for the modules the run compiled;
 `--wasmtime` cannot read the table, so the pair refuses.
 
-The **cycle lint** (W0207) catches the shape at the declaration. The checker
+The **cycle lint** (W0206) catches the shape at the declaration. The checker
 builds the struct field-type graph — an edge from struct `S` to struct `T` when
 `S` declares a field whose type is the heap struct `T` — and a strongly connected
 component of size > 1 whose every edge is a strong field is a possible leak: the
@@ -510,7 +510,7 @@ diagnostic names the back edge and the `Weak[T]` spelling that breaks it. The
 exempt shapes stay quiet: a `Weak[T]` back edge (the fix itself), enum payload
 references (the payload spine is the data shape — the standard `List` enum
 self-references), a struct whose field is its own type (a size-1 component can
-still build acyclic chains, and the write-site lint W0206 catches the actual
+still build acyclic chains, and the write-site lint W0205 catches the actual
 self-store), collections (an `Array[T]` field's element type is not a field
 edge), tuples, fixed arrays, and generic instantiations. A lint, never an error:
 the shape permits leaks, it does not force them.

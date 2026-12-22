@@ -206,13 +206,21 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.equal(instance.exports.main(), undefined, "unit main");
     assert.equal(instance.exports.__rho_live_objects(), 0);
     // The full export surface of a main-less-of-pubs program: memory, the
-    // live-object counter, main, and the `_start` command wrapper.
+    // live-object counter, the trap law's leak answer beside it, the memory
+    // statistics' getters (specification exports every module carries),
+    // main, and the `_start` command wrapper.
     assert.deepEqual(
       WebAssembly.Module.exports(module).map((e) => `${e.kind}:${e.name}`),
       [
         "memory:memory",
         "function:__rho_live_objects",
         "function:__rho_trap_leaked",
+        "function:__rho_stats_allocs",
+        "function:__rho_stats_frees",
+        "function:__rho_stats_live_bytes",
+        "function:__rho_stats_high_water",
+        "function:__rho_stats_pages",
+        "function:__rho_stats_hist",
         "function:main",
         "function:_start",
       ],
@@ -252,6 +260,12 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       "memory:memory",
       "function:__rho_live_objects",
       "function:__rho_trap_leaked",
+      "function:__rho_stats_allocs",
+      "function:__rho_stats_frees",
+      "function:__rho_stats_live_bytes",
+      "function:__rho_stats_high_water",
+      "function:__rho_stats_pages",
+      "function:__rho_stats_hist",
       "function:add",
       "function:logIt",
     ]);

@@ -98,11 +98,10 @@
 /// Map's `getOr` law over the tree: one call per lookup, a miss answering
 /// the caller's value (the `Json.Null` stand-in keeps every later shape
 /// question total without a match per site). Since 1.4 the byte helpers
-/// `bytesEqual`/`bytesCompare` are DEPRECATED — the language's own `Bytes`
-/// `==` and ordering operators carry both laws as builtins — and the
-/// unit's own member walks read the operators directly; both fns keep
-/// working for the callers that import them (spec/versions.md's
-/// deprecation law; removable no earlier than 1.5.0).
+/// `bytesEqual`/`bytesCompare` read beside the language's own `Bytes`
+/// `==` and ordering operators, which carry both laws as builtins — the
+/// unit's own member walks read the operators directly, and the two fns
+/// exist for the callers that spell the check as a call.
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same value, error, or output; no input

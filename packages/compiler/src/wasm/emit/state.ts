@@ -106,7 +106,8 @@ export function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-export let rtMap = new Int32Array(86).fill(-1); // one entry per `runtimeDefs` entry
+export const RUNTIME_DEF_COUNT = 94; // one entry per `runtimeDefs` entry (fixed runtime + the gc family + the memory statistics)
+export let rtMap = new Int32Array(RUNTIME_DEF_COUNT).fill(-1);
 
 export function rt(ord: number): number {
   const idx = rtMap[ord];

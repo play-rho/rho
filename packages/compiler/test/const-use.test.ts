@@ -232,8 +232,9 @@ describe("const-at-use: the measured size pin", () => {
     // extra constant.
     // +42 on the record grammar's reshaping; +87 more on the trap-law
     // composite (the OOM-site comment above names the pin's earlier movers,
-    // and the trap law's own entry is the same shape every module carries).
-    assert.equal(wasm.length, 4780);
+    // and the trap law's own entry is the same shape every module carries)
+    //; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
+    assert.equal(wasm.length, 5713);
   });
 });
 
@@ -489,6 +490,10 @@ describe("set-value reposition: the measured size pin", () => {
     // pulls. +9 on the OOM-site landing (4313 → 4322): rho_alloc's site
     // argument becomes universal — one more i32.const at every call site,
     // and the push/get bodies this module pulls carry the extra constant.
+    // +939 on the memory-statistics landing (4322 → 5261): the counting
+    // helpers and the six getters join the fixed runtime (this module
+    // allocates, pushes and drops), plus the count call in rho_alloc's
+    // tail and the drop walk's recycle call.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -512,8 +517,8 @@ describe("set-value reposition: the measured size pin", () => {
       fn main() -> i32 { return fill(64, 123456789); }
     `);
     // +42 on the record grammar's reshaping, +87 more on the trap-law
-    // composite.
-    assert.equal(wasm.length, 4451);
+    // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
+    assert.equal(wasm.length, 5389);
   });
 });
 

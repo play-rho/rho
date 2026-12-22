@@ -293,12 +293,14 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 1084..1736 | the interpolation spec formatters' working area |
 | 2048..2056 | raw hash-table key staging |
 | 2056..2088 | direct print staging (one line's digits or UTF-8 bytes) |
+| 2088..2092 | memory-statistics base cell: the u32 address of the bump-reserved statistics region (0 = never reserved) — module-internal state the specification exports read, never a host-readable layout |
 | 2560..2568 | stdin queue state: unconsumed byte count (2560), end-of-input flag (2564) |
 | 2688..3712 | the stdin queue's byte buffer (1024 bytes) |
 | 3712..3840 | free-list head table: one LIFO head word per size class, 32 classes |
 | 3840..3864 | the trap record (below) |
 | 3864..3876 | drop-stack state: base address (0 = never reserved), live count, capacity |
 | 3876..3888 | shadow-stack state (debug builds only): base, live count, capacity |
+| 3888..3892 | the trap law's entry-live count: the live-object count the most recent crossing of an export entry recorded (chapter 9's leak window reads it) |
 | 3892..3904 | alloc-log state: table base, capacity, live count, tombstone count |
 | 3904..4096 | the source name: u32 byte count, then the entry source path's UTF-8 bytes (capacity 188; no path reads 0) |
 
@@ -339,6 +341,27 @@ surviving allocations after a trap (chapter 6's export classes;
 spec/internals/memory.md carries the trap law). A block whose
 strong count reached zero but whose weak count has not stays addressable
 (its contents disposed) and is not recycled until the weak count drops too.
+
+Beside the live-object counter the allocator keeps the memory statistics in a
+bump-reserved region the base cell above points at (reserved on the first
+allocation, kept for the module's life; a heap-reset build clears the cell and
+the statistics restart with the heap): `allocations` and `deallocations` count
+every `rho_alloc` completion and every object recycle — exactly the events the
+live counter increments and decrements on, so `allocations - deallocations`
+answers `__rho_live_objects()` at every pause and the chapter 9 leak law reads
+the same through both — `live bytes` sums the live blocks' class sizes and
+`high water` holds its peak, and a per-class histogram carries the live count
+per size class. Collection buffers, static immortals and the oversize ladder
+escapes (requests of 32 MiB and up, which are never recycled) stay outside the
+bytes and the histogram; oversize allocations still ride the two event
+counters. Every module exports the statistics read-side beside the leak
+counter: `__rho_stats_allocs()`, `__rho_stats_frees()`,
+`__rho_stats_live_bytes()`, `__rho_stats_high_water()` (i64 answers, 0 before
+the first allocation), `__rho_stats_pages()` (the linear memory's current page
+count) and `__rho_stats_hist(class)` (the live count in one size class, 0 for
+an index outside the 32-class ladder). They are specification names under the
+same law as `__rho_live_objects`; `std/memory` is the program-facing surface
+over them.
 
 **Built-in object layouts.** Payload offsets, from the header:
 
@@ -556,8 +579,9 @@ The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened:
   `memory` (chapter 3), `__rho_live_objects` and `__rho_trap_leaked`
-  (every module), `main` and its
-  WASI-command `_start` wrapper (program builds), the boundary
+  (every module), the memory statistics' six getters (chapter 3's allocator
+  — every module), `main` and its WASI-command `_start` wrapper (program
+  builds), the boundary
   allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
   `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type

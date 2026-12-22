@@ -97,15 +97,11 @@ fn utf8Encode(mut out: Bytes, cp: i32) {
 
 /// Byte-wise lexicographic compare; -1, 0 or 1.
 ///
-/// # Deprecated
-///
-/// The language's own `Bytes` ordering carries this law as a builtin —
+/// The language's own `Bytes` ordering carries the same law as a builtin —
 /// `<`, `<=`, `>`, `>=` and `==` compare lexicographically by unsigned
-/// byte, the shorter buffer ordering first on a prefix tie — so the
-/// three-way answer reads straight off the operators and this fn adds
-/// nothing but a name. Deprecated in json 1.4.0; kept working for the
-/// callers that import it, removable no earlier than 1.5.0
-/// (spec/versions.md's deprecation law). The unit's own member walks
+/// byte, the shorter buffer ordering first on a prefix tie — so most call
+/// sites read the three-way answer straight off the operators and this fn
+/// exists for callers that spell it as a call. The unit's own member walks
 /// read the operators directly.
 pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   if a < b {
@@ -119,16 +115,12 @@ pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
 
 /// Byte-for-byte equality of two buffers.
 ///
-/// # Deprecated
-///
 /// The language's own `==`/`!=` on `Bytes` carry the same law as a
 /// builtin — structural equality, length gate then bytewise walk,
-/// capacity and construction history not compared — so an operator call
-/// site needs neither this fn nor an import. Deprecated in json 1.4.0;
-/// kept working for the boundary code that reads
-/// `bytesEqual(want, got)` as a claim, removable no earlier than 1.5.0
-/// (spec/versions.md's deprecation law). The unit's own key checks read
-/// the operators directly.
+/// capacity and construction history not compared — so most call sites
+/// compare with the operators and this fn exists for callers that spell
+/// the check as a call. The unit's own key checks read the operators
+/// directly.
 pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;

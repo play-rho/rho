@@ -92,9 +92,12 @@ pins every error path's exact wording.
   the minor that deprecates states the replacement and the earliest
   version that may remove it (while 0.x, no earlier than the next
   minor); the unit stops teaching the spelling, and nothing in
-  `examples/` uses it. The compiler's deprecation lint (W0202) currently
-  sees only the legacy bare-constructor builtins, so for a std function
-  the doc mark plus the changelog entry is the warning.
+  `examples/` uses it. Until the 0.1.0 freeze the tree carries no
+  deprecation at all — nothing is published, so there is nothing to
+  deprecate: no `# Deprecated` mark anywhere in std, and the compiler's
+  deprecation lint is gone with the legacy bare-constructor builtins it
+  warned on (the decisions table's Deprecations row; both return with
+  the freeze).
 
 ## Tests
 

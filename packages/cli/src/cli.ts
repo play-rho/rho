@@ -759,7 +759,7 @@ function topmostModuleDirOf(dir: string): string | null {
  * that outlives its findings stops naming anything true.
  */
 interface LintKeepEntry {
-  /** The registry code the keep silences (`W0210`, `W0212`, ...). */
+  /** The registry code the keep silences (`W0209`, `W0211`, ...). */
   code: string;
   /** The file, relative to the keep file's directory, forward slashes. */
   path: string;
@@ -2224,6 +2224,66 @@ function leakedTypeHasDrop(
 function liveObjectCount(instance: WebAssembly.Instance): number {
   const liveExport = instance.exports["__rho_live_objects"];
   return typeof liveExport === "function" ? (liveExport as () => number)() : 0;
+}
+
+/**
+ * A memory-statistics getter off the instance, or undefined when the module
+ * carries none (a module from before the statistics' exports existed): the
+ * reader stays total either way and `--mem-report` says so.
+ */
+function statsGetter(
+  instance: WebAssembly.Instance,
+  name: string,
+): (() => bigint) | (() => number) | undefined {
+  const ex = instance.exports[name];
+  return typeof ex === "function" ? (ex as () => bigint) : undefined;
+}
+
+/**
+ * The memory report `--mem-report` prints after the run: the allocator's
+ * counters — allocations, deallocations, live objects, live bytes, the
+ * high-water mark, the memory's page count — read through the module's own
+ * specification exports, the same numbers std/memory's readers answer the
+ * program (one counter, one story; the exit check's live count and
+ * `allocations - deallocations` agree by construction). Under the totals,
+ * one line per size class holding live objects (`24 B: 3`), so a leak's
+ * shape shows without the allocation log. The counters answer as BigInt
+ * across the boundary; the report prints them as plain decimals.
+ */
+function renderMemReport(instance: WebAssembly.Instance): string | undefined {
+  const allocs = statsGetter(instance, "__rho_stats_allocs");
+  const pages = statsGetter(instance, "__rho_stats_pages");
+  if (allocs === undefined || pages === undefined) {
+    return undefined;
+  }
+  const frees = statsGetter(instance, "__rho_stats_frees");
+  const liveBytes = statsGetter(instance, "__rho_stats_live_bytes");
+  const highWater = statsGetter(instance, "__rho_stats_high_water");
+  const live = liveObjectCount(instance);
+  const pageLines: string[] = [];
+  const hist = statsGetter(instance, "__rho_stats_hist");
+  if (hist !== undefined) {
+    for (let cls = 0; cls < 32; cls++) {
+      const n = Number((hist as (i: number) => number)(cls));
+      if (n > 0) {
+        const size = classSizeOf(cls);
+        pageLines.push(`  class ${size >= 1024 ? `${size / 1024} KiB` : `${size} B`}: ${n}`);
+      }
+    }
+  }
+  const lines = [
+    `mem report: ${Number(allocs())} allocations, ${frees !== undefined ? Number(frees()) : "?"} deallocations, ${live} live object${live === 1 ? "" : "s"}, ${liveBytes !== undefined ? Number(liveBytes()) : "?"} live bytes (high-water ${highWater !== undefined ? Number(highWater()) : "?"}), ${Number(pages())} page${Number(pages()) === 1 ? "" : "s"}`,
+    ...pageLines,
+  ];
+  return lines.join("\n");
+}
+
+/** The byte size of one free-list class (the ladder `__rho_class_size` serves). */
+function classSizeOf(cls: number): number {
+  if (cls < 6) return 16 + cls * 8;
+  if (cls < 11) return 64 + (cls - 6) * 16;
+  if (cls < 14) return 160 + (cls - 11) * 32;
+  return 1 << (cls - 6);
 }
 
 /**
@@ -5023,8 +5083,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
       ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -5058,6 +5118,13 @@ async function runCommand(): Promise<void> {
       }
     }
     const leakReport = flags.has("--leak-report");
+    const memReport = flags.has("--mem-report");
+    if (useWasmtime && memReport) {
+      console.error(
+        "error: --mem-report reads the in-process engine's statistics exports after the run — --wasmtime runs the module externally and cannot provide them",
+      );
+      process.exit(1);
+    }
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
@@ -5435,6 +5502,12 @@ async function runCommand(): Promise<void> {
         "instance" in run && run.instance !== undefined && leakReport
           ? renderLeakReport(run.instance, project, label)
           : undefined;
+      // `--mem-report` rides a failed run the way `--leak-report` does: the
+      // memory survives the trap, so the counters still tell the story.
+      if (memReport && "instance" in run && run.instance !== undefined) {
+        const text = renderMemReport(run.instance);
+        if (text !== undefined) console.error(text);
+      }
       if (run.kind === "result-err") {
         // A Result main's Err: the module printed the pointed diagnostic line
         // to stderr itself (it reaches this terminal through the raw write
@@ -5502,6 +5575,13 @@ async function runCommand(): Promise<void> {
     // std/process.exit skips the check too: the program abandoned its
     // frames on purpose, its in-flight locals are the abort mode's law,
     // and the status it handed the host is the whole verdict.
+    // `--mem-report`: the statistics footnote, to stderr like the run
+    // report — the program's stdout stays byte-exact. It prints before the
+    // leak check's verdict ends the run, so a failing run carries both the
+    // leak report and the totals, and a self-exiting run's totals print
+    // too — the statistics survive the module's own exit.
+    const memText = memReport ? renderMemReport(run.instance) : undefined;
+    if (memText !== undefined) console.error(memText);
     if (run.exitStatus === undefined) {
       const leakText =
         leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
@@ -6700,7 +6780,7 @@ async function runCommand(): Promise<void> {
     // input that is a directory named `std` (the toolchain's own tree, a
     // vendored copy — the layout the std route already reserves), or a
     // file whose parent directory is one. Files under such a root carry
-    // the std unit's doc lints (W0209 among them) wherever they compile;
+    // the std unit's doc lints (W0208 among them) wherever they compile;
     // every other compile keeps the std tree out of its lint voice.
     const stdRoots: string[] = [];
     for (const root of inputs.length > 0 ? inputs : []) {

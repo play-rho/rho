@@ -223,8 +223,10 @@ describe("inline enums: the two-layout law", () => {
     // and any real change to it must land as a deliberate re-pin.
     // +42 on the rho_abi record grammar's reshaping, +87 more on the
     // trap-law composite (the __rho_trap_leaked entry every module carries),
-    // riding the OOM-site landing the comment above names.
-    assert.equal(result.wasm!.length, 4775);
+    // then the memory statistics' helpers and getters in the runtime this
+    // module's push/get/new/eq bodies pull, riding the OOM-site landing the
+    // comment above names.
+    assert.equal(result.wasm!.length, 5708);
     await runMain(src, 4);
   });
 

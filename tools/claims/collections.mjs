@@ -403,9 +403,12 @@ export const collections = [
   ["primitives/bare-weak-refuse",
     'struct S { x: i32 }\nfn main() -> i32 { let w = weak_new(S { x: 1 }); 0 }\n',
     "COMPILE-REJECT unknown function 'weak_new' — the runtime primitives resolve only inside std; write 'Weak.new(v)'", 0],
+  // The removed bare constructors refuse everywhere — std included — with
+  // the removal named and the Type.new() sugar as the fix (the other bare
+  // primitives above keep the std-only law).
   ["primitives/bare-array-refuse",
     'fn main() -> i32 { let a = array_new(); 0 }\n',
-    "COMPILE-REJECT unknown function 'array_new' — the runtime primitives resolve only inside std; write 'Array.new()'", 0],
+    "COMPILE-REJECT unknown function 'array_new' — the bare constructor spelling was removed; write 'Array.new()'", 0],
   ["primitives/qualified-snake-refuse",
     'fn main() -> i32 { let o = string.from_bytes("hi".into_bytes()); 0 }\n',
     "COMPILE-REJECT unknown function 'string.from_bytes' — the runtime primitives resolve only inside std; write 'string.fromBytes(b)'", 0],

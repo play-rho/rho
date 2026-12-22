@@ -154,13 +154,6 @@ export interface BuiltinFunctionInfo {
   /** Full signature as written in rho, with type parameters where inferred. */
   detail: string;
   documentation: string;
-  /**
-   * Set when the spelling is deprecated: the `Type.new()` constructor
-   * spelling that replaces it (`Array.new()` for `array_new`). The bare
-   * alias still compiles, but every call warns — W0202, the checker's
-   * deprecation lint — so documentation shows the modern spelling first.
-   */
-  deprecated?: string;
 }
 
 /**
@@ -275,12 +268,6 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
       "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string.fromBytes accepts them back. User surface: `string.intoBytes(s)` or `s.intoBytes()`.",
   },
   {
-    name: "array_new",
-    detail: "fn array_new[T]() -> Array[T]",
-    documentation: "Create an empty array; the element type is inferred from use.",
-    deprecated: "Array.new()",
-  },
-  {
     name: "array_push",
     detail: "fn array_push(a: Array[T], value: T) -> unit",
     documentation: "Append a value to the end of an array. User surface: `a.push(v)`.",
@@ -306,12 +293,6 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     documentation: "Return the number of elements of an array. User surface: `a.len()`.",
   },
   {
-    name: "bytes_new",
-    detail: "fn bytes_new() -> Bytes",
-    documentation: "Create an empty, growable byte buffer.",
-    deprecated: "Bytes.new()",
-  },
-  {
     name: "bytes_push",
     detail: "fn bytes_push(b: Bytes, value: i32) -> unit",
     documentation: "Append a byte value to the end of a byte buffer. User surface: `b.push(v)`.",
@@ -331,12 +312,6 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "bytes_len",
     detail: "fn bytes_len(b: Bytes) -> i32",
     documentation: "Return the number of bytes in a buffer. User surface: `b.len()`.",
-  },
-  {
-    name: "map_new",
-    detail: "fn map_new[K, V]() -> Map[K, V]",
-    documentation: "Create an empty map; key and value types are inferred from use.",
-    deprecated: "Map.new()",
   },
   {
     name: "map_set",
@@ -387,12 +362,6 @@ export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     detail: "fn map_values(m: Map[K, V]) -> Array[V]",
     documentation:
       "Return the map's values as a snapshot array (later changes to the map are not reflected). User surface: `m.values()`.",
-  },
-  {
-    name: "set_new",
-    detail: "fn set_new[T]() -> Set[T]",
-    documentation: "Create an empty set; the element type is inferred from use.",
-    deprecated: "Set.new()",
   },
   {
     name: "set_add",
@@ -1111,20 +1080,20 @@ export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
 /**
  * One static-call form on a builtin type name: the constructor sugar
  * (`Type.new()`) and the primitive types' static functions
- * (`f64.fromBits(b)`, `string.fromBytes(b)`, …). Each resolves to the same
- * builtin the bare spelling (`array_new()`, …) names; since the std-only
- * law those bare names resolve only inside the standard library's own
- * files, so outside std these are the only completions a typed `Type.`
- * offers.
+ * (`f64.fromBits(b)`, `string.fromBytes(b)`, …). The collection forms are
+ * the language's only constructor spellings — the legacy bare aliases
+ * (`array_new()` and friends) left the language, so a typed `Type.` offers
+ * these forms everywhere.
  */
 export interface BuiltinConstructorSpec {
   /** The type name the sugar is written on (`Map.new` — `Map`). */
   type: string;
   /**
-   * The bare builtin the sugar resolves to, for the shared documentation.
-   * Undefined only for a form with no bare spelling of its own (the
-   * two-argument fill/tabulate constructors) — those carry `builtinDetail`
-   * and `documentation` inline.
+   * The builtin primitive the sugar resolves to, for the shared
+   * documentation. Undefined only for a form whose lowering has no user
+   * surface of its own — the collection constructors and the two-argument
+   * fill/tabulate forms — those carry `builtinDetail` and `documentation`
+   * inline.
    */
   builtin?: string;
   /** What the picker lists (`new()`, `new(capacity)` — the arity is visible). */
@@ -1144,16 +1113,16 @@ export interface BuiltinConstructorSpec {
 
 /**
  * One constructor-sugar form with its documentation resolved (the linked
- * builtin's), ready for completion and hover.
+ * builtin's, or the spec's own inline text), ready for completion and hover.
  */
 export interface ResolvedBuiltinConstructor {
   type: string;
   label: string;
   detail: string;
   snippet: string;
-  /** The linked bare builtin's signature line (`fn map_new[K, V]() -> Map[K, V]`). */
+  /** The signature line hover and completions show (`fn Map.new[K, V]() -> Map[K, V]`). */
   builtinDetail: string;
-  /** The linked bare builtin's documentation. */
+  /** The form's documentation text. */
   documentation: string;
 }
 
@@ -1168,10 +1137,11 @@ export interface ResolvedBuiltinConstructor {
 const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
   {
     type: "Array",
-    builtin: "array_new",
     label: "new()",
     detail: "Array.new() -> Array[T]",
     snippet: "new()$0",
+    builtinDetail: "fn Array.new[T]() -> Array[T]",
+    documentation: "Create an empty array; the element type is inferred from use.",
   },
   {
     // The two arity forms are separate items so the picker ranks them by
@@ -1179,19 +1149,20 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     // preallocating constructor — a fresh, EMPTY array whose buffer is sized
     // for `capacity` appends before the next growth.
     type: "Array",
-    builtin: "array_new",
     label: "new(capacity)",
     detail: "Array.new(capacity: i32) -> Array[T] — preallocates room for capacity appends (the array starts empty)",
     snippet: "new(${1:capacity})$0",
+    builtinDetail: "fn Array.new[T](capacity: i32) -> Array[T]",
+    documentation:
+      "Create an empty array whose buffer is sized for `capacity` appends before the next growth — a capacity HINT, not a length; the array starts empty and small or negative values clamp to the plain form's starter buffer.",
   },
   {
     // The two-argument constructor: `fill` may be a value (evaluated ONCE;
     // every slot holds it — value-semantic or immutable types only, a
     // mutable reference refuses with this form's closure spelling as the
     // fix) or a `fn(i) => …` closure / fn value (the tabulate overload,
-    // called per index, a fresh slot each). No bare spelling exists — the
-    // documentation rides inline. The first parameter is the LENGTH here,
-    // where the one-arg form's is the capacity hint.
+    // called per index, a fresh slot each). The first parameter is the
+    // LENGTH here, where the one-arg form's is the capacity hint.
     type: "Array",
     label: "new(count, fill)",
     detail:
@@ -1203,34 +1174,40 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
   },
   {
     type: "Map",
-    builtin: "map_new",
     label: "new()",
     detail: "Map.new() -> Map[K, V]",
     snippet: "new()$0",
+    builtinDetail: "fn Map.new[K, V]() -> Map[K, V]",
+    documentation: "Create an empty map; key and value types are inferred from use.",
   },
   {
     // The one-arg form passes a capacity HINT: the hash table pre-sizes
     // before its first growth; behavior with fewer or more entries is the
     // plain form's own.
     type: "Map",
-    builtin: "map_new",
     label: "new(capacity)",
     detail: "Map.new(capacity: i32) -> Map[K, V] — pre-sizes the table for the entries to come (a hint, not a length)",
     snippet: "new(${1:capacity})$0",
+    builtinDetail: "fn Map.new[K, V](capacity: i32) -> Map[K, V]",
+    documentation:
+      "Create an empty map whose table pre-sizes for the entries to come — a hint, not a length; the growth and lookup laws are the plain form's own.",
   },
   {
     type: "Set",
-    builtin: "set_new",
     label: "new()",
     detail: "Set.new() -> Set[T]",
     snippet: "new()$0",
+    builtinDetail: "fn Set.new[T]() -> Set[T]",
+    documentation: "Create an empty set; the element type is inferred from use.",
   },
   {
     type: "Set",
-    builtin: "set_new",
     label: "new(capacity)",
     detail: "Set.new(capacity: i32) -> Set[T] — pre-sizes the table for the elements to come (a hint, not a length)",
     snippet: "new(${1:capacity})$0",
+    builtinDetail: "fn Set.new[T](capacity: i32) -> Set[T]",
+    documentation:
+      "Create an empty set whose table pre-sizes for the elements to come — a hint, not a length; the growth and dedup laws are the plain form's own.",
   },
   {
     // The weak-reference constructor: the user surface of the weak_new
@@ -1285,27 +1262,29 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
   },
   {
     type: "Bytes",
-    builtin: "bytes_new",
     label: "new()",
     detail: "Bytes.new() -> Bytes",
     snippet: "new()$0",
+    builtinDetail: "fn Bytes.new() -> Bytes",
+    documentation: "Create an empty, growable byte buffer.",
   },
   {
     // The two arity forms are separate items so the picker ranks them by
     // shape instead of hiding one behind a choice placeholder; both match a
     // typed `new`, and the labels keep the arity visible before picking.
     type: "Bytes",
-    builtin: "bytes_new",
     label: "new(capacity)",
     detail: "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends",
     snippet: "new(${1:capacity})$0",
+    builtinDetail: "fn Bytes.new(capacity: i32) -> Bytes",
+    documentation:
+      "Create an empty byte buffer whose allocation is sized for `capacity` appends before the next growth — a hint, not a length; small or negative values clamp to the plain form's starter buffer.",
   },
   {
     // The two-argument constructor: a length-`count` buffer whose every byte
     // is `fill` (one `memory.fill` over the exact allocation). The same law
     // as `Array.new(count, fill)` at a byte's width — and the count is the
-    // LENGTH here, where the one-arg form's is the capacity hint. No bare
-    // spelling exists; the documentation rides inline.
+    // LENGTH here, where the one-arg form's is the capacity hint.
     type: "Bytes",
     label: "new(count, fill)",
     detail: "Bytes.new(count: i32, fill: byte) -> Bytes — a length-count buffer whose every byte is fill",
@@ -1317,10 +1296,10 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
 ];
 
 /**
- * The documentation of a constructor spec: the linked bare builtin's
- * signature and text. Every spec must resolve — a spec whose `builtin` link
- * is dead is a table bug, and this loud failure keeps the editor from
- * shipping a bare signature.
+ * The documentation of a constructor spec: the linked builtin's signature
+ * and text, or the spec's own inline pair. Every spec must resolve — a spec
+ * whose `builtin` link is dead is a table bug, and this loud failure keeps
+ * the editor from shipping a dead signature.
  */
 function resolveConstructorDocs(spec: BuiltinConstructorSpec): ResolvedBuiltinConstructor {
   if (spec.builtin === undefined) {

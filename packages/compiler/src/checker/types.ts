@@ -28,6 +28,36 @@ import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from
 import type { CheckerCtor } from "./core.js";
 import { I32_MAX, I32_RANGE_TEXT, intFits, intRangeMessage } from "./int-literals.js";
 
+/**
+ * Whether a float literal's spelling names a non-zero number — the fit law's
+ * "non-zero literal" half. The MANTISSA digits decide: a suffix, an
+ * underscore run, a leading sign and a hex prefix cannot, and neither can a
+ * dot or the exponent — `0e999`'s nines are the exponent's, not the value's,
+ * so the answer scans only the digits before the exponent marker (`e`/`E`
+ * in a decimal spelling, `p`/`P` in a hex one). A hex spelling answers on
+ * its mantissa digits too (a-f are digits there).
+ */
+export function floatLiteralSpellsNonZero(raw: string): boolean {
+  let s = raw;
+  for (const suffix of ["f32", "f64"]) {
+    if (s.endsWith(suffix)) {
+      s = s.slice(0, s.length - suffix.length);
+      break;
+    }
+  }
+  s = s.replaceAll("_", "");
+  if (s.startsWith("-")) s = s.slice(1);
+  const hex = /^0[xX]/.test(s);
+  if (hex) s = s.slice(2);
+  const marker = s.search(hex ? /[pP]/ : /[eE]/);
+  if (marker >= 0) s = s.slice(0, marker);
+  for (const ch of s) {
+    if (ch >= "1" && ch <= "9") return true;
+    if (hex && ((ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F"))) return true;
+  }
+  return false;
+}
+
 export function WithTypes<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   // ------------------------------------------------------------------
@@ -135,6 +165,72 @@ return class extends Base {
     return i32;
   }
 
+  /**
+   * A float literal's type with the fit law applied: the suffix decides the
+   * width (`1.5f32` is f32), an expected `f32`/`f64` types an unsuffixed
+   * literal, and without either the literal is f64 — the same answer voice
+   * the float case of checkExprInner spelled before the law landed. The fit
+   * law (E0234): the digits must round — IEEE round-to-nearest, ties to
+   * even — to a value the width can represent; a literal that rounds to
+   * infinity, or a non-zero literal that rounds to zero, refuses instead of
+   * silently carrying `inf` or `0.0`.
+   */
+  checkFloatLiteral(lit: FloatLitExpr, expected: RhoType | undefined): RhoType {
+    const width =
+      lit.suffix === "f32" || lit.suffix === "f64"
+        ? lit.suffix
+        : expected !== undefined &&
+            expected.kind === "prim" &&
+            (expected.name === "f32" || expected.name === "f64")
+          ? expected.name
+          : "f64";
+    this.refuseFloatLiteralFit(lit, width);
+    return width === "f32" ? this.ctx.f32 : this.ctx.f64;
+  }
+
+  /**
+   * The fit refusal itself, shared by the expression path (the literal's
+   * own width) and the pattern path (the scrutinee's width) and the
+   * overload adaptation (the chosen parameter's width — an overload can
+   * pick `f32` for a literal the first pass typed as f64). Keyed by span
+   * start and width, so a site re-checked under a different width reports
+   * once per width while the checker's replays stay single-report.
+   */
+  refuseFloatLiteralFit(lit: FloatLitExpr, width: "f32" | "f64"): void {
+    const key = `${lit.span.start}:${width}`;
+    if (this.floatFitRefused.has(key)) return;
+    // f64 arithmetic IS the double rounding: the AST's `value` already is
+    // the digits' round-to-nearest f64, so an unsuffixed (f64) literal fits
+    // exactly when that value is finite-and-nonzero as spelled; an f32
+    // literal rounds once more, with Math.fround.
+    const rounded = width === "f32" ? Math.fround(lit.value) : lit.value;
+    const neighbors: readonly [string, string] | undefined =
+      rounded === Infinity || rounded === -Infinity
+        ? width === "f32"
+          ? (["3.4028234663852886e38", "inf"] as const)
+          : (["1.7976931348623157e308", "inf"] as const)
+        : rounded === 0 && floatLiteralSpellsNonZero(lit.raw)
+          ? width === "f32"
+            ? (["0.0", "1.401298464324817e-45"] as const)
+            : (["0.0", "5e-324"] as const)
+          : undefined;
+    if (neighbors === undefined) return;
+    this.floatFitRefused.add(key);
+    const fate =
+      Object.is(rounded, -0)
+        ? "negative zero"
+        : rounded === 0
+          ? "zero"
+          : rounded < 0
+            ? "-infinity"
+            : "infinity";
+    this.error(
+      `float literal '${lit.raw}' rounds to ${fate} in ${width} — the nearest representable neighbors are '${neighbors[0]}' and '${neighbors[1]}'`,
+      lit.span,
+      "E0234",
+    );
+  }
+
   unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType;
   unify(found: RhoType, expected: RhoType, span: Span, context: string, expr: Expr | undefined): RhoType;
   unify(
@@ -209,7 +305,7 @@ return class extends Base {
   }
 
   /**
-   * The W0212 note, fired where the checker PROVES a written cast redundant:
+   * The W0211 note, fired where the checker PROVES a written cast redundant:
    * `expr` sits in a slot (or under an operator) of type `slot`, and the
    * cast's operand already widens to — or already carries — that type, so
    * removing the cast leaves a program the implicit law types identically.
@@ -286,7 +382,7 @@ return class extends Base {
   }
 
   /**
-   * The W0212 notes for a binary operator's two operands, both carried at
+   * The W0211 notes for a binary operator's two operands, both carried at
    * `slot`. The recording's premise — the operand widens to the slot, so
    * removing the cast leaves the operator typed identically — holds on its
    * own only when the operator's width is not the cast's doing alone. A

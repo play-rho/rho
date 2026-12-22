@@ -220,8 +220,24 @@ describe("rho build --lib", () => {
       assert.equal(sections.length, 0, "a dynamic library ships no name section by default");
       // The specification-name set is spec/abi.md chapter 7's class;
       // `__rho_trap_leaked` joined it when the trap law made the leak
-      // answer a specification export of every module.
-      const specNames = new Set(["memory", "__rho_live_objects", "__rho_trap_leaked", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+      // answer a specification export of every module, and the six
+      // statistics getters joined it when the allocator's counters grew a
+      // read-side every module exports.
+      const specNames = new Set([
+        "memory",
+        "__rho_live_objects",
+        "__rho_trap_leaked",
+        "__rho_stats_allocs",
+        "__rho_stats_frees",
+        "__rho_stats_live_bytes",
+        "__rho_stats_high_water",
+        "__rho_stats_pages",
+        "__rho_stats_hist",
+        "rho_abi_alloc",
+        "rho_abi_free",
+        "rho_abi_alloc_obj",
+        "rho_abi_reset",
+      ]);
       const residual = exportNames.filter((name) => !specNames.has(name) && !["twice", "describe", "area"].includes(name));
       assert.ok(
         residual.every((name) => name.startsWith("$")),
