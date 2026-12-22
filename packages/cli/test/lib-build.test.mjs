@@ -227,6 +227,7 @@ describe("rho build --lib", () => {
         "memory",
         "__rho_live_objects",
         "__rho_trap_leaked",
+        "rho_trap",
         "__rho_stats_allocs",
         "__rho_stats_frees",
         "__rho_stats_live_bytes",

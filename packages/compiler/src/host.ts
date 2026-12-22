@@ -679,14 +679,17 @@ export function readMemoryLimits(wasm: Uint8Array): { initial: number; maximum?:
 /**
  * The trap law's host-side answer, read off a live instance: `kind` is the
  * trap record's kind word (0 = nothing pending — a fresh instance, or one
- * whose `main` has since re-entered and cleared the record), and `leaked`
+ * whose next export entry has since re-entered and cleared the record:
+ * every export entry's prologue stores kind 0, so the pair is read after
+ * the trap and before the recovery call), and `leaked`
  * is the trapped call's surviving allocations — the difference
  * `__rho_trap_leaked()` answers against the live-object count the export
  * boundary recorded at entry. `leaked` is an UPPER BOUND on what the trap
  * leaked: everything the call's locals still owned when the frames were
  * abandoned. The record's remaining words (index, length, offset,
  * msgPtr/msgLen) stay readable from the exported memory at
- * `TRAP_RECORD_ADDR` for hosts that locate the failure; this helper covers
+ * `TRAP_RECORD_ADDR` — or through the `rho_trap(ptr, cap) -> len`
+ * specification export — for hosts that locate the failure; this helper covers
  * the two questions every host asks first — what happened, and how much
  * did it leave behind.
  *

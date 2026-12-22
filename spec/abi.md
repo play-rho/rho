@@ -401,11 +401,32 @@ operands and the message pointer/length pair:
 | 10 | negative constructor count | the count as computed | 0 | the call site | 0 |
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
 | 12 | unbound optional extern | 0 | 0 | the call site | the message naming the extern: "unbound optional extern 'ns.name'" |
+| 13 | invalid boundary span | the span's start address | the refused byte length | the boundary declaration the crossing rode | 0 |
 
-The record is write-on-trap: nothing resets it during a run, `main`'s
-prologue stores kind 0 at entry (so a re-entry never sees a stale record),
-and the bytes survive the trap for the host to read — the trap record, like
-the shadow stack, is engine-independent state in linear memory.
+The record is write-on-trap within a call: nothing resets it while a call
+runs, and the bytes survive the trap for the host to read — the trap
+record, like the shadow stack, is engine-independent state in linear
+memory. **Every export entry clears the record at its door**: `main` and
+every `pub fn` export store kind 0 in their prologues (the instance-entry
+set — the trap law's entry-live recording rides the same set), so a clean
+call after a trap starts with nothing pending and a host that reads the
+pair after the trap, before the recovery entry, sees exactly what the trap
+wrote. The boundary plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`,
+`rho_abi_free`, `rho_abi_reset`) is not in the entry set and leaves the
+record alone.
+
+**The record's read side.** Every module exports
+`rho_trap(ptr, cap) -> len` beside the leak counter and its twin — the one
+supported read of the record, so a host never reaches into the low region
+by raw address to learn what failed. With nothing pending (the kind word
+0) it answers 0 and writes nothing. Otherwise it answers 24, the record's
+fixed byte length, and — when `cap` holds them — copies the six words to
+`ptr..ptr+24` in the record's own order (kind, index, length, offset,
+msgPtr, msgLen). A `cap` below 24 still answers 24 and writes nothing, so
+a sizing probe retries with a bigger buffer; the export never traps (the
+copy runs only when the buffer holds the whole record) and never clears
+(only an export entry's prologue clears). `trapState()` — the compiler
+host API's reader and the generated glue's method — reads the same pair.
 
 **The shadow stack** (debug builds only) is the call stack a host can read
 after a trap: state cells at 3876 (the entries' heap base — 0 marks a
@@ -531,6 +552,57 @@ hands the array's live view or a fresh copy is the wrapper's mode above
 the wire — the wire hands the object pointer, length authoritative at
 +12, data at +20, the same cells the table's row shapes spell.
 
+**The three ownership classes.** Every value that crosses the boundary —
+in either direction, through any of this ABI's doors — rides exactly one
+of them, stated once here:
+
+- **Owned blob** — a rich buffer value (a string, `Bytes`, a scalar array)
+  whose bytes live in one linear-memory object the receiver owns outright:
+  a rich parameter is allocated through `rho_abi_alloc` and becomes the
+  module's from the call on; a rich result is allocated by the module and
+  becomes the host's, released with exactly one `rho_abi_free`. The
+  header's length field is authoritative from allocation.
+- **Owned heap reference** — a composite value (struct, enum, Option,
+  Result) whose pointer the receiver owns under the ordinary
+  reference-counting law: the composite law above is this class's
+  boundary spelling. A handle (an exported instance held by a JS class,
+  the handle face of `#[export]`) is the same class held longer — the
+  instance lives until its explicit release (`rho_release`, the handle
+  surface's name for the same one-release law) instead of until one call
+  returns.
+- **Borrow** — a pointer lent for the duration of one call, ownership
+  staying with the lender: a rich parameter of an extern (the calling rho
+  code owns the object; the host reads the bytes for the call only,
+  chapter 8) and, once the cross-module link exists, a parameter passed
+  between rho modules. Borrow exists nowhere else on this boundary — a
+  borrowed pointer must not be retained past the call, and no release
+  API accepts one.
+
+**The boundary's reading laws.** The reads a boundary crossing performs —
+the JS path's check/build/read trio and, from the flat boundary on, their
+wasm-side checks — live by four rules, stated once:
+
+1. *Nothing crosses before every argument is checked.* A parameter tree is
+   validated completely — shape, fields, elements, bounds — before its
+   first byte is allocated; a wrong call never reaches the module (the
+   generated glue refuses with a `TypeError` naming the export, the
+   parameter and the path).
+2. *Tag checks.* A composite read validates the variant tag it follows: an
+   enum's tag must name a declared variant, an Option's or Result's high
+   half must be exactly its two declared tags — any other word refuses
+   naming the tag, never silently reads as one of the arms.
+3. *Span checks.* Every pointer a read follows and every length it trusts
+   must lie inside linear memory, checked before the first byte moves: a
+   length that would run past the memory's end refuses naming the numbers
+   — the JS path throws the refusal (`checkSpan`, @play-rho/runtime),
+   the flat boundary traps with the kind-13 record above — never a
+   silent truncated read, never the engine's bare out-of-bounds fault.
+4. *The view is refreshed once per allocation.* `rho_abi_alloc` and
+   `rho_abi_alloc_obj` may grow linear memory (every grow detaches the old
+   buffer), so a writer re-reads the memory views exactly at each
+   allocation and every write between two allocations reuses the pair it
+   holds; a reader refreshes once on entry, never per slot.
+
 **The raw-pointer protocol is implementer territory.** The `rho_abi_*`
 accessors are the wire protocol between the generated glue and the module —
 and the law a non-JS host or a self-hosted runtime implements. They never
@@ -598,27 +670,41 @@ surfaces are the whole import surface a dynamic library names.
 
 The export surface has three classes, and the law separates them:
 
-- **Specification names** — fixed by this document, never shortened:
-  `memory` (chapter 3), `__rho_live_objects` and `__rho_trap_leaked`
-  (every module), the memory statistics' six getters (chapter 3's allocator
-  — every module), `main` and its WASI-command `_start` wrapper (program
-  builds), the boundary
-  allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
-  `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
+- **Specification names** — fixed by this document, never shortened. The
+  list is **frozen now** (item 125's Layer 0): `memory` (imported as
+  `rho.memory` under threads), `rho_abi_alloc(len, kind)`,
+  `rho_abi_alloc_obj(size, tag)`, `rho_abi_free(ptr)`, `rho_trap(ptr,
+  cap) -> len` (the trap record's read side, chapter 3 — every module) and
+  `__rho_live_objects` (every module), with the trap-law twin
+  `__rho_trap_leaked` and the memory statistics' six getters (chapter 3's
+  allocator — every module) beside them. Presence follows the boundary's
+  needs where this list says so: the boundary allocators
+  are present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type
   table below (a table with any row exports `rho_abi_alloc_obj`; an
   annotated type with a rich member — a string, Bytes or buffer field or
   payload — exports the plain pair too; a dynamic module re-exports the
   core instance's pair under these names) — `rho_abi_reset()` (heap-reset
-  builds), `rho_optional` — the optional externs' dispatch table (chapter
+  builds; the whole-heap reset requires an **outstanding count of zero**:
+  while a trap record is pending AND the trapped call's surviving
+  allocations are nonzero — the difference `__rho_trap_leaked()` answers —
+  the reset answers 0, drops nothing, and leaves the record and the
+  survivors as the trap left them; the way out is reading the pair, then
+  making a clean export call, whose entry clears the record, then
+  resetting), `rho_optional` — the optional externs' dispatch table (chapter
   8's protocol), present exactly when the module keeps an optional extern:
   one nullable funcref slot per kept declaration, NULL the unbound law —
-  and the core surface's own names a dynamic library's import
+  `main` and its WASI-command `_start` wrapper (program
+  builds), and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
   globals, `memory`, and the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
-  minor-low). A scalar-only static module in default mode carries none of
-  them.
+  minor-low). The frozen six never gain a sibling by growing a parameter
+  or changing an answer's meaning — that is an `abiMajor` (chapter 1's
+  versioning law); a new specification export joins the list additively,
+  a `abiMinor` rise. A scalar-only static module in default mode carries
+  the always-on ones (`memory`, `__rho_live_objects`, `__rho_trap_leaked`,
+  `rho_trap`, the getters) and none of the conditional ones.
 - **Entry exports** — the names the `#[export]` law puts on the boundary.
   `#[export]` on a root-module `pub fn` exports it under its rho name,
   verbatim; `#[export("jsName")]` renames it — the wasm export section, the
@@ -815,8 +901,9 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"),
 
 The exports a host then sees: `memory`, `main` (the direct call — its
 result is the status when `main` returns one), `_start` (the WASI-command
-shape), the `pub fn` exports, `__rho_live_objects` and its trap-law twin
-`__rho_trap_leaked`, and the boundary allocators when the signatures carry
+shape), the `pub fn` exports, `__rho_live_objects`, its trap-law twin
+`__rho_trap_leaked`, the trap record's read side `rho_trap(ptr, cap)`
+(chapter 3), and the boundary allocators when the signatures carry
 rich values. A host ends a `_start`
 run through its own `proc_exit` shim (the shim receives the status; the
 call never returns), or calls `main` directly and reads the status.

@@ -112,6 +112,50 @@ describe("the whole-heap reset in the web glue", () => {
       const { dts } = await load(dir, ["heap-reset = true"]);
       assert.ok(dts.includes("reset(): number;"), "the d.ts declares reset(): number");
       assert.ok(dts.includes("release(view)"), "the d.ts states the view law");
+      // The outstanding-trap law rides the same declaration: the reset is
+      // illegal while a pending trap's survivors are unread.
+      assert.ok(dts.includes("trapState()"), "the d.ts names the trap-state read");
+    }));
+
+  it("reset() refuses while a trapped call's survivors are outstanding, then goes through after a clean call", async () =>
+    inScratch(async (dir) => {
+      // The same source, plus an allocating export whose fixed-memory run
+      // traps: the trap's survivors (an Array object and its buffer) are
+      // the outstanding count the reset must respect.
+      const toml = `[package]\nname = "resetglue"\nversion = "0.1.0"\n\n[build]\nheap-reset = true\nfixed-memory = true\n\n[web.views]\n[web.views.blob]\nresult = true\n`;
+      writeFileSync(join(dir, "rho.toml"), toml);
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "src", "main.rho"),
+        `${SOURCE}\npub fn grow() -> i32 {\n  let mut b: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 100000000 { b.push(i); i = i + 1; }\n  0\n}`,
+      );
+      const build = rhoIn(dir, "build", "-o", "out.wasm", "--web");
+      assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+      const glue = await import(pathToFileURL(join(dir, "out.js")));
+      const m = await glue[`load${rhoTsPrefix("out")}`](readFileSync(join(dir, "out.wasm")));
+      // The trap leaves survivors; the pair is pending.
+      assert.throws(() => m.grow(), WebAssembly.RuntimeError);
+      const state = m.trapState();
+      assert.equal(state.kind, 2);
+      assert.ok(state.leaked >= 1, `the trapped call left its array behind (${state.leaked})`);
+      // The wrapper refuses by name before the module is ever asked.
+      assert.throws(
+        () => m.reset(),
+        (err) => {
+          assert.ok(err instanceof TypeError, `expected TypeError, got ${err?.constructor?.name}: ${err?.message}`);
+          assert.ok(err.message.includes("outstanding object(s)"), `the refusal names the survivors: ${err.message}`);
+          assert.ok(err.message.includes("trapState()"), `the refusal names the read: ${err.message}`);
+          return true;
+        },
+      );
+      assert.equal(m.liveObjects(), state.leaked, "the survivors are untouched");
+      // A clean export call clears the record at its door (its own net
+      // allocation is zero); the reset then goes through and drops the
+      // survivors with the rewind.
+      assert.equal(m.pair(), 2);
+      assert.deepEqual(m.trapState(), { kind: 0, leaked: 0 });
+      assert.equal(m.reset(), state.leaked + 4, "the reset drops the trap's survivors and pair()'s ring");
+      assert.equal(m.liveObjects(), 0);
     }));
 
   it("a build without heap-reset has no reset() on the object or in the d.ts", async () => {

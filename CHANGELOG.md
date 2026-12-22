@@ -71,6 +71,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `abiMinor`; the generated glue passes its generation-time pair and no
   longer emits its own walk.
 
+- **Layer 0's trap laws land in every module** (item 125 slice 2, first
+  chunk) — the specification export names are frozen
+  (`memory`, `rho_abi_alloc`, `rho_abi_alloc_obj`, `rho_abi_free`,
+  `rho_trap`, `__rho_live_objects`, with the leak twin and the six
+  statistics getters beside them; a new name joins additively as an
+  `abiMinor`, a changed meaning is a major), and the trap record gains its
+  read side: every module exports `rho_trap(ptr, cap) -> len`, which
+  answers 0 with nothing pending, otherwise the record's fixed 24 with the
+  six words copied when the caller's buffer holds them (a sizing probe
+  writes nothing) — never traps, never clears. The ENTRY LAW: `main` and
+  every `pub fn` export store kind 0 in their prologues, so a clean call
+  after a trap clears the record at its door and `trapState()` (the host
+  helper, the glue method and `rho_trap` alike) reads exactly what the
+  trap wrote, between the trap and the recovery entry — the boundary
+  plumbing is not in the entry set, so a raw host's post-trap read through
+  `rho_abi_alloc` leaves the record alone. The RESET LAW: `rho_abi_reset`
+  requires an outstanding count of zero — while a trap record is pending
+  and the trapped call's surviving allocations (`__rho_trap_leaked()`'s
+  difference) are nonzero, the reset answers 0 and drops nothing; the way
+  out is reading the pair, then making a clean export call, then
+  resetting, and the generated glue refuses by name before the module is
+  ever asked (the module-side answer is the raw host's). The three
+  OWNERSHIP CLASSES are stated once in spec/abi.md chapter 5 — owned
+  blob, owned heap reference, borrow (externs and the future rho↔rho link
+  only) — with the boundary's four reading laws (check before allocate,
+  tag checks, span checks, the view refreshed once per allocation), and
+  the "invalid boundary span" trap kind is number 12: the deterministic
+  refusal the flat boundary's wasm-side checks will report (the JS path
+  already throws it — the walk's `checkSpan` refuses a length past the
+  memory's end naming the numbers, the composite reads and the import
+  codec validate every pointer and length before the first byte moves,
+  and the build path refreshes its memory views exactly once per
+  allocation). The byte-count and sha256 pins re-recorded from real
+  builds naming the mover (the `rho_trap` export entry, its section sig
+  row, its name-section entry and body, and the pair-i32 type row where
+  no included helper held one: +172 on the bare module).
+
 ### Added
 
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer

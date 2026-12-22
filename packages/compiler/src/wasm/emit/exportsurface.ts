@@ -1,6 +1,7 @@
 // The export section's surface assembly: every entry the wasm export
 // section and the `rho_abi` section both record, in one order — memory,
-// the leak counter and its trap-law twin `__rho_trap_leaked`, the boundary
+// the leak counter and its trap-law twin `__rho_trap_leaked`, the trap
+// record's read side `rho_trap`, the boundary
 // allocators, the gc pair, the core provider's surface, main and its
 // `_start` wrapper, then every `pub fn` export under its entry name. Each entry carries the boundary signature
 // the `rho_abi` section records; a library build — no main — exports only
@@ -107,6 +108,21 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Func,
       index: funcIndices.get("__rho_trap_leaked")!,
       sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+    {
+      // The trap record's read side (`rho_trap(ptr, cap) -> len`): the
+      // frozen specification export the host's one supported record read
+      // goes through — 0 for nothing pending, otherwise the record's fixed
+      // 24-byte length with the six words copied when `cap` holds them.
+      // A specification export, in every module, beside its trap-law twin.
+      name: "rho_trap",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_trap")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
     },
     // The memory statistics' specification exports (every module, beside the
     // leak counter and its twin): the counters answer i64 (BigInt across the
@@ -230,15 +246,17 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // spec's, not API).
   if (input.coreProvider) {
     const surfaceExport = (name: string, params: number[], results: number[]): void => {
-      // `__rho_live_objects`, its trap-law twin `__rho_trap_leaked` and the
-      // six statistics getters are already in the standard export list above
-      // (every module exports them); the surface walk skips exactly those.
-      // The two counting helpers (`__rho_stats_alloc`/`__rho_stats_free`)
-      // are not in it — they ride the allocator's inclusion edge and a
-      // dynamic module imports them like any other non-module-shaped helper.
+      // `__rho_live_objects`, its trap-law twin `__rho_trap_leaked`, the
+      // trap record's read side `rho_trap` and the six statistics getters
+      // are already in the standard export list above (every module exports
+      // them); the surface walk skips exactly those. The two counting
+      // helpers (`__rho_stats_alloc`/`__rho_stats_free`) are not in it —
+      // they ride the allocator's inclusion edge and a dynamic module
+      // imports them like any other non-module-shaped helper.
       if (
         name === "__rho_live_objects" ||
         name === "__rho_trap_leaked" ||
+        name === "rho_trap" ||
         (name.startsWith("__rho_stats_") && name !== "__rho_stats_alloc" && name !== "__rho_stats_free")
       ) {
         return;

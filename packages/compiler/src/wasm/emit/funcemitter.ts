@@ -44,11 +44,14 @@ export class FuncEmitter {
   readonly scopes: number[] = [];
   /** The function's inline-access decisions and cleanup pairs. */
   readonly plan: FnPlan;
-  /** True for `main`: its prologue clears any pending trap record. The
-   * record is otherwise write-on-trap and stays pending across clean pub-fn
-   * calls — the instance contract a host reads after the trap — so the
-   * trap law's leak answer pairs with the record exactly as it was
-   * written. */
+  /** True for every export entry — `main` and each root-module `pub fn`
+   * export: the prologue clears any pending trap record. The entry law
+   * (spec/abi.md chapter 3): a clean call after a trap clears the record at
+   * its door, so the host reads the pair (trapState / rho_trap) after the
+   * trap and BEFORE the recovery entry, and no stale record survives into a
+   * clean call. Within a call the record is write-on-trap; the boundary
+   * plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`, `rho_abi_free`,
+   * `rho_abi_reset`) is not in the entry set and leaves the record alone. */
   readonly resetTrapRecord: boolean;
   /**
    * True for the instance entries — `main` and every root-module `pub fn`
@@ -361,9 +364,11 @@ export class FuncEmitter {
   emit(): Uint8Array {
     this.w.raw(encodeLocals(this.localTypes));
     if (this.resetTrapRecord) {
-      // Entry into the program clears any trap record a previous call left
-      // pending: the record is write-on-trap, so a host that re-runs main
-      // (or runs it after an earlier trapped call) never reports a stale one.
+      // The entry law (see resetTrapRecord): this export entry clears any
+      // trap record a previous call left pending — a host that re-runs main
+      // or makes its recovery pub-fn call after a trap never reports a
+      // stale one, and the pair it read before this entry stays what the
+      // trap wrote.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
     }
     if (this.recordsEntryLive) {
