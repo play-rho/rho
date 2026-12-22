@@ -235,7 +235,7 @@ export const pipeline = [
   ["extern/rich-bytes-result-alloc", 'extern "env" fn fetch(b: Bytes) -> Bytes;\nfn main() -> i32 {\n  let got = fetch(Bytes.new());\n  let mut t = 0;\n  let mut i = 0;\n  while i < got.len() { t += got.get(i) as i32; i += 1; }\n  t\n}\n',
     "EXTERN-RICH", { host: (box) => ({ fetch: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 2); new Uint8Array(memory.buffer).set([9, 8, 7], new DataView(memory.buffer).getUint32(p + 20, true)); return p; } }), want: 24 }],
   ["extern/rich-string-result-alloc", 'extern "env" fn greet() -> string;\nfn main() -> i32 {\n  let s = greet() + "!";\n  if s != "rho!" { return -1; }\n  s.len()\n}\n',
-    "EXTERN-RICH", { host: (box) => ({ greet: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 1); new Uint8Array(memory.buffer).set([114, 104, 111], p + 20); return p; } }), want: 4 }],
+    "EXTERN-RICH", { host: (box) => ({ greet: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 1); new Uint8Array(memory.buffer).set([114, 104, 111], p + 24); return p; } }), want: 4 }],
   // The failure law: a host that returns 0 for a rich result traps the call
   // with the kind-6 record naming the call site.
   ["extern/rich-zero-result-trap", 'extern "env" fn boom() -> Bytes;\nfn main() {\n  let b = boom();\n  println(b.len());\n}\n',
@@ -343,8 +343,9 @@ fn main() -> i32 {
 
   // ---- rich boundary: strings and byte buffers cross as (ptr, len) ----
   // The probes drive the generated glue's exact protocol by hand through the
-  // real pipeline: allocate with rho_abi_alloc, fill at ptr+20, pass (ptr,
-  // len), copy the result out, release with rho_abi_free. Leak checks pin
+  // real pipeline: allocate with rho_abi_alloc, fill a string at ptr+24 (its
+  // header carries the side-index slot at +20), pass (ptr, len), copy the
+  // result out, release with rho_abi_free. Leak checks pin
   // the ownership law: a parameter buffer is the module's from the call on
   // (no host free, live back to 0), a result is the host's until freed
   // (live 1 before, 0 after; skipping the free leaves the leak in place).

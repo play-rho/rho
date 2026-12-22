@@ -1136,8 +1136,8 @@ export function rhoWebglGroupFor(
     const size = mem.byteLength;
     if (ptr + 24 > size) return undefined;
     const len = view.getUint32(ptr + 12, true);
-    if (ptr + 20 + len > size) return undefined;
-    return decoder.decode(mem.subarray(ptr + 20, ptr + 20 + len));
+    if (ptr + 24 + len > size) return undefined;
+    return decoder.decode(mem.subarray(ptr + 24, ptr + 24 + len));
   };
 
   /** Read a Bytes parameter's payload under the raw boundary's header law, or undefined when out of law. */

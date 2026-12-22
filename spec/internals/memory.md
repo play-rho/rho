@@ -36,11 +36,32 @@ buffers whose size the runtime cannot recover — like a scalar-array
 element buffer below the minimum class — are the documented exceptions:
 they are abandoned, never misclassified.
 
+**The string object's layout.** Header, then the UTF-8 bytes: strong_rc,
+weak_rc, type tag, byte length at +12, capacity at +16, the side-index slot
+at +20, the bytes at +24. The capacity word carries the ASCII flag in bit
+31 — set exactly when every byte is below 0x80, which makes the character
+index equal the byte index. The side-index slot is the constant-time
+character access's own word: 0 means "not built"; otherwise it addresses a
+raw buffer whose word 0 is the scalar count and whose words 1..n are each
+scalar's byte offset (strictly increasing), `align8(4 · (n+1))` bytes — 4
+bytes per scalar, built once. An ASCII string never builds one; a
+non-ASCII literal's is built when the module does (pool bytes the emitter
+patches the slot to); a heap non-ASCII string builds it at most once, on
+its first indexed read (`charAt`, `charIndexAt`); a concatenation answers
+an unbuilt slot (the fresh block's zeroed slot, or the in-place growth's
+freed-and-cleared one — the appended bytes change every offset after the
+seam). The index is the immutable bytes' pure function, so the slot write
+is a benign memoization a retain shares; the disposal walk releases the
+buffer when the string dies, and a literal's index lives in the immortal
+pool needing no release. This is what keeps `charAt` O(1): indexing a
+10k-scalar string 10k times reads in linear time (the A/B record against
+the walk-from-zero shape lives in `lab/results/strchar.json`).
+
 **One growth law for strings and bytes.** A growing collection's fresh
 capacity lands on the class ladder; it never doubles past it. An owned
 string's `+=` growth (and the scalar-append family beside it) fills the
 size class the enlarged request lands in — the fresh capacity is
-`classSize(class(20 + total)) - 20`, so the allocation request names the
+`classSize(class(24 + total)) - 24`, so the allocation request names the
 class boundary exactly and every growth step reserves one class, fully
 used, instead of a doubled capacity straddling into the next class for a
 block up to twice the bytes the string needs. Bytes and arrays double with
@@ -48,7 +69,7 @@ class-exact power-of-two requests (the cap itself, or cap × stride, is a
 class size at every step), and below 256 B the fine band's doubling stands
 (its straddle is at most 7 bytes) — so the observable law is one: every
 growth step lands on a class boundary. A class-filled capacity recovers
-through the drop walk's `align8(20 + cap)` to exactly its own class, and
+through the drop walk's `align8(24 + cap)` to exactly its own class, and
 growth stays amortized: one realloc per class crossing, the doubling
 chain's own O(total) copy bound. The A/B record against the restored
 doubling law lives in `lab/results/strgrow.json`.

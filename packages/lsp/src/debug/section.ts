@@ -302,13 +302,14 @@ export function decodeLocalValue(bytes: Uint8Array, local: DebugSectionLocal, fr
   }
 }
 
-/** The rho string object's text: length at +12, UTF-8 bytes at +20. */
+/** The rho string object's text: length at +12, UTF-8 bytes at +24 (the
+ * header carries the side-index slot at +20). */
 function decodeString(bytes: Uint8Array, ptr: number): DecodedValue {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (ptr <= 0 || ptr + 20 > bytes.byteLength) return { display: "(not captured)", leaf: true };
+  if (ptr <= 0 || ptr + 24 > bytes.byteLength) return { display: "(not captured)", leaf: true };
   const len = dv.getUint32(ptr + 12, true);
-  if (ptr + 20 + len > bytes.byteLength) return { display: "(corrupt string)", leaf: true };
-  const text = new TextDecoder().decode(bytes.subarray(ptr + 20, ptr + 20 + len));
+  if (ptr + 24 + len > bytes.byteLength) return { display: "(corrupt string)", leaf: true };
+  const text = new TextDecoder().decode(bytes.subarray(ptr + 24, ptr + 24 + len));
   return { display: JSON.stringify(text), leaf: true };
 }
 

@@ -498,6 +498,28 @@ return class extends Base {
         emitCall("rho_str_chars_count", args.map((a) => a.index));
         return;
       }
+      // s.byteAt(i): the bounds check lives in the runtime body; the call
+      // carries its span, so the emitter stages the site for the located
+      // kind-1 record the cold trap path fills.
+      case "str_byte_at": {
+        const args = evalArgs();
+        emitCall("rho_str_byte_at", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      // s.sliceBytes(a, b): the range validation lives in the runtime body;
+      // the span stages the site exactly like byteAt's.
+      case "str_slice_bytes": {
+        const args = evalArgs();
+        emitCall("rho_str_slice_bytes", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      // s.charIndexAt(b): the inclusive bounds check lives in the runtime
+      // body; same located-record law.
+      case "str_char_index_at": {
+        const args = evalArgs();
+        emitCall("rho_str_char_index_at", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
       // string.from_bytes / string.from_bytes_lossy: one runtime decoder,
       // strict chosen by optionType's presence (the checker's convention).
       // The strict form carries the Option[string] type id and size for the

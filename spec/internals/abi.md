@@ -361,8 +361,8 @@ each engine pinned to the same stdout line and exit status):
   instantiate and call individual `pub fn` exports directly. Scalars cross as
   wasm values (`i64` as BigInt, `bool` as 0/1); a `string`/`Bytes`/
   `Array[byte]` parameter is allocated with `rho_abi_alloc(len, kind)`, its
-  payload written inline at ptr+20 (strings) or behind the header's data
-  pointer (buffers); a typed scalar-array parameter allocates the same way
+  payload written inline at ptr+24 (strings — the header carries the
+  side-index slot at +20) or behind the header's data pointer (buffers); a typed scalar-array parameter allocates the same way
   and fills element i at data + width*i (4 or 8 bytes per slot, by kind); a
   rich result comes back as the object's pointer, its
   length in the header at +12, copied out and released with `rho_abi_free` (a

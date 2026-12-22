@@ -1,6 +1,6 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker, moved verbatim from wasm/emit.ts.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS } from "./layout.js";
@@ -9,6 +9,7 @@ import { IrModule } from "../../ir.js";
 import { dropHookIndices, gcEmit, rt } from "./state.js";
 import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject, emitStatsFreeCall } from "./alloc.js";
 import { emitBuiltinObjSize } from "./objects.js";
+import { emitFreeStrIndex } from "./strings.js";
 import { encodeLocals } from "./typetable.js";
 
 export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
@@ -263,6 +264,18 @@ export function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_ELSE);
   emitFreeListPush(w, 6, 5, 1, 4, true); // a raw Bytes buffer (a gc build: the raw table)
   w.byte(OP_END);
+  w.byte(OP_END);
+
+  // String (0): no heap children, but the constant-time character access's
+  // side index is a raw allocation the string's slot points at — release it
+  // when the string dies (null slot: one load-compare-branch). The immortals
+  // never reach here; a literal's build-time index lives in the static pool.
+  // See emitFreeStrIndex and the STR_IDX layout note.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitFreeStrIndex(w, 10, 4, 5, 6, 7);
   w.byte(OP_END);
 
   // Set[heap]: the hash table stores its element in each live slot's key field;

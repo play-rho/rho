@@ -342,16 +342,17 @@ class ThunkSynth {
     // through the untracked view the borrowed load spells.
     const addr = this.tempScalar("i32");
     this.body.push({ k: "loadLocal", dst: addr, src: ptr, wasm: "i32", borrow: true });
-    // The header: 24 bytes for the buffer kinds, 20 for a string (whose
-    // payload begins at +20 and the length counts it — the header check is
-    // the +20 bytes; the payload span below adds the length).
-    const headerLen = this.constI32(rich.kind === "string" ? 20 : 24);
+    // The header: 24 bytes for every kind (a string's header carries the
+    // side-index slot at +20, so its payload begins at +24 and the length
+    // counts it — the header check is the 24 bytes; the payload span below
+    // adds the length).
+    const headerLen = this.constI32(24);
     this.spanCheck(addr, headerLen);
     const len = this.load32(this.addTo(addr, 12));
     if (rich.kind === "string") {
-      // The bytes at ptr+20: the span is the length itself, the start
-      // ptr+20 — checked as one span before the first byte of a read.
-      const start = this.addTo(addr, 20);
+      // The bytes at ptr+24: the span is the length itself, the start
+      // ptr+24 — checked as one span before the first byte of a read.
+      const start = this.addTo(addr, 24);
       this.spanCheck(start, len);
       return;
     }

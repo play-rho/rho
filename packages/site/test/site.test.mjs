@@ -2531,14 +2531,15 @@ describe("built website", () => {
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
     // the lint rows, the widening-law section the widening landing added
-    // to the type-system reference) (spec-alias measures 56.35 over the
+    // to the type-system reference) (spec-alias measures 59.69 over the
     // union tree — the spec fragment grew from the previous 50.78
     // recording across the widening landing's type-system sections, then
     // master's abi52 landing's ABI reference sections carried it past the
-    // 56 budget; the re-record answers 59.32 over the seed's spec body —
+    // 56 budget; the re-record answered 59.32 over the seed's spec body —
     // the defined-behavior and determinism preambles, the process host
     // table and the overflow wrap law rode in with their landings; the
-    // chunk carries no toml bytes).
+    // char-access landing's byte-surface and side-index spec sections
+    // moved it to 59.69 — the chunk carries no toml bytes).
     assert.ok(gzipKb("spec-alias") < 62, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
@@ -2657,8 +2658,11 @@ describe("built website", () => {
     // package, the trap law, the synthesized Clone, the build defines, the
     // memory statistics and the housekeeping's additions and removal —
     // moved it past the 192 recording (measures 193.45 there), and
-    // std/toml's Added entry joins with this landing on the composite.
-    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
+    // std/toml's Added entry joins with this landing on the composite;
+    // the char-access landing's Added entry (the side-index law and the
+    // byte surface) moves the measure to 206.48 over the union tree, and
+    // the ceiling rides to 212 with it.
+    assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.

@@ -14,7 +14,12 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * only, one `fn drop(mut self)`, no return value, no generic-parameter
  * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
  * release build to the pre-hook shape for Drop-free programs: the hashes
- * were captured from master f501a32c's compiler and must not move.
+ * were captured from master f501a32c's compiler and re-captured whenever a
+ * deliberate whole-module shape lands (last: the constant-time character
+ * access landing — the string header's side-index slot moved every string
+ * object's layout and rho_drop gained the side-index release branch, so
+ * every Drop-free hash moved; trivial, which carries no drop walk delta,
+ * held).
  */
 
 function errorsOf(source: string): { code: string; message: string }[] {
@@ -552,7 +557,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6581, sha256: "e673d2ab35e70319fc73e2b0509ca1b776b1d1acb66f09df67c4573c6ba6bdd2" },
+`, bytes: 6690, sha256: "b41da2b2999e72fc46d6c961d911ab7e78bb523fc36a36e79d8af8349178f86e" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -562,7 +567,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5181, sha256: "c5fd861d75d6dc990746dae028a9c9d40c8288dcb847cbfcf0351316a8257eb1" },
+`, bytes: 5282, sha256: "969122dabdadcd48c955b350beb872b5b5dab08dd3bb0563e6db2c9b59cf7ea3" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -580,7 +585,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8738, sha256: "f77124174700be73437d6f32212180dedb31f5e6d1c29b8521f6a12412ac9373" },
+`, bytes: 8843, sha256: "15ae9c7a3652c8aad35a51aeae4bb17c442c45f76e715c890fa5f6e849dcb974" },
   ];
 
   for (const pin of PINS) {

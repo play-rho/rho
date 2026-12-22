@@ -230,7 +230,11 @@ describe("inline enums: the two-layout law", () => {
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
-    assert.equal(result.wasm!.length, 5874);
+    // +113 on the constant-time character access landing: rho_drop's
+    // string branch (the side-index slot's raw buffer release) rides the
+    // disposal walk, and this module's charAt Option body consults the
+    // slot beside it.
+    assert.equal(result.wasm!.length, 5987);
     await runMain(src, 4);
   });
 

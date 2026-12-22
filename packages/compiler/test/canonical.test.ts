@@ -209,24 +209,25 @@ fn main() -> i32 { 0 }`);
     // A live string the host allocated through the boundary allocator.
     const alloc = e.rho_abi_alloc as (len: number, kind: number) => number;
     const p = alloc(5, 1);
-    new Uint8Array(view.buffer).set([104, 101, 108, 108, 111], p + 20);
+    new Uint8Array(view.buffer).set([104, 101, 108, 108, 111], p + 24);
     view.setUint32(p + 12, 5, true);
     const mixFn = e.mix as (...a: unknown[]) => number;
     assert.equal(mixFn(7, 0n, p), 12, "a well-formed span crosses");
     // A wild pointer: the header span refuses with the start as the index
-    // and the refused byte length (the header's 20) as the bound.
+    // and the refused byte length (the header's 24 — the string header
+    // carries the side-index slot at +20) as the bound.
     const wild = trapOf(() => mixFn(7, 0n, 0x7fffff00));
     assert.equal(wild.trapped, true);
     assert.equal(wild.trapped && wild.rec.kind, TRAP_KIND_BOUNDARY_SPAN);
     assert.equal(wild.trapped && wild.rec.index, 0x7fffff00);
-    assert.equal(wild.trapped && wild.rec.length, 20);
+    assert.equal(wild.trapped && wild.rec.length, 24);
     // A corrupt length on a live object: the payload span refuses with
-    // ptr+20 as the start and the refused length as the bound.
+    // ptr+24 as the start and the refused length as the bound.
     view.setUint32(p + 12, 0xffffff00, true);
     const corrupt = trapOf(() => mixFn(7, 0n, p));
     assert.equal(corrupt.trapped, true);
     assert.equal(corrupt.trapped && corrupt.rec.kind, TRAP_KIND_BOUNDARY_SPAN);
-    assert.equal(corrupt.trapped && corrupt.rec.index, p + 20);
+    assert.equal(corrupt.trapped && corrupt.rec.index, p + 24);
     assert.equal(corrupt.trapped && corrupt.rec.length, 0xffffff00);
     // Restored, the same instance answers exactly.
     view.setUint32(p + 12, 5, true);

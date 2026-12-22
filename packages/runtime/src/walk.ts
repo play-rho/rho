@@ -379,7 +379,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
     if (k === "string") {
       const e = enc.encode(v);
       const p = allocate(e.length, 1);
-      cur.bytes.set(e, p + 20);
+      cur.bytes.set(e, p + 24);
       cur.view.setUint32(obj + off, p, true);
       return;
     }
@@ -453,10 +453,10 @@ export function makeCompositeWalk(env: CompositeEnv): {
     if (k === "string") {
       const size = cur.size;
       const p = cur.view.getUint32(base + off, true);
-      checkSpan(size, p, 20, "rho string at " + p);
+      checkSpan(size, p, 24, "rho string at " + p);
       const len = cur.view.getUint32(p + 12, true);
-      checkSpan(size, p + 20, len, "the rho string at " + p);
-      return DECODER.decode(cur.bytes.subarray(p + 20, p + 20 + len));
+      checkSpan(size, p + 24, len, "the rho string at " + p);
+      return DECODER.decode(cur.bytes.subarray(p + 24, p + 24 + len));
     }
     if (k === "bytes" || k === "array-byte") {
       const size = cur.size;

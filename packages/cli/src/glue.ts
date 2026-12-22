@@ -2417,7 +2417,7 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_RESULT_ERR}: {`);
     emit(`        const p = index;`);
     emit(`        let payload;`);
-    emit(`        if (p > 0) { const { view: rv, bytes: rb } = V(); const len = rv.getUint32(p + 12, true); if (len > 0 && p + 20 + len <= rb.length) payload = __DEC.decode(rb.subarray(p + 20, p + 20 + len)); }`);
+    emit(`        if (p > 0) { const { view: rv, bytes: rb } = V(); const len = rv.getUint32(p + 12, true); if (len > 0 && p + 24 + len <= rb.length) payload = __DEC.decode(rb.subarray(p + 24, p + 24 + len)); }`);
     emit(`        what = payload !== undefined ? "main returned Err('" + payload + "')" : "main returned Err";`);
     emit(`        break;`);
     emit(`      }`);
@@ -2858,7 +2858,8 @@ export function generateGlue(
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
-    // buffer's payload sits inline at ptr+20; a Bytes payload lives behind
+    // buffer's payload sits inline at ptr+24 (the header carries the
+    // side-index slot at +20); a Bytes payload lives behind
     // the data pointer at obj+20, byte-packed; an Array[byte] payload is
     // byte-packed the same way — one byte per element behind the same
     // pointer (the allocator zeroed the slots, so the host writes each
@@ -2871,7 +2872,7 @@ export function generateGlue(
       const kindCode = ABI_VALUE_KIND_CODES[param.kind];
       emit(`    const ${b.ptr} = ALLOC(${b.len}, ${kindCode});`);
       if (param.kind === "string") {
-        emit(`    V().bytes.set(${b.encoded}, ${b.ptr} + 20);`);
+        emit(`    V().bytes.set(${b.encoded}, ${b.ptr} + 24);`);
       } else if (param.kind === "bytes") {
         emit(`    { const v = V(); v.bytes.set(${b.encoded}, v.view.getUint32(${b.ptr} + 20, true)); }`);
       } else if (isArrayValue(param)) {
@@ -3027,8 +3028,8 @@ export function generateGlue(
         emit("    const { view: rv, bytes: rb, size: rs } = V();");
         emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned string object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
-        emit(`    checkSpan(rs, r + 20, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`);
-        emit("    const text = DEC.decode(rb.subarray(r + 20, r + 20 + len));");
+        emit(`    checkSpan(rs, r + 24, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`);
+        emit("    const text = DEC.decode(rb.subarray(r + 24, r + 24 + len));");
         emit("    FREE(r);");
         emit("    return text;");
       } else if (conf?.result === true) {

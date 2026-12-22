@@ -112,6 +112,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **constant-time character access — every string carries an optional side
+  index, and the byte surface joins the method table** (item 64) — a
+  string object's layout gains one pointer word (STR_IDX at +20, data
+  moved to +24): a side index mapping scalar positions to byte offsets,
+  `null` while never built. `charAt`, `charsCount`-relative reads and the
+  new `s.charIndexAt(b)` consult it, so indexed reads over a non-ASCII
+  string are constant-time after the first. Non-ASCII literals (and every
+  constant-pool twin) get their index AT BUILD TIME — an extra data
+  segment the section loader patches into the slot before main runs — so
+  a literal never builds an index at run time; heap strings build theirs
+  lazily on the first non-ASCII indexed read (one decode walk to count,
+  one to place — at most once per string, freed with the string by the
+  drop walk, cleared by the in-place `+=` growths that move the bytes,
+  and shared with the string's refcount so a retain carries it);
+  ASCII strings never build one (the flag answers every read), and
+  concatenation answers an unbuilt slot. The cost law: 4 bytes per
+  scalar, built once, recorded in lab/results/strchar.json with the
+  acceptance kernel beside it — the 10k-scalar CJK string indexed 10k
+  times reads in ~34 ns/read median (~15 best) against the ASCII twin's
+  unchanged ~0.4 (master's pre-item charAt walked the same loop at
+  ~9.6 µs/read; the 10k×40 warm loop moves 5258.71 ms → 2.45 ms median,
+  ~2100x, and charIndexAt's binary search holds 8.6 → 29.5 ns/read
+  across n=1000 → n=30000 where a linear walk would grow 30x). The byte
+  surface: `s.byteLen()`
+  (today's `len()` under the byte spelling), `s.byteAt(i) -> byte` (the
+  string's own UTF-8 byte, a located out-of-range trap past the end),
+  and `s.sliceBytes(a, b) -> string` (the byte window copied verbatim,
+  both bounds validated at creation, free to cut through a multi-byte
+  scalar — bytes are bytes). The encoding library stays std/text's; the
+  pins live in tests/syntax/strings.rho (the "héllo" byte values, the
+  slice laws, charIndexAt's boundary/floor/end answers, and the
+  both-surfaces-agree walk over a mixed string) and
+  packages/compiler/test/str-char-access.test.ts (the literal pool's
+  build-time index, the build-at-most-once page pin, the free-and-clear
+  on in-place growth, the recycle round).
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever

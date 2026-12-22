@@ -867,6 +867,14 @@ export interface StringPoolEntry {
   offset: number;
   len: number;
   bytes: number[];
+  /**
+   * Pool-relative offset of the literal's build-time side index (the scalar
+   * count word, then each scalar's byte offset), present exactly when the
+   * literal holds a non-ASCII scalar. The datasection pass patches its
+   * absolute address into the object's side-index slot once poolBase is
+   * known; an absent field spells an unbuilt slot (an ASCII literal).
+   */
+  idxOff?: number;
 }
 
 /**

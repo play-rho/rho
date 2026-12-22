@@ -1,0 +1,61 @@
+{
+ "record": "strchar A/B: constant-time character access (item 64) — the side-index layout (one pointer word at +20, data at +24; 4 bytes per scalar, built once) measured against master's walk-from-zero charAt",
+ "date": "2026-12-23",
+ "lever": "every string carries an optional side index mapping scalar positions to byte offsets: non-ASCII literals get theirs at build time (pool bytes, patched into the slot by the section loader), heap strings build at most once on the first non-ASCII indexed read, ASCII strings never build (the cap word's bit 31 answers every read), in-place += growth frees-and-clears the slot, the drop walk releases the buffer with the string. The consumers are charAt, the charsCount-relative reads, and the new charIndexAt (binary search over the strictly increasing offsets)",
+ "provenance": "the side index landed in the tree on lane-characc64 (worktree characc64); the before side is master's tip f9d88c92 checked out at /tmp/characc64-base with its own dist build, so both sides are the same tree's compilers differing in the item, compiled and run in one process with sides interleaved per round",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "model": "Apple M4 Pro",
+  "cpus": 12,
+  "load_1m_start": 69.1,
+  "load_1m_end": 116.1,
+  "load_note": "parallel agent lanes share this machine and the window rode a burst (1-minute load 69 rising to 116, past the 10x-cores saturation bar late in the run); every wall claim below is stated on interleaved best-of-11 with the median named beside it, and the ratios claimed are the two orders of magnitude that survive any load bias — the load cannot make the post side look 2000x faster than the base side, it can only blur the small deltas"
+ },
+ "method": "each kernel compiled and run through both compilers in one process, sides interleaved per round, 11 rounds per kernel per side; every run asserts leak-freedom (__rho_live_objects() == 0) and identical return values across sides; kernels build their CJK string from appended non-ASCII literals (rho 0.1 has no char literal above Latin-1) so the heap string is genuinely multi-byte; the memory-cost kernel reads memory.buffer.byteLength around main()",
+ "kernels": {
+  "charat-cjk-10k-10k (the acceptance kernel: 10k-scalar CJK string, one indexed pass of 10000 charAt reads)": {
+   "before": { "msMedian": 96.16, "msBest": 90.32, "nsPerRead": 9616, "ret": 651250 },
+   "after": { "msMedian": 0.34, "msBest": 0.15, "nsPerRead": 34, "ret": 651250 },
+   "ratio_after_over_before_median": 0.0035
+  },
+  "charat-cjk (40 warm passes, 4M reads)": {
+   "before": { "msMedian": 5258.71, "msBest": 3879.98, "nsPerRead": 1315, "ret": 26050000 },
+   "after": { "msMedian": 2.45, "msBest": 1.84, "nsPerRead": 0.61, "ret": 26050000 },
+   "ratio_after_over_before_median": 0.00047
+  },
+  "charat-ascii (the ASCII twin, 4M reads — the must-not-move control)": {
+   "before": { "msMedian": 1.55, "msBest": 1.41, "nsPerRead": 0.39, "ret": 9200000 },
+   "after": { "msMedian": 1.51, "msBest": 1.39, "nsPerRead": 0.38, "ret": 9200000 },
+   "note": "unchanged within noise on both median and best — the ASCII fast path is untouched"
+  },
+  "charat-literal-cjk (30-scalar non-ASCII literal, 10k reads x 40 passes — the build-time index)": {
+   "before": { "msMedian": 15.35, "msBest": 14.16, "ret": 22201920 },
+   "after": { "msMedian": 2.9, "msBest": 1.83, "ret": 22201920 },
+   "note": "a literal never builds at run time on the after side — its index rode the pool; the before side walked from zero every read"
+  },
+  "charindexat-cjk (40 warm passes of charIndexAt over every scalar, 4M reads, post only — the binary search)": {
+   "after": { "msMedian": 8.76, "msBest": 7.54, "nsPerRead": 2.19, "ret": 1999800000 }
+  },
+  "charindexat-ascii (the identity path, 4M reads, post only)": {
+   "after": { "msMedian": 0.99, "msBest": 0.94, "nsPerRead": 0.25, "ret": 1999800000 }
+  },
+  "byteat-cjk (1.2M byte reads, post only)": {
+   "after": { "msMedian": 2.52, "msBest": 2.51, "nsPerRead": 2.1, "ret": 217750000 }
+  },
+  "charindexat-scaling (400k reads each, post only — the flat-in-n check)": {
+   "n1000": { "msMedian": 3.43, "msBest": 3.32, "nsPerRead": 8.6 },
+   "n30000": { "msMedian": 11.89, "msBest": 10.92, "nsPerRead": 29.5, "indexBytes": 120008 },
+   "note": "per-read cost 8.6 -> 29.5 ns over 30x the scalars (log2 10 -> 15 iterations plus the 120 KB index outrunning L1 on the first pass); the pre-fix binary searched linearly (its else arm decremented hi instead of mid, ~n-1 iterations per read, ~375 ns x n per read at n=30000) — the arm is fixed and the shape is logarithmic again"
+  }
+ },
+ "memory_cost": {
+  "law": "the side index is a raw buffer of align8(4 * (n+1)) bytes — word 0 the scalar count, words 1..n the offsets: 4 bytes per scalar, built once per string, released by the drop walk",
+  "page_deltas_around_main": {
+   "n10000": { "before": "2 pages (131072 B)", "after": "2 pages (131072 B)" },
+   "n30000": { "before": "6 pages (393216 B)", "after": "6 pages (393216 B)" },
+   "note": "the 40008 / 120008 B index rides inside the growth slack both sides leave, so page grain shows no difference at these sizes; the buffer's exact class and its release are pinned byte-exactly by the free-list and drop-walk tests in packages/compiler/test/str-char-access.test.ts, and a literal's index lives in the immortal pool (no release, no run-time cost)"
+  }
+ },
+ "acceptance": "the 10k-scalar CJK string indexed 10k times reads in linear time: 96.16 ms -> 0.34 ms median (best 90.32 -> 0.15), ~282x, against the ASCII twin's unchanged ~0.39 ns/read — the CJK read lands at ~34 ns/read median (~15 best), built once (the build-at-most-once page pin), never for a literal, never for ASCII"
+}

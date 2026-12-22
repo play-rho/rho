@@ -293,20 +293,42 @@ export const GC_WORK_INIT_CAP = 64;
  * to completion before another emit starts.
  */
 
-// String payload, after the header and the type tag: length, capacity, then
-// the UTF-8 bytes. The capacity word doubles as the carrier of the ASCII
-// flag: bit 31 (STR_ASCII_FLAG) reads 1 exactly when the string's bytes are
-// all below 0x80, which makes the character index equal the byte index and
-// charAt / charsCount / chars skip the UTF-8 decode walk. The flag is part
-// of the stored word, so every read of a string's capacity masks it
-// (STR_CAP_MASK) and every construction site maintains it — an all-ASCII
-// site stores it set, anything else leaves it clear (false is always sound;
-// see each constructor below). A capacity of 2^31 or more cannot be
-// allocated (the `STR_DATA + cap` request itself overflows the i32 size), so
-// bit 31 of the word is always the flag, never capacity data.
+// String payload, after the header and the type tag: length, capacity, the
+// side-index pointer, then the UTF-8 bytes. The capacity word doubles as the
+// carrier of the ASCII flag: bit 31 (STR_ASCII_FLAG) reads 1 exactly when the
+// string's bytes are all below 0x80, which makes the character index equal
+// the byte index and charAt / charsCount / chars skip the UTF-8 decode walk.
+// The flag is part of the stored word, so every read of a string's capacity
+// masks it (STR_CAP_MASK) and every construction site maintains it — an
+// all-ASCII site stores it set, anything else leaves it clear (false is
+// always sound; see each constructor below). A capacity of 2^31 or more
+// cannot be allocated (the `STR_DATA + cap` request itself overflows the i32
+// size), so bit 31 of the word is always the flag, never capacity data.
+//
+// The side-index slot (STR_IDX) is the constant-time character access's own
+// word: when it holds 0 the string has no character index and a character
+// read walks; when it holds a pointer, that pointer addresses the side index
+// — word 0 carries the scalar count n, words 1..n the byte offset of each
+// scalar (strictly increasing) — and a character read is one load plus one
+// decode step. The index is a pure function of the immutable bytes, so the
+// slot is a benign memoization: a retain shares the built index, an ASCII
+// string never builds one (the byte index IS the character index), a heap
+// non-ASCII string builds it at most once on its first indexed read (through
+// `rho_str_index_build`), and every concatenation answers an unbuilt slot —
+// the fresh block's zeroed slot, or the in-place growth's freed-and-cleared
+// slot, because the appended bytes change every offset after the seam. A
+// static literal that holds a non-ASCII scalar gets its index at build time
+// as pool bytes (see `addString` and the datasection's patch), so nothing
+// builds at run time for it. The buffer is a raw allocation
+// (`rho_raw_alloc(align8(4 * (n + 1)))`, 4 bytes per scalar plus the count
+// word) that the disposal walk returns when its string dies (see the string
+// branch in drop.ts); a static literal's index lives in the immortal pool and
+// needs no release. Every string form carries the slot — heap blocks and pool
+// literals alike — so an accessor never wonders which shape it reads.
 export const STR_LEN = 12;
 export const STR_CAP = 16;
-export const STR_DATA = 20;
+export const STR_IDX = 20;
+export const STR_DATA = 24;
 /** Bit 31 of the capacity word: the string's bytes are all ASCII. */
 export const STR_ASCII_FLAG = -0x80000000;
 /** The capacity bits under the flag: what `STR_CAP` stores as a size. */

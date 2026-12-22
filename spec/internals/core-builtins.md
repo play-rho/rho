@@ -99,7 +99,7 @@ raw memory, or spelling a wasm instruction rho has no operator for?
 
 | Method | Class |
 | --- | --- |
-| `len`, `chars`, `charAt`, `charsCount`, `intoBytes` | intrinsic — every one reads the (ptr, len) header or walks raw UTF-8 bytes |
+| `len`, `byteLen`, `chars`, `charAt`, `charsCount`, `byteAt`, `sliceBytes`, `charIndexAt`, `intoBytes` | intrinsic — every one reads the (ptr, len) header or walks raw UTF-8 bytes |
 | statics `string.fromBytes` / `fromBytesLossy` | intrinsic — the same byte walk |
 
 The string surface carries NO pure-computational method: nothing here moves

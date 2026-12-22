@@ -59,12 +59,12 @@ export function isStepSpillableWasm(w: WasmVal | "none"): w is WasmVal {
 
 /**
  * Byte offset of a static pool string's UTF-8 data inside its object: the
- * same layout a heap string carries (strong_rc, weak_rc, type tag, len, cap —
- * five words; see Lowerer.addString and the heap layout in ir.ts). The
- * assertion builtins put the DATA address in the trap record, so a host
- * reads the message bytes without walking the object header.
+ * same layout a heap string carries (strong_rc, weak_rc, type tag, len, cap,
+ * side-index slot — six words; see Lowerer.addString and the heap layout in
+ * ir.ts). The assertion builtins put the DATA address in the trap record, so
+ * a host reads the message bytes without walking the object header.
  */
-export const STATIC_STRING_DATA_OFFSET = 20;
+export const STATIC_STRING_DATA_OFFSET = 24;
 
 /**
  * Largest run of pool bytes copied per `push` call. Function-call spreads have

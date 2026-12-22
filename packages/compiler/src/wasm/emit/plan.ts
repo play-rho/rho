@@ -218,10 +218,11 @@ export const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WI
  * cold trap path reads to fill the record. The `_b` twins trap the same way.
  * Unchecked names stage nothing (they cannot trap from the check). Element
  * get/set appears nowhere here: those calls expand in place, so a direct
- * runtime call to one cannot reach the emitter.
+ * runtime call to one cannot reach the emitter. The string byte readers
+ * (`byteAt`, `sliceBytes`, `charIndexAt`) trap through the same law.
  */
 export const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
-  ["rho_bytes_get", "rho_bytes_set", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1"].flatMap((base) => [base, `${base}_b`]),
+  ["rho_bytes_get", "rho_bytes_set", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1", "rho_str_byte_at", "rho_str_slice_bytes", "rho_str_char_index_at"].flatMap((base) => [base, `${base}_b`]),
 );
 
 /**
