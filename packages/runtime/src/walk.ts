@@ -472,7 +472,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
     if (k === "string") {
       const e = enc.encode(v);
       const p = allocate(e.length, 1);
-      cur.bytes.set(e, p + 20);
+      cur.bytes.set(e, p + 24);
       cur.view.setUint32(obj + off, p, true);
       return;
     }
@@ -506,10 +506,10 @@ export function makeCompositeWalk(env: CompositeEnv): {
   // decode. `where` names the read for the span refusals.
   const readStringAt = (p: number, where = "rho string at " + p): string => {
     const size = cur.size;
-    checkSpan(size, p, 20, where);
+    checkSpan(size, p, 24, where);
     const len = cur.view.getUint32(p + 12, true);
-    checkSpan(size, p + 20, len, where);
-    return DECODER.decode(cur.bytes.subarray(p + 20, p + 20 + len));
+    checkSpan(size, p + 24, len, where);
+    return DECODER.decode(cur.bytes.subarray(p + 24, p + 24 + len));
   };
 
   // The boundary buffer read (Bytes and Array[byte] share the byte-packed
@@ -528,7 +528,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   const allocString = (text: string): number => {
     const e = enc.encode(text);
     const p = allocate(e.length, 1);
-    cur.bytes.set(e, p + 20);
+    cur.bytes.set(e, p + 24);
     return p;
   };
 

@@ -734,8 +734,15 @@ return class extends Base {
         return optType;
       }
     }
-    if (recvType.kind === "prim" && recvType.name === "string") {
+      if (recvType.kind === "prim" && recvType.name === "string") {
       if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_len", isMethod: true });
+        return this.ctx.i32;
+      }
+      // byteLen() is len()'s own byte count under the byte-level spelling —
+      // the pair the byte surface (byteAt / sliceBytes / charIndexAt) reads
+      // its bounds against.
+      if (methodName === "byteLen" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_len", isMethod: true });
         return this.ctx.i32;
       }
@@ -757,6 +764,36 @@ return class extends Base {
       }
       if (methodName === "charsCount" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: true });
+        return this.ctx.i32;
+      }
+      // byteAt(i) reads the ONE UTF-8 byte at the byte offset `i`; out of
+      // range is a trap with the located kind-1 record (the element-access
+      // law, not charAt's None).
+      if (methodName === "byteAt" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.byteAt index", expr.args[0]!);
+        this.builtinCalls.set(expr, { kind: "str_byte_at", isMethod: true });
+        return this.ctx.byte;
+      }
+      // sliceBytes(a, b) copies the byte window [a, b) verbatim into a fresh
+      // string, validated at creation with the slice sugar's own law (the
+      // all-signed bounds trap).
+      if (methodName === "sliceBytes" && expr.args.length === 2) {
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "String.sliceBytes start", expr.args[0]!);
+        const bt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(bt, this.ctx.i32, expr.args[1]!.span, "String.sliceBytes end", expr.args[1]!);
+        this.builtinCalls.set(expr, { kind: "str_slice_bytes", isMethod: true });
+        return this.ctx.string;
+      }
+      // charIndexAt(b) maps a byte offset back to a character index; the
+      // offset is bounds-checked inclusive (b == byteLen answers
+      // charsCount()), and an offset inside a multi-byte scalar names the
+      // scalar containing it.
+      if (methodName === "charIndexAt" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.charIndexAt offset", expr.args[0]!);
+        this.builtinCalls.set(expr, { kind: "str_char_index_at", isMethod: true });
         return this.ctx.i32;
       }
       // intoBytes() moves the string's UTF-8 bytes into a fresh exact-length

@@ -283,14 +283,14 @@ try {
   const passString = (text) => {
     const encoded = new TextEncoder().encode(text);
     const ptr = e.rho_abi_alloc(encoded.length, ALLOC_STRING);
-    new Uint8Array(instance.exports.memory.buffer).set(encoded, ptr + 20);
+    new Uint8Array(instance.exports.memory.buffer).set(encoded, ptr + 24);
     return ptr;
   };
   const readString = (ptr) => {
     const view = new DataView(instance.exports.memory.buffer);
     const len = view.getUint32(ptr + 12, true);
     const bytes = new Uint8Array(instance.exports.memory.buffer);
-    const text = new TextDecoder().decode(bytes.subarray(ptr + 20, ptr + 20 + len));
+    const text = new TextDecoder().decode(bytes.subarray(ptr + 24, ptr + 24 + len));
     e.rho_abi_free(ptr);
     return text;
   };
@@ -1005,13 +1005,13 @@ if (failures.length === 0) {
 function passStringOn(exports, text) {
   const encoded = new TextEncoder().encode(text);
   const ptr = exports.rho_abi_alloc(encoded.length, ALLOC_STRING);
-  new Uint8Array(exports.memory.buffer).set(encoded, ptr + 20);
+  new Uint8Array(exports.memory.buffer).set(encoded, ptr + 24);
   return ptr;
 }
 function readStringOn(exports, ptr) {
   const view = new DataView(exports.memory.buffer);
   const len = view.getUint32(ptr + 12, true);
-  const text = new TextDecoder().decode(new Uint8Array(exports.memory.buffer).subarray(ptr + 20, ptr + 20 + len));
+  const text = new TextDecoder().decode(new Uint8Array(exports.memory.buffer).subarray(ptr + 24, ptr + 24 + len));
   exports.rho_abi_free(ptr);
   return text;
 }

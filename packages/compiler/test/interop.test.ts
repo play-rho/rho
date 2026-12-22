@@ -95,7 +95,7 @@ const KIND_ARRAY_BYTE = 3;
  * header at +12, written by the allocator).
  */
 function fill(ex: RichExports, view: () => DataView, bytes: () => Uint8Array, ptr: number, payload: Uint8Array, kind: number): number {
-  const at = kind === KIND_STRING ? ptr + 20 : view().getUint32(ptr + 20, true);
+  const at = kind === KIND_STRING ? ptr + 24 : view().getUint32(ptr + 20, true);
   bytes().set(payload, at);
   return ptr;
 }
@@ -117,7 +117,7 @@ function passBuffer(ex: RichExports, view: () => DataView, bytes: () => Uint8Arr
 /** Read a string result (ptr; length in the header at +12), then release it. */
 function readString(ex: RichExports, view: () => DataView, bytes: () => Uint8Array, ptr: number): string {
   const len = view().getUint32(ptr + 12, true);
-  const text = new TextDecoder().decode(bytes().subarray(ptr + 20, ptr + 20 + len));
+  const text = new TextDecoder().decode(bytes().subarray(ptr + 24, ptr + 24 + len));
   ex.rho_abi_free(ptr);
   return text;
 }
@@ -219,10 +219,10 @@ describe("interop: the rich boundary over the real pipeline", () => {
     // The module carried the bytes verbatim (len is a byte count).
     const rl = view().getUint32(rp + 12, true);
     assert.equal(rl, raw.length);
-    assert.deepEqual([...bytes().subarray(rp + 20, rp + 20 + rl)], [...raw]);
+    assert.deepEqual([...bytes().subarray(rp + 24, rp + 24 + rl)], [...raw]);
     // The glue's decoder is non-fatal: every invalid sequence reads U+FFFD,
     // never an exception, never a module trap.
-    const decoded = new TextDecoder().decode(bytes().subarray(rp + 20, rp + 20 + rl));
+    const decoded = new TextDecoder().decode(bytes().subarray(rp + 24, rp + 24 + rl));
     assert.equal(decoded, "\uFFFD" + "A" + "\uFFFD\uFFFD\uFFFD");
     ex.rho_abi_free(rp);
     assert.equal(ex.__rho_live_objects(), 0);
@@ -250,7 +250,7 @@ describe("interop: the rich boundary over the real pipeline", () => {
     );
     const ptr = ex2.lit();
     const len = view2().getUint32(ptr + 12, true);
-    assert.equal(new TextDecoder().decode(bytes2().subarray(ptr + 20, ptr + 20 + len)), "immortal");
+    assert.equal(new TextDecoder().decode(bytes2().subarray(ptr + 24, ptr + 24 + len)), "immortal");
     const before = ex2.__rho_live_objects();
     ex2.rho_abi_free(ptr);
     assert.equal(ex2.__rho_live_objects(), before, "the immortal literal is not counted, and the free is a no-op");

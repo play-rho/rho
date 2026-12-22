@@ -377,38 +377,6 @@ inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
 
-### 64. Constant-time character access, and `string.byteAt`
-
-**Why.** `charAt(i)` decodes from the start — O(1) only on ASCII strings
-through the ASCII flag (3 ns/call); a non-ASCII string indexed in a loop
-is quadratic. And there is no byte-level read on a string at all: `s[0]`
-is E0200 with a hint, and byte-wise work must go through `intoBytes()`.
-
-**Change.** (1) A string carries an optional side index (scalar index →
-byte offset) that `charAt`, `charsCount`-relative access and the new
-`charIndexAt(byteOffset)` consult. Its owner is the string object: the
-header reserves one slot for it in every form, the slot is part of the
-layouts record, and a null slot means "not built". A *static* string — a
-literal or a constant-pool string — that holds a non-ASCII scalar gets
-its index at build time as a data segment, so nothing is built at run
-time. A *heap* string builds it lazily on its first non-ASCII indexed
-read; an ASCII string never builds one. The index moves with the string
-and can never go stale, because a string is immutable (the types
-reference): a retain shares it, and a concatenation or any other
-operation that produces a new string answers an unbuilt slot.
-(2) `s.byteAt(i) -> byte` (traps with a
-located record out of range), `s.byteLen()` (today's `len()`), and
-`s.sliceBytes(a, b) -> string` validated at creation. The encoding
-library stays `std/text`'s (`codePointAt`, `utf8Width`, `Utf8Feed`,
-UTF-16, Latin-1) — the string type gains indexing, not a second encoder.
-
-**Acceptance.** A 10k-scalar CJK string indexed 10k times reads in linear
-time (the lab record states the ns/call against the ASCII number); the
-side index is built at most once per heap string, at run time never for a
-literal, and never for ASCII; `byteAt`
-pins the UTF-8 bytes of a mixed string; the memory cost is recorded (the
-index is 4 bytes per scalar, built once).
-
 ### 67. Fixed arrays: runtime indexing and a `Show` printer
 
 **Why.** `a[i]` with a runtime `i` is a type error on a fixed array (only
@@ -1801,7 +1769,7 @@ Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 64 char access · 67 fixed
+  collections · 67 fixed
   arrays · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics

@@ -242,7 +242,7 @@ describe("cycle collector: rho_gc_collect", () => {
     const view = new DataView(ex.memory.buffer);
     const bytes = new Uint8Array(ex.memory.buffer);
     const len = view.getUint32(ptr + 12, true);
-    assert.equal(new TextDecoder().decode(bytes.subarray(ptr + 20, ptr + 20 + len)), "hello");
+    assert.equal(new TextDecoder().decode(bytes.subarray(ptr + 24, ptr + 24 + len)), "hello");
     ex.rho_abi_free(ptr);
     assert.equal(ex.__rho_live_objects(), 0);
   });

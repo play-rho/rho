@@ -524,8 +524,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "strings.rho",
     group: "strings",
-    spellings: ["s.len()", "s.charsCount()", "s.charAt(i)"],
-    spec: ["strings", "charsCount()", "charAt(i)"],
+    spellings: ["s.len()", "s.charsCount()", "s.charAt(i)", "s.byteAt(i)", "s.byteLen()", "s.sliceBytes(a, b)", "s.charIndexAt(b)"],
+    spec: ["strings", "charsCount()", "charAt(i)", "byteAt(i)", "sliceBytes(a, b)", "charIndexAt(b)"],
     sections: ["Strings"],
   },
   {

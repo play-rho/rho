@@ -651,8 +651,8 @@ export function rhoWebcodecsGroupFor(
       const size = mem.byteLength;
       if (p + 24 > size) return WC_EINVAL;
       const len = view.getUint32(p + 12, true);
-      if (p + 20 + len > size) return WC_EINVAL;
-      const name = decoder.decode(mem.subarray(p + 20, p + 20 + len));
+      if (p + 24 + len > size) return WC_EINVAL;
+      const name = decoder.decode(mem.subarray(p + 24, p + 24 + len));
       const transcript = makeEncoder(name);
       if (transcript === undefined) return WC_ENOENT;
       if (w !== transcript.width || h !== transcript.height) return WC_ECANVAS;

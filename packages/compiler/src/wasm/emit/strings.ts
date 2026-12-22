@@ -3,10 +3,10 @@
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_DIV_U, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_NE, OP_I32_OR, OP_I32_REM_U, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_DIV_U, OP_I64_EQZ, OP_I64_LT_S, OP_I64_REM_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_STR_EQ_BORROW } from "./ordinals.js";
-import { FREE_LIST_CLASSES, STR_ASCII_FLAG, STR_CAP, STR_CAP_MASK, STR_DATA, STR_LEN } from "./layout.js";
+import { FREE_LIST_CLASSES, STR_ASCII_FLAG, STR_CAP, STR_CAP_MASK, STR_DATA, STR_IDX, STR_LEN } from "./layout.js";
 import { InterpPieceKind } from "../../ir.js";
 import { STRING_TYPE_TAG } from "../../types.js";
-import { emitAllocSiteArg } from "./alloc.js";
+import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { encodeLocals } from "./typetable.js";
 import { rt } from "./state.js";
 
@@ -121,6 +121,38 @@ export function emitRhoAllocStringBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_END);
   return w.bytes;
+}
+
+/**
+ * Release the side index a string's slot points at, and clear the slot: the
+ * shared tail of every site that makes a string's old character offsets
+ * stale (the disposal walk's string branch drops a dying string's index; the
+ * in-place concat paths clear theirs, because the appended bytes change
+ * every offset after the seam — the slot's law answers "not built" after any
+ * growth). A null slot skips in one load-compare-branch; a built index is a
+ * raw allocation of `align8(4 * (count + 1))` bytes (the count word rides
+ * word 0 — see STR_IDX), pushed back to the raw free lists exactly the size
+ * `rho_raw_alloc` reserved. A static literal's index lives in the immortal
+ * pool and never reaches this path: the immortals die nowhere (the walk's
+ * range check returns early) and no concat ever grows one in place.
+ *
+ * `sL` holds the string pointer; `idxL` (the index pointer), `sizeL`,
+ * `clsL` and `headL` are scratch the push consumes.
+ */
+export function emitFreeStrIndex(w: ByteWriter, sL: number, idxL: number, sizeL: number, clsL: number, headL: number): void {
+  w.byte(OP_LOCAL_GET).u32(sL).byte(OP_I32_LOAD).u32(2).u32(STR_IDX).byte(OP_LOCAL_SET).u32(idxL);
+  w.byte(OP_LOCAL_GET).u32(idxL).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  // size = align8((*(idx) + 1) * 4): the count word, then one offset word
+  // per scalar, rounded to the 8-byte law rho_raw_alloc classified.
+  w.byte(OP_LOCAL_GET).u32(idxL).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(7).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(-8).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(sizeL);
+  emitFreeListPush(w, idxL, sizeL, clsL, headL, true);
+  w.byte(OP_LOCAL_GET).u32(sL).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(STR_IDX);
+  w.byte(OP_END);
 }
 
 /**
@@ -320,9 +352,10 @@ export function emitGrowToClassCap(w: ByteWriter, aL: number, totalL: number, ca
  */
 export function emitRhoStrConcatBody(): Uint8Array {
   // params: 0 = a, 1 = b
-  // locals: 2 = lenA, 3 = lenB, 4 = total, 5 = capacity (then the offset 0), 6 = ptr, 7 = i, 8 = ascii flag
+  // locals: 2 = lenA, 3 = lenB, 4 = total, 5 = capacity (then the offset 0), 6 = ptr, 7 = i, 8 = ascii flag,
+  //         9..12 = the side-index release's scratch (idx ptr, size, class, head)
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
@@ -365,6 +398,10 @@ export function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_GE_S);
   w.byte(OP_I32_AND);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  // The appended bytes change every character offset after the seam: the
+  // side index, if one was ever built, dies here (released, slot cleared —
+  // the slot's law answers "not built" after any growth).
+  emitFreeStrIndex(w, 0, 9, 10, 11, 12);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
   copyStringBytes(w, 0, 2, 1, 5, 3, 7);
   w.byte(OP_LOCAL_GET).u32(0);
@@ -955,11 +992,12 @@ export function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32"
   //   block's capacity), 6 = ptr, 7 = i (copy loop), 8 = ASCII flag,
   //   9 = normalized code point (char), 10 = char length (char),
   //   11 = write cursor, 12 = zero (copy offsets), 13 = scratch cursor,
-  //   14 = mag32, 15 = q32
-  // i64 locals: 16 = mag64, 17 = q64
+  //   14 = mag32, 15 = q32, 16..19 = the side-index release's scratch
+  //   (idx ptr, size, class, head)
+  // i64 locals: 20 = mag64, 21 = q64
   const wide = kind === "i64" || kind === "u64";
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(14).fill(ValType.I32).concat([ValType.I64, ValType.I64])));
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32).concat([ValType.I64, ValType.I64])));
   const get = (local: number): void => {
     w.byte(OP_LOCAL_GET).u32(local);
   };
@@ -981,8 +1019,8 @@ export function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32"
     scratchL: 13,
     mag32L: 14,
     q32L: 15,
-    mag64L: 16,
-    q64L: 17,
+    mag64L: 20,
+    q64L: 21,
   };
   // The piece written at fmt.ptrL + STR_DATA + cursor (local 11).
   const writePiece = (): void => {
@@ -1041,6 +1079,10 @@ export function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32"
   w.byte(OP_I32_GE_S);
   w.byte(OP_I32_AND);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  // The appended bytes change every character offset after the seam: the
+  // side index, if one was ever built, dies here (released, slot cleared —
+  // the slot's law answers "not built" after any growth).
+  emitFreeStrIndex(w, 0, 16, 17, 18, 19);
   get(2);
   set(11); // cursor = lenA
   fmt.ptrL = 0;

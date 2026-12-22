@@ -450,9 +450,33 @@ export interface BuiltinMethodSpec {
 
 export const STRING_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "len", signature: "fn len() -> i32", builtin: "str_len" },
+  {
+    name: "byteLen",
+    signature: "fn byteLen() -> i32",
+    documentation:
+      "Return the string's length in bytes — len() under the byte-level spelling, the bound every byte-surface read (byteAt, sliceBytes, charIndexAt) checks against. User surface: `s.byteLen()`.",
+  },
   { name: "chars", signature: "fn chars() -> Array[char]", builtin: "str_chars" },
   { name: "charAt", signature: "fn charAt(index: i32) -> Option[char]", builtin: "str_char_at" },
   { name: "charsCount", signature: "fn charsCount() -> i32", builtin: "str_chars_count" },
+  {
+    name: "byteAt",
+    signature: "fn byteAt(index: i32) -> byte",
+    documentation:
+      "Return the single UTF-8 byte at byte offset `index` — the byte-level read on a string. Out of range (negative or past the last byte) is a trap with the located out-of-range record, the same law `Bytes.get` answers under. Reading a string byte-by-byte needs no `intoBytes()` round trip. User surface: `s.byteAt(i)`.",
+  },
+  {
+    name: "sliceBytes",
+    signature: "fn sliceBytes(start: i32, end: i32) -> string",
+    documentation:
+      "Copy the byte window [start, end) verbatim into a fresh string — the byte-level slice. Validated at creation with the slice law (trap unless `0 <= start <= end <= byteLen()`, the located record naming the lower bound). The window is not checked against the character grid: it is the byte-level API, and the decode law makes any byte string readable (a stray fragment decodes as U+FFFD). A slice of an ASCII string is ASCII. User surface: `s.sliceBytes(a, b)`.",
+  },
+  {
+    name: "charIndexAt",
+    signature: "fn charIndexAt(offset: i32) -> i32",
+    documentation:
+      "Return the character index of the character containing byte offset `offset` — the reverse of charAt's mapping. The offset is bounds-checked inclusive: `offset == byteLen()` answers `charsCount()`, anything past traps with the located record. An offset inside a multi-byte scalar names the scalar it landed in (the floor), so any byte offset a byte-surface read produced maps back to a character position. An ASCII string answers the offset itself. User surface: `s.charIndexAt(b)`.",
+  },
   {
     name: "intoBytes",
     signature: "fn intoBytes() -> Bytes",

@@ -1,4 +1,4 @@
-// title: strings — concatenation, byte length and the char surface
+// title: strings — concatenation, byte length, the char surface and the byte surface
 
 import "std/test";
 
@@ -10,6 +10,7 @@ fn main() -> i32 {
   let s = test.eqBool(s, "== compares by content", true, greeting == "heis");
 
   let s = test.eqI32(s, "len counts bytes, not scalars", 6, "héllo".len());
+  let s = test.eqI32(s, "byteLen is len under the byte spelling", 6, "héllo".byteLen());
   let s = test.eqI32(s, "charsCount counts characters", 5, "héllo".charsCount());
 
   let chars = "héllo".chars();
@@ -30,6 +31,96 @@ fn main() -> i32 {
   let s = test.eqStr(s, "+= appends a string in place", "héllo!", word);
   word += '!';
   let s = test.eqStr(s, "a bare char appends its UTF-8 bytes", "héllo!!", word);
+
+  // The byte surface: the string's own UTF-8 bytes, read without an
+  // intoBytes() round trip. "héllo" is 6 bytes: h, é as C3 A9, l, l, o.
+  let s = test.eqI32(s, "byteAt reads the first byte", 'h' as i32, "héllo".byteAt(0) as i32);
+  let s = test.eqI32(
+    s,
+    "byteAt reads a multi-byte scalar's lead byte",
+    0xc3,
+    "héllo".byteAt(1) as i32,
+  );
+  let s = test.eqI32(
+    s,
+    "byteAt reads a multi-byte scalar's continuation byte",
+    0xa9,
+    "héllo".byteAt(2) as i32,
+  );
+  let s = test.eqI32(s, "byteAt reads the last byte", 'o' as i32, "héllo".byteAt(5) as i32);
+
+  // sliceBytes: the byte window copied verbatim, validated at creation.
+  let s = test.eqI32(
+    s,
+    "sliceBytes copies the window's bytes",
+    3,
+    "héllo".sliceBytes(1, 4).byteLen(),
+  );
+  let s = test.eqBool(
+    s,
+    "the window is the source's own bytes",
+    true,
+    "héllo".sliceBytes(1, 3) == "é",
+  );
+  let s = test.eqI32(
+    s,
+    "an empty window is the empty string",
+    0,
+    "héllo".sliceBytes(2, 2).byteLen(),
+  );
+  let s = test.eqI32(
+    s,
+    "a byte window may cut through a scalar",
+    0xa9,
+    "héllo".sliceBytes(1, 3).byteAt(1) as i32,
+  );
+
+  // charIndexAt: the byte offset's character index — the reverse of
+  // charAt's mapping. The floor names the scalar containing the offset;
+  // the end offset answers the count.
+  let s = test.eqI32(s, "charIndexAt at a boundary names that scalar", 2, "héllo".charIndexAt(3));
+  let s = test.eqI32(s, "charIndexAt inside a scalar names the scalar", 1, "héllo".charIndexAt(2));
+  let s = test.eqI32(s, "charIndexAt of 0 is 0", 0, "héllo".charIndexAt(0));
+  let s = test.eqI32(s, "charIndexAt at the end is the count", 5, "héllo".charIndexAt(6));
+  let s = test.eqI32(s, "an ASCII string answers the offset itself", 4, "hello".charIndexAt(4));
+
+  // The two surfaces agree on one string: every byte offset maps into the
+  // char range, the mapping never goes backwards as the offset grows, and
+  // the byte a boundary's char starts at reads back through byteAt.
+  let mixed = "héllo 世界";
+  let mut ok = true;
+  let mut prev = 0;
+  let mut b = 0;
+  while b <= mixed.byteLen() {
+    let idx = mixed.charIndexAt(b);
+    if idx < prev {
+      ok = false;
+    }
+    if idx > mixed.charsCount() {
+      ok = false;
+    }
+    if idx == mixed.charsCount() && b != mixed.byteLen() {
+      ok = false;
+    }
+    prev = idx;
+    b += 1;
+  }
+  let s = test.eqBool(s, "charIndexAt stays in range and never goes backwards", true, ok);
+  let mut scalarSum = 0;
+  let mut some = 0;
+  let mut i = 0;
+  while i < mixed.charsCount() {
+    let c = mixed.charAt(i);
+    if c.isSome() {
+      some += 1;
+      scalarSum += c.unwrapOr(' ') as i32;
+    }
+    i += 1;
+  }
+  let s = test.eqI32(s, "charAt answers every position of the mixed string", 8, some);
+  let s = test.eqI32(s, "the scalars charAt names are the string's own", 50714, scalarSum);
+  let s = test.eqI32(s, "charsCount of the mixed string", 8, mixed.charsCount());
+  let s = test.eqI32(s, "byteLen of the mixed string", 13, mixed.byteLen());
 
   println(test.report(s));
   test.exitCode(s)

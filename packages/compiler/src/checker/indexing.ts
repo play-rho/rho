@@ -118,7 +118,7 @@ return class extends Base {
         : objectType.kind === "set"
           ? "sets have no positions; use s.has(v)"
           : objectType.kind === "prim" && objectType.name === "string"
-            ? "use for..in to walk characters or s.charAt(i) for one"
+            ? "use for..in to walk characters, s.charAt(i) for one character, or s.byteAt(i) for one byte"
             : "only Array[T] and Bytes values can be indexed";
     this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
     this.checkExpr(expr.index, undefined);

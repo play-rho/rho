@@ -222,10 +222,13 @@ export function lowerModule(
     for (const fn of funcs) {
       if (traceNames.has(fn.name)) continue;
       const entry = lowerer.addPoolString(fn.name);
-      // +20 skips the pool string object's header (strong_rc, weak_rc, type
-      // tag, len, capacity — the layout addString lays out) to the UTF-8
-      // bytes the trace entry names.
-      traceNames.set(fn.name, { ptr: lowerer.poolBase + entry.offset + 20, len: entry.len });
+      // +STATIC_STRING_DATA_OFFSET skips the pool string object's header
+      // (strong_rc, weak_rc, type tag, len, capacity, side-index slot — the
+      // layout addString lays out) to the UTF-8 bytes the trace entry names.
+      traceNames.set(fn.name, {
+        ptr: lowerer.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
+        len: entry.len,
+      });
     }
   }
 
@@ -320,7 +323,12 @@ export function lowerModule(
       entries: new Map(
         Array.from(lowerer.poolEntries.entries()).map(([value, entry]) => [
           value,
-          { offset: entry.offset, len: entry.len, bytes: [] as number[] },
+          {
+            offset: entry.offset,
+            len: entry.len,
+            bytes: [] as number[],
+            ...(entry.idxOff !== undefined ? { idxOff: entry.idxOff } : {}),
+          },
         ]),
       ),
     },
