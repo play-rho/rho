@@ -467,15 +467,15 @@ describe("built website", () => {
       // the link carries the runnable one.
       "docs/spec/index.html": 6,
       "std/index.html": 4,
-    // One linked card per gallery example. Every plain rho program links
-    // (including examples that carry their own extern declarations); the
-    // errgo project showcase (examples/projects/errgo) is a directory
-    // showcase and carries no card. The count is cards, not the highest
-    // example number. Raise when an example joins the gallery: the file
-    // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
-    // their own group's three cards, as did the threads tier's two
-    // (90-parallel-filter.rho, 91-ring-pipeline.rho).
-    "docs/examples/index.html": 92,
+      // One linked card per gallery example. Every plain rho program links
+      // (including examples that carry their own extern declarations); the
+      // errgo project showcase (examples/projects/errgo) is a directory
+      // showcase and carries no card. The count is cards, not the highest
+      // example number. Raise when an example joins the gallery: the file
+      // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
+      // their own group's three cards, as did the threads tier's two
+      // (90-parallel-filter.rho, 91-ring-pipeline.rho).
+      "docs/examples/index.html": 92,
       "docs/interop/index.html": 3,
     };
 
@@ -2585,8 +2585,8 @@ describe("built website", () => {
     // group (the filter's and the pipeline's sources plus their encoded
     // hrefs; measured 162.63 over the union tree), and the file seam's
     // three tools joined after with their own group — the cards' sources
-    // and their seeded roots riding the same payload (measures 166.19 on
-    // the unionheal gate; 169 records it).
+    // and their seeded roots riding the same payload (measures 166.22 on
+    // the unionheal gate's composite; 169 records it).
     assert.ok(gzipKb("examples") < 169, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
@@ -2735,10 +2735,11 @@ describe("built website", () => {
     // canonical-flat boundary, the variadics, the IO traits) landed past
     // the 200 recording, the ordered-map landing's entry joined (the
     // union measures 206.37), the untyped-closure inference landing's
-    // Added entry joins after it (the union measures 207.62), and the
-    // file-seam browser-run entry joins beside it (measures 207.67 on the
-    // unionheal gate — the ceiling stands).
-    assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
+    // Added entry joins after it (the closures union measures 207.62), the
+    // associated-types landing's entry joins beside it, and the file-seam
+    // browser-run entry rides the same composite (the unionheal gate
+    // measures 213.66); 216 records the union.
+    assert.ok(gzipKb("changelog") < 216, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2823,8 +2824,9 @@ describe("built website", () => {
     // the parser's raw fold; the closures union measured 324.31), and the
     // associated-types checker fragment joins after — checker/assoc.ts,
     // the keyed binding tables and the per-instance materialization —
-    // re-measured 328.71 on the unionheal gate; 332 records it.
-    assert.ok(gzipKb("compiler") < 332, "compiler.js grew past its budget");
+    // re-measured 336.31 on the unionheal gate's composite; 340 records
+    // the union.
+    assert.ok(gzipKb("compiler") < 340, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3282,9 +3284,11 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards. The 35-card recording covered the set
-      // through the memory-statistics era; the io90 split added stream and
-      // fs and the omap106 landing added omap — 39 units ship today.
+      // taglines on the cards. The 35-card recording covered 35 shipped
+      // units with the hand list one behind (memory rode the page while
+      // the list lacked it); the panichook65 landing added std/error, the
+      // io90 split added stream and fs, and the omap106 landing added
+      // omap — 39 units ship today.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
