@@ -21,10 +21,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compile, readRhoAbi, RHO_ABI_VERSION, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
+import { SCRATCH_ROOT } from "./scratch-root.mjs";
+
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -38,7 +39,7 @@ function rhoIn(dir, ...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-lib-"));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-lib-"));
   try {
     return await body(dir);
   } finally {
@@ -215,7 +216,10 @@ describe("rho build --lib", () => {
       // cross-module link exists yet).
       const sections = WebAssembly.Module.customSections(mod, "name");
       assert.equal(sections.length, 0, "a dynamic library ships no name section by default");
-      const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+      // The specification-name set is spec/abi.md chapter 7's class;
+      // `__rho_trap_leaked` joined it when the trap law made the leak
+      // answer a specification export of every module.
+      const specNames = new Set(["memory", "__rho_live_objects", "__rho_trap_leaked", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
       const residual = exportNames.filter((name) => !specNames.has(name) && !["twice", "describe", "area"].includes(name));
       assert.ok(
         residual.every((name) => name.startsWith("$")),
@@ -232,7 +236,7 @@ describe("rho build --lib", () => {
       const dts = readFileSync(join(project, "dist", "geomlib.d.ts"), "utf8");
       assert.match(dts, /export interface GeomlibRhoModule \{/);
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
-      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| GeomlibLoadOptions \| null/);
+      assert.match(dts, /export declare function loadGeomlib\(source\?: BufferSource \| WebAssembly.Module \| GeomlibLoadOptions \| null/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
       assert.match(dts, new RegExp(`rho ABI version ${RHO_ABI_VERSION}\\.`), "the declarations pin the compiler's ABI version");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");

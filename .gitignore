@@ -23,3 +23,4 @@ packages/site/test/out-site-rewrite/
 # Work-session archives (measurement notes, retired trees) live here, untracked
 backup/
 scratch/
+.scratch/

@@ -24,9 +24,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
@@ -37,7 +37,7 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
  * resolve from its real home in the workspace.
  */
 function fixture(name) {
-  const dir = mkdtempSync(join(tmpdir(), `rho-register-${name}-`));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, `rho-register-${name}-`));
   mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
   symlinkSync(PACKAGE, join(dir, "node_modules", "@play-rho", "register"), "dir");
   return {

@@ -331,6 +331,66 @@ section) —
   equal with `==` exactly when their lengths match and every byte pair matches —
   bytewise, the hash tables' own key comparator.
 
+### The deep copy: `x.clone()`
+
+*Landed 2026-12-22 (item 60's Clone half; the compiler suite's clone-synthesis
+pins and the `tests/examples` clone suite hold the laws below. The item's Eq,
+Cmp and `derive` work landed with the statements section's operator law and
+the generics section's operator traits.)*
+
+Assignment is the retain: `let y = x` binds the same object and raises its
+count, so a composite value has no way to answer an independent copy on its
+own. `x.clone()` is the deep copy — the explicit question — and the answer
+shares no heap object with `x`: a write to one never reaches the other.
+
+`Clone` is a compiler-provided trait (`fn clone(self) -> Self`, no
+declaration to write, a user `trait Clone` refused as a duplicate), and an
+`impl Clone for T { fn clone(self) -> T { ... } }` needs no trait of its
+own. With no user impl, the compiler synthesizes the deep copy on demand,
+exactly as it synthesizes a Show printer or a structural `Eq` walk: the copy
+exists only where the program asks for one (a `.clone()` site or a
+`T: Clone` bound), one synthesis per type, and a module that never clones a
+type pays nothing. A user impl declared anywhere in the module wins — over
+the synthesized walk AND over a member refusal: the impl defines what
+copying the type means, and may share whatever it likes.
+
+The member law, the shapes the walk accepts:
+- every primitive copies (scalars flat; a string's pointer moves with its
+  retain — immutable, so sharing IS a deep copy; the alloc log shows the
+  retention: a string never allocates twice);
+- `Array[T]`, `Map[K, V]`, `Set[T]` and `Bytes` copy when their contents do:
+  a fresh container presized to the original's length, the elements (a
+  map's keys and values both) cloned member-wise into it, a `Bytes` buffer
+  rebuilt byte by byte;
+- a heap struct, enum (the boxed layout) or tuple rebuilds member-wise in
+  declaration order, every composite member dispatching through its own
+  `clone` (user first, synthesized on demand — the nested-printer law), so
+  self-referential shapes (`struct Node { next: Option[Node] }`) resolve by
+  name;
+- a `value struct`, a fixed array `[T; N]` and an inline enum are groups of
+  non-heap members — their member-wise copy already shares nothing, so they
+  copy flat and never refuse a member.
+
+The shapes that never clone, each with the law's own wording at the call
+site: closures and function values (the value IS its environment, and
+assignment already shares it), `Weak[T]` (a borrow count, not a value —
+`upgrade()` to the strong `Option` and clone that), `Slice[T]` (a borrowed
+view over a region it does not own — clone the owning collection), a trait
+object (`dyn Trait` is `Clone` only when its trait declares `Clone` as a
+supertrait, and the supertrait form is not in the language yet — clone the
+concrete value before the cast), and a fixed-array receiver (the inline
+group's member-wise copy is what every assignment and binding already
+makes; `toArray()` is the explicit copy to a heap `Array[T]`).
+
+A field (or enum payload) whose type refuses the walk refuses the owner's
+`.clone()` naming the member and the two ways out: write a user `impl Clone`
+for the owner (taking over the copy), or change the member's type. The
+builtin collections refuse with the element wording (their names name no
+declaration, so the impl route is the element type's alone). The editor
+surfaces ride the same truth the compare walks publish: the checker's
+`cloneDefaults` set answers the `clone` dot-completion and hover for the
+types a copy was materialized for.
+
 ### Collection literals and constructor sugar
 
 - An array literal `[a, b, ...]` builds an `Array[T]`. The element type comes from the

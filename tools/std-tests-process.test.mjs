@@ -8,9 +8,10 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   compileProject,
   instantiateRho,
@@ -21,6 +22,7 @@ import {
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 import { resolverTarget } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { testsDir, root } from "./std-test-shared.mjs";
@@ -222,10 +224,16 @@ fn main() -> i32 {
     const generated = generateGlue(wasm, imports);
     assert.ok(generated !== undefined, "the glue generates");
     // The glue is the browser build's exact bytes; Node loads it from a
-    // data: URL the same way a page's bundler would hand it over.
-    const url = `data:text/javascript;base64,${Buffer.from(generated.js).toString("base64")}`;
-    const glue = await import(url);
-    const mod = await glue.load(wasm.slice());
+    // file beside the workspace — the bare "@play-rho/runtime" import
+    // resolves the way any consumer project's does (a data: URL has no
+    // node_modules to walk, the way a page's bundler answers it there).
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-process-glue-"));
+    const gluePath = join(dir, "glue.js");
+    writeFileSync(gluePath, generated.js);
+    let glue;
+    try {
+      glue = await import(pathToFileURL(gluePath).href);
+      const mod = await glue.load(wasm.slice());
     // Exit: the caller catches RhoExit with .code; the instance keeps.
     assert.throws(() => mod.quit(), (err) => err.name === "RhoExit" && err.code === 9);
     assert.equal(mod.check(), 41, "the next export call runs after the exit");
@@ -240,6 +248,9 @@ fn main() -> i32 {
     // The interrupt registration: refused by name (the browser build's law).
     assert.throws(() => mod.interruptMe(), (err) => err.name === "RhoRefused" && err.message.includes("onInterrupt"));
     assert.equal(mod.check(), 41, "still usable after the refusal");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rho run (in-process): the process exits with the code; a leaked frame does not turn it red", () => {

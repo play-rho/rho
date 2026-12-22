@@ -65,7 +65,7 @@ column is the memory of the alternative, for the implementer only.
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
-| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (item 93) | checked-by-default — every kernel pays for the protocol code's safety |
+| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
 | Deprecations | none before the freeze: the deprecated bare constructors and W0202 are removed (item 77); the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
@@ -258,23 +258,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 position; `rho test` runs the file tests in a temporary directory it
 removes.
 
-### 93. Overflow traps in release, opt-in
-
-**Why.** `2147483647 + 1` prints `-2147483648` under `rho run` and traps
-only under `--debug`. Protocol and money code wants the trap in production
-too, and today has no way to ask for it short of a debug build.
-
-**Change.** `[build] overflow = "trap"` turns the debug builds' i32/i64
-`+`/`-`/`*` overflow checks on in a release build; the default stays
-`"wrap"` (the wasm law, documented); the setting is recorded in
-`rho_abi`'s feature list so the capability page and the bench records see
-it.
-
-**Acceptance.** The same program wraps under the default and traps with a
-located record under `"trap"`; the build bytes differ only inside the
-functions that carry the checks; the bench of a kernel under `"trap"` is
-recorded once so the cost is a number, not a guess.
-
 ### 94. The SPSC ring buffer and memory statistics
 
 **Why.** The single-producer single-consumer queue waited for the threads
@@ -389,34 +372,6 @@ instantiation; an inherent `impl` in a third module is refused by name
 and the same method written as an `ext` compiles; two overlapping trait
 impls are E0200 naming both; `ext` methods appear in completion and in
 `rho doc`.
-
-### 60. Synthesized `Clone` — the deep copy (the item's Eq, Cmp and `derive` work is landed)
-
-**Why.** The item's first half landed with the eqcmp60 lane: the compiler
-synthesizes the structural `==`/`!=` and the lexicographic `Cmp` walk for
-structs, enums, tuples and value structs, the map/set key law and the
-`==` walk agree by construction, and `derive` is a reserved word. What
-the item still owes is `Clone`: assignment is the retain — `let y = x`
-binds the same object and raises its count — so a composite value has no
-way to answer an independent copy, and `x.clone()` does not exist.
-
-**Change.** `Clone` is the **deep copy**: `x.clone()` answers a value
-that shares no heap object with `x`; it is synthesized for every type
-whose fields are all `Clone`, recursively — `string` is retained rather
-than copied (immutable, so sharing *is* a deep copy), `Array`, `Map`,
-`Set` and `Bytes` clone their elements; a `dyn` is `Clone` only when its
-trait has `Clone` as a supertrait; closures, handles (item 80), `Weak`
-and slices are never `Clone`; a field whose type is not makes the
-owner's `clone` an error naming the field and the two ways out (a user
-`impl Clone`, or another field type). A user `impl Clone` overrides the
-synthesized one, as a user `impl Eq` does. The `Clone` law lands in
-`spec/reference/types.md`.
-
-**Acceptance.** `P.clone()` shares no heap object with `P` (the alloc
-log counts the copies, and a write to one leaves the other unchanged);
-a struct with a closure field is refused as `Clone` naming the field,
-and a user `impl Clone` makes it pass; a deep copy of a Map or Array
-clones its elements, pinned in the checker suite and the example suite.
 
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
@@ -846,48 +801,6 @@ function instantiates at 4,096 without unrolling; the compile-scaling
 pins hold; the reference states the law.
 
 ## The JavaScript boundary
-
-### 78. `@play-rho/runtime`, and the glue's own hardening
-
-**Why.** Every generated glue module re-implements the wire protocol —
-the `rho_abi` reader, the converters, the view law, the composite
-descriptor walk, the WASI shims — as inline code; the error classes
-(`RhoOOM`, `RhoExit`, `RhoAbiMismatch`, `RhoFeatureUnsupported`,
-`RhoRuntimeError`) are defined inside `load()` so a consumer cannot
-`instanceof` them and the `.d.ts` cannot name them; a library using
-`std/clock`, `rho_securerandom` or `rho_log` makes every browser consumer
-hand-write the `performance.now()` binding, because the glue binds only
-`fd_write`/`fd_read`/`proc_exit`/`rho.oom`; every `load()` re-instantiates
-from bytes (no `compile()` entry to share a `WebAssembly.Module` across
-instances); and the sibling-wasm path reads `arrayBuffer()` before
-instantiate.
-
-**Change.** `@play-rho/runtime` (the toolchain's package, version =
-the toolchain's) holds the wire protocol once: `readRhoAbi`, the
-converters, the view/release machinery, the descriptor walk, the WASI
-streams shims, the error classes (exported at module level, in the
-`.d.ts`), and default bindings for std's system-service groups
-(`rho_clock` → `performance.now`/`hrtime`, `rho_securerandom` →
-`crypto.getRandomValues`, `rho_log` → `console`), read from
-`rho_abi`'s capability list and overridable through `options.imports`.
-The generated glue becomes `import { … } from "@play-rho/runtime"` plus
-one wrapper per export; a sibling wasm path uses
-`WebAssembly.instantiateStreaming` with a fallback; `load()` accepts a
-`WebAssembly.Module` (compiled once, instantiated many times) and a new
-`compile()` entry answers one. The vite plugin requires `externs` only
-for groups that are not built in. The section is read by item 125's one
-reader and nothing else in the package walks a module; the playground's
-internal-export list names every specification export (it lacks
-`rho_abi_alloc_obj` today). Versions: the package wears the toolchain's
-version; the ABI version is the section's own `abiMajor.abiMinor` (item
-125) and moves independently of it.
-
-**Acceptance.** The lib-build and boundary suites are green over the
-runtime package with the two-library strict-tsc pin holding; a browser
-consumer of a `std/clock` library needs no shim; the error classes are
-`instanceof`-testable and typed; ten instances from one compiled module
-pass the isolation probe; the glue's byte budget shrinks and the
-compiler.js budget is re-measured; the Chrome legs pass.
 
 ### 79. Tuples and heap-element collections across the boundary
 
@@ -2223,19 +2136,17 @@ Now — before anything else touches `rho_abi`
   to the positional layout.
 
 In flight (lanes)
-  78 the runtime package (runtime78) · 52 (4) the dynamic shape
-  (abi52p4) and (6) the bootstrap module (stdwasm52) · 90 IO traits
-  (io90)
+  52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
+  (stdwasm52) · 90 IO traits (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
-  125 slices 2–4 · 60 Eq, Cmp and Clone (its lane
-  carries the item)
+  125 slices 2–4
 
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics ·
   113 prettier ·
-  114 bundler plugins with the ABI check · 78 runtime pkg
+  114 bundler plugins with the ABI check
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·

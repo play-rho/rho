@@ -6,7 +6,8 @@
  * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
  * a build asset, and the import resolves to generated ES-module glue that
  * instantiates the module once at import time (top-level await) and exports
- * one function per `pub fn` plus `main`, `liveObjects` and `setWrite`.
+ * one function per `pub fn` plus `main`, `trapState`, `liveObjects` and
+ * `setWrite`.
  *
  *   import { twice, main } from "./app.rho";
  *   twice(21);   // the wasm export, arguments validated in JS
@@ -94,6 +95,7 @@
  * bytes loader branches on `process.versions.node`).
  */
 
+import { isBuiltinImport } from "@play-rho/runtime";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -435,6 +437,9 @@ function embedGlue(
     );
   }
   let js = glue.js.replace(loadExport, `async function ${loadName}(`);
+  // The compile() entry joins the load entry on the un-export list (the
+  // embedded module instantiates once at import; nothing compiles again).
+  js = js.replace(`export function ${rhoTsNames(moduleName).compile}(source)`, `function ${rhoTsNames(moduleName).compile}(source)`);
   if (hasMain) {
     if (!js.includes(GLUE_RETURN_ANCHOR)) {
       throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
@@ -462,6 +467,11 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
   for (const method of methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  // The trap law's answer: the glue's module object carries `trapState`
+  // and the shared declaration writer declares it, so the epilogue binds
+  // it — a declared export the module does not serve is the drift the
+  // re-export surface pin exists to catch.
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   return `${lines.join("\n")}\n`;
 }
@@ -918,14 +928,19 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           };
         }
         // The declared externs are every import key beyond the WASI subset,
-        // the built-in program environment (the glue answers it) and the
-        // dynamic shape's rho.core (the runtime's keys, not the
-        // source's extern namespaces — chapter 6's table).
+        // the built-in program environment and process surface (the glue
+        // answers both) and the dynamic shape's rho.core (the runtime's
+        // keys, not the source's extern namespaces — chapter 6's table) —
+        // and beyond the system-service groups the runtime binds by default
+        // (std/clock, std/securerandom, std/log): a library using those
+        // loads with no externs configuration at all (item 78).
         const externPairs = declaredImports.filter(
           (imp) =>
             imp.module !== "wasi_snapshot_preview1" &&
             imp.module !== "rho_env" &&
-            imp.module !== "rho.core",
+            imp.module !== "rho_process" &&
+            imp.module !== "rho.core" &&
+            !isBuiltinImport(imp.module, imp.name),
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
@@ -1032,12 +1047,17 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      // The `rho_env` namespace joins the WASI shims in the exemption: the generated
-      // glue answers the built-in program environment itself (the process argv and
-      // environment on Node, the playground answers in a browser), so a module whose
-      // externs are std/env's alone needs no externs module.
+      // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+      // exemption: the generated glue answers the built-in program environment
+      // itself (the process argv and environment on Node, the playground
+      // answers in a browser) and the built-in process surface (the exit and
+      // cancelled laws), so a module whose externs are std/env's or
+      // std/process's alone needs no externs module.
       const externPairs = declaredImports.filter(
-        (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+        (imp) =>
+          imp.module !== "wasi_snapshot_preview1" &&
+          imp.module !== "rho_env" &&
+          imp.module !== "rho_process",
       );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;

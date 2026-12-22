@@ -1,0 +1,386 @@
+/**
+ * The @play-rho/runtime suite: the wire protocol the generated glue shares,
+ * proven against a module compiled by the real compiler. The boundary VALUE
+ * proofs over the composite walk ride the cli boundary suites (they drive
+ * every kind through a real compiled module's memory); this suite pins the
+ * machinery itself — the load gate, the error classes, the instantiate
+ * paths (bytes, a shared compiled module, a streamed Response), the WASI
+ * stream shims' span law, the view cache, the import codec, and the
+ * system-service default bindings.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile } from "@play-rho/compiler";
+import {
+  RhoExit,
+  RhoOOM,
+  RhoAbiMismatch,
+  RhoFeatureUnsupported,
+  RhoRuntimeError,
+  RHO_ABI_VERSION,
+  readRhoAbiVersion,
+  moduleAbiVersion,
+  checkAbiVersion,
+  makeViews,
+  isDetached,
+  makeImportCodec,
+  makeCompositeWalk,
+  wasiStreams,
+  compileRhoModule,
+  instantiateModule,
+  defaultBinding,
+  isBuiltinImport,
+} from "../dist/index.js";
+
+/** Compile rho source and return { wasm, exports, memory } over one instance. */
+function instantiate(source, imports) {
+  const out = compile(source);
+  assert.equal(out.ok, true, `fixture compile failed: ${out.diagnostics.map((d) => d.message).join("; ")}`);
+  const module = new WebAssembly.Module(out.wasm);
+  const instance = new WebAssembly.Instance(module, imports ?? {});
+  return { wasm: out.wasm, module, instance, exports: instance.exports, memory: instance.exports.memory };
+}
+
+const PRINT_SOURCE = "pub fn one() -> i32 { 1 }";
+// A fixture whose boundary carries rich values, so the module exports the
+// rho_abi_alloc allocator the codec and walk machinery drive.
+const RICH_SOURCE = "pub fn shout(s: string) -> string { s }";
+
+describe("the module-level error classes", () => {
+  it("a consumer catches each by instanceof, and the runtime name is stable", () => {
+    assert.ok(new RhoExit(3) instanceof Error);
+    assert.ok(new RhoExit(3) instanceof RhoExit);
+    assert.equal(new RhoExit(3).name, "RhoExit");
+    assert.equal(new RhoExit(3).code, 3);
+    assert.ok(new RhoOOM() instanceof RhoOOM);
+    assert.equal(new RhoOOM().name, "RhoOOM");
+    assert.ok(new RhoAbiMismatch(9, 8) instanceof RhoAbiMismatch);
+    assert.equal(new RhoAbiMismatch(9, 8).moduleVersion, 9);
+    assert.equal(new RhoAbiMismatch(9, 8).hostVersion, 8);
+    assert.ok(new RhoAbiMismatch("none", 8) instanceof RhoAbiMismatch);
+    assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
+    assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
+    assert.ok(new RhoRuntimeError("boom", "at fn") instanceof RhoRuntimeError);
+    assert.equal(new RhoRuntimeError("boom", "at fn").message, "boom\nat fn");
+    assert.equal(new RhoRuntimeError("boom").message, "boom");
+    // Distinguishing an OOM from an exit is the whole point of module-level
+    // classes: the classes are mutually exclusive under instanceof.
+    assert.equal(new RhoOOM() instanceof RhoExit, false);
+    assert.equal(new RhoExit(0) instanceof RhoOOM, false);
+  });
+});
+
+describe("the rho_abi load gate", () => {
+  it("a compiled module's section reads as this runtime's version", () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
+  });
+
+  it("bytes with no section, or a hostile header, answer undefined — the gate only applies when the section is present", () => {
+    assert.equal(readRhoAbiVersion(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])), undefined);
+    // A claimed section size past the module's end is a malformed walk,
+    // not a readable version.
+    assert.equal(readRhoAbiVersion(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x00, 0x7f, 0x00])), undefined);
+  });
+
+  it("a compiled module answers its own section's version off the module object", () => {
+    const { module } = instantiate(PRINT_SOURCE);
+    assert.equal(moduleAbiVersion(module), RHO_ABI_VERSION);
+    assert.equal(moduleAbiVersion(new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]))), undefined);
+  });
+
+  it("checkAbiVersion refuses a mismatch and a section-less module by class", () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    checkAbiVersion(wasm, RHO_ABI_VERSION, true);
+    assert.throws(() => checkAbiVersion(wasm, RHO_ABI_VERSION + 1, true), (err) => {
+      assert.ok(err instanceof RhoAbiMismatch);
+      assert.equal(err.moduleVersion, RHO_ABI_VERSION);
+      assert.equal(err.hostVersion, RHO_ABI_VERSION + 1);
+      assert.match(err.message, /recompile the module/);
+      return true;
+    });
+    const sectionless = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+    assert.throws(() => checkAbiVersion(sectionless, RHO_ABI_VERSION, true), RhoAbiMismatch);
+    // Without requireSection, a section-less module loads.
+    checkAbiVersion(sectionless, RHO_ABI_VERSION);
+    // A compiled Module source gates off its own custom section.
+    const { module } = instantiate(PRINT_SOURCE);
+    assert.throws(() => checkAbiVersion(module, RHO_ABI_VERSION + 1, true), RhoAbiMismatch);
+  });
+});
+
+describe("compile once, instantiate many", () => {
+  it("ten instances from one compiled module pass the isolation probe", async () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    const module = compileRhoModule(wasm);
+    checkAbiVersion(module, RHO_ABI_VERSION, true);
+    const instances = [];
+    for (let i = 0; i < 10; i++) {
+      instances.push(await instantiateModule(module, {}));
+    }
+    // Every instance carries its OWN linear memory: writes through one
+    // instance's memory never appear in another's, and each heap starts
+    // its own life (the leak counter answers 0 everywhere, then reflects
+    // only the allocation one instance made).
+    const seen = new Set(instances.map((i) => i.exports.memory.buffer));
+    assert.equal(seen.size, 10, "ten instances must not share one memory");
+    for (const inst of instances) {
+      assert.equal(inst.exports.one(), 1);
+      assert.equal(inst.exports.__rho_live_objects(), 0);
+    }
+  });
+
+  it("bytes instantiate directly, and a mismatched requiredAbi refuses before the engine compiles", async () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    const inst = await instantiateModule(wasm, {});
+    assert.equal(inst.exports.one(), 1);
+    await assert.rejects(
+      () => instantiateModule(wasm, {}, { requiredAbi: RHO_ABI_VERSION + 1 }),
+      RhoAbiMismatch,
+    );
+    const truncated = wasm.slice(0, wasm.length - 4);
+    await assert.rejects(() => instantiateModule(truncated, {}, { requiredAbi: RHO_ABI_VERSION }), RhoAbiMismatch);
+  });
+
+  it("a Response streams when the content type is wasm, and falls back when it is not", async () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    const streamed = await instantiateModule(
+      new Response(wasm, { headers: { "content-type": "application/wasm" } }),
+      {},
+      { requiredAbi: RHO_ABI_VERSION },
+    );
+    assert.equal(streamed.exports.one(), 1);
+    // A missing/wrong content type must not lose the module: the buffered
+    // fallback instantiates the same bytes.
+    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: RHO_ABI_VERSION });
+    assert.equal(buffered.exports.one(), 1);
+    // A failed fetch answer is refused with the fetch named, not a bare
+    // engine error.
+    await assert.rejects(
+      () => instantiateModule(new Response(null, { status: 404 }), {}),
+      /404/,
+    );
+    // A streamed MISMATCH refuses by class, mid-download.
+    await assert.rejects(
+      () =>
+        instantiateModule(new Response(wasm, { headers: { "content-type": "application/wasm" } }), {}, {
+          requiredAbi: RHO_ABI_VERSION + 1,
+        }),
+      RhoAbiMismatch,
+    );
+  });
+});
+
+describe("the WASI streams shims", () => {
+  it("fd_write moves checked spans out; any lie answers EBADF 8", () => {
+    const { memory, exports } = instantiate(PRINT_SOURCE);
+    const views = makeViews(memory);
+    const lines = [];
+    const wasi = wasiStreams({ views, write: (text, fd) => lines.push([text, fd]), read: () => null });
+    const { view, bytes } = views();
+    // One iovec: "hello" parked at a scratch offset well above the module's
+    // static data (the heap base lives above it; this module allocates none).
+    const scratch = memory.buffer.byteLength - 64;
+    const text = "hello";
+    bytes.set(new TextEncoder().encode(text), scratch);
+    const iovs = scratch + 32;
+    view.setUint32(iovs, scratch, true);
+    view.setUint32(iovs + 4, text.length, true);
+    const nwritten = iovs + 8;
+    assert.equal(wasi.fd_write(1, iovs, 1, nwritten), 0);
+    assert.equal(view.getUint32(nwritten, true), text.length);
+    assert.deepEqual(lines, [[text, 1]]);
+    // fd 2 writes too; fd 3 is EBADF.
+    assert.equal(wasi.fd_write(2, iovs, 1, nwritten), 0);
+    assert.equal(wasi.fd_write(3, iovs, 1, nwritten), 8);
+    // A table past the memory's end, a span past the memory's end, a result
+    // cell past the memory's end: EBADF, and the count cell is untouched.
+    assert.equal(wasi.fd_write(1, memory.buffer.byteLength - 4, 1, nwritten), 8);
+    view.setUint32(iovs, memory.buffer.byteLength - 2, true);
+    assert.equal(wasi.fd_write(1, iovs, 1, nwritten), 8);
+    view.setUint32(iovs, scratch, true);
+    assert.equal(wasi.fd_write(1, iovs, 1, memory.buffer.byteLength - 2), 8);
+    assert.deepEqual(lines, [[text, 1], [text, 2]]);
+    assert.equal(exports.one(), 1);
+  });
+
+  it("fd_read fills spans with the chunked remainder kept; a lie anywhere refuses before any byte moves", () => {
+    const { memory } = instantiate(PRINT_SOURCE);
+    const views = makeViews(memory);
+    const chunks = [new TextEncoder().encode("abcdefgh"), new TextEncoder().encode("ijkl")];
+    const wasi = wasiStreams({ views, write: () => {}, read: () => chunks.shift() ?? null });
+    const { view, bytes } = views();
+    const scratch = memory.buffer.byteLength - 128;
+    const iovs = scratch + 64;
+    const nread = iovs + 24;
+    // Two spans: 5 bytes, then 6. The 8-byte chunk leaves a 3-byte
+    // remainder that the next pull consumes before the second chunk.
+    view.setUint32(iovs, scratch, true);
+    view.setUint32(iovs + 4, 5, true);
+    view.setUint32(iovs + 8, scratch + 16, true);
+    view.setUint32(iovs + 12, 6, true);
+    assert.equal(wasi.fd_read(0, iovs, 2, nread), 0);
+    assert.equal(view.getUint32(nread, true), 11);
+    assert.equal(new TextDecoder().decode(bytes.subarray(scratch, scratch + 5)), "abcde");
+    assert.equal(new TextDecoder().decode(bytes.subarray(scratch + 16, scratch + 22)), "fghijk");
+    // Exhaustion: the next read answers 0 bytes in the cell.
+    assert.equal(wasi.fd_read(0, iovs, 2, nread), 0);
+    assert.equal(view.getUint32(nread, true), 1);
+    assert.equal(new TextDecoder().decode(bytes.subarray(scratch, scratch + 1)), "l");
+    // A lying span refuses with EBADF before anything moves.
+    view.setUint32(iovs + 12, memory.buffer.byteLength, true);
+    assert.equal(wasi.fd_read(0, iovs, 2, nread), 8);
+    assert.equal(wasi.fd_read(1, iovs, 2, nread), 8);
+  });
+
+  it("proc_exit ends the run the way WASI does: the RhoExit names the status", () => {
+    const { memory } = instantiate(PRINT_SOURCE);
+    const wasi = wasiStreams({ views: makeViews(memory), write: () => {}, read: () => null });
+    assert.throws(() => wasi.proc_exit(7), (err) => err instanceof RhoExit && err.code === 7);
+  });
+});
+
+describe("the view cache and the detached probe", () => {
+  it("the cache re-wraps when a grow replaces the buffer, and the pair stays usable", () => {
+    const { memory } = instantiate(PRINT_SOURCE);
+    const views = makeViews(memory);
+    const before = views();
+    assert.equal(before.bytes.byteLength, memory.buffer.byteLength);
+    const pages = memory.grow(1);
+    assert.equal(pages > 0, true);
+    const after = views();
+    assert.notEqual(after.bytes.buffer, before.bytes.buffer, "a grow must replace the cached pair");
+    assert.equal(after.size, memory.buffer.byteLength);
+    // The old pair is detached: reading through it answers a zero-length
+    // buffer, which is exactly what the boundary must refuse.
+    assert.equal(isDetached(before.bytes), true);
+    assert.equal(isDetached(after.bytes), false);
+  });
+
+  it("a detached Uint8Array is refused by name at the codec, not silently read as empty", () => {
+    const { memory, exports } = instantiate(RICH_SOURCE);
+    const codec = makeImportCodec({
+      views: makeViews(memory),
+      alloc: exports.rho_abi_alloc,
+      enc: new TextEncoder(),
+    });
+    // Transfer the buffer away (structuredClone's transfer list detaches
+    // the original): the view survives, reading as length 0 — exactly an
+    // empty buffer to every read.
+    const detached = new Uint8Array(new ArrayBuffer(8));
+    structuredClone(detached.buffer, { transfer: [detached.buffer] });
+    assert.equal(detached.length, 0);
+    assert.equal(isDetached(detached), true);
+    assert.throws(() => codec.storeBytes("m.f", detached, "bytes"), /live Uint8Array/);
+  });
+});
+
+describe("the import-boundary codec", () => {
+  function codecOver(source) {
+    const { memory, exports } = instantiate(source);
+    assert.equal(typeof exports.rho_abi_alloc, "function", "the fixture must export the allocator");
+    const codec = makeImportCodec({
+      views: makeViews(memory),
+      alloc: exports.rho_abi_alloc,
+      enc: new TextEncoder(),
+    });
+    return { codec, memory, exports, views: makeViews(memory) };
+  }
+
+  it("a stored string reads back through the header law (length at +12, bytes at +20); null crosses as 0", () => {
+    const { codec, memory } = codecOver(RICH_SOURCE);
+    const p = codec.storeString("m.f", "héllo");
+    assert.notEqual(p, 0);
+    const view = new DataView(memory.buffer);
+    const len = view.getUint32(p + 12, true);
+    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, p + 20, len)), "héllo");
+    assert.equal(codec.storeString("m.f", null), 0);
+    assert.equal(codec.storeString("m.f", undefined), 0);
+    assert.throws(() => codec.storeString("m.f", 42), /must be a string/);
+    assert.equal(codec.storeBytes("m.f", null, "bytes"), 0);
+    assert.throws(() => codec.storeBytes("m.f", "no", "bytes"), /must be a Uint8Array/);
+  });
+
+  it("readString and readBytes decode the parameter shapes the wrappers hand them", () => {
+    const { codec, memory } = codecOver(RICH_SOURCE);
+    const stored = codec.storeString("m.f", "payload");
+    assert.equal(codec.readString("m.f", stored), "payload");
+    const bytes = codec.storeBytes("m.f", new Uint8Array([1, 2, 3]), "bytes");
+    const borrowed = codec.readBytes("m.f", bytes);
+    assert.ok(borrowed instanceof Uint8Array);
+    assert.deepEqual([...borrowed], [1, 2, 3]);
+  });
+});
+
+describe("the composite walk's tables", () => {
+  it("the element checks judge the scalar laws the boundary documents", async () => {
+    const walk = makeCompositeWalk({
+      views: () => ({ view: new DataView(new ArrayBuffer(8)), bytes: new Uint8Array(8), size: 8 }),
+      alloc: () => 0,
+      allocObj: () => 0,
+      free: () => {},
+      enc: new TextEncoder(),
+      error: class RhoError extends Error {},
+      fail: (fn, param, expected) => {
+        throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);
+      },
+    });
+    assert.throws(() => walk.check("f", "p", { k: "i32", x: "an i32" }, 2147483648, ""), /must be an i32/);
+    assert.throws(() => walk.check("f", "p", { k: "char", x: "a char" }, 0xd800, ""), /must be a char/);
+    walk.check("f", "p", { k: "i32", x: "an i32" }, -2147483648, "");
+    // A Result value never reads out of a nested slot: refused, not misread.
+    assert.throws(() => walk.readObj({ k: "result", ok: { k: "i32", x: "an i32" }, err: { k: "i32", x: "an i32" } }, 4), /only as an export's result/);
+  });
+});
+
+describe("the system-service default bindings", () => {
+  it("std's clock, securerandom and log pairs carry defaults; unknown pairs do not", () => {
+    assert.equal(typeof defaultBinding("rho_clock", "monotonicMs"), "function");
+    assert.equal(typeof defaultBinding("rho_clock", "wallEpochMs"), "function");
+    assert.equal(typeof defaultBinding("rho_securerandom", "secureBytesHost"), "function");
+    assert.equal(typeof defaultBinding("rho_log", "logWriteHost"), "function");
+    assert.equal(defaultBinding("rho_clock", "nope"), undefined);
+    assert.equal(defaultBinding("rho_canvas", "anything"), undefined);
+    assert.equal(isBuiltinImport("rho_clock", "monotonicMs"), true);
+    assert.equal(isBuiltinImport("rho_canvas", "anything"), false);
+  });
+
+  it("the clock answers number milliseconds; secureBytes fills the requested length past the one-call cap", () => {
+    const ms = defaultBinding("rho_clock", "monotonicMs")();
+    assert.equal(typeof ms, "number");
+    assert.equal(ms > 0, true);
+    const epoch = defaultBinding("rho_clock", "wallEpochMs")();
+    assert.equal(epoch > 0, true);
+    const bytes = defaultBinding("rho_securerandom", "secureBytesHost")(70000);
+    assert.ok(bytes instanceof Uint8Array);
+    assert.equal(bytes.length, 70000);
+    const seen = new Set(bytes);
+    assert.ok(seen.size > 100, "a crypto-filled buffer is not one repeated byte");
+  });
+
+  it("the log rank lands on the console method the level names", () => {
+    const calls = [];
+    const original = { log: console.log, warn: console.warn, error: console.error };
+    console.log = (...a) => calls.push(["log", a[1] ?? a[0]]);
+    console.warn = (...a) => calls.push(["warn", a[1] ?? a[0]]);
+    console.error = (...a) => calls.push(["error", a[1] ?? a[0]]);
+    try {
+      const log = defaultBinding("rho_log", "logWriteHost");
+      log(0, "trace-line");
+      log(2, "info-line");
+      log(3, "warn-line");
+      log(4, "error-line");
+    } finally {
+      console.log = original.log;
+      console.warn = original.warn;
+      console.error = original.error;
+    }
+    assert.deepEqual(calls, [
+      ["log", "trace-line"],
+      ["log", "info-line"],
+      ["warn", "warn-line"],
+      ["error", "error-line"],
+    ]);
+  });
+});

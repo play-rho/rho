@@ -935,6 +935,88 @@ describe("synthesized Eq/Cmp hovers", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// The synthesized deep copy surfaces in the editor exactly as the compare
+// walks do: `clone` completes after a clone site materialized it, hovers
+// spell the deep-copy law, a source impl wins, and an uncloned type lists
+// nothing.
+// ---------------------------------------------------------------------------
+
+describe("synthesized Clone completions and hovers", () => {
+  const CLONE_SOURCE = [
+    "struct P { x: i32, nums: Array[i32] }",
+    "struct Other { v: i32 }",
+    "impl Clone for Other {",
+    "  fn clone(self) -> Other { Other { v: self.v } }",
+    "}",
+    "fn main() -> i32 {",
+    "  let p = P { x: 1, nums: [1] };",
+    "  let o = Other { v: 2 };",
+    "  let c = p.clone();",
+    "  let u = o.clone();",
+    "  0",
+  ].join("\n");
+
+  it("a cloned struct offers `clone` with the deep-copy signature", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-dot.rho";
+    const source2 = CLONE_SOURCE.replace("  0", "  let r = p.\n  0");
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = p.");
+    assert.ok(labelsOf(items).includes("clone"), `clone offered: ${labelsOf(items)}`);
+    const clone = items.find((item) => item.label === "clone")!;
+    assert.equal(clone.detail, "fn clone() -> P");
+  });
+
+  it("a user-impl type lists `clone` once — the impl's own item", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-impl-dot.rho";
+    const source2 = CLONE_SOURCE.replace("  0", "  let r = o.\n  0");
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = o.");
+    const clones = items.filter((item) => item.label === "clone");
+    assert.equal(clones.length, 1, `exactly one clone: ${labelsOf(items)}`);
+    assert.equal(clones[0]!.detail, "fn clone() -> Other");
+  });
+
+  it("an uncloned type lists no clone (reachability)", () => {
+    const h = createHarness();
+    const source2 = [
+      "struct Q { v: i32 }",
+      "fn main() -> i32 {",
+      "  let a = Q { v: 1 };",
+      "  let r = a.\n  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/clone-quiet.rho";
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = a.");
+    assert.ok(!labelsOf(items).includes("clone"), `no clone on an uncloned type: ${labelsOf(items)}`);
+  });
+
+  it("`clone` on a cloned struct hovers the deep-copy law", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-hover.rho";
+    h.open(uri, CLONE_SOURCE);
+    const hover = hoverAt(h, uri, CLONE_SOURCE, ".clone()", 3);
+    assert.ok(hover !== null, "the synthesized copy hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn clone() -> P"), `the law signature: ${text}`);
+    assert.ok(text.includes("shares no heap object"), `the deep-copy note: ${text}`);
+  });
+
+  it("`clone` on a user-impl type hovers the impl's own signature — source wins", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-impl-hover.rho";
+    h.open(uri, CLONE_SOURCE);
+    const hover = hoverAt(h, uri, CLONE_SOURCE, "o.clone()", 3);
+    assert.ok(hover !== null, "the user impl hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn clone(self: Other) -> Other"), `the impl's signature: ${text}`);
+    assert.ok(!text.includes("shares no heap object"), "no deep-copy note rides the user impl");
+  });
+});
+
 describe("the reserved `derive` keyword in the editor", () => {
   it("semantic tokens color `derive` as a keyword", () => {
     const source = ["fn main() -> i32 {", "  let derive = 1;", "  return 0;", "}"].join("\n");

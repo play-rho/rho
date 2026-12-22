@@ -495,7 +495,9 @@ registry disagree, so the page cannot drift from the probes.
 - `op/cmp-sign-only`
 - `op/cmp-string-no-leak`
 - `op/cmp-generic-bound`
-- `op/tuple-ordering-reject`
+- `op/tuple-ordering-runs`
+- `op/tuple-ordering`
+- `op/tuple-equality`
 - `op/cmp-primitive-reject`
 - `op/cmp-return-non-i32-reject`
 - `op/compound-add-local`
@@ -856,6 +858,8 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/i32-min-mul-overflow-debug`
 - `trap/i64-add-overflow-debug`
 - `trap/i64-mul-overflow-debug`
+- `trap/i32-add-overflow-release-optin`
+- `trap/i64-mul-overflow-release-optin`
 - `trap/trace-list-overflow-debug`
 - `trap/trace-caller-chain-debug`
 - `trap/trace-reentry-fresh-debug`

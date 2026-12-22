@@ -1444,7 +1444,13 @@ simd = false</code></pre>
             named, and a trap prints a rho backtrace under its own line — <code>at sum
             (list.rho:5:5) ← main (list.rho:10:3)</code>, innermost first — from a shadow call
             stack the frames keep in linear memory, so it reads the same under every engine.
-            Release builds carry none of it and stay byte-identical to the unchecked shape.
+            Release builds carry none of it and stay byte-identical to the unchecked shape. One
+            check has a release spelling: <code>[build] overflow = "trap"</code> keeps the
+            <code>i32</code>/<code>i64</code> <code>+</code>/<code>-</code>/<code>*</code>
+            overflow traps — the same located record — in a build that carries no other instrument
+            (no <code>debug_assert</code>, no shadow stack), for the protocol and money code that
+            wants the trap in production too; the default stays <code>"wrap"</code>, the wasm
+            wrapping law.
           </p>
           <p data-i18n-html="guide.debugging.body2">
             <code>debug = "full"</code> is the instrumented build: everything the checked build
@@ -1480,12 +1486,12 @@ simd = false</code></pre>
             A trap stops the call, never the instance: every runtime operation traps
             <em>before</em> it mutates a memory structure (an allocation's grow, a
             <code>push</code>'s buffer swap, a map's rehash, a sort's swap), so after any
-            trap the heap &mdash; free lists and reference counts &mdash; is valid, and the
+            trap the heap — free lists and reference counts — is valid, and the
             same instance answers further calls correctly. What may be half-changed is your
             data, so <strong>re-instantiate a stateful kernel after a trap; a stateless
             one may continue</strong>. The leak is readable: <code>trapState()</code> on the
             generated module answers the trap's kind and the trapped call's surviving
-            allocations (an upper bound &mdash; resources held only by locals, like open
+            allocations (an upper bound — resources held only by locals, like open
             files, leak until unwinding lands), and <code>liveObjects()</code> counts
             everything that survived. Read the pair right after the trap — the record
             stays pending across clean calls on the same instance, and only a fresh

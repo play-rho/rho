@@ -90,7 +90,9 @@ edge (`2147483647 + 1` is `-2147483648`, `-2147483648 - 1` is
 modulo 256 outside the shift and widening escapes (the byte law,
 spec/reference/types.md). A debug build keeps that contract underneath and
 instruments the raw operators to trap at the crossing instead — the
-overflow record names the operator's site. Division and remainder truncate
+overflow record names the operator's site — and a release build opts into
+those same checks with `[build] overflow = "trap"`, a build that carries
+no other debug instrument. Division and remainder truncate
 toward zero,
 and a zero divisor — or the signed corner `MIN / -1` — traps in every
 build. The numeric casts are defined the same way: `as` between the

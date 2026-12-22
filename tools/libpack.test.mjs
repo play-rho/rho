@@ -24,9 +24,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
+
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -196,7 +197,7 @@ describe("packaged rho libraries: the TypeScript proof", () => {
   let app;
 
   before(async () => {
-    work = mkdtempSync(join(tmpdir(), "rho-libpack-"));
+    work = mkdtempSync(join(SCRATCH_ROOT, "rho-libpack-"));
     geomTgz = buildAndPack(work, "geomlib", GEOMLIB);
     strTgz = buildAndPack(work, "strlib", STRLIB);
     // The app installs both tarballs the way a user installs two packages.
@@ -283,7 +284,7 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
   let tgz;
 
   before(async () => {
-    work = mkdtempSync(join(tmpdir(), "rho-libpack-prefix-"));
+    work = mkdtempSync(join(SCRATCH_ROOT, "rho-libpack-prefix-"));
     tgz = buildAndPack(work, "geomlib", GEOMLIB);
     // A bare prefix: no package.json, no repo path — the tarball alone.
     const prefix = join(work, "prefix");

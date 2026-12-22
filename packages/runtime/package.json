@@ -1,0 +1,52 @@
+{
+  "name": "@play-rho/runtime",
+  "version": "0.1.0",
+  "description": "The rho toolchain's browser-usable runtime: the wire protocol the generated glue shares \u2014 the rho_abi load gates, the view machinery, the composite descriptor walk, the WASI streams shims, the module-level error classes, and default bindings for std's system-service extern groups.",
+  "keywords": [
+    "rho",
+    "runtime",
+    "webassembly",
+    "wasm",
+    "wasi",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/runtime"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.0",
+    "@play-rho/compiler": "workspace:^"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

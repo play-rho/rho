@@ -328,9 +328,10 @@ export interface RhoAbi {
    * `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`, `rho_securerandom`,
    * `rho_log`, `rho_stream`, `rho_env`, `rho_debug`) among the
    * import table's namespaces, in canonical order — tiers first, then host
-   * groups — then any build-policy names the build states (today only
-   * `allow-leaks`, the exit-check opt-out the manifest's
-   * `[build] allow-leaks = true` records). The one list a consumer reads to
+   * groups — then any build-policy names the build states (`allow-leaks`,
+   * the exit-check opt-out the manifest's `[build] allow-leaks = true`
+   * records; `overflow-trap`, the release build's overflow-check opt-in the
+   * manifest's `[build] overflow = "trap"` records). The one list a consumer reads to
    * answer "what does this module need": `rho doc --capabilities`, the
    * capability page and the generated glue all read it instead of
    * re-deriving groups from the import table. Empty for a pure module.

@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
+  that shares no heap object with `x` (assignment stays the retain). The
+  compiler synthesizes the copy on demand for every type whose members
+  themselves carry the law, exactly as it synthesizes a Show printer or a
+  structural `Eq` walk: every primitive copies (a string's pointer moves
+  with its retain — immutable, so sharing IS a deep copy); `Array`, `Map`,
+  `Set` and `Bytes` build a fresh container and clone their elements; a
+  heap struct, enum or tuple rebuilds member-wise, composite members
+  dispatching through their own `clone` (self-referential shapes resolve by
+  name); value structs, fixed arrays and inline enums copy flat. `Clone` is
+  a compiler-provided trait (`fn clone(self) -> Self`), a `T: Clone` bound
+  materializes the walk like a `T: Show` bound, and a user `impl Clone for
+  T` declared anywhere in the module wins — over the synthesized walk and
+  over a member refusal alike. The never-copy shapes refuse with their own
+  pointed wording: closures and function values (the value is its
+  environment), `Weak` (upgrade first), slices (clone the owning
+  collection), trait objects (`Clone` only through a `Clone` supertrait,
+  which the language does not carry yet), and a fixed-array receiver
+  (assignment is already the member-wise copy). A member that refuses the
+  walk refuses the owner's `.clone()` naming the member and the two ways
+  out — a user `impl Clone`, or another member type. The editor surfaces
+  ride the checker's `cloneDefaults` set (dot-completion and hover beside
+  `eq`/`cmp`'s); the alloc-log counters pin the copies in the compiler
+  suite's clone-synthesis tests, and the `tests/examples` clone suite holds
+  the deep-copy computation to its exact values (spec/reference/types.md's
+  "The deep copy" section states the law).
+
 - **build-time constants and build identity** — a `const NAME: T = …;` may
   be overridden at build time: `rho build --set NAME=value` (repeatable, and
   on `rho run` and `rho test`), `[build.define] NAME = "value"` in `rho.toml`
@@ -285,6 +312,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capability row rides `rho doc --capabilities` and the capability page's
   `env` column.
 
+- **overflow traps on a release build, opt-in** — `[build] overflow = "trap"`
+  turns the debug builds' `i32`/`i64` `+`/`-`/`*` overflow checks on in a
+  build that carries no other debug instrument: the same per-op test on the
+  wrapped result, the same located record (`integer overflow at
+  <file>:<line>:<col>`, the operands' low words riding the record), no
+  `debug_assert`, no shadow call stack — for the protocol and money code
+  that wants the trap in production too, the build shape a plain debug
+  build could not give it. The default stays `"wrap"` (the wasm wrapping
+  law, `2147483647 + 1` is `-2147483648`, silent and documented); the
+  compiler option is `EmitOptions.overflow`, the key rides the same
+  manifest plumbing debug does — `[build]` alone or layered through
+  `[profiles.dev]`/`[profiles.release]` in every host (the CLI's commands,
+  the vite/esbuild/webpack plugins and the register loader through the
+  shared per-file context), profiles overriding `[build]` key by key — and
+  a release build that opts in records the `overflow-trap` build-policy
+  name in the module's `rho_abi` capability list, so the capability page
+  and the bench records see it. The build bytes differ from the plain
+  release module only inside the functions that carry a source-level
+  arithmetic site (the report's per-function weights pin it), the
+  constant-folding pass keeps refusing the stamped sites, and the scaffold
+  template, `rho help build`'s key list, the site guide (both languages)
+  and the spec page's integer law all name the key. The cost is a number,
+  not a guess: the bench kernels under the opt-in, measured as an A/B
+  against the plain release build through wasmtime (min-of-7 per side,
+  machine loaded far past the quiet-window bar — load 65-113 — so the
+  absolute walls carry the load, the ratio is the record), run the
+  two-checked-adds-per-iteration `sumLoop` shape about 2.4-2.5x its plain
+  time (50M iterations, two i64 checks each) and the call-dominated
+  one-check-per-call `fib` shape 17-34% over plain (fib(35), one i32 check
+  per call) — the checks cost where the source-level adds sit: a tight
+  arithmetic loop pays per iteration, a call-dominated kernel pays per
+  call.
+
 - **the LSP's production floor** — every parse and type check of the
   language server runs in a worker thread: the server thread does only
   I/O and protocol, a job's file universe travels with it (the import
@@ -312,6 +372,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   by default (`RHO_LSP_INLINE=1` pins the inline mode), and the checker
   tables a job returns revive across the worker boundary
   (`reviveCheckResult`).
+- **`@play-rho/runtime`, and the glue's own hardening** — the toolchain's
+  runtime package holds the wire protocol the generated glue used to
+  re-implement inline: the `rho_abi` load gate (`readRhoAbiVersion`,
+  `moduleAbiVersion`, `checkAbiVersion`), the instantiate paths — raw
+  bytes, a `WebAssembly.Module` compiled once and instantiated many times
+  (every instance its own linear memory, heap and leak counter), and a
+  `Response` streamed through `WebAssembly.instantiateStreaming` with the
+  buffered read as the fallback — the WASI stream shims under the full
+  span law, the view cache that re-wraps when a grow replaces the buffer,
+  the import-boundary codec, the composite descriptor walk with its ABI
+  tables, and the error classes (`RhoOOM`, `RhoExit`, `RhoAbiMismatch`,
+  `RhoFeatureUnsupported`, `RhoRuntimeError`) exported at module level so
+  a consumer can `instanceof` them and the generated `.d.ts` can name
+  them. The generated glue becomes one import of the names it reaches plus
+  one wrapper per export, and `load()` accepts a compiled module while a
+  new `compile()` entry answers one, gated against the glue's own ABI
+  version. Default bindings for std's system-service groups — `rho_clock`
+  (`performance.now`/`Date.now`), `rho_securerandom`
+  (`crypto.getRandomValues`, chunked past the one-call cap), `rho_log`
+  (`console`, the level rank mapped to the console method) — ride the
+  glue's import loop, so a browser consumer of a `std/clock`,
+  `std/securerandom` or `std/log` library needs no shim, and an
+  `options.imports` entry overrides any default; the vite plugin demands
+  `externs` only for groups that are not built in. The sibling-wasm path
+  hands the fetch's `Response` to the streaming instantiate instead of
+  reading `arrayBuffer()` first. The package is browser-compatible by
+  construction; its suite pins the machinery over modules the real
+  compiler compiles, the boundary value proofs ride the cli suites, and
+  the publish gate packs the runtime into the consumer install the cli
+  tarball's glue resolves.
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the

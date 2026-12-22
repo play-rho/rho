@@ -1175,16 +1175,18 @@ export const TRAP_KIND_RESULT_ERR = 7;
 export const TRAP_KIND_OPTION_NONE = 8;
 /**
  * Integer overflow: a source-level `+`, `-` or `*` on `i32`/`i64` wrapped in
- * a build with the debug checks on (`debug = true` — the flag that also keeps
- * `debug_assert`). The check runs AFTER the raw instruction: the wasm add,
- * sub and mul wrap silently by contract, so the operands and the wrapped
+ * a build with the overflow checks on — a debug build (`debug = true`, the
+ * flag that also keeps `debug_assert`) or a release build that opted in
+ * (`[build] overflow = "trap"` / `EmitOptions.overflow`; the default stays
+ * `"wrap"`, the wasm law). The check runs AFTER the raw instruction: the wasm
+ * add, sub and mul wrap silently by contract, so the operands and the wrapped
  * result are compared in the width's two's-complement algebra and a wrapped
  * site traps with this kind before the run can carry the bad value on. A
- * release build (or any arithmetic the lowering introduced itself — loop
- * cursor steps, strength-reduced addressing) carries no check and wraps, and
- * byte arithmetic always wraps modulo 256 (the byte masking law). The record
- * names the operands like the division fault does: `index` carries the right
- * operand's low 32 bits, `length` the left operand's low 32 bits, and
+ * plain release build (or any arithmetic the lowering introduced itself —
+ * loop cursor steps, strength-reduced addressing) carries no check and wraps,
+ * and byte arithmetic always wraps modulo 256 (the byte masking law). The
+ * record names the operands like the division fault does: `index` carries the
+ * right operand's low 32 bits, `length` the left operand's low 32 bits, and
  * `offset` the operator's source site; `msgPtr`/`msgLen` stay 0.
  */
 export const TRAP_KIND_INT_OVERFLOW = 9;

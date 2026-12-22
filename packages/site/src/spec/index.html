@@ -1997,7 +1997,11 @@ geom = "vendor/geom"</code></pre>
           </ul>
           <p>
             Runtime failures have fixed shapes. A division or modulo by zero traps at run time, a
-            <code>for</code> over a <code>Map</code>/<code>Set</code> whose table changed
+            source-level <code>+</code>, <code>-</code> or <code>*</code> on <code>i32</code>/
+            <code>i64</code> whose wrapped result leaves the type's range traps with the operands
+            and the operator's site in the record (a debug build always; a release build through
+            <code>[build] overflow = "trap"</code> — the plain release build wraps, the wasm law),
+            a <code>for</code> over a <code>Map</code>/<code>Set</code> whose table changed
             underneath it traps with the kind-11 record (the fixed "map changed during iteration"
             message, the loop as the reported position, both generation words in the record), and
             unbounded recursion traps with the kind-4 record once a frame would take the charged
@@ -2801,8 +2805,12 @@ fn main() -&gt; i32 {
               stranded for the life of the instance.
             </li>
             <li>
-              <strong>Integers wrap silently on overflow.</strong> There is no checked, wrapping
-              or saturating form yet.
+              <strong>Integers wrap silently on overflow.</strong> A plain release build keeps the
+              wasm wrapping law — <code>2147483647 + 1</code> is <code>-2147483648</code>, silent
+              and documented; the demanding spellings are the checked methods
+              (<code>checked_add</code> and friends answer <code>Option[T]</code>), debug builds
+              trap with a located record, and <code>[build] overflow = "trap"</code> opts a
+              release build into those same traps.
             </li>
           </ul>
         </section>

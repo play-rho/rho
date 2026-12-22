@@ -189,7 +189,8 @@ return class extends Base {
     // Fixed-array surface: exactly one method, `toArray()` — the explicit,
     // copying escape hatch to a heap `Array[T]` (one allocation, N
     // bounds-proven unchecked stores). Everything else is refused with the
-    // array's own voice, so a stray `push` names the law instead of the
+    // array's own voice (a `.clone()` gets the Clone law's wording — the
+    // Clone mixin owns it), so a stray `push` names the law instead of the
     // generic no-method error.
     if (isFixArray(recvType)) {
       const fa = recvType.def.fixArray!;
@@ -202,6 +203,11 @@ return class extends Base {
         // pointer family's dup law.
         this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
         return { kind: "array", elem: fa.elem };
+      }
+      if (methodName === "clone" && expr.args.length === 0) {
+        if (this.refuseFixArrayClone(typeName(recvType), typeName(fa.elem), callee.fieldSpan, expr.args)) {
+          return { kind: "error" };
+        }
       }
       this.error(
         `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's only method is 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]'); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
@@ -885,7 +891,16 @@ return class extends Base {
     // A `dyn Trait` receiver: dispatch through the trait's method set. The
     // method must be declared by the trait itself; the static signature is
     // the trait's requirement signature (concrete by construction), and the
-    // lowering loads the vtable slot and goes through call_indirect.
+    // lowering loads the vtable slot and goes through call_indirect. A
+    // `.clone()` on a trait object is refused before that dispatch with the
+    // Clone law's own wording (the Clone mixin owns it) — unless the trait
+    // itself declares a method of the name, which stays the ordinary
+    // vtable surface.
+    if (recvType.kind === "dyn" && methodName === "clone") {
+      if (this.refuseDynClone(recvType, typeName(recvType), callee.fieldSpan, expr.args)) {
+        return { kind: "error" };
+      }
+    }
     if (recvType.kind === "dyn") {
       return this.checkDynMethodCall(expr, callee, recvType);
     }
@@ -972,6 +987,19 @@ return class extends Base {
           }
         }
       }
+    }
+    if (
+      sig === undefined &&
+      methodName === "clone"
+      // `v.clone()` on a type with no user impl materializes the
+      // compiler-provided deep copy on demand — the reachability law `show`
+      // and `toJson` follow (the Clone mixin owns the resolution and the
+      // refusals). `dyn` receivers never reach here: the dispatch above
+      // answered.
+    ) {
+      const cloneSig = this.resolveCloneCall(recvType, tName, callee.fieldSpan, expr.args);
+      if (cloneSig === undefined) return { kind: "error" };
+      sig = cloneSig;
     }
     if (sig === undefined) {
       // A struct field holding a function value is callable through the
