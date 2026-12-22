@@ -467,6 +467,22 @@ export interface EmitOptions {
    */
   allowLeaks?: boolean;
   /**
+   * The boundary's wire form (`[abi] canonical = "flat" | "off"`, default
+   * "off"): "flat" puts a thunk door in front of every root-module export —
+   * a flat scalar struct and a boxed enum's scalar slots cross as multi-value
+   * wasm (at most 16 slots; beyond, the pointer form), and the thunk
+   * validates the crossing in wasm BEFORE the body runs: variant tags, the
+   * narrow scalars' ranges, and every rich parameter's span (the kind-13
+   * "invalid boundary span" record — the deterministic trap; the heap form's
+   * JS-path refusals have their exact wasm twin here). "off" (the default)
+   * emits the heap form byte-for-byte: no thunk, no policy row, every
+   * composite crossing the pointer it always was. The flat modules record
+   * the `canonical-flat` build policy so an older host refuses the module
+   * naming the setting instead of calling the flat wire with the heap
+   * convention.
+   */
+  canonical?: "off" | "flat";
+  /**
    * Build-time constant overrides: `const NAME: T = …;` declarations whose
    * initializer the BUILD supplies, keyed by the constant's (merged) name,
    * valued by the raw text the host spells — the CLI's `--set NAME=value`,

@@ -163,7 +163,7 @@ declaring the package.
 
 The section's capability list also carries the *build-policy names* —
 not needs but decisions stated about the build itself, appended after
-the host groups. Three exist today:
+the host groups. Four exist today:
 
 - `allow-leaks` — the build opted out of the hosts' exit-time
   live-objects check (`[build] allow-leaks = true`); a conforming host
@@ -179,11 +179,20 @@ the host groups. Three exist today:
   extern — the program's own `externBound(ns, name)` probe takes the
   rho fallback instead. A host reading the capability list knows the
   module tolerates the group's absence before it instantiates.
+- `canonical-flat` — the manifest spelled `[abi] canonical = "flat"`
+  (the boundary wire, spec/abi.md chapter 5): every flat-eligible
+  composite crossing an export's signature rides the flat wire — one
+  wasm value per slot — with the module's own door validating tags,
+  ranges and rich parameters' spans in wasm before the body runs. The
+  export rows still describe the shapes; this name is what says the
+  wire is their flat expansion. A host that does not implement the
+  flat wire refuses a module carrying the name — calling the flat
+  wire with the heap convention corrupts the crossing.
 
 The first two are the manifest's decisions; the third rides the
-source's own `optional` spelling on an extern declaration. The
-section records all three so every host that runs the module sees
-them.
+source's own `optional` spelling on an extern declaration; the
+fourth is the manifest's `[abi]` table. The section records all
+four so every host that runs the module sees them.
 
 ## The engines
 

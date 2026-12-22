@@ -237,7 +237,13 @@ the build states about itself (never needs, never source-stateable — no
 `cfg` or `requires` spelling): `allow-leaks` records the manifest's
 `[build] allow-leaks = true`, the exit-check opt-out — a conforming host
 reads the name and skips the exit-time live-objects check it would
-otherwise fail the module with (chapter 9's leak-freedom law).
+otherwise fail the module with (chapter 9's leak-freedom law);
+`overflow-trap` records the release build's overflow opt-in;
+`optional-externs` states the source-declared optional extern group
+(chapter 8); and `canonical-flat` states the module's boundary wire
+(chapter 5) — the one a host must act on before calling: a host that
+does not implement the flat wire refuses a module naming it, never
+calls its composite crossings with the heap convention.
 
 **A default record** (export parameters only) is a row byte: 0 scalar
 (the prim name, then the value in its own width — `bool` as a byte,
@@ -539,6 +545,52 @@ double `drop` in rho would. The boundary's refusals keep the round trips
 honest: a nested Result stays outside the set (an Err has no throw to ride
 inside an object), an Option does not wrap an Option (both arms would read
 as null).
+
+**The flat boundary.** The composite law above is the default wire. The
+manifest's `[abi] canonical = "flat"` moves a class of crossings to the
+**flat wire**: a flat-eligible composite crosses as its flat expansion,
+one wasm value per slot — a struct one value per field in declaration
+order, a boxed enum the tag word plus one value per payload slot of the
+widest variant's layout — and the build records the `canonical-flat`
+policy name (chapter 2) so a host knows the wire before it calls. A
+shape is eligible when its every slot is a boundary scalar (the table's
+integer, float, bool and char rows, each riding its own wasm width —
+i64 and u64 as one i64 word, bool and char as i32 words), the expansion
+stays within sixteen slots (a struct of one to sixteen fields; an
+enum's tag plus its widest layout's slots), and an enum's payloads are
+**positionally uniform** — slot j carries the same scalar type in every
+variant that has one, so a single layout serves every variant. A flat
+RESULT always answers the widest arity: a payload-less variant reads
+zero slots out of the layout the widest variant spelled. Every other
+shape keeps the pointer wire unchanged: an `#[export]`-annotated type
+(its instances are class handles, chapter 7), an Option or a Result
+(the all-scalar spellings are inline enums the boundary refuses
+outright; the boundary-legal ones carry a heap or composite payload),
+a composite with a rich or nested field, and anything past the slot
+budget.
+
+**The flat door.** The flattened export keeps its name and its section
+rows: the export table still describes the SHAPES (the same heap-form
+records the composite law spells, the generated declarations and the
+JS API unchanged), and the policy row is what says the WIRE is their
+flat expansion — a host that does not implement it refuses a module
+naming `canonical-flat`, never calls its composite crossings with the
+heap convention. What changes is the code at the door: the build sets a
+thunk in front of the body, and the thunk is the module's first kind-13
+emitter. It validates the flat slots IN WASM before the first byte
+moves — the tag word against the declared variant count (a refusal
+writes kind 13 with the offending tag, the variant count as the refused
+bound, and the boundary declaration's site), each narrow scalar against
+its range (the refused bound the range's top or floor), a char against
+the surrogate holes, and every rich parameter span-checked
+header-then-payload exactly as reading law 3 spells (the span's start
+and the refused length the record's index and bound) — then constructs
+the heap object the body reads and unpacks the object the body returns
+into the flat slots. The door is the raw host's guard: a generated-glue
+host never sees these traps, because the glue validates the same shapes
+on its side (the reading laws above) and a wrong call refuses as a
+`TypeError` without crossing; a raw host that skips the checks meets
+the trap record instead of a silently corrupted read.
 
 **The extern side reads the same table.** A composite or typed-scalar-array
 PARAMETER of an extern (chapter 8) crosses as the same heap object the

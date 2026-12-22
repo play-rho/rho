@@ -1278,6 +1278,7 @@ function resolveBuildOptions(
     ...(allocLog ? { allocLog: true } : {}),
     ...(base.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(base.heapReset === true ? { heapReset: true } : {}),
+    ...(base.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(base.staticClosures === true ? { staticClosures: true } : {}),
     ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
     ...(define !== undefined ? { define } : {}),

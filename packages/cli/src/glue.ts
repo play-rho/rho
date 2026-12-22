@@ -344,6 +344,81 @@ const SCALAR_CHECKS: Record<string, (arg: string) => string> = {
   bool: (a) => `typeof ${a} === "boolean"`,
 };
 
+/**
+ * The flat wire's slot spell of one boundary shape (the `canonical-flat`
+ * policy's marshaling): a struct every field of which is a scalar crosses
+ * as one wasm value per field, in declaration order; a boxed enum whose
+ * every payload is a scalar and whose slots are positionally uniform
+ * (payload j carries the same scalar name in every variant that has one)
+ * crosses as the tag plus the widest layout's slots; at most 16 slots per
+ * shape. Everything else keeps the pointer form. This is the section-side
+ * twin of the compiler's own flat plan (canonical.ts) — both read the same
+ * shape records, and the boundary tests hold the two together.
+ */
+type FlatShape =
+  | { kind: "struct"; fields: { name: string; scalar: string }[] }
+  | {
+      kind: "enum";
+      variants: { name: string; payloads: { scalar: string }[] }[];
+      slots: { scalar: string }[];
+    };
+
+function flatShapeOf(value: RhoAbiValueType): FlatShape | undefined {
+  if (value.kind === "struct") {
+    const fields: { name: string; scalar: string }[] = [];
+    for (const f of value.fields) {
+      if (f.value.kind !== "scalar") return undefined;
+      fields.push({ name: f.name, scalar: f.value.name! });
+    }
+    if (fields.length === 0) return undefined;
+    return { kind: "struct", fields };
+  }
+  if (value.kind === "enum") {
+    const widest = Math.max(0, ...value.variants.map((v) => v.payloads.length));
+    if (widest === 0 || widest + 1 > 16) return undefined;
+    const slots: { scalar: string }[] = [];
+    for (let j = 0; j < widest; j++) {
+      let scalar: string | undefined;
+      for (const v of value.variants) {
+        const p = v.payloads[j];
+        if (p === undefined) continue;
+        if (p.value.kind !== "scalar") return undefined;
+        if (scalar === undefined) scalar = p.value.name!;
+        else if (scalar !== p.value.name!) return undefined;
+      }
+      if (scalar === undefined) return undefined;
+      slots.push({ scalar });
+    }
+    return {
+      kind: "enum",
+      variants: value.variants.map((v) => ({
+        name: v.name,
+        payloads: v.payloads.map((p) => ({ scalar: p.value.kind === "scalar" ? p.value.name! : "i32" })),
+      })),
+      slots,
+    };
+  }
+  return undefined;
+}
+
+/** JS value → wasm slot word, per the slot's scalar kind (the flat wire's param spell). */
+function flatConvParam(scalar: string, expr: string): string {
+  if (scalar === "i64" || scalar === "u64") return `typeof ${expr} === "number" ? BigInt(${expr}) : ${expr}`;
+  if (scalar === "bool") return `(${expr} ? 1 : 0)`;
+  return expr;
+}
+
+/** wasm slot word → JS value, per the slot's scalar kind (the flat wire's result spell). */
+function flatConvResult(scalar: string, expr: string): string {
+  if (scalar === "bool") return `(${expr} !== 0)`;
+  return expr;
+}
+
+/** The wire slot's zero pad, per its scalar kind (a variant narrower than the widest layout). */
+function flatSlotPad(scalar: string): string {
+  return scalar === "i64" || scalar === "u64" ? "0n" : "0";
+}
+
 /** The human phrase each kind expects, for the TypeError text. */
 function expectedOf(value: RhoAbiValueType): string {
   if (value.kind === "scalar") {
@@ -1557,6 +1632,12 @@ export function generateGlue(
   const who = opts?.compilerVersion ?? abi.compilerVersion;
   const declaredNames = new Set<string>(walked?.methods.map((m) => m.name) ?? []);
   const resolved = resolveBoundaryConfig(abi, declaredNames, opts?.views, opts?.chars);
+  // The canonical-flat wire (`canonical-flat` in the section's capability
+  // list): composite crossings ride the flat expansion of the shapes these
+  // rows record — one wasm value per scalar field, the boxed enum's tag
+  // plus its scalar slots — with the module's thunk door validating tags,
+  // ranges and spans in wasm before the body runs.
+  const flatWire = abi.capabilities.includes("canonical-flat");
 
   // The char positions each export maps to strings, for the declarations.
   const charStrings = new Map<string, { params: number[]; result: boolean }>();
@@ -2646,11 +2727,46 @@ export function generateGlue(
         : JSON.stringify(expectedOf(param));
       emit(`    if (!(${check})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);
     });
-    // Encode rich parameters.
+    // Encode rich parameters. A flat-shape composite (the canonical-flat
+    // wire) contributes its SLOT VALUES to the call arguments instead — no
+    // allocation, no build walk; the module's thunk door re-assembles the
+    // object after its own checks.
     const buffers: { arg: number; encoded: string; len: string; ptr: string }[] = [];
     const compositePtrs = new Map<number, string>();
+    const flatArgs = new Map<number, string[]>();
     exp.params.forEach((param, i) => {
       const pDesc = info?.params[i];
+      const flat = flatWire && pDesc !== undefined ? flatShapeOf(param) : undefined;
+      if (flat !== undefined) {
+        if (flat.kind === "struct") {
+          flatArgs.set(
+            i,
+            flat.fields.map((f) => flatConvParam(f.scalar, `arg${i}[${JSON.stringify(f.name)}]`)),
+          );
+        } else {
+          // The tagged union: the variant's name (a payload-less value) or
+          // its `tag` field picks the arm; each arm returns the tag plus
+          // the wire's slots, padded to the widest layout. Unreachable for
+          // any value validation accepted.
+          const arms = flat.variants.map((v, vi) => {
+            const words = [String(vi)];
+            for (let j = 0; j < flat.slots.length; j++) {
+              const payload = v.payloads[j];
+              words.push(payload === undefined ? flatSlotPad(flat.slots[j]!.scalar) : flatConvParam(payload.scalar, `v.f${j}`));
+            }
+            const cond = `(typeof arg${i} === "string" ? arg${i} === ${JSON.stringify(v.name)} : (arg${i} !== null && arg${i}.tag === ${JSON.stringify(v.name)}))`;
+            return `    if (${cond}) return [${words.join(", ") || String(vi)}];`;
+          });
+          emit(`  const flat${exp.name}_${i} = (v) => {`);
+          for (const arm of arms) emit(arm.replace(/^ {4}/, "    "));
+          emit(
+            `    fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify(expectedOf(param))});`,
+          );
+          emit("  };");
+          flatArgs.set(i, [`...flat${exp.name}_${i}(arg${i})`]);
+        }
+        return;
+      }
       if (pDesc !== undefined) {
         // A composite parameter builds its whole object tree through
         // alloc_obj (validation already ran, so the build cannot see a
@@ -2736,9 +2852,15 @@ export function generateGlue(
       }
     }
     // Call with the boundary arguments: one pointer per rich value; a char
-    // in the string mapping rides its code point.
+    // in the string mapping rides its code point; a flat shape spreads its
+    // slot words (the enum helper's spread unpacks tag plus slots).
     const callArgs: string[] = [];
     exp.params.forEach((param, i) => {
+      const flat = flatArgs.get(i);
+      if (flat !== undefined) {
+        callArgs.push(...flat);
+        return;
+      }
       const built = compositePtrs.get(i);
       if (built !== undefined) {
         callArgs.push(built);
@@ -2759,8 +2881,42 @@ export function generateGlue(
     });
     const resultInfo = info?.result;
     const richResult = exp.result !== undefined && exp.result.kind !== "scalar" && resultInfo === undefined;
+    const flatResultShape =
+      flatWire && exp.result !== undefined && (exp.result.kind === "struct" || exp.result.kind === "enum")
+        ? exp.result
+        : undefined;
+    const flatResult = flatResultShape !== undefined ? flatShapeOf(flatResultShape) : undefined;
+    const flatResultEnumName = exp.result !== undefined && exp.result.kind === "enum" ? exp.result.name : "enum";
     const call = `M.${exp.name}(${callArgs.join(", ")})`;
-    if (resultInfo !== undefined) {
+    if (flatResult !== undefined) {
+      // The flat wire's result: the module's thunk read the object out slot
+      // by slot, released it, and returned the slots — the wasm multi-value
+      // answer arrives as one JS array (a single-slot group as the value
+      // itself, normalized here). The tag law is the module's to enforce
+      // (the thunk checked it in wasm); the wrapper still refuses a tag
+      // outside the declared set rather than reading one of the arms.
+      emit(`    const r = ${call};`);
+      emit("    const s = Array.isArray(r) ? r : [r];");
+      if (flatResult.kind === "struct") {
+        const fields = flatResult.fields.map((f, j) => `${JSON.stringify(f.name)}: ${flatConvResult(f.scalar, `s[${j}]`)}`);
+        emit(`    return { ${fields.join(", ")} };`);
+      } else {
+        flatResult.variants.forEach((v, vi) => {
+          const words: string[] = [];
+          for (let j = 0; j < v.payloads.length; j++) {
+            words.push(flatConvResult(v.payloads[j]!.scalar, `s[${j + 1}]`));
+          }
+          const value =
+            v.payloads.length === 0
+              ? JSON.stringify(v.name)
+              : `{ tag: ${JSON.stringify(v.name)}, ${v.payloads.map((_, j) => `f${j}: ${words[j]}`).join(", ")} }`;
+          emit(`    if (s[0] === ${vi}) return ${value};`);
+        });
+        emit(
+          `    throw new Error("rho ${flatResult.kind === "enum" ? flatResultEnumName : "enum"}: variant tag " + s[0] + " is outside the declared set — refused at export '${exp.name}'");`,
+        );
+      }
+    } else if (resultInfo !== undefined) {
       // A composite result is read through its shape record, then the root
       // object is released once — the module's disposal walk frees the
       // nested objects with it. The span law runs first: the pointer the
