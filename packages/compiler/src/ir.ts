@@ -801,8 +801,31 @@ export interface IrFunc {
    * signature), which none of them can misbehave on. The field name is the
    * extern's (module-qualified) name, so two declarations never share one
    * import pair.
+   *
+   * An OPTIONAL extern (`extern "ns" optional fn …;`) contributes NO import:
+   * its call sites dispatch through the module's exported optional-extern
+   * table, whose slot the loader fills when the host's import object names
+   * the pair. The stub then carries the table payload the emitter and the
+   * generated helper read: the static pool addresses of the namespace and
+   * field literals (`__rho_extern_bound` compares arguments against them by
+   * content), the unbound-trap message's pool words ("unbound optional
+   * extern 'ns.name'"), and — assigned at emit time, after the reachability
+   * walk fixed the kept set — the slot's index in that table.
    */
-  extern?: { module: string; name: string };
+  extern?: {
+    module: string;
+    name: string;
+    optional?: {
+      nsPtr: number;
+      nsLen: number;
+      namePtr: number;
+      nameLen: number;
+      msgPtr: number;
+      msgLen: number;
+      /** The slot in the module's exported optional-extern table (table 1). */
+      slot: number;
+    };
+  };
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
@@ -1006,6 +1029,9 @@ export interface IrModule {
  *      2056..2088 direct print staging: an integer's digits (at most 20 plus a
  *               sign) or a char's UTF-8 bytes, then the optional newline, so
  *               one fd_write carries the whole line (see wasm/emit.ts)
+ *      2088..2092 memory-statistics base cell: the u32 address of the
+ *               bump-reserved statistics region (0 = never reserved; see
+ *               STATS_BASE_ADDR below)
  *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
@@ -1253,6 +1279,22 @@ export const TRAP_KIND_MAP_MUTATED = 11;
 /** The fixed message a Map/Set iteration trap puts in the record's pool words. */
 export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
 /**
+ * Call of an UNBOUND optional extern: the module's exported optional-extern
+ * table slot was still null when a call site dispatched through it — the
+ * host never bound the pair (the loader found no import object entry for it,
+ * or the host bound no loader at all). The compile knew the trap was
+ * possible: an optional extern contributes no import, every call site
+ * guards the slot's nullness first, and the guard is the trap. The record is
+ * the assertion family's shape — `index` and `length` stay 0, `offset` names
+ * the call site (staged into the trap-offset global before the guard, so a
+ * host resolves it to `file:line:col` like any located record), and
+ * `msgPtr`/`msgLen` carry the pool words of the extern's own fixed message
+ * ("unbound optional extern 'ns.name'", one immortal literal per optional
+ * extern), so the record names the extern the program missed. The instance
+ * stays usable: binding the slot after the trap and re-entering is legal.
+ */
+export const TRAP_KIND_EXTERN_BOUND = 12;
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are
@@ -1343,6 +1385,56 @@ export const TRACE_STACK_INIT_CAP = 64;
 export const ALLOC_LOG_STATE_ADDR = 3892;
 /** One side-table entry, in bytes: pointer, type tag, allocation site. */
 export const ALLOC_LOG_ENTRY_SIZE = 12;
+
+/**
+ * Base address of the memory-statistics base cell: one u32 word holding the
+ * absolute linear-memory address of the statistics region in the bump heap
+ * (0 = never reserved — no allocation has run yet, or the module cannot
+ * allocate at all). The region itself is bump-reserved by `rho_alloc` on
+ * its first call and kept for the module's whole life (like the drop stack
+ * and the alloc-log table — a bump reservation nothing ever frees):
+ *
+ *    +0   allocations: i64 — every `rho_alloc` completion
+ *    +8   deallocations: i64 — every object recycle (the same events the
+ *         live-object counter decrements on)
+ *    +16  live bytes: i64 — the sum of class sizes over the live counted
+ *         objects
+ *    +24  high-water: i64 — the largest live-bytes reading ever seen
+ *    +32  histogram: 32 × i32 — the live counted objects per size class
+ *
+ * 160 bytes total (STATS_REGION_BYTES). The counted set is the RC-header
+ * blocks `__rho_live_objects` counts — an allocation answers +1 there and
+ * in the region, a recycle −1 on both sides, so `allocations -
+ * deallocations === __rho_live_objects()` holds at every pause and the
+ * exit-time check and the statistics agree by construction. Objects whose
+ * class index is 32+ (requests of 32 MiB and up — the ladder's outside)
+ * ride the two event counters but stay out of the bytes and the
+ * histogram: they are never recycled, so counting their bytes would make
+ * live bytes never come down. Collection buffers (`rho_raw_alloc`) and
+ * static immortals are invisible to every counter. A heap-reset build
+ * rewinds the region with the heap and clears the base cell, so the next
+ * allocation reserves it fresh and the statistics restart.
+ *
+ * Nothing here is a host-readable layout: a host reads the statistics
+ * through the module's specification exports (`__rho_stats_allocs`,
+ * `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`,
+ * `__rho_stats_pages`, `__rho_stats_hist`) — never through this cell,
+ * which is module-internal state (std/memory's readers and the runtime
+ * helpers share it).
+ */
+export const STATS_BASE_ADDR = 2088;
+/** The statistics region's size in bytes: four i64 counters, 32 histogram words. */
+export const STATS_REGION_BYTES = 160;
+/** Region offset of the allocations counter (i64). */
+export const STATS_ALLOCS_OFFSET = 0;
+/** Region offset of the deallocations counter (i64). */
+export const STATS_FREES_OFFSET = 8;
+/** Region offset of the live-bytes counter (i64). */
+export const STATS_LIVE_BYTES_OFFSET = 16;
+/** Region offset of the high-water mark (i64). */
+export const STATS_HIGH_WATER_OFFSET = 24;
+/** Region offset of the per-class histogram (32 × i32, one per size class). */
+export const STATS_HIST_OFFSET = 32;
 
 
 export function isHeapLocal(local: IrLocal): boolean {

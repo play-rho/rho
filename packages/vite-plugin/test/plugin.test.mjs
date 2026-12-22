@@ -216,7 +216,7 @@ describe("@play-rho/vite-plugin", () => {
     // bundler's environment (NODE_ENV here) and hands them to the plugin;
     // the compiler checks each against the const's declared type and the
     // module carries the build's values at every use site.
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-app-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-define-app-"));
     try {
       const envValue = process.env.NODE_ENV === "production" ? "prod" : "dev";
       writeFileSync(
@@ -258,7 +258,7 @@ describe("@play-rho/vite-plugin", () => {
   });
 
   it("a define value that does not fit the declared type fails the build naming both sides", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-bad-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-define-bad-"));
     try {
       writeFileSync(
         join(dir, "app.rho"),

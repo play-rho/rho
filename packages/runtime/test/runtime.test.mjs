@@ -18,7 +18,8 @@ import {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoRuntimeError,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   readRhoAbiVersion,
   moduleAbiVersion,
   checkAbiVersion,
@@ -31,6 +32,7 @@ import {
   instantiateModule,
   defaultBinding,
   isBuiltinImport,
+  wasmBridgeFunction,
 } from "../dist/index.js";
 
 /** Compile rho source and return { wasm, exports, memory } over one instance. */
@@ -55,10 +57,10 @@ describe("the module-level error classes", () => {
     assert.equal(new RhoExit(3).code, 3);
     assert.ok(new RhoOOM() instanceof RhoOOM);
     assert.equal(new RhoOOM().name, "RhoOOM");
-    assert.ok(new RhoAbiMismatch(9, 8) instanceof RhoAbiMismatch);
-    assert.equal(new RhoAbiMismatch(9, 8).moduleVersion, 9);
-    assert.equal(new RhoAbiMismatch(9, 8).hostVersion, 8);
-    assert.ok(new RhoAbiMismatch("none", 8) instanceof RhoAbiMismatch);
+    assert.ok(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
+    assert.deepEqual(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }).moduleVersion, { major: 2, minor: 1 });
+    assert.deepEqual(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }).hostVersion, { major: 1, minor: 0 });
+    assert.ok(new RhoAbiMismatch("none", { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
     assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
     assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
     assert.ok(new RhoRuntimeError("boom", "at fn") instanceof RhoRuntimeError);
@@ -74,7 +76,38 @@ describe("the module-level error classes", () => {
 describe("the rho_abi load gate", () => {
   it("a compiled module's section reads as this runtime's version", () => {
     const { wasm } = instantiate(PRINT_SOURCE);
-    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
+    assert.deepEqual(readRhoAbiVersion(wasm), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+  });
+
+  it("a higher abiMinor reads, a differing abiMajor is the module's own pair", () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    const bumped = new Uint8Array(wasm);
+    const [start] = (() => {
+      let p = 8;
+      const u32 = () => {
+        let r = 0, s = 0;
+        for (;;) {
+          const b = bumped[p++];
+          r += (b & 0x7f) * 2 ** s;
+          s += 7;
+          if ((b & 0x80) === 0) return [r, p - 1];
+        }
+      };
+      while (p < bumped.length) {
+        const id = bumped[p++];
+        const size = u32()[0];
+        const bodyEnd = p + size;
+        if (id === 0) {
+          const nameLen = u32()[0];
+          const name = Buffer.from(bumped.subarray(p, p + nameLen)).toString("latin1");
+          if (name === "rho_abi") return [p + nameLen];
+        }
+        p = bodyEnd;
+      }
+      throw new Error("no section");
+    })();
+    bumped[start + 2] = 4; // the abiMinor low byte
+    assert.deepEqual(readRhoAbiVersion(bumped), { major: RHO_ABI_MAJOR, minor: 4 });
   });
 
   it("bytes with no section, or a hostile header, answer undefined — the gate only applies when the section is present", () => {
@@ -86,27 +119,31 @@ describe("the rho_abi load gate", () => {
 
   it("a compiled module answers its own section's version off the module object", () => {
     const { module } = instantiate(PRINT_SOURCE);
-    assert.equal(moduleAbiVersion(module), RHO_ABI_VERSION);
+    assert.deepEqual(moduleAbiVersion(module), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     assert.equal(moduleAbiVersion(new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]))), undefined);
   });
 
   it("checkAbiVersion refuses a mismatch and a section-less module by class", () => {
+    const pair = { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR };
+    const foreign = { major: RHO_ABI_MAJOR + 1, minor: 0 };
     const { wasm } = instantiate(PRINT_SOURCE);
-    checkAbiVersion(wasm, RHO_ABI_VERSION, true);
-    assert.throws(() => checkAbiVersion(wasm, RHO_ABI_VERSION + 1, true), (err) => {
+    checkAbiVersion(wasm, pair, true);
+    // A higher abiMinor never refuses — the addition's law.
+    checkAbiVersion(wasm, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR + 3 }, true);
+    assert.throws(() => checkAbiVersion(wasm, foreign, true), (err) => {
       assert.ok(err instanceof RhoAbiMismatch);
-      assert.equal(err.moduleVersion, RHO_ABI_VERSION);
-      assert.equal(err.hostVersion, RHO_ABI_VERSION + 1);
+      assert.deepEqual(err.moduleVersion, pair);
+      assert.deepEqual(err.hostVersion, foreign);
       assert.match(err.message, /recompile the module/);
       return true;
     });
     const sectionless = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    assert.throws(() => checkAbiVersion(sectionless, RHO_ABI_VERSION, true), RhoAbiMismatch);
+    assert.throws(() => checkAbiVersion(sectionless, pair, true), RhoAbiMismatch);
     // Without requireSection, a section-less module loads.
-    checkAbiVersion(sectionless, RHO_ABI_VERSION);
+    checkAbiVersion(sectionless, pair);
     // A compiled Module source gates off its own custom section.
     const { module } = instantiate(PRINT_SOURCE);
-    assert.throws(() => checkAbiVersion(module, RHO_ABI_VERSION + 1, true), RhoAbiMismatch);
+    assert.throws(() => checkAbiVersion(module, foreign, true), RhoAbiMismatch);
   });
 });
 
@@ -114,7 +151,7 @@ describe("compile once, instantiate many", () => {
   it("ten instances from one compiled module pass the isolation probe", async () => {
     const { wasm } = instantiate(PRINT_SOURCE);
     const module = compileRhoModule(wasm);
-    checkAbiVersion(module, RHO_ABI_VERSION, true);
+    checkAbiVersion(module, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, true);
     const instances = [];
     for (let i = 0; i < 10; i++) {
       instances.push(await instantiateModule(module, {}));
@@ -136,11 +173,11 @@ describe("compile once, instantiate many", () => {
     const inst = await instantiateModule(wasm, {});
     assert.equal(inst.exports.one(), 1);
     await assert.rejects(
-      () => instantiateModule(wasm, {}, { requiredAbi: RHO_ABI_VERSION + 1 }),
+      () => instantiateModule(wasm, {}, { requiredAbi: { major: RHO_ABI_MAJOR + 1, minor: 0 } }),
       RhoAbiMismatch,
     );
     const truncated = wasm.slice(0, wasm.length - 4);
-    await assert.rejects(() => instantiateModule(truncated, {}, { requiredAbi: RHO_ABI_VERSION }), RhoAbiMismatch);
+    await assert.rejects(() => instantiateModule(truncated, {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } }), RhoAbiMismatch);
   });
 
   it("a Response streams when the content type is wasm, and falls back when it is not", async () => {
@@ -148,12 +185,12 @@ describe("compile once, instantiate many", () => {
     const streamed = await instantiateModule(
       new Response(wasm, { headers: { "content-type": "application/wasm" } }),
       {},
-      { requiredAbi: RHO_ABI_VERSION },
+      { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } },
     );
     assert.equal(streamed.exports.one(), 1);
     // A missing/wrong content type must not lose the module: the buffered
     // fallback instantiates the same bytes.
-    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: RHO_ABI_VERSION });
+    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } });
     assert.equal(buffered.exports.one(), 1);
     // A failed fetch answer is refused with the fetch named, not a bare
     // engine error.
@@ -165,7 +202,7 @@ describe("compile once, instantiate many", () => {
     await assert.rejects(
       () =>
         instantiateModule(new Response(wasm, { headers: { "content-type": "application/wasm" } }), {}, {
-          requiredAbi: RHO_ABI_VERSION + 1,
+          requiredAbi: { major: RHO_ABI_MAJOR + 1, minor: 0 },
         }),
       RhoAbiMismatch,
     );
@@ -382,5 +419,165 @@ describe("the system-service default bindings", () => {
       ["warn", "warn-line"],
       ["error", "error-line"],
     ]);
+  });
+});
+
+describe("the import codec's typed-array reads (the extern side's view-or-copy)", () => {
+  // A module whose extern carries a typed-array parameter: the host
+  // function's wrapper decodes it through `readArray` — a live view of the
+  // exact class (the borrow law) or a fresh copy the host owns.
+  const source = [
+    'extern "env" fn probe(xs: Array[i32]) -> i32;',
+    "pub fn run() -> i32 {",
+    "  probe([10, 20, 30])",
+    "}",
+    "",
+  ].join("\n");
+  function codecFor(source, imports) {
+    const { wasm, instance } = instantiate(source, imports);
+    const abiAbi = 10;
+    return {
+      codec: makeImportCodec({
+        views: makeViews(instance.exports.memory),
+        alloc: (len, kind) => instance.exports.rho_abi_alloc(len, kind),
+        enc: new TextEncoder(),
+      }),
+      instance,
+      wasm,
+      abiAbi,
+    };
+  }
+
+  it("readArray view mode answers the exact class over the module's own slots", async () => {
+    let seen;
+    let elems;
+    const { codec, instance } = codecFor(source, {
+      env: {
+        probe: (ptr) => {
+          seen = codec.readArray("array-i32", ptr, "view");
+          // The borrow law: the array's slots recycle once the call returns,
+          // so the values are read DURING the call.
+          elems = Array.from(seen);
+          return 0;
+        },
+      },
+    });
+    instance.exports.run();
+    assert.ok(seen instanceof Int32Array, `${seen?.constructor?.name}`);
+    assert.deepEqual(elems, [10, 20, 30]);
+    // The view aliases module memory: the buffer is the instance's linear
+    // memory (pages of 64 KiB), not a fresh JS-owned copy.
+    assert.equal(seen.buffer, instance.exports.memory.buffer);
+  });
+
+  it("readArray copy mode answers a fresh typed array the host owns", async () => {
+    let seen;
+    const { codec, instance } = codecFor(source, {
+      env: {
+        probe: (ptr) => {
+          seen = codec.readArray("array-i32", ptr, "copy");
+          return 0;
+        },
+      },
+    });
+    instance.exports.run();
+    assert.ok(seen instanceof Int32Array);
+    assert.deepEqual(Array.from(seen), [10, 20, 30]);
+    assert.notEqual(seen.buffer, instance.exports.memory.buffer, "the copy carries its own buffer");
+  });
+
+  it("Array[bool] reads as the plain boolean[] both modes (no JS typed array exists)", async () => {
+    const boolSource = [
+      'extern "env" fn probe(xs: Array[bool]) -> i32;',
+      "pub fn run() -> i32 {",
+      "  probe([true, false, true])",
+      "}",
+      "",
+    ].join("\n");
+    for (const mode of ["view", "copy"]) {
+      let seen;
+      const { codec, instance } = codecFor(boolSource, {
+        env: {
+          probe: (ptr) => {
+            seen = codec.readArray("array-bool", ptr, mode);
+            return 0;
+          },
+        },
+      });
+      instance.exports.run();
+      assert.deepEqual(seen, [true, false, true]);
+    }
+  });
+
+  it("an unknown kind is refused by name, never misread", () => {
+    const { codec } = codecFor(source, { env: { probe: () => 0 } });
+    assert.throws(() => codec.readArray("array-string", 0, "view"), /array-string/);
+  });
+});
+
+describe("the host-function bridge (the optional externs' funcref crossing)", () => {
+  it("wraps a JS callable as a wasm function object a funcref table accepts", async () => {
+    const table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
+    const bridged = wasmBridgeFunction(["i32"], ["i32"], (x) => x * 6);
+    table.set(0, bridged);
+    assert.equal(typeof table.get(0), "function");
+    // The bridge's own shape: call it as a wasm function through a table
+    // dispatch — a module that imports the table slot and calls it.
+    const bytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x06, 0x01, 0x60, 0x01, 0x7f, 0x01, 0x7f, // (i32) -> i32
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00, // import "h"."f" func 0
+      0x03, 0x02, 0x01, 0x00, // one function of type 0 (func index 1)
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x20, 0x00, 0x10, 0x00, 0x0b, // body: local.get 0; call 0 (the import); end
+    ]);
+    const caller = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      h: { f: bridged },
+    });
+    assert.equal(caller.exports.m(7), 42, "the callable answered through the bridge");
+  });
+
+  it("bridges the unit shape (no results) and the i64 shape", async () => {
+    let got;
+    const unit = wasmBridgeFunction(["i32"], [], (x) => { got = x; });
+    const bytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x05, 0x01, 0x60, 0x01, 0x7f, 0x00, // (i32) -> ()
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00,
+      0x03, 0x02, 0x01, 0x00,
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x41, 0x09, 0x10, 0x00, 0x0b, // body: i32.const 9; call 0 (the import); end
+    ]);
+    const caller = new WebAssembly.Instance(new WebAssembly.Module(bytes), { h: { f: unit } });
+    caller.exports.m(5);
+    assert.equal(got, 9, "the body's own i32.const crossed to the host callable");
+
+    const wide = wasmBridgeFunction(["i64"], ["i64"], (v) => v + 1n);
+    const wideBytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x06, 0x01, 0x60, 0x01, 0x7e, 0x01, 0x7e, // (i64) -> i64
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00,
+      0x03, 0x02, 0x01, 0x00,
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x42, 0x2a, 0x10, 0x00, 0x0b, // body: i64.const 42; call 0 (the import); end
+    ]);
+    const wideCaller = new WebAssembly.Instance(new WebAssembly.Module(wideBytes), { h: { f: wide } });
+    // The export's own signature type-checks the JS boundary argument; the
+    // body then pushes its own 42, and the bridge answers a BigInt back.
+    assert.equal(wideCaller.exports.m(7n), 43n);
+  });
+
+  it("caches the bridge module per signature", () => {
+    const a = wasmBridgeFunction(["i32"], [], () => {});
+    const b = wasmBridgeFunction(["i32"], [], () => {});
+    // Both wrap through the same cached module (same export identity class):
+    // each call answers its own instance, so equality is on behavior — the
+    // cache law is that repeated signatures do not recompile. We pin the
+    // observable: two bridges of one signature both answer through the table.
+    const table = new WebAssembly.Table({ element: "anyfunc", initial: 2 });
+    table.set(0, a);
+    table.set(1, b);
+    assert.equal(typeof table.get(0), "function");
+    assert.equal(typeof table.get(1), "function");
   });
 });

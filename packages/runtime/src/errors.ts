@@ -55,25 +55,29 @@ export class RhoOOM extends Error {
 }
 
 /**
- * Thrown when the module's `rho_abi` custom section names a format version
- * other than the one the loading side implements. The version guards the
- * whole binary contract — trap-record layout, heap header shape, export
- * signatures — so a mismatched pair must refuse to load instead of reading a
- * future module's memory wrong. `moduleVersion` is the section's own number,
- * or the string `"none"` for a module that carries no section at all (the
- * glue's law: the generated wrappers bake the section's layout in, so a
- * module without one has no contract to honor); the load path that only
- * checks a section it finds passes numbers alone.
+ * Thrown when the module's `rho_abi` prologue names an `abiMajor` other
+ * than the one the loading side implements — the one refusal the
+ * versioning law has (an `abiMinor` addition never refuses; its unknown
+ * clear-bit records simply skip). The major guards the whole binary
+ * contract — prologue, record grammar, kind meanings — so a mismatched
+ * pair must refuse to load, naming both numbers, instead of reading a
+ * future module's memory wrong. `moduleVersion` is the section's own
+ * `abiMajor.abiMinor` pair, or the string `"none"` for a module that
+ * carries no section at all (the glue's law: the generated wrappers bake
+ * the section's layout in, so a module without one has no contract to
+ * honor); the load path that only checks a section it finds passes pairs
+ * alone.
  */
 export class RhoAbiMismatch extends Error {
-  /** The version the module was built with, or `"none"` when it carries no section. */
-  readonly moduleVersion: number | "none";
-  /** The version the loading side implements. */
-  readonly hostVersion: number;
+  /** The `abiMajor.abiMinor` pair the module was built with, or `"none"` when it carries no section. */
+  readonly moduleVersion: { major: number; minor: number } | "none";
+  /** The `abiMajor.abiMinor` pair the loading side implements. */
+  readonly hostVersion: { major: number; minor: number };
 
-  constructor(moduleVersion: number | "none", hostVersion: number) {
+  constructor(moduleVersion: { major: number; minor: number } | "none", hostVersion: { major: number; minor: number }) {
+    const spell = (v: { major: number; minor: number }): string => `${v.major}.${v.minor}`;
     super(
-      `module needs rho ABI version ${moduleVersion}, this host implements ${hostVersion} — recompile the module`,
+      `module needs rho ABI ${typeof moduleVersion === "string" ? moduleVersion : spell(moduleVersion)}, this host implements ${spell(hostVersion)} — recompile the module`,
     );
     this.name = "RhoAbiMismatch";
     this.moduleVersion = moduleVersion;

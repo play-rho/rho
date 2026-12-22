@@ -297,7 +297,7 @@ describe("@play-rho/vite-plugin in a browser", () => {
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
-        assert.equal(report.printed, "176\n[72686f]\n", "the std import produced the documented output");
+        assert.equal(report.printed, "3\n176\n[72686f]\n", "the std import produced the documented output");
         assert.equal(report.status, 0, "main() answers its status");
         assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
         assert.ok(report.wasmUrl !== null, "the wasm asset was fetched by its build URL");

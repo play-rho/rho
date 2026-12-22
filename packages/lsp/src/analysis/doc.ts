@@ -161,7 +161,7 @@ export function createAnalysisDoc(
  * appended in source order after the checker's own diagnostics. Both analysis
  * paths — the checker's and the parse fallback's — carry an AST, so both
  * lint; a lint warning never displaces or reorders the checker's
- * diagnostics. The type-reading lints (W0204, W0205, W0206) answer only when
+ * diagnostics. The type-reading lints (W0203, W0204, W0205) answer only when
  * the checker's tables exist: without them the analysis stays silent rather
  * than guess.
  */
@@ -369,6 +369,7 @@ export const RHO_KEYWORDS: readonly string[] = [
   "return",
   "break",
   "continue",
+  "defer",
   "true",
   "false",
   "pub",

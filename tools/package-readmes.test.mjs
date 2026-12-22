@@ -19,8 +19,8 @@
  *   tarball install + rho run) runs end to end, `rho` served by a shim
  *   over the repo's own CLI — no registry step involved;
  * - manifest/JSON shapes: the vite-plugin README's installed-package
- *   marker is parsed and its `abi` field must equal RHO_ABI_VERSION read
- *   from the compiler source (never hardcoded); the CLI README's rho.toml
+ *   marker is parsed and its `abi` field must equal the compiler's ABI
+ *   version pair (read from the compiler source, never hardcoded); the CLI README's rho.toml
  *   blocks must form a manifest the real CLI builds; the vite-plugin's
  *   own generateModuleDeclarations pins the documented `.d.ts` export
  *   shape; the vscode README's tasks.jsonc block parses and its settings
@@ -96,12 +96,13 @@ function sourceVersion() {
   return match[1];
 }
 
-/** RHO_ABI_VERSION, read from the compiler source — never hardcoded here. */
+/** The ABI version pair, read from the compiler source — never hardcoded here. */
 function sourceAbiVersion() {
-  const source = readFileSync(`${ROOT}packages/compiler/src/host.ts`, "utf8");
-  const match = /^export const RHO_ABI_VERSION = (\d+);$/m.exec(source);
-  assert.ok(match, "packages/compiler/src/host.ts must export RHO_ABI_VERSION");
-  return Number(match[1]);
+  const source = readFileSync(`${ROOT}packages/compiler/src/abi.ts`, "utf8");
+  const major = /^export const RHO_ABI_MAJOR = (\d+);$/m.exec(source);
+  const minor = /^export const RHO_ABI_MINOR = (\d+);$/m.exec(source);
+  assert.ok(major && minor, "packages/compiler/src/abi.ts must export RHO_ABI_MAJOR/RHO_ABI_MINOR");
+  return `${major[1]}.${minor[1]}`;
 }
 
 /**
@@ -750,10 +751,10 @@ describe("@play-rho/vite-plugin README", () => {
     assert.equal(installLine(markdown), "npm install -D @play-rho/vite-plugin");
   });
 
-  it("the installed-package marker parses and its abi is the compiler's RHO_ABI_VERSION", () => {
-    const match = /\{ "abi": (\d+), "module": "(\.[^"]*\.wasm)", "core": \{ "major": \d+, "minor": \d+ \} \}/.exec(markdown);
+  it("the installed-package marker parses and its abi is the compiler's ABI version", () => {
+    const match = /\{ "abi": "([^"]+)", "module": "(\.[^"]*\.wasm)", "core": \{ "major": \d+, "minor": \d+ \} \}/.exec(markdown);
     assert.ok(match, "the README no longer shows the marker shape — rewrite the check");
-    assert.equal(Number(match[1]), abi, "the marker's abi field must track RHO_ABI_VERSION");
+    assert.equal(match[1], abi, "the marker's abi field must track the ABI version pair");
     assert.ok(match[2].startsWith("./"), "the module path is package-relative");
   });
 
@@ -793,7 +794,7 @@ describe("@play-rho/vite-plugin README", () => {
     assert.match(dts, /export declare const main: \(\) => number/);
     assert.match(dts, /export declare const liveObjects: \(\) => number/);
     assert.match(dts, /export declare function setWrite\(/);
-    assert.ok(dts.includes(`rho ABI version ${abi}`), "the generated file stamps the ABI");
+    assert.ok(dts.includes(`rho ABI ${abi}`), "the generated file stamps the ABI");
   });
 
   it("links only to files that exist beside it", () => {

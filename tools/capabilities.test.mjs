@@ -22,7 +22,6 @@ import {
   HOST_GROUP_NAMES,
   instantiateRho,
   readRhoAbi,
-  readRhoAbiFeatures,
   run,
   WASM_FEATURES,
 } from "../packages/compiler/dist/src/index.js";
@@ -197,10 +196,10 @@ describe("capabilities: the pilot's identical-results law (graphics/image copyRo
     // none and instantiates from the empty import object.
     const accelProject = stdProject(DRIVER);
     assert.equal(accelProject.result.ok, true);
-    assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+    assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
     const baseProject = stdProject(DRIVER, { features: [] });
     assert.equal(baseProject.result.ok, true, baseProject.result.diagnostics.map((d) => d.message).join("; "));
-    assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
     assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
     const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
     assert.ok(instance.exports.memory, "instantiated from the empty import object");
@@ -287,9 +286,9 @@ describe("capabilities: the pairs' identical-results law (graphics/image addPrev
     // The default build carries the pair's v128 arm; the no-features build
     // records nothing.
     const accelProject = stdProject(UP_DRIVER);
-    assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+    assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
     const baseProject = stdProject(UP_DRIVER, { features: [] });
-    assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
     assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
   });
 });
@@ -338,9 +337,9 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
       // The default build records the accelerated tier; the no-features
       // build is pure (nn_api is the representative probe).
       const accelProject = compile(undefined);
-      assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+      assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
       const baseProject = compile({ features: [] });
-      assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+      assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
       assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
       if (name === "nn_api.rho") {
         const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
@@ -375,7 +374,7 @@ describe("capabilities: the empty-import-object instantiation law", () => {
         `${unit} must compile under features = []: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
       );
       // The pure law: nothing recorded, nothing probed, nothing bound.
-      assert.deepEqual(readRhoAbiFeatures(project.result.wasm), []);
+      assert.deepEqual(readRhoAbi(project.result.wasm).features, []);
       assert.deepEqual(readRhoAbi(project.result.wasm).capabilities, []);
       assert.equal(project.result.diagnostics.length, 0);
       let stdout = "";

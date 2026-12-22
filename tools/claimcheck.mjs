@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -2242,7 +2242,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const gain = abi?.imports.find((i) => i.name === "gain");
   const why = [];
   if (abi === undefined) why.push("no readable rho_abi section");
-  if (abi?.version !== RHO_ABI_VERSION) why.push("abi version " + abi?.version + ", want " + RHO_ABI_VERSION + " (the param-name + slot-offset + trailing-default layout)");
+  if (abi?.abiVersion === undefined || abi.abiVersion.major !== RHO_ABI_MAJOR) why.push("abi version " + (abi?.abiVersion === undefined ? "none" : `${abi.abiVersion.major}.${abi.abiVersion.minor}`) + ", want abiMajor " + RHO_ABI_MAJOR + " (the record grammar's prologue)");
   if (JSON.stringify(amplify?.paramNames) !== JSON.stringify(["sample", "factor"])) {
     why.push("amplify paramNames " + JSON.stringify(amplify?.paramNames) + ', want ["sample","factor"]');
   }

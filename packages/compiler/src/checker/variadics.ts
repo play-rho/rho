@@ -238,6 +238,11 @@ return class extends Base {
           return stmt.value !== undefined ? walkExpr(stmt.value, inClosure) : false;
         case "ContinueStmt":
           return false;
+        case "DeferStmt":
+          // The exit-walked body is not among the refined read paths' proven
+          // shapes: any defer in a candidate keeps the owned array form (the
+          // refinement skips the callee; the call site builds as before).
+          return true;
         case "ExprStmt":
           return walkExpr(stmt.expr, inClosure);
       }

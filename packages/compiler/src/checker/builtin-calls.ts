@@ -1,6 +1,6 @@
 // The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table — Checker members moved verbatim from checker.ts.
 
-import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr } from "../ast.js";
+import { CallExpr, ClosureExpr, Expr, InterpStringExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
   RhoType,
@@ -13,7 +13,7 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
-import { CORE_ONLY_PRIMITIVES, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
+import { CORE_ONLY_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
@@ -486,6 +486,23 @@ return class extends Base {
     // The qualified `string.from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
+    // The removed bare constructors: the four legacy spellings
+    // (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language —
+    // a pre-release carries no deprecations, so the W0202 lint that used to
+    // warn went with them. The spelling refuses outright everywhere (std
+    // included), naming the `Type.new()` constructor spelling that replaces
+    // it. A user declaration shadowing the name answered above and keeps
+    // the spelling, exactly the opt-out law the other builtins carry.
+    const removed = REMOVED_BARE_CONSTRUCTORS.get(name);
+    if (removed !== undefined) {
+      this.error(
+        `unknown function '${name}' — the bare constructor spelling was removed; write '${removed}'`,
+        expr.callee.span,
+        "E0205",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
     // The std-only law: the snake_case runtime primitives resolve only inside
     // the files the project loader resolved under the `std` dependency.
     // Everywhere else the name is undefined (E0205) with the camelCase
@@ -658,6 +675,47 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
       }
+      // The memory statistics' primitives (std/memory is their only home —
+      // the std-only gate above refuses the raw names everywhere else, and
+      // the unit's wrappers are the user surface). Each lowers to the call
+      // of the fixed-runtime getter it is named for — the same
+      // specification exports the host's `--mem-report` reads — so the std
+      // surface and any host answer one number by construction. The reads
+      // allocate nothing and touch no host group: a pure module answers
+      // them from the empty import object. live_objects rides the existing
+      // leak counter (the exit check's own export); pages reads
+      // memory.size; the histogram's class index is unsigned, and an index
+      // outside the 32-class ladder answers 0.
+      case "mem_stats_live_objects":
+      case "mem_stats_pages": {
+        if (expr.args.length !== 0) {
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "mem_stats_allocs":
+      case "mem_stats_frees":
+      case "mem_stats_live_bytes":
+      case "mem_stats_high_water": {
+        if (expr.args.length !== 0) {
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i64;
+      }
+      case "mem_stats_hist": {
+        if (expr.args.length !== 1) {
+          this.error(`mem_stats_hist expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "mem_stats_hist class index");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
       // The core route's raw bootstrap vocabulary (the core-only law gated
       // the spelling above): the address group lowers to one wasm memory
       // instruction each, the trap vocabulary stages the record and traps,
@@ -775,20 +833,6 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.unit;
       }
-      case "array_new": {
-        if (expr.args.length !== 0) {
-          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("array_new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const elem = expected.kind === "array" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "array", elem };
-      }
       case "array_push": {
         if (expr.args.length !== 2) {
           this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -862,15 +906,6 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
         return this.ctx.i32;
       }
-      case "bytes_new": {
-        if (expr.args.length !== 0) {
-          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
-        return this.ctx.bytes;
-      }
       case "bytes_push": {
         if (expr.args.length !== 2) {
           this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -924,21 +959,6 @@ return class extends Base {
         this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_len receiver");
         this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: false });
         return this.ctx.i32;
-      }
-      case "map_new": {
-        if (expr.args.length !== 0) {
-          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("map_new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const key = expected.kind === "map" ? expected.key : this.ctx.i32;
-        const val = expected.kind === "map" ? expected.val : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
-        return { kind: "map", key, val };
       }
       case "map_set": {
         if (expr.args.length !== 3) {
@@ -1043,20 +1063,6 @@ return class extends Base {
         this.unify(kt, mt.key, expr.args[1]!.span, "map_remove key");
         this.builtinCalls.set(expr, { kind: "map_remove", isMethod: false, typeArgs: [mt.key, mt.val] });
         return this.ctx.bool;
-      }
-      case "set_new": {
-        if (expr.args.length !== 0) {
-          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("set_new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const elem = expected.kind === "set" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "set", elem };
       }
       case "set_add": {
         if (expr.args.length !== 2) {
@@ -1302,6 +1308,38 @@ return class extends Base {
         }
         this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
         return this.ctx.string;
+      }
+      // externBound(ns, name) -> bool: whether the module's optional extern
+      // named by the (namespace, field) pair is BOUND — the loader found an
+      // import object entry for it and filled the exported optional-extern
+      // table's slot. A module with no optional extern refuses: the answer
+      // would be a constant false, and the program should not carry a probe
+      // for a group it did not declare optional. The lookup runs at run time
+      // over the kept optional externs (content equality on both strings),
+      // so the arguments may be computed values; a pair no declaration names
+      // answers false, never traps.
+      case "externBound": {
+        if (expr.args.length !== 2) {
+          this.error(`externBound expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        const nsArg = expr.args[0]!;
+        const nameArg = expr.args[1]!;
+        const nsType = this.checkExpr(nsArg, this.ctx.string);
+        this.unify(nsType, this.ctx.string, nsArg.span, "externBound namespace");
+        const nameType = this.checkExpr(nameArg, this.ctx.string);
+        this.unify(nameType, this.ctx.string, nameArg.span, "externBound name");
+        if (!this.optionalExternsDeclared) {
+          this.error(
+            "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
+            expr.span,
+            "E0200",
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "extern_bound", isMethod: false });
+        return this.ctx.bool;
       }
       // The assertion builtins. `assert(cond, msg)` and `unreachable(msg)`
       // check unconditionally; `debug_assert` lowers to nothing unless the

@@ -13,8 +13,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SCRATCH_ROOT } from "./scratch-root.mjs";
 import { pathToFileURL } from "node:url";
 import { rhoTsPrefix } from "@play-rho/compiler";
 
@@ -29,7 +29,11 @@ function rhoIn(dir, ...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-glue-trapstate-"));
+  // The scratch sits INSIDE the workspace (see scratch-root.mjs): the generated
+  // glue imports @play-rho/runtime by bare specifier and Node resolves it by
+  // walking node_modules upward from the importing file — a walk that starts
+  // under the system temp dir leaves the repo and never finds the link.
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-glue-trapstate-"));
   try {
     return await body(dir);
   } finally {

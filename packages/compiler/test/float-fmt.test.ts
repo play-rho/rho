@@ -257,8 +257,19 @@ describe("float specials and literal pins", () => {
     ]);
   });
 
-  it("overflows the literal 1e309 to inf", async () => {
-    assert.deepEqual(await printAll(["1e309"]), ["inf"]);
+  it("refuses the literal 1e309: the fit law names the neighbors (the run's inf comes from a division)", async () => {
+    // The literal fit law (E0234): a literal that rounds to infinity refuses
+    // instead of compiling to it — the printed `inf` values come from
+    // runtime arithmetic (`1.0 / 0.0` above), where the engine's IEEE law
+    // answers.
+    const result = compile("fn main() -> i32 {\nprintln(1e309);\n}\n");
+    assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics.find((d) => d.code === "E0234");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(
+      hit.message,
+      "float literal '1e309' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'",
+    );
   });
 
   it("whole floats keep their .0 against the int/float erosion", async () => {

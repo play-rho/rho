@@ -36,6 +36,8 @@ import {
   CLOSURE_SLOT_OFFSET,
   CaptureSlot,
   CellSlot,
+  DeferFrame,
+  DeferReg,
   I32_TYPE,
   PendingClosure,
   cellDefOf,
@@ -1043,19 +1045,28 @@ return class extends Base {
     return { local: entry, hoisted };
   }
 
-  /** Function body: the tail expression (if any) is returned. */
+  /**
+   * Function body: the tail expression (if any) is returned. The body is a
+   * function of its own, so its defer frames start empty here (a hoisted
+   * closure body carries its own); the frame `lowerStmtList` pushes for the
+   * body block is the function's root frame — every `return` and every `?`
+   * replays its registrations before leaving.
+   */
   lowerFnBody(block: BlockExpr): void {
+    this.deferFrames = [];
     this.pushScope();
     const ret = this.currentSig!.returnType;
-    const lowerTail = (t: Expr): void => {
+    const lowerTail = (t: Expr, after: () => void): void => {
       if (this.resultMain !== undefined) {
-        this.emitResultMainReturn(t, t.span);
+        this.emitResultMainReturn(t, t.span, after);
         return;
       }
       if (isUnitType(ret)) {
         this.evalExpr(t, undefined);
+        after();
       } else {
         const temp = this.evalToTemp(t, "fnTail", true);
+        after();
         if (temp !== undefined) {
           this.emit({ k: "return", src: temp.index });
         } else {
@@ -1067,11 +1078,46 @@ return class extends Base {
     this.popScope();
   }
 
-  /** Statement-position block: the tail expression is evaluated and discarded. */
+  /**
+   * Statement-position block — every loop body lowers through here. The
+   * innermost loop context records the block's defer frame: a
+   * `break`/`continue` inside the loop replays the registrations of every
+   * frame from the innermost up to and including this one.
+   */
   lowerStmtBlock(block: BlockExpr): void {
     this.pushScope();
-    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, undefined));
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    const frame: DeferFrame = {
+      regs: [],
+      parentCount: this.deferFrames[this.deferFrames.length - 1]?.regs.length ?? 0,
+    };
+    this.deferFrames.push(frame);
+    if (ctx !== undefined) ctx.bodyFrame = frame;
+    this.lowerStmtListIn(block.stmts, block.tail, (t, after) => {
+      this.evalExpr(t, undefined);
+      after();
+    }, frame);
+    this.deferFrames.pop();
     this.popScope();
+  }
+
+  /**
+   * Lower a statement list, owning the block's defer frame: the frame is
+   * pushed here and popped at return, so every exit inside the list resolves
+   * against it.
+   */
+  lowerStmtList(
+    stmts: Stmt[],
+    tail: Expr | undefined,
+    lowerTail: (t: Expr, after: () => void) => void,
+  ): void {
+    const frame: DeferFrame = {
+      regs: [],
+      parentCount: this.deferFrames[this.deferFrames.length - 1]?.regs.length ?? 0,
+    };
+    this.deferFrames.push(frame);
+    this.lowerStmtListIn(stmts, tail, lowerTail, frame);
+    this.deferFrames.pop();
   }
 
   /**
@@ -1082,12 +1128,20 @@ return class extends Base {
    * that checks the escape flags: a flagged jump only branches out of the
    * innermost loop, so every level between the site and the target must skip
    * its leftover iteration code on the way up.
+   *
+   * The block's defer frame rides in as `frame` (pushed by the caller or by
+   * `lowerStmtList`). The block's natural end replays the frame's
+   * registrations last-registered first, through the `after` callback every
+   * tail lowerer invokes after the tail's value exists and before any
+   * terminal transfer — a no-tail block runs it here.
    */
-  lowerStmtList(
+  lowerStmtListIn(
     stmts: Stmt[],
     tail: Expr | undefined,
-    lowerTail: (t: Expr) => void,
+    lowerTail: (t: Expr, after: () => void) => void,
+    frame: DeferFrame,
   ): void {
+    const after = (): void => this.emitDeferFrameNatural(frame);
     const ownerLoop = this.loopStack[this.loopStack.length - 1]?.node;
     let i = 0;
     for (; i < stmts.length; i++) {
@@ -1097,7 +1151,16 @@ return class extends Base {
       this.lowerStmt(stmt);
       const escapes = this.escapeFlagsOf(stmt, ownerLoop);
       if (escapes.length === 0) continue;
-      if (i + 1 < stmts.length || tail !== undefined) {
+      // The guard skips the block's leftovers when a labeled jump is in
+      // flight — its exit site already replayed the defers. The block's
+      // natural-end replay needs the guard too: even with no statements and
+      // no tail left, a frame with registrations replays at the end, and
+      // only on the fall-through path.
+      const hasRest =
+        i + 1 < stmts.length ||
+        tail !== undefined ||
+        stmts.some((s) => s.kind === "DeferStmt");
+      if (hasRest) {
         this.emitEscapeGuard(escapes, () => {
           for (i++; i < stmts.length; i++) {
             // The escape-guard path lowers these statements exactly once, so
@@ -1108,12 +1171,69 @@ return class extends Base {
             if (this.covOn) this.emitCovSite(stmts[i]!);
             this.lowerStmt(stmts[i]!);
           }
-          if (tail !== undefined) lowerTail(tail);
+          if (tail !== undefined) lowerTail(tail, after);
+          else after();
         });
       }
       return;
     }
-    if (tail !== undefined) lowerTail(tail);
+    if (tail !== undefined) lowerTail(tail, after);
+    else after();
+  }
+
+  /**
+   * A block's natural end: the frame's registrations replay last-registered
+   * first. Only THIS frame replays — the block hands control back to its
+   * parent, whose own natural end replays the parent's registrations there.
+   */
+  emitDeferFrameNatural(frame: DeferFrame): void {
+    for (let r = frame.regs.length - 1; r >= 0; r--) {
+      this.emitDeferAction(frame.regs[r]!);
+    }
+  }
+
+  /**
+   * Every exit of the function (`return`, a `?` that leaves it): the
+   * registrations of every open frame replay, innermost frame first, each
+   * frame last-registered first — the reverse of the registration order
+   * across the whole walk. Position-true per frame: the top frame replays
+   * everything registered so far; a frame below replays the cut its
+   * enclosing child recorded when that child's block began.
+   */
+  emitDefersAll(): void {
+    this.emitDefersUpTo(0);
+  }
+
+  /**
+   * The exits between here and a chosen frame (`break`/`continue` target the
+   * loop body's frame): frames from the top down to and including `stopIndex`
+   * replay, the same order `emitDefersAll` walks.
+   */
+  emitDefersUpTo(stopIndex: number): void {
+    for (let i = this.deferFrames.length - 1; i >= stopIndex; i--) {
+      const frame = this.deferFrames[i]!;
+      const count =
+        i === this.deferFrames.length - 1
+          ? frame.regs.length
+          : this.deferFrames[i + 1]!.parentCount;
+      for (let r = count - 1; r >= 0; r--) {
+        this.emitDeferAction(frame.regs[r]!);
+      }
+    }
+  }
+
+  /**
+   * Replay one deferred action at an exit: the statement lowers again with
+   * its operand substitutions in force, so every operand the `defer`
+   * captured reads back exactly the value it answered at the defer. Nothing
+   * re-resolves and nothing re-evaluates — the action is the statement's
+   * effect over the captured operands, nothing else.
+   */
+  emitDeferAction(reg: DeferReg): void {
+    const saved = this.deferReplay;
+    this.deferReplay = reg.subst;
+    this.lowerStmt(reg.stmt);
+    this.deferReplay = saved;
   }
 };
 }

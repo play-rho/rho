@@ -1,34 +1,45 @@
 /**
- * The load-time gates over the `rho_abi` custom section: the format version
- * the module carries, read the bounded way (a section header is untrusted
- * input — a walk that trusted a claimed name length or section size could be
- * driven past the module's end), and the refusal that keeps a mismatched
- * pair from loading instead of reading a future module's memory wrong.
+ * The load-time gates over the `rho_abi` custom section: the ABI identity
+ * pair the module's 8-byte prologue carries, read the bounded way (a
+ * section header is untrusted input — a walk that trusted a claimed name
+ * length or section size could be driven past the module's end), and the
+ * refusal that keeps a mismatched pair from loading instead of reading a
+ * future module's memory wrong.
  */
 
 import { RhoAbiMismatch } from "./errors.js";
 
-/**
- * The `rho_abi` format version this runtime implements — the wire protocol
- * the generated wrappers bake in (lengths at +12, data at +20, the section's
- * own recorded offsets, v9's build id among them). The runtime package's
- * major tracks this number.
- */
-export const RHO_ABI_VERSION = 10;
+/** One side of the ABI identity: `abiMajor.abiMinor` (a module's) or `coreMajor.coreMinor`'s spelling shape. */
+export interface AbiIdentity {
+  major: number;
+  minor: number;
+}
 
 /**
- * The `rho_abi` format version a compiled module carries, or undefined when
- * the bytes hold no such section (a module from another producer, or a
- * hand-trimmed one), or when a section header does not fit the module (a
- * truncated or hostile walk: the checks are the same discipline the full
- * reader in the compiler applies, because a section header is untrusted
- * input — a walk that trusted a claimed name length or section size could be
- * driven past the module's end to build an arbitrary-length string, a host
- * crash from a few bytes of module). The version check applies only when the
- * section is present. Walks the section headers (id 0 custom sections,
- * LEB128 sizes) without any dependency on the emitter.
+ * The ABI identity this runtime implements — the `abiMajor.abiMinor` pair
+ * the section's fixed prologue carries (`[u16 abiMajor][u16 abiMinor]
+ * [u16 coreMajor][u16 coreMinor]`, little-endian, no LEB). The wire
+ * protocol the generated wrappers bake in (the type pool's node shapes,
+ * the section's own recorded offsets) is this grammar's; `abiMinor` rises
+ * for an addition and never refuses at load — a higher minor's unknown
+ * clear-bit records skip — and `abiMajor` rises only for a break, refused
+ * naming both numbers.
  */
-export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
+export const RHO_ABI_MAJOR = 1;
+export const RHO_ABI_MINOR = 0;
+
+/**
+ * The ABI identity a compiled module carries, or undefined when the bytes
+ * hold no such section (a module from another producer, or a hand-trimmed
+ * one), or when a section header does not fit the module (a truncated or
+ * hostile walk: the checks are the same discipline the full reader in the
+ * compiler applies, because a section header is untrusted input). The
+ * identity check applies only when the section is present. Walks the
+ * section headers (id 0 custom sections, LEB128 sizes) and, on the
+ * `rho_abi` one, reads the prologue's two leading u16s and nothing else —
+ * no payload grammar, the one thing the fixed prologue exists for.
+ */
+export function readRhoAbiVersion(wasm: Uint8Array): AbiIdentity | undefined {
   let p = 8; // the fixed magic + version header
   const u32 = (): number => {
     let result = 0;
@@ -62,11 +73,13 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
       if (Number.isNaN(nameLen)) return undefined;
       const nameStart = p;
       if (name(nameLen) === "rho_abi") {
-        const version = u32();
-        // A section too short to hold the version is malformed metadata, not
-        // a readable version: report no section (the engine's own view of
-        // such a module is a validation error either way).
-        return Number.isNaN(version) ? undefined : version;
+        // A payload too short to hold the 8-byte prologue is malformed
+        // metadata, not a readable identity: report no section (the
+        // engine's own view of such a module is a validation error either
+        // way).
+        if (p + 8 > bodyEnd || bodyEnd > wasm.length) return undefined;
+        const u16 = (o: number): number => wasm[p + o]! | (wasm[p + o + 1]! << 8);
+        return { major: u16(0), minor: u16(2) };
       }
       p = nameStart + nameLen;
     }
@@ -76,15 +89,16 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
 }
 
 /**
- * The `rho_abi` version a COMPILED module carries, read off its own custom
+ * The ABI identity a COMPILED module carries, read off its own custom
  * section — the form the gate applies when the bytes are not at hand (a
  * `WebAssembly.Module` a caller compiled once, or a module the streaming
  * path compiled while its bytes were still downloading). The custom
- * section's payload the engine reports starts after the section's name, and
- * the payload's first field is the version (LEB128 u32); a payload too
- * short to hold it is malformed metadata and answers undefined.
+ * section's payload the engine reports starts after the section's name;
+ * its first 8 bytes are the fixed prologue, and the identity is the two
+ * leading u16s. A payload too short to hold the prologue is malformed
+ * metadata and answers undefined.
  */
-export function moduleAbiVersion(module: WebAssembly.Module): number | undefined {
+export function moduleAbiVersion(module: WebAssembly.Module): AbiIdentity | undefined {
   const sections = WebAssembly.Module.customSections(module, "rho_abi");
   if (sections.length === 0) return undefined;
   // The engine's section descriptor shape moved across lib versions (the
@@ -92,36 +106,32 @@ export function moduleAbiVersion(module: WebAssembly.Module): number | undefined
   const section: unknown = sections[0];
   const payload = section instanceof ArrayBuffer ? section : (section as { data: ArrayBuffer }).data;
   const data = new Uint8Array(payload);
-  let result = 0;
-  let shift = 0;
-  for (let p = 0; p < data.length; ) {
-    const byte = data[p++]!;
-    result += (byte & 0x7f) * 2 ** shift;
-    shift += 7;
-    if ((byte & 0x80) === 0) return result;
-  }
-  return undefined; // truncated LEB: malformed metadata
+  if (data.length < 8) return undefined;
+  const u16 = (o: number): number => data[o]! | (data[o + 1]! << 8);
+  return { major: u16(0), minor: u16(2) };
 }
 
 /**
  * The load gate one source kind at a time: raw bytes walk directly (the
  * cheap refusal, before the engine sees the module at all), a compiled
  * module reads its own custom section, and a source that is neither — the
- * engine's to answer — passes. `required` pins the refusal's law: a module
- * whose section names another version is refused, and when `requireSection`
- * holds, a module with NO section is refused too (`"none"` named as the
- * module's side) — the glue's law, because its wrappers bake the section's
- * layout in. Without it, a section-less module loads (the compiler's own
- * host law: the check applies when the section is present).
+ * engine's to answer — passes. `expected` pins the refusal's law: a module
+ * whose prologue names another `abiMajor` is refused, naming both numbers
+ * (`abiMinor` never refuses — an addition's unknown clear-bit records
+ * skip); when `requireSection` holds, a module with NO section is refused
+ * too (`"none"` named as the module's side) — the glue's law, because its
+ * wrappers bake the section's layout in. Without it, a section-less module
+ * loads (the compiler's own host law: the check applies when the section
+ * is present).
  */
 export function checkAbiVersion(
   source: Uint8Array | WebAssembly.Module,
-  expected: number,
+  expected: AbiIdentity,
   requireSection = false,
 ): void {
   const found = source instanceof WebAssembly.Module ? moduleAbiVersion(source) : readRhoAbiVersion(source);
   if (found !== undefined) {
-    if (found !== expected) throw new RhoAbiMismatch(found, expected);
+    if (found.major !== expected.major) throw new RhoAbiMismatch(found, expected);
     return;
   }
   if (requireSection) throw new RhoAbiMismatch("none", expected);

@@ -183,6 +183,14 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "defer.rho",
+    group: "flow",
+    spellings: ["defer f();", "defer x = v;"],
+    spec: ["defer", "deferred action", "run last-registered first", "evaluate at the defer"],
+    readme: [],
+    sections: ["Deferred actions: `defer`"],
+  },
+  {
     file: "match.rho",
     group: "flow",
     spellings: ["match v { pat => body }", "pat if cond => body"],

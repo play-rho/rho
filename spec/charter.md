@@ -105,7 +105,7 @@ section).
 language makes — bounds, memory, the stack budget, an assertion, a `Map`
 or `Set` mutated mid-iteration, an `unwrap()` on `None` — fills the
 six-word trap record in linear memory with its kind, operands and site,
-then traps; the eleven kinds and their operands are the ABI's table
+then traps; the twelve kinds and their operands are the ABI's table
 (spec/abi.md, the trap record). The record's bytes survive the trap for
 the host to read and report.
 
@@ -129,8 +129,9 @@ Two layers, each stated where it is pinned.
 
 **Same compiler, same inputs — the same bytes.** A build is a pure
 function of its identity inputs: the source files, the manifest and the
-flags the build names (the build mode, the profile, the feature list and
-the keys `[build]` owns). Two builds of one input set are byte-identical
+flags the build names (the build mode, the profile, the feature list,
+the keys `[build]` owns, the `--set` constant overrides and the
+`--build-id` stamp). Two builds of one input set are byte-identical
 — the ABI's conformance leg holds the pair (spec/abi.md, the
 reproducible-build pins) — and correctness is judged by tests, never by
 comparing bytes across versions: a cross-version byte difference is a

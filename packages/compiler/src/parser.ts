@@ -13,11 +13,13 @@ import {
   BreakStmt,
   CallExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   EnumDecl,
   EnumVariant,
   Expr,
+  ExprStmt,
   FieldExpr,
   ExternDecl,
   FnDecl,
@@ -142,6 +144,7 @@ const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Return",
   "Break",
   "Continue",
+  "Defer",
 ]);
 
 /**
@@ -186,6 +189,33 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
     return { kind: "IntLitExpr", raw: tok.text, value, suffix, span: tok.span };
   }
   return { kind: "IntLitExpr", raw: tok.text, value, span: tok.span };
+}
+
+/**
+ * The reserved words the lexer carries that the grammar has no construct for
+ * yet, with the pin each is saved for. The lexer makes each word a keyword,
+ * so it cannot drift into use as an identifier before its construct lands;
+ * wherever the parser expects an identifier (a name, a type, an expression
+ * start) the word refuses with this pin — one pointed diagnostic, never the
+ * generic found-word wording, which would leave the reader guessing why a
+ * legal-looking name fails everywhere.
+ */
+const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
+  ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
+  ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
+  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
+  ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
+  ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
+]);
+
+/** The reserved-word refusal the identifier expectations share, at `span`. */
+function reservedWordMessage(pin: { word: string; pin: string }): string {
+  return `'${pin.word}' is a reserved word — reserved for ${pin.pin}`;
+}
+
+/** The reserved-word fix clause, phrased for the position the word refused in. */
+function reservedWordHelp(pin: { word: string; what: string; example: string }, renameWhat: string): string {
+  return `rename the ${renameWhat} (any other identifier is legal, for example '${pin.example}'); the ${pin.what} itself is not wired yet, so no spelling with '${pin.word}' compiles today`;
 }
 
 function parseFloatLiteralToken(tok: Token): FloatLitExpr {
@@ -368,15 +398,11 @@ class Parser {
     // refuses with the pin it is saved for — not the generic found-word
     // wording, which would leave the reader guessing why a legal-looking
     // name fails everywhere.
-    if (kind === "Ident" && got.kind === "Derive") {
-      this.error(
-        "'derive' is a reserved word — reserved for a future '#[derive]' pin",
-        got.span,
-        "E0100",
-        {
-          help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
-        },
-      );
+    if (kind === "Ident" && RESERVED_PINS.has(got.kind)) {
+      const pin = RESERVED_PINS.get(got.kind)!;
+      this.error(reservedWordMessage(pin), got.span, "E0100", {
+        help: reservedWordHelp(pin, "binding"),
+      });
       return undefined;
     }
     const gotDesc = got.kind === "Eof" ? "end of file" : `'${visibleText(got.text)}'`;
@@ -855,8 +881,9 @@ class Parser {
   /**
    * `extern "env" fn now() -> f64;` — a host function the compiled module
    * imports. The module name is a string literal (dots and any content are
-   * allowed); the rest mirrors a function declaration's header, but there is
-   * no body: the declaration ends at `;`. A `{` where the `;` belongs is the
+   * allowed); the contextual `optional` mark may sit between it and `fn`;
+   * the rest mirrors a function declaration's header, but there is no body:
+   * the declaration ends at `;`. A `{` where the `;` belongs is the
    * natural grammar outcome (an extern cannot have a body) and its recovery
    * is bounded: everything up to the next top-level `;` or item keyword is
    * skipped, so the misspelling reports once.
@@ -874,6 +901,19 @@ class Parser {
         `expected the extern's module name as a string literal (for example "env"), found ${this.tokenDesc(modTok)}`,
         modTok.span,
       );
+    }
+
+    // The optional mark: `extern "env" optional fn now();` — the host may
+    // omit the function (no wasm import exists; the loader binds the
+    // exported optional-extern table instead). The word is a contextual
+    // identifier exactly here: between the module name and `fn`, spelled
+    // `optional`, it is the mark; anything else falls through to the `fn`
+    // expectation's own error, so `extern "env" optionall fn` reports once.
+    let optional: boolean | undefined;
+    const optTok = this.peek();
+    if (optTok.kind === "Ident" && optTok.text === "optional") {
+      this.advance();
+      optional = true;
     }
 
     this.expect("Fn", "'fn' after the extern's module name");
@@ -909,6 +949,7 @@ class Parser {
       span: mergeSpans(start, end),
     };
     if (attributes.length > 0) decl.attributes = attributes;
+    if (optional) decl.optional = true;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -1640,11 +1681,12 @@ class Parser {
       const bad = this.peek();
       // An Invalid token was already named by the lexer's E0009 at this span;
       // the type expectation would only repeat it.
-      if (bad.kind === "Derive") {
+      if (RESERVED_PINS.has(bad.kind)) {
         // The reserved word in a type position (an impl target, an
         // annotation): the pin message, one diagnostic, no cascade.
-        this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", bad.span, "E0100", {
-          help: "rename the type (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+        const pin = RESERVED_PINS.get(bad.kind)!;
+        this.error(reservedWordMessage(pin), bad.span, "E0100", {
+          help: reservedWordHelp(pin, "type"),
         });
       } else if (bad.kind !== "Invalid") {
         this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
@@ -1772,6 +1814,10 @@ class Parser {
       }
       if (this.at("Continue")) {
         stmts.push(this.parseContinueStmt());
+        continue;
+      }
+      if (this.at("Defer")) {
+        stmts.push(this.parseDeferStmt());
         continue;
       }
 
@@ -2611,6 +2657,49 @@ class Parser {
   }
 
   /**
+   * `defer <statement>;` — the deferred action for the enclosing block. The
+   * parser accepts exactly one statement after the keyword: an assignment
+   * (any target shape, any assignment operator) or a single expression
+   * statement. The statement-form laws (the action must be a call or an
+   * assignment; every other spelling has no action the block's exits could
+   * replay) belong to the checker, which names the two forms it admits.
+   */
+  private parseDeferStmt(): DeferStmt {
+    const start = this.advance().span; // 'defer'
+    const expr = this.parseExpr(true, 1, false, true);
+    const assignOp = ASSIGN_OPS[this.peek().kind];
+    let inner: ExprStmt | AssignStmt;
+    if (assignOp !== undefined) {
+      this.advance();
+      const value = this.parseExpr(true);
+      const semi = this.expect("Semi", "';' after deferred assignment");
+      const endSpan = semi?.span ?? value.span;
+      const target = this.exprToAssignTarget(expr);
+      if (target === undefined) {
+        // Not a writable place (a call, a literal, ...): the checker's
+        // target law would repeat it; one honest parse report instead.
+        this.error("the left side of a deferred assignment must be a variable, a field or an index", expr.span);
+      }
+      inner = {
+        kind: "AssignStmt",
+        target: target ?? { kind: "VarTarget", name: "", span: expr.span },
+        op: assignOp,
+        value,
+        span: mergeSpans(expr.span, endSpan),
+      };
+    } else {
+      const semi = this.expect("Semi", "';' after deferred statement");
+      inner = {
+        kind: "ExprStmt",
+        expr,
+        hasSemi: true,
+        span: mergeSpans(expr.span, semi?.span ?? expr.span),
+      };
+    }
+    return { kind: "DeferStmt", stmt: inner, span: mergeSpans(start, inner.span) };
+  }
+
+  /**
    * `stmtHead` marks the statement-head parse (the one call from
    * parseBlockExprInner): there a trailing `(` begins a fresh statement, never
    * a call on a block-like head — see the gate in parsePostfixExpr. Every
@@ -3358,12 +3447,13 @@ class Parser {
         // An Invalid token is a character that starts no token at all: the
         // lexer's E0009 already named it at this exact span, so a parser
         // complaint about the same character would only repeat the report.
-        if (tok.kind === "Derive") {
+        if (RESERVED_PINS.has(tok.kind)) {
           // The reserved word in expression position: the same pin message
           // every identifier expectation gives, so the word refuses with
           // its reason wherever it appears.
-          this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", tok.span, "E0100", {
-            help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+          const pin = RESERVED_PINS.get(tok.kind)!;
+          this.error(reservedWordMessage(pin), tok.span, "E0100", {
+            help: reservedWordHelp(pin, "binding"),
           });
         } else if (tok.kind !== "Invalid") {
           this.error(`expected expression, found ${this.tokenDesc(tok)}`, tok.span);

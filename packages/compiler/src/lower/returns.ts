@@ -27,19 +27,27 @@ return class extends Base {
   lowerReturn(stmt: ReturnStmt): void {
     const ret = this.currentSig?.returnType ?? { kind: "prim" as const, name: "unit" as const, wasm: "none" as const, heap: false };
     if (stmt.value === undefined) {
+      this.emitDefersAll();
       this.emit({ k: "return" });
       return;
     }
     if (this.resultMain !== undefined) {
-      this.emitResultMainReturn(stmt.value, stmt.span);
+      // The Result-main epilogue: the Ok side is an exit (the defers run
+      // before the scalar returns), the Err side ends in the failure trap —
+      // a trap runs no defers, exactly as it runs no Drop.
+      this.emitResultMainReturn(stmt.value, stmt.span, () => this.emitDefersAll());
       return;
     }
     if (isUnitType(ret)) {
       this.evalExpr(stmt.value, undefined);
+      this.emitDefersAll();
       this.emit({ k: "return" });
       return;
     }
     const temp = this.evalToTemp(stmt.value, "ret", true);
+    // The return value exists first; then the function's defers run, last
+    // registered first; then the frame actually returns.
+    this.emitDefersAll();
     if (temp !== undefined) {
       this.emit({ k: "return", src: temp.index });
     } else {
@@ -67,11 +75,12 @@ return class extends Base {
    *   shape an `assert` failure takes, which is what makes the diagnostic
    *   and the nonzero exit work under every engine, wasmtime included.
    */
-  emitResultMainReturn(value: Expr, site: Span): void {
+  emitResultMainReturn(value: Expr, site: Span, after: () => void): void {
     const main = this.resultMain!;
     const resTemp = this.evalToTemp(value, "mainRes");
     if (resTemp === undefined) {
       // Ill-typed operand (compile already failed): keep the wasm valid.
+      after();
       this.emit({ k: "return" });
       return;
     }
@@ -97,6 +106,7 @@ return class extends Base {
       // A unit main returns nothing on the Ok path; the branch must still
       // terminate explicitly, or the code after the `if` would run on Ok.
       if (wasmOf(main.okType) === "none") {
+        after();
         this.emit({ k: "return" });
         return;
       }
@@ -110,6 +120,7 @@ return class extends Base {
         wasm: wasmOf(main.okType) as WasmVal,
         heap: okVariant.slots[0]!.heap,
       });
+      after();
       this.emit({ k: "return", src: okTemp.index });
     });
 

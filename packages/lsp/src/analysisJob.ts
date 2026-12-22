@@ -229,8 +229,8 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       lints: spec.lintAll === true ? { all: true } : { targets: [spec.rootPath] },
     });
 
-    // The language server's own lints (W0203 camelCase, W0204 discarded
-    // results, W0205 float equality, W0206 direct reference cycles) are the
+    // The language server's own lints (W0202 camelCase, W0203 discarded
+    // results, W0204 float equality, W0205 direct reference cycles) are the
     // server's warning voice, computed over the open document's source
     // inside `createAnalysisDoc` — the checker's diagnostics above carry
     // none of them. Every publish joins the lints' warnings (they are

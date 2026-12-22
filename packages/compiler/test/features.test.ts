@@ -5,9 +5,9 @@ import {
   instantiateRho,
   missingWasmFeatures,
   readRhoAbi,
-  readRhoAbiFeatures,
   RhoFeatureUnsupported,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   simdSupported,
   wasmFeatureProbe,
   WASM_FEATURES,
@@ -91,10 +91,10 @@ describe("feature tiers: the section records what the module needs", () => {
     assert.equal(result.ok, true);
     const abi = readRhoAbi(result.wasm!);
     assert.ok(abi, "the module carries a readable rho_abi section");
-    assert.equal(abi.version, RHO_ABI_VERSION);
+    assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     assert.deepEqual(abi.features, [], "no v128 in the code, no tier declared: nothing recorded");
     // And the light walk the instantiate path uses reads the same names.
-    assert.deepEqual(readRhoAbiFeatures(result.wasm!), []);
+    assert.deepEqual(readRhoAbi(result.wasm!)!.features, []);
   });
 
   it("a SIMD-using program records [simd], spelled or not", () => {
@@ -136,7 +136,7 @@ describe("feature tiers: the section records what the module needs", () => {
     // even when the build declares the tier — the emitted return_call is
     // the mark, and this module carries none.
     assert.deepEqual(abi.features, ["relaxed-simd", "threads", "memory64"]);
-    assert.deepEqual(readRhoAbiFeatures(result.wasm!), abi.features, "the fast walk agrees");
+    assert.deepEqual(readRhoAbi(result.wasm!)!.features, abi.features, "the one reader's list");
     // A module whose code DOES carry a return_call records the tier.
     const tail = compile(`
 fn even(n: i64) -> bool {
@@ -153,7 +153,7 @@ fn main() -> i32 { if even(6) { 1 } else { 0 } }
 `, { build: { features: ["memory64", "tail-call"] } });
     assert.equal(tail.ok, true);
     assert.deepEqual(
-      readRhoAbiFeatures(tail.wasm!),
+      readRhoAbi(tail.wasm!)!.features,
       ["tail-call", "memory64"],
       "the fired site records the tier (memory64 is a declared reserved tier and records itself), in canonical order",
     );
@@ -191,7 +191,7 @@ describe("feature tiers: the fallback path", () => {
   it("the kernel's module validates on this engine and its recorded needs are provable", async () => {
     const result = compile(SIMD_KERNEL);
     assert.equal(result.ok, true);
-    const recorded = readRhoAbiFeatures(result.wasm!)!;
+    const recorded = readRhoAbi(result.wasm!)!.features;
     assert.deepEqual(missingWasmFeatures(recorded), [], "this engine carries everything the module records");
     await runMain(SIMD_KERNEL); // the recorded-features probe path admits it
   });
@@ -290,7 +290,7 @@ describe("feature tiers: the probes and the refusal", () => {
   it("a module recording only provable features instantiates", async () => {
     const result = compile(SIMD_KERNEL, { build: { features: ["simd", "threads"] } });
     assert.equal(result.ok, true);
-    const recorded = readRhoAbiFeatures(result.wasm!)!;
+    const recorded = readRhoAbi(result.wasm!)!.features;
     assert.deepEqual(recorded, ["simd", "threads"]);
     // Engine-dependent admission: on an engine that cannot prove a recorded
     // tier the probe path refuses instead — pinned by the unprovable-name
@@ -302,7 +302,7 @@ describe("feature tiers: the probes and the refusal", () => {
 
 /**
  * Rewrite a compiled module's recorded feature set to `features`, walking
- * the section headers the way `readRhoAbiFeatures` does and rebuilding the
+ * the section headers the way `readRhoAbi` does and rebuilding the
  * `rho_abi` payload's feature block. The tool the refusal pins use to get a
  * module whose features the engine cannot prove — no real SIMD-less engine
  * is needed to exercise the refusal path.
@@ -336,19 +336,12 @@ function patchRecordedFeatures(wasm: Uint8Array, features: string[]): Uint8Array
       p = bodyEnd;
       continue;
     }
-    // Section found: the payload spans [size.next, bodyEnd). Rebuild it:
-    // version u32, compiler-version name, NEW feature block, then the rest.
-    const payloadStart = nameLen.next + nameLen.value;
-    const version = u32At(payloadStart);
-    const cvLen = u32At(version.next);
-    const cvEnd = cvLen.next + cvLen.value;
-    const oldFeatures = u32At(cvEnd);
-    let oldFeaturesEnd = oldFeatures.next;
-    for (let i = 0; i < oldFeatures.value; i++) {
-      oldFeaturesEnd = u32At(oldFeaturesEnd).next;
-    }
-    const rest = wasm.slice(oldFeaturesEnd, bodyEnd);
-    const nameBytes = (text: string): number[] => [text.length, ...[...text].map((c) => c.charCodeAt(0))];
+    // Section found: the payload spans [nameEnd, bodyEnd). Walk the
+    // grammar: the 8-byte prologue, then [kindByte|mu][fixed u32 len]
+    // records, until the features record (kind 2). Rebuild that one
+    // record's payload (a u32 count and that many names) and splice the
+    // whole record back with its new fixed-width length.
+    const nameEnd = nameLen.next + nameLen.value;
     const leb = (value: number): number[] => {
       const out: number[] = [];
       let v = value;
@@ -359,23 +352,46 @@ function patchRecordedFeatures(wasm: Uint8Array, features: string[]): Uint8Array
         if (v === 0) return out;
       }
     };
-    const newPayload: number[] = [];
-    // The section's name bytes, then version + compiler version, verbatim
-    // from the old payload.
-    for (let i = bodyStart; i < payloadStart; i++) newPayload.push(wasm[i]!);
-    for (let i = payloadStart; i < cvEnd; i++) newPayload.push(wasm[i]!);
-    newPayload.push(...leb(features.length));
-    for (const f of features) newPayload.push(...nameBytes(f));
-    for (const b of rest) newPayload.push(b);
-    // Splice: everything before the section's size LEB (the id included),
-    // the new size LEB, the new payload, everything after the old body.
-    const newSectionSize = leb(newPayload.length);
-    const out = [
+    const nameBytes = (text: string): number[] => [text.length, ...[...text].map((c) => c.charCodeAt(0))];
+    const newFeaturesPayload: number[] = [...leb(features.length)];
+    for (const f of features) newFeaturesPayload.push(...nameBytes(f));
+    const newFeaturesRecord = [
+      2 | 0x80,
+      ...[newFeaturesPayload.length & 0xff, (newFeaturesPayload.length >>> 8) & 0xff, (newFeaturesPayload.length >>> 16) & 0xff, (newFeaturesPayload.length >>> 24) & 0xff],
+      ...newFeaturesPayload,
+    ];
+    let q = nameEnd + 8; // the prologue
+    let featuresStart = -1;
+    let featuresEnd = -1;
+    while (q < bodyEnd) {
+      const recordStart = q;
+      const kindByte = wasm[q++]!;
+      const length = (wasm[q]! | (wasm[q + 1]! << 8) | (wasm[q + 2]! << 16) | (wasm[q + 3]! << 24)) >>> 0;
+      q += 4;
+      const recordEnd = q + length;
+      if ((kindByte & 0x7f) === 2) {
+        featuresStart = recordStart;
+        featuresEnd = recordEnd;
+        break;
+      }
+      q = recordEnd;
+    }
+    if (featuresStart < 0) throw new Error("patchRecordedFeatures: no features record");
+    // The section's new body: everything before the features record, the
+    // rebuilt record, everything after it — inside the same body bounds.
+    const newBody = [
+      ...wasm.slice(bodyStart, featuresStart),
+      ...newFeaturesRecord,
+      ...wasm.slice(featuresEnd, bodyEnd),
+    ];
+    // The section's size LEB covers name + body; its byte length moved, so
+    // the header is rebuilt around the new length.
+    const out2 = [
       ...wasm.slice(0, sectionStart + 1),
-      ...newSectionSize,
-      ...newPayload,
+      ...leb(newBody.length),
+      ...newBody,
       ...wasm.slice(bodyEnd),
     ];
-    return new Uint8Array(out);
+    return new Uint8Array(out2);
   }
 }

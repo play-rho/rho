@@ -1158,7 +1158,7 @@ export function hoverForConstructorSugar(
   const newSpecs = specs.filter((spec) => spec.label.startsWith("new"));
   if (newSpecs.length === 0) return null;
   const lines = newSpecs.map((spec) => spec.detail);
-  const note = `Resolves to \`${newSpecs[0]!.builtinDetail}\` — the same lowering the bare spelling performs.`;
+  const note = `Resolves to \`${newSpecs[0]!.builtinDetail}\`.`;
   return { contents: rhoMarkdown(lines.join("\n"), note), range };
 }
 

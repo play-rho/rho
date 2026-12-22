@@ -714,10 +714,10 @@ describe("readLine builtin", () => {
 
 describe("a user declaration shadows the builtin of the same name", () => {
   it("a user fn named like a builtin wins in its own module", () => {
-    // The builtin takes 0 arguments; the user's takes one — the call's
+    // The builtin takes 1 argument; the user's takes two — the call's
     // arity alone proves whose declaration answered.
     const res = check(
-      "fn array_new(x: i32) -> i32 { return x + 1; }\nfn main() -> i32 { return array_new(1); }",
+      "fn array_len(x: i32, y: i32) -> i32 { return x + y; }\nfn main() -> i32 { return array_len(1, 2); }",
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
@@ -725,18 +725,19 @@ describe("a user declaration shadows the builtin of the same name", () => {
 
   it("the user's signature drives the call's errors, not the builtin's", () => {
     const res = check(
-      "fn array_new(x: i32) -> i32 { return x + 1; }\nfn main() -> i32 { return array_new(); }",
+      "fn array_len(x: i32, y: i32) -> i32 { return x + y; }\nfn main() -> i32 { return array_len(1); }",
     );
     assert.equal(res.ok, false);
-    assert.match(res.diagnostics[0]!.message, /function 'array_new' expects 1 argument\(s\), found 0/);
+    assert.match(res.diagnostics[0]!.message, /function 'array_len' expects 2 argument\(s\), found 1/);
   });
 
   it("a module that never declares the name still reaches the builtin", () => {
-    // lib.rho declares array_new under `lib.array_new`; the root's bare
-    // call consults only the root's own names, so the builtin answers.
+    // lib.rho declares array_len under `lib.array_len`; the root's bare
+    // call consults only the root's own names, so the builtin answers
+    // (the run's answer 111 pins the pair: the builtin's 1 and lib's 101).
     const project = compileProject(
-      'import "lib";\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
-      { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
+      'import "lib";\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_len(1);\n}',
+      { resolve: (path) => (path === "lib.rho" ? "pub fn array_len(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     assert.ok(project.result.wasm, "expected wasm output");
@@ -748,10 +749,10 @@ describe("a user declaration shadows the builtin of the same name", () => {
   });
 
   it("a generic fn named like a builtin wins over it (generic templates shadow too)", () => {
-    // The builtin takes 0 arguments; the user's generic takes one — the
+    // The builtin takes 1 argument; the user's generic takes two — the
     // call's arity proves whose declaration answered.
     const res = check(
-      "fn array_new[T](x: T) -> T { return x; }\nfn main() -> i32 { return array_new(41) + 1; }",
+      "fn array_len[T](x: T, y: T) -> T { return x; }\nfn main() -> i32 { return array_len(41, 1); }",
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
@@ -760,23 +761,21 @@ describe("a user declaration shadows the builtin of the same name", () => {
   it("a trait method named like a builtin does not break builtin dispatch elsewhere", () => {
     // Impl methods register under mangled names, so the bare call keeps
     // reaching the builtin while the receiver-shaped call hits the trait.
-    // The bare constructor spelling warns (W0202) — the deprecation lint
-    // fires on the real builtin dispatch, which is the point here; the
-    // std-rooted compile is where the std-only law lets that dispatch
-    // happen.
+    // The std-rooted compile is where the std-only law lets the dispatch
+    // resolve, and the run answers the builtin's dispatch exactly.
     const res = check(`
       trait Op {
-        fn array_new(self) -> i32;
+        fn array_len(self) -> i32;
       }
       struct Unit { n: i32 }
       impl Op for Unit {
-        fn array_new(self) -> i32 { return self.n; }
+        fn array_len(self) -> i32 { return self.n; }
       }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let mut a: Array[i32] = array_new();
-        array_push(a, 1);
-        return u.array_new() + a.len();
+        let mut a: Array[i32] = Array.new();
+        a.push(1);
+        return u.array_len() * 10 + array_len(a);
       }
     `, {
       path: "/toolchain/std/unit.rho",
@@ -788,21 +787,20 @@ describe("a user declaration shadows the builtin of the same name", () => {
       ],
     });
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    const warns = res.diagnostics.filter((d) => d.code === "W0202");
-    assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
-    assert.match(warns[0]!.message, /'array_new' is deprecated — write 'Array\.new\(\)'/);
+    const noise = res.diagnostics.filter((d) => d.code !== "W0208");
+    assert.deepEqual(noise, [], JSON.stringify(res.diagnostics));
   });
 
   it("a parameter named like a builtin does not break builtin dispatch elsewhere", () => {
-    // A parameter named `array_new` lives in probe's scope only, so main's
-    // bare call still dispatches to the builtin — and still warns W0202
-    // (the std-rooted compile is where the dispatch resolves).
+    // A parameter named `array_len` lives in probe's scope only, so main's
+    // bare call still dispatches to the builtin (the std-rooted compile is
+    // where the dispatch resolves) and the run answers through it.
     const res = check(`
-      fn probe(array_new: i32) -> i32 { return array_new; }
+      fn probe(array_len: i32) -> i32 { return array_len; }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        array_push(a, probe(5));
-        return a[0] + probe(3);
+        let mut a: Array[i32] = Array.new();
+        a.push(probe(5));
+        return a[0] + array_len(a) + probe(3);
       }
     `, {
       path: "/toolchain/std/unit.rho",
@@ -814,9 +812,8 @@ describe("a user declaration shadows the builtin of the same name", () => {
       ],
     });
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    const warns = res.diagnostics.filter((d) => d.code === "W0202");
-    assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
-    assert.match(warns[0]!.message, /'array_new' is deprecated — write 'Array\.new\(\)'/);
+    const noise = res.diagnostics.filter((d) => d.code !== "W0208");
+    assert.deepEqual(noise, [], JSON.stringify(res.diagnostics));
   });
 
   it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
@@ -1236,17 +1233,14 @@ describe("checker: builtin call signatures are pinned", () => {
     });
   // [builtin, argCount, snippet]
   const argCounts: [string, number, string][] = [
-    ["array_new", 0, "array_new(1);"],
     ["array_push", 2, "array_push(a);"],
     ["array_pop", 1, "array_pop();"],
     ["array_get", 2, "array_get(a);"],
     ["array_set", 3, "array_set(a, 0);"],
     ["array_len", 1, "array_len();"],
-    ["bytes_new", 0, "bytes_new(1);"],
     ["bytes_push", 2, "bytes_push(b);"],
     ["bytes_get", 2, "bytes_get(b);"],
     ["bytes_len", 1, "bytes_len();"],
-    ["map_new", 0, "map_new(1);"],
     ["map_set", 3, "map_set(m, 1);"],
     ["map_get", 2, "map_get(m);"],
     ["map_has", 2, "map_has(m);"],
@@ -1254,7 +1248,6 @@ describe("checker: builtin call signatures are pinned", () => {
     ["map_remove", 2, "map_remove(m);"],
     ["map_keys", 1, "map_keys();"],
     ["map_values", 1, "map_values();"],
-    ["set_new", 0, "set_new(1);"],
     ["set_add", 2, "set_add(s);"],
     ["set_has", 2, "set_has(s);"],
     ["set_len", 1, "set_len();"],

@@ -11,6 +11,7 @@ import {
   CastExpr,
   ClosureExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   Expr,
@@ -94,11 +95,56 @@ return class extends Base {
       case "ContinueStmt":
         this.lowerContinue(stmt);
         break;
+      case "DeferStmt":
+        this.lowerDefer(stmt);
+        break;
       case "ExprStmt": {
         this.evalToTemp(stmt.expr, "stmt");
         break;
       }
     }
+  }
+
+  /**
+   * `defer <statement>;` — capture the action's operands into frame locals
+   * and register the action on the enclosing block's frame. The captures
+   * evaluate HERE (the Go law: the arguments evaluate at the `defer`), one
+   * frame local per operand; the block's exits replay the statement over
+   * those locals. The variable target of a deferred assignment needs no
+   * capture — the write names the binding when it lands at the exits.
+   */
+  lowerDefer(stmt: DeferStmt): void {
+    const frame = this.deferFrames[this.deferFrames.length - 1];
+    const inner = stmt.stmt;
+    if (frame === undefined) {
+      // Recovery (a defer outside any statement list — compile already
+      // failed elsewhere): run the action once, here, so the wasm stays valid.
+      this.lowerStmt(inner);
+      return;
+    }
+    const subst = new Map<Expr, IrLocal>();
+    if (inner.kind === "ExprStmt" && inner.expr.kind === "CallExpr") {
+      const call = inner.expr;
+      if (call.callee.kind === "FieldExpr") {
+        this.captureDeferOperand((call.callee as FieldExpr).object, subst);
+      }
+      for (const arg of call.args) this.captureDeferOperand(arg, subst);
+    } else if (inner.kind === "AssignStmt") {
+      const target = inner.target;
+      if (target.kind === "FieldTarget") this.captureDeferOperand(target.object, subst);
+      if (target.kind === "IndexTarget") {
+        this.captureDeferOperand(target.object, subst);
+        this.captureDeferOperand(target.index, subst);
+      }
+      this.captureDeferOperand(inner.value, subst);
+    }
+    frame.regs.push({ stmt: inner, subst });
+  }
+
+  /** Evaluate one operand now and keep its frame local as the replay's source. */
+  captureDeferOperand(expr: Expr, subst: Map<Expr, IrLocal>): void {
+    const cap = this.evalToTemp(expr, "deferCap");
+    if (cap !== undefined) subst.set(expr, cap);
   }
 
   /**
@@ -111,15 +157,19 @@ return class extends Base {
    */
   lowerBreak(stmt: BreakStmt): void {
     const ctx = this.loopStack[this.loopStack.length - 1];
+    let targetCtx = ctx;
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined) {
+        targetCtx = this.loopStack.find((c) => c.node === target) ?? ctx;
+      }
+    }
     // `break EXPR;` — the value moves into the target loop's result local
     // BEFORE the branch: the loop's join reads it after the `while`. A valued
     // break is never labeled (the parser's label resolution owns the lone
     // identifier), so the target is the innermost loop — the checker refused
     // every while/for target before lowering ever ran.
     if (stmt.value !== undefined) {
-      const target = this.check.labelTargets.get(stmt) ?? ctx?.node;
-      const targetCtx =
-        target !== undefined && ctx?.node === target ? ctx : this.loopStack.find((c) => c.node === target);
       if (targetCtx?.resultLocal !== undefined) {
         this.evalExpr(stmt.value, targetCtx.resultLocal);
       } else {
@@ -127,6 +177,10 @@ return class extends Base {
         this.evalExpr(stmt.value, undefined);
       }
     }
+    // The blocks this break leaves replay their defers before the jump: the
+    // frames up to and including the target loop's body, each
+    // last-registered first.
+    this.emitDefersForJump(targetCtx);
     // The unrolled fixed-array loop has no wasm loop to branch to: every
     // break is flag-based (the loop's own flag for plain breaks and breaks
     // naming this loop; the target's flag for jumps crossing to an outer
@@ -144,6 +198,20 @@ return class extends Base {
       }
     }
     this.emit({ k: "brk" });
+  }
+
+  /**
+   * Replay the defers a `break`/`continue` runs: the registrations of every
+   * open frame from the innermost up to and including the target loop's body
+   * frame — the blocks the jump leaves. The frame sits below on the stack
+   * exactly while the body lowers, so the lookup answers while it can matter.
+   */
+  emitDefersForJump(targetCtx: LoopCtx | undefined): void {
+    const frame = targetCtx?.bodyFrame;
+    if (frame === undefined) return;
+    const index = this.deferFrames.indexOf(frame);
+    if (index < 0) return;
+    this.emitDefersUpTo(index);
   }
 
   /**
@@ -181,6 +249,16 @@ return class extends Base {
    */
   lowerContinue(stmt: ContinueStmt): void {
     const ctx = this.loopStack[this.loopStack.length - 1];
+    let targetCtx = ctx;
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined) {
+        targetCtx = this.loopStack.find((c) => c.node === target) ?? ctx;
+      }
+    }
+    // The iteration this continue ends replays its defers first: the frames
+    // up to and including the target loop's body, each last-registered first.
+    this.emitDefersForJump(targetCtx);
     if (ctx?.kind === "forFixArray") {
       this.lowerFixArrayJump(stmt, ctx, false);
       return;
@@ -1425,6 +1503,14 @@ return class extends Base {
           break;
         case "ExprStmt":
           visitExpr(stmt.expr);
+          break;
+        case "DeferStmt":
+          // The deferred action's replay assigns at the block's exits — a
+          // deferred write to a fact-carrying local kills the fact the same
+          // way its straight-line twin does. The replay's operands are
+          // captured reads (no expression walk needed), but the written
+          // statement's own shapes go through the same switch.
+          visitStmt(stmt.stmt);
           break;
         case "BreakStmt":
         case "ContinueStmt":

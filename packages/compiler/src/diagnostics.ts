@@ -35,26 +35,27 @@
  * - `E0008` is phase-wide: it is the truncation note any phase appends when
  *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
- *   checker's warning voice, `W0201` names the naming-style lint (the
- *   first warning family to split out), and `W0202` names the deprecation
- *   lint for the legacy bare constructor builtins (the second). The
+ *   checker's warning voice and `W0201` names the naming-style lint (the
+ *   first warning family to split out; the deprecation lint that held
+ *   `W0202` left with the bare constructor builtins it warned on, and the
+ *   block renumbered). The
  *   language server's lint voice continues the block append-only —
- *   `W0203`-`W0206` are the server's camelCase, discarded-result,
+ *   `W0202`-`W0205` are the server's camelCase, discarded-result,
  *   float-equality and reference-cycle lints, rows in this table like any
- *   other code — `W0207` returns to the checker's voice for the
+ *   other code — `W0206` returns to the checker's voice for the
  *   struct-reference-cycle lint, whose struct field-type graph the
- *   compiler sees whole. `W0208`-`W0210` are the lint command's voice
- *   (`rho lint`): the documentation-coverage lints (W0208 missing pub-item
- *   paragraphs, W0209 a std unit's missing module example) and the
- *   manual-index-loop style lint (W0210). `W0211` stays in the driver's
+ *   compiler sees whole. `W0207`-`W0209` are the lint command's voice
+ *   (`rho lint`): the documentation-coverage lints (W0207 missing pub-item
+ *   paragraphs, W0208 a std unit's missing module example) and the
+ *   manual-index-loop style lint (W0209). `W0210` stays in the driver's
  *   voice for the module-shadowing lint (the file's imports and bindings
  *   are what the driver sees whole). Lint families take the next
- *   unallocated number in the warning block under the same rules. `W0212`
+ *   unallocated number in the warning block under the same rules. `W0211`
  *   returns to the checker's voice for the redundant-widening-cast lint —
  *   the checker is what proves a written cast redundant (the consumption
  *   where its removal is absorbed is the checker's own decision), and the
  *   lint rides `rho lint` and the language server, never a plain compile.
- *   `W0213` is the manual-unwrap-or style lint, the same hybrid voice:
+ *   `W0212` is the manual-unwrap-or style lint, the same hybrid voice:
  *   the checker resolves the match over the builtin Option/Result and
  *   records the exact two-arm shape, and the lint command's pass renders
  *   the diagnostic and the mechanical rewrite.
@@ -333,10 +334,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "extern boundary",
     summary: "an `extern` declaration violates the host ABI boundary",
     cause:
-      "an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across",
+      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
     fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
     example:
-      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
     repro: {
       source:
         'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',
@@ -871,6 +872,22 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0234",
+    name: "float-literal-fit",
+    phase: "type checker",
+    family: "float literal fit",
+    summary:
+      "a float literal that does not fit its width: a literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names",
+    cause:
+      "the literal's digits need more range or more precision than its width carries — `1e999` is past f64's largest finite value, `1e-400` is below f64's smallest non-zero magnitude — so the compiled constant would hold `inf` or `0.0` where the source spelled a finite, non-zero number; the same law holds at f32 for a literal that fits f64 but not f32",
+    fix: "write the nearest representable neighbor the message names — the largest finite value for an overflow, the smallest non-zero value for an underflow — or restructure the computation (a bit-pattern build through `f64.fromBits`, a computed ratio); an `f32` literal may also drop the suffix and keep the f64 value",
+    example:
+      "float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'",
+    repro: {
+      source: "fn main() -> i64 { let x: f64 = 1e999; 0 }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -913,29 +930,6 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "W0202",
-    name: "deprecated-builtin",
-    phase: "type checker",
-    family: "deprecation",
-    summary:
-      "a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's",
-    cause:
-      "the program calls a legacy bare constructor builtin — `array_new`, `map_new`, `set_new` or `bytes_new` — whose `Type.new()` spelling replaces; the alias resolves only where the std-only law lets the snake_case primitives answer",
-    fix: "write the constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`",
-    example:
-      "'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)",
-    repro: {
-      source: "fn main() -> i32 { let a: Array[i32] = array_new(); 0 }",
-      path: "/toolchain/std/unit.rho",
-      scopes: [
-        {
-          dir: "/toolchain",
-          dependencies: [{ name: "std", root: "/toolchain/std" }],
-        },
-      ],
-    },
-  },
-  {
-    code: "W0203",
     name: "camelcase-law",
     phase: "language server",
     family: "camelCase law",
@@ -948,7 +942,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "'Total' is not camelCase — locals are camelCase per spec/style.md's naming laws (write 'total')",
   },
   {
-    code: "W0204",
+    code: "W0203",
     name: "discarded-result",
     phase: "language server",
     family: "discarded statement values",
@@ -961,7 +955,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "this statement's value of type 'i32' is discarded — no call produced it, so nothing else can read it (assign it, 'let _ = ...;', if the discard is deliberate)",
   },
   {
-    code: "W0205",
+    code: "W0204",
     name: "float-equality",
     phase: "language server",
     family: "float equality",
@@ -974,7 +968,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "'==' on computed 'f64' operands compares floats exactly — rounding makes it almost never hold; compare with an epsilon (e.g. '(a - b).abs() < eps'), or anchor one side to a written constant if the exact comparison is intended",
   },
   {
-    code: "W0206",
+    code: "W0205",
     name: "reference-cycle",
     phase: "language server",
     family: "reference cycles",
@@ -987,14 +981,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)",
   },
   {
-    code: "W0207",
+    code: "W0206",
     name: "struct-reference-cycle",
     phase: "type checker",
     family: "struct reference cycles",
     summary:
       "two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free",
     cause:
-      "the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)",
+      "the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0205 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)",
     fix: "make one direction of the cycle weak: declare that field `Weak[T]`, store it with `Weak.new(value)` and read it back with `.upgrade()` — or restructure so one struct no longer names the other",
     example:
       "structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')",
@@ -1004,7 +998,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0208",
+    code: "W0207",
     name: "missing-doc",
     phase: "documentation",
     family: "missing doc paragraphs",
@@ -1021,7 +1015,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0209",
+    code: "W0208",
     name: "missing-module-example",
     phase: "documentation",
     family: "module example coverage",
@@ -1041,7 +1035,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0210",
+    code: "W0209",
     name: "manual-index-loop",
     phase: "style lint",
     family: "manual index loops",
@@ -1059,7 +1053,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0211",
+    code: "W0210",
     name: "module-shadowing",
     phase: "project driver",
     family: "module shadowing",
@@ -1081,7 +1075,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0212",
+    code: "W0211",
     name: "redundant-widening-cast",
     phase: "type checker",
     family: "redundant widening casts",
@@ -1100,7 +1094,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0213",
+    code: "W0212",
     name: "manual-unwrap-or",
     phase: "style lint",
     family: "manual unwrap-or matches",
@@ -1119,7 +1113,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
-    code: "W0214",
+    code: "W0213",
     name: "unknown-build-define",
     phase: "type checker",
     family: "unknown build-time overrides",
@@ -1129,7 +1123,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "the build's override table carries a key no `const` in the compiled program answers — a typo in the name, a constant that moved or was renamed, or a constant of another module spelled without its qualified name (the merged program's key is the constant's name as the program sees it: plain in the root file, `module.Name` for an imported unit's items)",
     fix: "check the spelling against the constant's declaration — another module's constant is spelled qualified (`vector.SCALE`) — or drop the override; the warning names the key once and the compile succeeds with every declared constant at its own value",
     example:
-      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override",
+      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override",
     repro: {
       source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
       define: { GIT_HASH: "abc123" },
@@ -1183,8 +1177,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family) and the next checker family takes the table's next code",
-    next: "E0234",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0234 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family) and the next checker family takes the table's next code",
+    next: "E0235",
   },
   {
     prefix: "E03",
@@ -1210,8 +1204,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint, W0213 the manual-unwrap-or style lint, W0214 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code",
-    next: "W0215",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0206 the struct-reference-cycle lint — the language server's lint voice fills W0202-W0205 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0207-W0209 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0210 the driver's module-shadowing lint, and W0211 the checker's redundant-widening-cast lint, W0212 the manual-unwrap-or style lint, W0213 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code",
+    next: "W0214",
   },
 ];
 
