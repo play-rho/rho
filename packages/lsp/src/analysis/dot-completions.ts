@@ -538,7 +538,78 @@ function eqCmpDefaultsUnlessListed(doc: AnalysisDoc, receiver: ReceiverInfo, ite
 
 /** The synthesized-walk completions beside the `show` fallback. */
 function defaultImplCompletions(doc: AnalysisDoc, receiver: ReceiverInfo, items: CompletionItem[]): CompletionItem[] {
-  return eqCmpDefaultsUnlessListed(doc, receiver, showCompletionUnlessListed(doc, receiver, items));
+  return cloneDefaultsUnlessListed(
+    doc,
+    receiver,
+    eqCmpDefaultsUnlessListed(doc, receiver, showCompletionUnlessListed(doc, receiver, items)),
+  );
+}
+
+/**
+ * The `cloneDefaults` key for a receiver whose `Clone` impl is the
+ * compiler-provided deep copy: the same `typeName` spelling the checker
+ * keys its method table by. Undefined for the receivers the copy never
+ * synthesizes over (`Weak`, function values, trait objects, slices — the
+ * types the deep-copy law refuses outright).
+ */
+function cloneDefaultKey(receiver: ReceiverInfo): string | undefined {
+  switch (receiver.kind) {
+    case "struct":
+    case "enum":
+      return receiver.name;
+    case "bytes":
+      return "Bytes";
+    case "tuple":
+      return receiver.type.kind === "struct" ? formatRhoType(receiver.type) : undefined;
+    case "array":
+      return receiver.typeArgs === undefined ? undefined : `Array[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "map":
+      return receiver.typeArgs === undefined ? undefined : `Map[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "set":
+      return receiver.typeArgs === undefined ? undefined : `Set[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "option":
+      return receiver.typeArgs === undefined ? undefined : `Option[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "result":
+      return receiver.typeArgs === undefined ? undefined : `Result[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The `clone` completion for a receiver whose impl is the compiler-provided
+ * deep copy (no source impl block): the checker's `cloneDefaults` set — the
+ * types a copy was materialized for — is the truth, keyed like
+ * `showDefaults`. The entry lands only when a clone site synthesized it, so
+ * an untouched type lists nothing.
+ */
+function cloneDefaultsUnlessListed(doc: AnalysisDoc, receiver: ReceiverInfo, items: CompletionItem[]): CompletionItem[] {
+  const key = cloneDefaultKey(receiver);
+  if (key === undefined || items.some((item) => item.label === "clone")) return items;
+  if (!doc.analysis?.cloneDefaults?.has(key)) return items;
+  const detail = `fn clone() -> ${key}`;
+  return [...items, { label: "clone", kind: CompletionItemKind.Method, detail, ...methodCallFields(detail) }];
+}
+
+/**
+ * The `clone` hover for a receiver whose impl is the compiler-provided deep
+ * copy: the same `cloneDefaults` truth the completion reads. Answers only
+ * for that method name — a source impl always wins (the caller consults
+ * this after its impl walk missed). Null when the type carries no
+ * materialized copy.
+ */
+export function cloneDefaultHover(doc: AnalysisDoc, receiver: ReceiverInfo, methodName: string, range: LspRange): Hover | null {
+  if (methodName !== "clone") return null;
+  const key = cloneDefaultKey(receiver);
+  if (key === undefined) return null;
+  if (!doc.analysis?.cloneDefaults?.has(key)) return null;
+  return {
+    contents: rhoMarkdown(
+      `fn clone() -> ${key}`,
+      "The compiler-provided deep copy for this type: the answer shares no heap object with the receiver (strings retain, collections clone their elements, value structs copy flat). A user `impl Clone for T` replaces it.",
+    ),
+    range,
+  };
 }
 
 /**

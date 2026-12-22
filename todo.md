@@ -373,34 +373,6 @@ and the same method written as an `ext` compiles; two overlapping trait
 impls are E0200 naming both; `ext` methods appear in completion and in
 `rho doc`.
 
-### 60. Synthesized `Clone` — the deep copy (the item's Eq, Cmp and `derive` work is landed)
-
-**Why.** The item's first half landed with the eqcmp60 lane: the compiler
-synthesizes the structural `==`/`!=` and the lexicographic `Cmp` walk for
-structs, enums, tuples and value structs, the map/set key law and the
-`==` walk agree by construction, and `derive` is a reserved word. What
-the item still owes is `Clone`: assignment is the retain — `let y = x`
-binds the same object and raises its count — so a composite value has no
-way to answer an independent copy, and `x.clone()` does not exist.
-
-**Change.** `Clone` is the **deep copy**: `x.clone()` answers a value
-that shares no heap object with `x`; it is synthesized for every type
-whose fields are all `Clone`, recursively — `string` is retained rather
-than copied (immutable, so sharing *is* a deep copy), `Array`, `Map`,
-`Set` and `Bytes` clone their elements; a `dyn` is `Clone` only when its
-trait has `Clone` as a supertrait; closures, handles (item 80), `Weak`
-and slices are never `Clone`; a field whose type is not makes the
-owner's `clone` an error naming the field and the two ways out (a user
-`impl Clone`, or another field type). A user `impl Clone` overrides the
-synthesized one, as a user `impl Eq` does. The `Clone` law lands in
-`spec/reference/types.md`.
-
-**Acceptance.** `P.clone()` shares no heap object with `P` (the alloc
-log counts the copies, and a write to one leaves the other unchanged);
-a struct with a closure field is refused as `Clone` naming the field,
-and a user `impl Clone` makes it pass; a deep copy of a Map or Array
-clones its elements, pinned in the checker suite and the example suite.
-
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
 **Why.** A `dyn Shape` cannot be downcast to its concrete type or upcast to
@@ -2169,8 +2141,7 @@ In flight (lanes)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
-  125 slices 2–4 · 60 Eq, Cmp and Clone (its lane
-  carries the item)
+  125 slices 2–4
 
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics ·
