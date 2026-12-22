@@ -15,6 +15,7 @@
  */
 
 import { describe, it } from "node:test";
+import { createServer as createHttpServer } from "node:http";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -216,10 +217,6 @@ describe("@play-rho/vite-plugin", () => {
     // bundler's environment (NODE_ENV here) and hands them to the plugin;
     // the compiler checks each against the const's declared type and the
     // module carries the build's values at every use site.
-    // Under the repo's scratch root, not the OS temp dir: the served module
-    // imports @play-rho/runtime (the glue's own imports), and a bare
-    // specifier resolves from the project's node_modules chain — which the
-    // OS temp dir has none of.
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-define-app-"));
     try {
       const envValue = process.env.NODE_ENV === "production" ? "prod" : "dev";
@@ -412,6 +409,125 @@ describe("@play-rho/vite-plugin", () => {
         if (entry.startsWith("rho-vite-partial-out-")) rmSync(join(SCRATCH_ROOT, entry), { recursive: true, force: true, maxRetries: 5 });
       }
     }
+  });
+});
+
+describe("@play-rho/vite-plugin: the shared compile cache", () => {
+  const wasmAssetOf = (outDir) => {
+    const assets = readdirSync(join(outDir, "assets"));
+    const name = assets.find((file) => file.startsWith("app") && file.endsWith(".wasm"));
+    assert.ok(name, `no app wasm asset in ${assets.join(", ")}`);
+    return readFileSync(join(outDir, "assets", name));
+  };
+
+  it("a warm rebuild compiles nothing and serves byte-identical bytes", async () => {
+    const { rhoCacheStats } = await import("@play-rho/cli/cache");
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-cache-"));
+    try {
+      for (const name of readdirSync(FIXTURE)) {
+        if (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json")) {
+          cpSync(join(FIXTURE, name), join(dir, name));
+        }
+      }
+      // Cold: the cache fills beside the copied project (no manifest, so
+      // the cache anchors at the source's directory).
+      const out1 = await buildApp(dir, join(dir, "index.ts"), { externs: "./rho-env.ts" });
+      const wasm1 = wasmAssetOf(out1);
+      assert.ok(existsSync(join(dir, ".rho-cache")), "the cache lives beside the project");
+      // Warm, unchanged: the rebuild compiles nothing — the whole graph
+      // (the project compile and every standalone declaration compile)
+      // answers from the cache — and the served wasm is the cold build's,
+      // byte for byte.
+      const before = rhoCacheStats.compiles;
+      const out2 = await buildApp(dir, join(dir, "index.ts"), { externs: "./rho-env.ts" });
+      assert.equal(rhoCacheStats.compiles - before, 0, "an unchanged rebuild compiles nothing");
+      assert.deepEqual(wasmAssetOf(out2), wasm1, "the hit path is byte-identical");
+      // The identity inputs decide: a changed define table is a different
+      // key, so the same source RECOMPILES under it — and since this
+      // fixture declares no constant the table could reach, the fresh
+      // bytes are the old ones (two builds differ exactly where the values
+      // reach; nothing reaches here). The compiles counter is the proof
+      // the key moved; the byte-identity law above is the cache's law.
+      const beforeDefine = rhoCacheStats.compiles;
+      await buildApp(dir, join(dir, "index.ts"), { externs: "./rho-env.ts", define: { APP_ID: "7" } });
+      assert.ok(rhoCacheStats.compiles - beforeDefine > 0, "a different define table recompiles");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a load compiles once for the project; a warm session compiles nothing; an edit recompiles the project once", async () => {
+    const { rhoCacheStats } = await import("@play-rho/cli/cache");
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-cachecount-"));
+    const serve = () =>
+      createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin({ externs: "./rho-env.ts" })],
+        server: { middlewareMode: true, hmr: false },
+      });
+    try {
+      for (const name of readdirSync(FIXTURE)) {
+        if (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json")) {
+          cpSync(join(FIXTURE, name), join(dir, name));
+        }
+      }
+      // Cold session: the build-start declaration pass (each .rho
+      // standalone, once) plus one compile for the project the import
+      // serves. The count starts BEFORE the server exists, so the pass is
+      // inside the window whichever side of serve() it runs on.
+      const beforeCold = rhoCacheStats.compiles;
+      const server1 = await serve();
+      await server1.ssrLoadModule("/index.ts");
+      await server1.close();
+      const coldDelta = rhoCacheStats.compiles - beforeCold;
+      assert.equal(coldDelta, 3, `a cold session compiles app.rho and lib.rho standalone plus once for the project, got ${coldDelta}`);
+      // Warm session, unchanged: nothing compiles — every leg rides the
+      // cache (the project compile included).
+      const beforeWarm = rhoCacheStats.compiles;
+      const server2 = await serve();
+      await server2.ssrLoadModule("/index.ts");
+      await server2.close();
+      assert.equal(rhoCacheStats.compiles - beforeWarm, 0, "a warm session answers the load from the cache");
+      // The edit: exactly one compile for the project (the import's) and
+      // one for the edited file's own standalone declarations — lib.rho's
+      // ride the cache untouched.
+      const source = readFileSync(join(dir, "app.rho"), "utf8");
+      writeFileSync(join(dir, "app.rho"), source.replace("n / 2.0", "n / 4.0"));
+      const beforeEdit = rhoCacheStats.compiles;
+      const server3 = await serve();
+      const mod = await server3.ssrLoadModule("/index.ts");
+      await server3.close();
+      const editDelta = rhoCacheStats.compiles - beforeEdit;
+      assert.equal(editDelta, 2, `an edit recompiles the project (the load) and the edited file's declarations, got ${editDelta}`);
+      assert.equal(mod.results.hello, "<<rho:vite>>", "the edited project still serves");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin: dev serves the wasm as a URL asset", () => {
+  it("the client dev module carries no base64, names the asset URL, accepts its own updates, and the middleware serves the bytes", async () => {
+    // The transform-and-fetch runs in a child process: upstream vite keeps
+    // its own event-loop reference alive after a served-module import
+    // analysis, and a test process must exit on its own.
+    const probe = spawnSync(process.execPath, [join(PACKAGE, "test", "url-asset-probe.mjs")], {
+      encoding: "utf8",
+      timeout: 120000,
+    });
+    assert.equal(probe.status, 0, `the URL-asset probe failed:\n${probe.stdout}\n${probe.stderr}`);
+    const report = JSON.parse(probe.stdout);
+    assert.equal(report.atob, false, "the served module never base64-decodes");
+    assert.equal(report.fromBase64, false, "no base64 helper rides the served module");
+    assert.ok(report.assetUrl !== null, `the served module names the asset URL: ${report.assetUrl}`);
+    assert.match(report.assetUrl, /^\/@rho\/asset\/app-[0-9a-f]+\.wasm$/);
+    assert.equal(report.hotAccept, true, "the dev module accepts its own updates");
+    assert.equal(report.announcesHot, true, "the swap announcement rides the served module");
+    assert.equal(report.status, 200, "the middleware answered the asset");
+    assert.match(report.contentType, /application\/wasm/, "the bytes serve as application/wasm");
+    assert.equal(report.wasmMagic, true, "the served asset is a wasm binary");
+    assert.equal(report.ssrAtob, false, "the SSR dev module never base64-decodes either");
   });
 });
 

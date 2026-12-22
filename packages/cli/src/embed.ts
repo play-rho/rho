@@ -58,6 +58,7 @@ import type {
   RhoAbiValueType,
 } from "@play-rho/compiler";
 import {
+  compileProject,
   formatDiagnostic,
   locateDiagnostic,
   RHO_ABI_VERSION,
@@ -70,8 +71,9 @@ import {
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "./glue.js";
+import { rhoCachedProjectCompile } from "./cache.js";
 import { findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
-import type { HostLogLine, ModeDecision } from "./hostmode.js";
+import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
 import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
 
@@ -1015,5 +1017,105 @@ export function writeModuleDeclarations(file: string, wasm: Uint8Array, generato
   if (existing !== dts) {
     mkdirSync(path.dirname(dtsPath), { recursive: true });
     writeFileSync(dtsPath, dts);
+  }
+}
+
+/** What a standalone declaration compile runs with — one host's shape. */
+export interface StandaloneDeclarationsOptions {
+  /** The host spelling the context's decision lines name ("vite", "webpack", …). */
+  host: string;
+  /** The resolved mode (the host's `modeDecision.mode`). */
+  mode: HostMode;
+  /** The pinned `rho.toml`, as the host spelled it (path or null). */
+  config?: string | null;
+  /** The host's std option (default true). */
+  std?: boolean;
+  /** The setting a std-import refusal names. */
+  stdSetting: string;
+  /** The host's feature gate, when it has an opinion. */
+  features?: string[];
+  /** The host's define table, when it has one. */
+  define?: Record<string, string>;
+  /** The generator name the written file's header carries. */
+  generator: string;
+}
+
+/**
+ * The `.d.ts` beside one .rho file, from its own standalone compile —
+ * through the shared compile cache, so a warm session writes no compile
+ * at all. A file whose context refuses (a strict error line), a file
+ * whose standalone compile fails (an only-in-project unit), or a std
+ * unit gets nothing; a broken context never throws out of here. This is
+ * the build-start declaration pass's body: every `.rho` under a host's
+ * root gets its declarations before anything imports it, so a fresh
+ * checkout type-checks before the first build.
+ */
+export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclarationsOptions): void {
+  let context;
+  try {
+    context = rhoHostContextForFile(file, {
+      host: opts.host,
+      modeDecision: { mode: opts.mode, signal: "the declaration pass" },
+      ...(opts.config !== undefined ? { config: opts.config } : {}),
+      ...(opts.std !== undefined ? { std: opts.std } : {}),
+      stdSetting: opts.stdSetting,
+      ...(opts.features !== undefined ? { features: opts.features } : {}),
+      ...(opts.define !== undefined ? { define: opts.define } : {}),
+    });
+  } catch {
+    return; // a bad manifest above the file: the file stays declaration-less
+  }
+  if (context.lines.some((line) => line.level === "error")) return;
+  const source = (() => {
+    try {
+      return readFileSync(file, "utf8");
+    } catch {
+      return undefined;
+    }
+  })();
+  if (source === undefined) return;
+  let outcome: ReturnType<typeof rhoCachedProjectCompile>;
+  try {
+    outcome = rhoCachedProjectCompile({
+      file,
+      source,
+      manifestPath: context.manifestPath,
+      manifestText: manifestTextOf(context.manifestPath),
+      mode: opts.mode,
+      build: context.projectOptions.build,
+      stdDisabled: opts.std === false || context.stdRefusal !== undefined,
+      compile: () => {
+        const project = compileProject(source, {
+          path: file,
+          resolve:
+            opts.std === false || context.stdRefusal !== undefined
+              ? refusingStdResolver(context.stdRefusal ?? opts.stdSetting, rhoDiskResolver())
+              : rhoDiskResolver(),
+          ...context.projectOptions,
+        });
+        return {
+          ok: project.result.ok && project.result.wasm !== undefined,
+          wasm: project.result.wasm,
+          modules: project.modules,
+        };
+      },
+    });
+  } catch {
+    // A file whose compile refuses outright (a std import under the
+    // removal, a resolver answer that throws) gets no declarations here —
+    // the pass never fails a build; the importing build surfaces its own
+    // pointed refusal when it serves the file.
+    return;
+  }
+  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator);
+}
+
+/** The manifest's text, read fresh for the cache key; null without one. */
+export function manifestTextOf(manifestPath: string | null): string | null {
+  if (manifestPath === null) return null;
+  try {
+    return readFileSync(manifestPath, "utf8");
+  } catch {
+    return null;
   }
 }

@@ -90,6 +90,8 @@ import {
   browserslistForRoot,
   browserslistSimdDecision,
 } from "@play-rho/cli/browserslist";
+import { rhoSourcesUnderRoot } from "@play-rho/cli/cache";
+import { writeStandaloneDeclarations } from "@play-rho/cli/embed";
 import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
 import { ProfileError } from "@play-rho/cli/profiles";
 import { fileURLToPath } from "node:url";
@@ -98,6 +100,7 @@ import type { Compiler } from "webpack";
 
 import { resolveHostBuild, webpackMode } from "@play-rho/cli/hostmode";
 
+import { standaloneOptions } from "./loader.js";
 import type { RhoLoaderOptions } from "./loader.js";
 
 // The browserslist mapping is part of the plugin's public surface (it lives
@@ -426,6 +429,35 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
         test: /\.rho$/,
         enforce: "pre",
         use: [{ loader: fileURLToPath(new URL("./loader.js", import.meta.url)), options: loaderOptions }],
+      });
+
+      // Declarations before type-checking: every `.rho` under the webpack
+      // context gets its `.d.ts` when a build (or a watch session) starts,
+      // from its own cached compile — a fresh checkout type-checks before
+      // the first build touches a .rho import. A file that does not
+      // compile standalone stays declaration-less, exactly as when it is
+      // imported; nothing here fails the build.
+      const declarationPass = (): void => {
+        if (options.dts === false) return;
+        for (const file of rhoSourcesUnderRoot(compiler.context)) {
+          writeStandaloneDeclarations(file, standaloneOptions(loaderOptions));
+        }
+      };
+      compiler.hooks.run.tapAsync("@play-rho/webpack-plugin", (_compiler, callback) => {
+        try {
+          declarationPass();
+          callback();
+        } catch (err) {
+          callback(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+      compiler.hooks.watchRun.tapAsync("@play-rho/webpack-plugin", (_compiler, callback) => {
+        try {
+          declarationPass();
+          callback();
+        } catch (err) {
+          callback(err instanceof Error ? err : new Error(String(err)));
+        }
       });
 
       // The INFO lines ride the compilation's logger, once per build.

@@ -118,6 +118,8 @@ import {
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
+import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
 import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
@@ -1726,6 +1728,25 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
  * additionally puts the diagnostics on stdout as a JSON array (see
  * `projectDiagnosticsJson`).
  */
+/**
+ * The cache hit path carries the compile's input list, not full module
+ * records — the post-compile readers (the --web glue's source table, the
+ * report's unit paths) read path, base and source off it. The extra
+ * record fields (the AST, the imports) are compile-time-only and no
+ * reader past this point touches them.
+ */
+function unitsToModules(units: Array<{ path: string; base: number; source: string }>): ProjectModuleInfo[] {
+  return units.map((unit) => ({
+    name: "",
+    stem: "",
+    path: unit.path,
+    base: unit.base,
+    source: unit.source,
+    imports: [],
+    ast: undefined as never,
+  })) as unknown as ProjectModuleInfo[];
+}
+
 function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
@@ -4838,7 +4859,43 @@ async function runCommand(): Promise<void> {
         });
         process.exit(0);
       }
-      compiled = compileManifestEntry(manifest, buildOpts, json);
+      if (reportValue !== undefined || comparePath !== undefined) {
+        // A reporting build compares emission facts the cache does not
+        // carry — it always compiles.
+        compiled = compileManifestEntry(manifest, buildOpts, json);
+      } else {
+        // The shared compile cache: identity inputs (source, manifest,
+        // resolved build) hash into the key, the recorded import closure
+        // re-hashes on every lookup; a hit answers the same bytes the
+        // compile would have, from .rho-cache/ beside the manifest.
+        const entryAbs = resolve(manifest.dir, manifest.entry);
+        const outcome = rhoCachedProjectCompile({
+          file: entryAbs,
+          // The entry is read through its display spelling — the same words
+          // the compile arm's own refusal uses when the file is missing
+          // (`'src/gone.rho' does not exist`, relative to the caller).
+          source: readSource(displayPath(withManifestErrors(() => entryPath(manifest)))),
+          manifestPath: manifest.filePath,
+          manifestText: manifestTextOf(manifest.filePath),
+          mode: "build",
+          build: buildOpts,
+          compile: () => {
+            const project = compileManifestEntry(manifest, buildOpts, json);
+            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+          },
+        });
+        if (!outcome.ok) {
+          // compileManifestEntry exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the project build answered no module");
+          process.exit(1);
+        }
+        compiled = {
+          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          composite: "",
+          modules: unitsToModules(outcome.units),
+        };
+      }
       wasm = compiled.result.wasm!;
       wasm = wasmOptPass(wasm, {
         level: wasmOptLevelValue,
@@ -4894,21 +4951,54 @@ async function runCommand(): Promise<void> {
         libOut = values.get("--out") ?? "dist";
         singleFileLibReport = libReport;
       }
-      compiled = stdRefusalGuard(() =>
-        compileProject(source, {
-          path: input,
-          // File mode honors the manifest's `std = false` the same way the
-          // project commands do: the builtin steps aside and a std import
-          // names the key that removed it.
-          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+      const runStandalone = (): ProjectCompileResult =>
+        stdRefusalGuard(() =>
+          compileProject(source, {
+            path: input,
+            // File mode honors the manifest's `std = false` the same way the
+            // project commands do: the builtin steps aside and a std import
+            // names the key that removed it.
+            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            build: buildOpts,
+            // The scopes: the file's project when a manifest sits above it, the
+            // builtin-std single-file shape otherwise.
+            scopes: buildScopes,
+            // The std/dependency unit names, for the forgotten-import diagnostic.
+            dependencyUnits: dependencyUnitsFor(buildScopes),
+          }),
+        );
+      if (reportValue !== undefined || comparePath !== undefined || libMode) {
+        // A reporting or library build carries facts the cache does not
+        // hold (the report, the lib loader's heap constant) — it compiles.
+        compiled = runStandalone();
+      } else {
+        // The shared compile cache: a hit answers the same bytes from
+        // .rho-cache/ beside the file (or the manifest above it), a miss
+        // compiles and records.
+        const outcome = rhoCachedProjectCompile({
+          file: resolve(process.cwd(), input),
+          source,
+          manifestPath: fileManifestPath,
+          manifestText: manifestTextOf(fileManifestPath),
+          mode: "build",
           build: buildOpts,
-          // The scopes: the file's project when a manifest sits above it, the
-          // builtin-std single-file shape otherwise.
-          scopes: buildScopes,
-          // The std/dependency unit names, for the forgotten-import diagnostic.
-          dependencyUnits: dependencyUnitsFor(buildScopes),
-        }),
-      );
+          compile: () => {
+            const project = runStandalone();
+            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+          },
+        });
+        if (!outcome.ok) {
+          // The standalone runner exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the single-file build answered no module");
+          process.exit(1);
+        }
+        compiled = {
+          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          composite: "",
+          modules: unitsToModules(outcome.units),
+        };
+      }
       const result = compiled.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, compiled.modules, input);
@@ -7204,6 +7294,80 @@ async function runCommand(): Promise<void> {
     console.log(
       `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
     );
+    process.exit(0);
+  }
+
+  if (cmd === "dts") {
+    // The declarations pass the bundler plugins run at build start, spelled
+    // for CI: every `.rho` under the project root compiles (through the
+    // shared `.rho-cache/`) and its declarations land beside it, so a fresh
+    // checkout type-checks before any build runs.
+    const { values } = parseArgs(
+      "dts",
+      args.slice(1),
+      ["--project"],
+      "accepted flags: --project <dir|rho.toml>",
+      ["--project"],
+      false,
+      true,
+    );
+    const projectValue = values.get("--project");
+    let manifest: ReturnType<typeof loadManifest> | undefined;
+    let root: string;
+    if (projectValue !== undefined) {
+      const target = resolve(process.cwd(), projectValue);
+      let targetStat;
+      try {
+        targetStat = statSync(target);
+      } catch {
+        console.error(`error: --project '${projectValue}' names nothing on disk`);
+        process.exit(1);
+      }
+      const manifestPath = targetStat.isDirectory()
+        ? findManifest(target)
+        : basename(target) === "rho.toml"
+          ? target
+          : null;
+      if (manifestPath === null) {
+        console.error(
+          `error: --project '${projectValue}' names no rho.toml — a directory with a rho.toml at or above it, or the rho.toml itself`,
+        );
+        process.exit(1);
+      }
+      manifest = withManifestErrors(() => loadManifest(manifestPath));
+      root = manifest.dir;
+    } else {
+      const found = findManifest(process.cwd());
+      manifest = found !== null ? withManifestErrors(() => loadManifest(found)) : undefined;
+      root = manifest !== undefined ? manifest.dir : process.cwd();
+    }
+    const files = rhoSourcesUnderRoot(root);
+    let written = 0;
+    let skipped = 0;
+    for (const file of files) {
+      const before = existsSync(`${file}.d.ts`);
+      writeStandaloneDeclarations(file, {
+        host: "cli",
+        mode: "release",
+        config: manifest !== undefined ? manifest.filePath : null,
+        stdSetting: "[dependencies] std = false in rho.toml",
+        generator: "@play-rho/cli",
+      });
+      if (existsSync(`${file}.d.ts`) || before) {
+        written++;
+        if (!before) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);
+      } else {
+        skipped++;
+      }
+    }
+    const pluralW = written === 1 ? "" : "s";
+    console.log(`${written} declaration${pluralW} under ${displayPath(root)}`);
+    if (skipped > 0) {
+      const pluralS = skipped === 1 ? "" : "s";
+      console.log(
+        `note: ${skipped} file${pluralS} compile only inside their project's imports — no declarations beside them`,
+      );
+    }
     process.exit(0);
   }
 

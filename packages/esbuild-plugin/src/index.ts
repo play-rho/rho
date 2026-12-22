@@ -74,9 +74,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compileProject } from "@play-rho/compiler";
+import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
   displayPathOf,
   lineStartsOf,
+  manifestTextOf,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
   rhoFirstDiagnosticLocation,
@@ -85,8 +87,10 @@ import {
   refusingStdResolver,
   RhoEmbedError,
   writeModuleDeclarations,
+  writeStandaloneDeclarations,
   embedGlueModule,
 } from "@play-rho/cli/embed";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "@play-rho/cli/cache";
 import type { HostLogLine } from "@play-rho/cli/hostmode";
 import { formatHostLine, nodeEnvMode } from "@play-rho/cli/hostmode";
 import { ManifestError } from "@play-rho/cli/manifest";
@@ -284,6 +288,30 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
         }
       };
 
+      // Declarations before type-checking: every `.rho` under the working
+      // directory gets its `.d.ts` at build start, from its own cached
+      // compile — a fresh checkout type-checks before the first build
+      // touches a .rho import. A file that does not compile standalone
+      // (an only-in-project unit) or whose context refuses stays
+      // declaration-less, exactly as when it is imported; nothing here
+      // fails the build.
+      build.onStart?.(() => {
+        if (options.dts === false) return;
+        const root = build.initialOptions?.absWorkingDir ?? process.cwd();
+        for (const file of rhoSourcesUnderRoot(root)) {
+          writeStandaloneDeclarations(file, {
+            host: "esbuild",
+            mode: modeDecision.mode,
+            ...(options.config !== undefined ? { config: options.config } : {}),
+            ...(options.std !== undefined ? { std: options.std } : {}),
+            stdSetting: "rhoEsbuildPlugin({ std: false })",
+            ...(options.features !== undefined ? { features: options.features } : {}),
+            ...(options.define !== undefined ? { define: options.define } : {}),
+            generator: "@play-rho/esbuild-plugin",
+          });
+        }
+      });
+
       // Every .rho specifier resolves to its absolute path under the "file"
       // namespace (bare specifiers are refused — .rho imports are file
       // paths, the same law rho's own import statement keeps). The compile
@@ -324,27 +352,53 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           logOnce(context.lines, (text) => {
             throw new RhoCompileError(text);
           });
-          const disk = rhoDiskResolver();
-          const project = compileProject(source, {
-            path: file,
-            // std: false refuses a std import naming the setting, before
-            // the compiler can report a bare unresolved import — the
-            // host's own option spelling, or the manifest's
-            // `[dependencies] std = false` key when the manifest removed
-            // std.
-            resolve:
-              options.std === false || context.stdRefusal !== undefined
-                ? refusingStdResolver(context.stdRefusal ?? "rhoEsbuildPlugin({ std: false })", disk)
-                : disk,
-            ...context.projectOptions,
+          // The failed compile's diagnostics, captured for the refusal the
+          // cache outcome's ok:false carries.
+          let failure: { diagnostics: Diagnostic[]; modules: ProjectModuleInfo[] } | undefined;
+          // The shared compile cache: a warm session answers this import
+          // from `.rho-cache/` (the identity inputs — source, manifest,
+          // mode, resolved build, std setting — unchanged, every recorded
+          // input re-hashed), a miss compiles and records.
+          const outcome = rhoCachedProjectCompile({
+            file,
+            source,
+            manifestPath: context.manifestPath,
+            manifestText: manifestTextOf(context.manifestPath),
+            mode: modeDecision.mode,
+            build: context.projectOptions.build,
+            stdDisabled: options.std === false || context.stdRefusal !== undefined,
+            compile: () => {
+              const disk = rhoDiskResolver();
+              const project = compileProject(source, {
+                path: file,
+                // std: false refuses a std import naming the setting, before
+                // the compiler can report a bare unresolved import — the
+                // host's own option spelling, or the manifest's
+                // `[dependencies] std = false` key when the manifest removed
+                // std.
+                resolve:
+                  options.std === false || context.stdRefusal !== undefined
+                    ? refusingStdResolver(context.stdRefusal ?? "rhoEsbuildPlugin({ std: false })", disk)
+                    : disk,
+                ...context.projectOptions,
+              });
+              if (!project.result.ok || project.result.wasm === undefined) {
+                failure = { diagnostics: project.result.diagnostics, modules: project.modules };
+              }
+              return {
+                ok: project.result.ok && project.result.wasm !== undefined,
+                wasm: project.result.wasm,
+                modules: project.modules,
+              };
+            },
           });
-          if (!project.result.ok || project.result.wasm === undefined) {
-            // The refusal keeps the formatted text and gains the structured
-            // location: the offending .rho file, the 1-based line, the
-            // 0-based column and the line's own text — the editor's problem
-            // list points at the rho source.
-            const text = rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules);
-            const location = rhoFirstDiagnosticLocation(project.result.diagnostics, project.modules);
+          if (!outcome.ok) {
+            // The refusal keeps today's formatted text and gains the
+            // structured location: the offending .rho file, the 1-based
+            // line, the 0-based column and the line's own text — the
+            // editor's problem list points at the rho source.
+            const text = rhoDiagnosticsMessage(file, failure!.diagnostics, failure!.modules);
+            const location = rhoFirstDiagnosticLocation(failure!.diagnostics, failure!.modules);
             return {
               errors: [
                 {
@@ -364,7 +418,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
               ],
             };
           }
-          const wasm = project.result.wasm;
+          const wasm = outcome.wasm;
           const { declaredImports, hasMain, methods } = rhoModuleSurface(
             wasm,
             displayPathOf(file),
@@ -373,12 +427,15 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           // What debug carries (item 53): a debug build's glue renders the
           // trap record and the shadow call stack under a runtime error; a
           // dev build prints the leak report to the console on page unload.
+          // The source table rides the cache outcome's unit list — the hit
+          // path re-reads the recorded files, so a served module carries
+          // the same table a fresh compile would.
           const debug = context.debugCarry
             ? {
-                modules: project.modules.map((module) => ({
-                  name: module.path,
-                  base: module.base,
-                  lines: lineStartsOf(module.source),
+                modules: outcome.units.map((unit) => ({
+                  name: unit.path,
+                  base: unit.base,
+                  lines: lineStartsOf(unit.source),
                 })),
                 ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
               }

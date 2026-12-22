@@ -22,7 +22,8 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { copyFileSync, createReadStream, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
@@ -30,10 +31,12 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { rhoPlugin } from "../dist/index.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
-import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
+
+const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /**
  * Build an app into a fresh temp dir, its entry and plugin options given —
@@ -376,6 +379,11 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       } finally {
         await closeBuild(loaded);
       }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("a debug build's trap inside main renders with its rho location — main rides the glue wrapper", { skip }, async () => {
     // The module's main entry is the glue's own method (validated, wrapped
     // in the debug carry's try/catch) — a trap in the program body renders
@@ -436,6 +444,162 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
         await closeBuild(loaded);
       }
     } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin in a browser: hot reload", () => {
+  const executable = findBrowser();
+  const skip = executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  /**
+   * A dev-server app the test may edit: a fresh copy of the fixture with a
+   * loader page, and a REAL vite dev server in a child process (HMR rides
+   * the dev server's websocket, and a listening vite server keeps its own
+   * event-loop reference alive past close — upstream behavior — so the
+   * test process must never host one).
+   */
+  function devApp() {
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-hmr-"));
+    for (const name of readdirSync(FIXTURE)) {
+      const file = join(FIXTURE, name);
+      if (statSync(file).isFile() && (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json"))) {
+        copyFileSync(file, join(dir, name));
+      }
+    }
+    writeFileSync(
+      join(dir, "index.html"),
+      [
+        "<!doctype html>",
+        '<html><head><meta charset="utf-8"></head><body>',
+        '<script type="module">',
+        "  window.__hotEvents = [];",
+        '  window.addEventListener("rho:hot", (event) => { window.__hotEvents.push(event.detail); });',
+        '  fetch("/index.ts").then((r) => { window.__entryStatus = r.status; return import("/index.ts"); }).then(',
+        '    (mod) => { window.__mod = mod; document.documentElement.dataset.ready = "true"; },',
+        '    (error) => { window.__error = String(error?.stack ?? error); document.documentElement.dataset.ready = "true"; },',
+        "  );",
+        "</script>",
+        "</body></html>",
+        "",
+      ].join("\n"),
+    );
+    const childLog = openSync(join(dir, "dev-server.log"), "w");
+    const child = spawn(process.execPath, [join(PACKAGE, "test", "hmr-server-probe.mjs"), dir], {
+      stdio: ["ignore", "pipe", childLog],
+    });
+    const url = new Promise((resolve, reject) => {
+      let seen = "";
+      const timer = setTimeout(() => reject(new Error(`the dev-server child announced no URL:\n${seen}`)), 60000);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        seen += chunk;
+        const match = /^URL (\S+)$/m.exec(seen);
+        if (match !== null) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      });
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`the dev-server child exited early (code ${code}):\n${seen}`));
+      });
+    });
+    return { dir, child, url };
+  }
+
+  it("a .rho edit re-instantiates in place (the page never reloads) and announces the swap; a broken edit shows the overlay and declines", { skip }, async () => {
+    const { dir, child, url: urlPromise } = devApp();
+    const url = await urlPromise;
+    let page;
+    try {
+      page = await browser.open({ url });
+      try {
+        await page.waitFor("window.__mod !== undefined || window.__error !== undefined", 30000);
+      } catch (error) {
+        const state = await page.evaluate(
+          "fetch('/app.rho').then((r) => r.text()).then((t) => ({ app: t.slice(0, 400), coreImport: t.includes('core/builtins'), lines: t.split('\\n').filter((l) => l.startsWith('import ')).join(' | ') }))",
+        ).catch((e) => `page gone: ${e}`);
+        throw new Error(`the page never instantiated:\n${JSON.stringify(state).slice(0, 900)}`, { cause: error });
+      }
+      const failure = await page.evaluate(
+        "(() => ({ error: window.__error ?? null, entryStatus: window.__entryStatus ?? null }))()",
+      );
+      assert.equal(
+        failure.error,
+        null,
+        `the dev module failed to instantiate:\n${JSON.stringify(failure)}\n--- dev server log ---\n${readFileSync(join(dir, "dev-server.log"), "utf8")}`,
+      );
+      await page.waitFor("window.__mod !== undefined", 30000);
+
+      // The page state a reload would lose: the sentinel must survive the
+      // edit for the update to count as in-place.
+      await page.evaluate('(() => { window.__sentinel = "alive"; return window.__mod.half(2.5); })()');
+
+      // The edit: half's divisor moves. The held binding must answer the
+      // FRESH instance without any reload, and the swap announces itself.
+      const source = readFileSync(join(dir, "app.rho"), "utf8");
+      writeFileSync(join(dir, "app.rho"), source.replace("n / 2.0", "n / 4.0"));
+      await page.waitFor("window.__hotEvents.length >= 1", 30000);
+      const after = await page.evaluate(
+        '(() => ({ half: window.__mod.half(2.5), sentinel: window.__sentinel, hot: window.__hotEvents }))()',
+      );
+      assert.equal(after.half, 0.625, "the held binding dispatches to the fresh instance");
+      assert.equal(after.sentinel, "alive", "the page never reloaded — the state survived the edit");
+      assert.ok(
+        after.hot[0].file.endsWith("app.rho"),
+        `the swap announcement names the edited file: ${JSON.stringify(after.hot[0])}`,
+      );
+
+      // The broken edit: the compile refusal lands in vite's error overlay
+      // (file and the compiler's words), and the update is declined — the
+      // page keeps running the last good module.
+      writeFileSync(join(dir, "app.rho"), source.replace("pub fn half(n: f64) -> f64 {", 'pub fn half(n: f64) -> f64 {\n  let x: i32 = "three";'));
+      await page.waitFor('Boolean(document.querySelector("vite-error-overlay"))', 30000);
+      const overlay = await page.evaluate(
+        '(() => { const el = document.querySelector("vite-error-overlay"); return el ? el.shadowRoot.textContent : null; })()',
+      );
+      assert.ok(overlay.includes("does not compile"), `the overlay carries the refusal:\n${overlay}`);
+      assert.ok(overlay.includes("app.rho"), "the overlay names the .rho file");
+      await page.evaluate('(() => ({ s: window.__sentinel, h: window.__mod.half(2.5) }))()').then((still) => {
+        assert.equal(still.s, "alive", "the declined update leaves the page running");
+        assert.equal(still.h, 0.625, "the declined update leaves the last good module serving");
+      });
+
+      // The fix: the overlay clears and the update lands.
+      writeFileSync(join(dir, "app.rho"), source);
+      await page.waitFor('!document.querySelector("vite-error-overlay")', 30000);
+      await page.waitFor("window.__hotEvents.length >= 2", 30000);
+      const restored = await page.evaluate(
+        '(() => ({ half: window.__mod.half(2.5), sentinel: window.__sentinel }))()',
+      );
+      assert.equal(restored.half, 1.25, "the restored source serves the original module");
+      assert.equal(restored.sentinel, "alive", "the fix lands in place, still no reload");
+    } finally {
+      await page?.close().catch(() => undefined);
+      child.kill("SIGTERM");
+      await new Promise((resolve) => {
+        const exited = new Promise((resolve2) => child.once("exit", resolve2));
+        const guard = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolve();
+        }, 5000);
+        exited.then(() => {
+          clearTimeout(guard);
+          resolve();
+        });
+      });
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
