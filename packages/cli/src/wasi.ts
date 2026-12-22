@@ -27,7 +27,12 @@
  *
  * Like the compiler shim, a module with a `main` imports `proc_exit`; the
  * errors those shims raise are the compiler's own `RhoExit` and `RhoOOM`, so
- * callers handle one error shape. `rho.oom` is opt-in (`oomHook`), matching
+ * callers handle one error shape. Every result cell the fs tier writes —
+ * the prestat struct, the seek offset, the filestat records, the opened
+ * descriptor, the readdir buffer and its count — is checked inside linear
+ * memory before anything moves, the same span law the page shims keep: a
+ * lie anywhere answers EBADF, never a host-side fault escaping into the
+ * module call. `rho.oom` is opt-in (`oomHook`), matching
  * the compiler shim: default-built modules report out of memory through the
  * trap record and import nothing in the `rho` namespace. The poll tier binds
  * unconditionally too (`poll_oneoff` over `Atomics.wait` — the process host
@@ -416,7 +421,8 @@ export function wasiByteImports(
   if (root !== undefined) {
     wasi.fd_prestat_get = (fd: number, buf: number): number => {
       if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      if (buf < 0 || buf + 8 > bytes.length) return EBADF;
       view.setUint8(buf, 0);
       view.setUint32(buf + 4, 1, true); // the root's name: "."
       return 0;
@@ -424,7 +430,7 @@ export function wasiByteImports(
     wasi.fd_prestat_dir_name = (fd: number, path: number, pathLen: number): number => {
       if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
       const { view, bytes } = refreshViews();
-      if (pathLen < 1) return EINVAL;
+      if (pathLen < 1 || path < 0 || path + 1 > bytes.length) return EINVAL;
       bytes[path] = 0x2e; // "."
       view.setUint8(path, 0x2e);
       return 0;
@@ -432,7 +438,7 @@ export function wasiByteImports(
     wasi.fd_seek = (fd: number, offset: bigint, whence: number, newoffset: number): number => {
       const e = fileEntry(fd);
       if (e === undefined || e.fd === undefined || memory === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
       let pos: number;
       if (whence === 0) {
         pos = Number(offset);
@@ -448,6 +454,7 @@ export function wasiByteImports(
         return EINVAL;
       }
       if (pos < 0) return EINVAL;
+      if (newoffset < 0 || newoffset + 8 > bytes.length) return EBADF;
       e.pos = pos;
       view.setUint32(newoffset, pos >>> 0, true);
       view.setUint32(newoffset + 4, Math.floor(pos / 4294967296) >>> 0, true);
@@ -456,7 +463,11 @@ export function wasiByteImports(
     wasi.fd_filestat_get = (fd: number, buf: number): number => {
       const e = table.get(fd);
       if (e === undefined || memory === undefined) return EBADF;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      // The 64-byte preview1 filestat record is checked inside linear
+      // memory like every span — a lie answers EBADF, never a host-side
+      // fault escaping into the module call.
+      if (buf < 0 || buf + 64 > bytes.length) return EBADF;
       try {
         const st = e.dir !== undefined ? statSync(e.dir) : fstatSync(e.fd!);
         writeStat(view, buf, st);
@@ -514,13 +525,14 @@ export function wasiByteImports(
       } else {
         flags = "r";
       }
+      const { view, bytes } = refreshViews();
+      if (openedFd < 0 || openedFd + 4 > bytes.length) return EBADF;
       let nfd: number;
       try {
         nfd = openSync(target, flags, 0o666);
       } catch (err) {
         return errnoOf(err as NodeJS.ErrnoException);
       }
-      const { view } = refreshViews();
       view.setUint32(openedFd, nextFd, true);
       table.set(nextFd, { fd: nfd, dir: target, append: flags === "a" });
       nextFd += 1;
@@ -536,7 +548,8 @@ export function wasiByteImports(
       if (rootFd !== 3 || memory === undefined) return EBADF;
       const target = pathUnder(path, pathLen);
       if (target === undefined) return ENOENT;
-      const { view } = refreshViews();
+      const { view, bytes } = refreshViews();
+      if (buf < 0 || buf + 64 > bytes.length) return EBADF;
       try {
         writeStat(view, buf, statSync(target));
         return 0;
@@ -606,6 +619,11 @@ export function wasiByteImports(
       const e = table.get(fd);
       if (e === undefined || e.dir === undefined || memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The dirent buffer and the bufused cell are checked inside linear
+      // memory before the walk — a lie anywhere answers EBADF, never a
+      // host-side fault escaping into the module call.
+      if (buf < 0 || bufLen < 0 || buf + bufLen > bytes.length) return EBADF;
+      if (bufused < 0 || bufused + 4 > bytes.length) return EBADF;
       if (e.entries === undefined) {
         // A descriptor that names no directory (a file's fd, a removed
         // one) refuses with the mapped errno — the same law the other
