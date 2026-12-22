@@ -5113,6 +5113,16 @@ async function runCommand(): Promise<void> {
           mode: "build",          build: buildOpts,
           compile: () => {
             const project = runStandalone();
+            // A failed compile exits HERE, with the compiler's own words —
+            // the standalone runner's failure contract, which the cache's
+            // ok:false spelling below only ever spells for the type.
+            if (!project.result.ok || project.result.wasm === undefined) {
+              printProjectDiagnostics(project.result.diagnostics, project.modules, input);
+              if (json === "json") {
+                console.log(projectDiagnosticsJson(project.result.diagnostics, project.modules, input));
+              }
+              process.exit(1);
+            }
             return { ok: true, wasm: project.result.wasm, modules: project.modules };
           },
         });

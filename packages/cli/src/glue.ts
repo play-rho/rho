@@ -599,6 +599,12 @@ function isChar(value: RhoAbiValueType | undefined): boolean {
  * wrong object is refused with a message that says what to pass instead.
  */
 function descExpected(value: RhoAbiValueType): string {
+  // The leaves resolve through the same ABI table the generated validator
+  // walks (a table phrase must name the kinds its keys and values carry,
+  // never the fallback): a scalar rides its name, the byte kinds their own
+  // table rows.
+  const leaf = LEAF_EXPECTED[value.kind === "scalar" ? (value.name ?? "i32") : value.kind];
+  if (leaf !== undefined) return leaf;
   if (value.kind === "struct") {
     const fields = value.fields.map((f) => f.name);
     return `a ${value.name} object with exactly the fields ${fields.join(", ")}`;

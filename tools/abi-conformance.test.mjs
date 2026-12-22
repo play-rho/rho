@@ -941,7 +941,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // abi 1.0 / core 1.0 with the record grammar; the bare compile records
     // no compiler version and no build id, a pure module records no feature
     // and no capability, and the core pair is the core counter's own.
-    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 1 }, "the numbering restarted at 1.0 with the record grammar; 1.1 is the panic-hook record, the grammar's first addition");
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 2 }, "the numbering restarted at 1.0 with the record grammar; 1.2 is the tuple and element-walking collection kinds (1.1 was the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 0 }, "the core counter restarts at 1.0 beside it");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
@@ -1021,8 +1021,8 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.deepEqual(error.moduleVersion, { major: 2, minor: 1 }, "the foreign module carries the fixture's own minor beside its raised major");
-        assert.deepEqual(error.hostVersion, { major: 1, minor: 1 }, "this reader implements 1.1 — the panic-hook record's minor");
+        assert.deepEqual(error.moduleVersion, { major: 2, minor: 2 }, "the foreign module carries the fixture's own minor beside its raised major");
+        assert.deepEqual(error.hostVersion, { major: 1, minor: 2 }, "this reader implements 1.2 — the collection kinds' minor");
         assert.match(error.message, /recompile the module/);
         return true;
       },
@@ -1148,7 +1148,7 @@ describe("abi conformance (spec/abi.md leg a)", () => {
         0x00, ...leb(framed.length), ...framed,
       ]);
     };
-    for (const code of [15, 42, 200]) {
+    for (const code of [42, 200]) {
       const edgeRefusals = [];
       const withEdge = moduleWithPayload(payloadWithForeignEdge(code));
       assert.equal(readRhoAbi(withEdge, { refuse: (r) => edgeRefusals.push(r) }), undefined, `edge kind ${code}`);
@@ -1252,12 +1252,13 @@ describe("abi conformance: the application build (rho build)", () => {
     const built = rhoIn(project, "build");
     assert.equal(built.status, 0, `rho build failed:\n${built.stderr}`);
     const wasm = readFileSync(join(project, "target", "hookbuild", "hookbuild.wasm"));
-    // The spec-only parser walks the section: the pair reads 1.1 (the
-    // panic-hook record is the grammar's first addition), and the record
-    // itself — one byte after the imports record — reads 1. The same
-    // parser read the plain fixture's section above and found no row.
+    // The spec-only parser walks the section: the pair reads 1.2 (the
+    // tuple and collection kinds are the grammar's latest addition; the
+    // panic-hook record at 1.1 was the first), and the record itself — one
+    // byte after the imports record — reads 1. The same parser read the
+    // plain fixture's section above and found no row.
     const parsed = parseRhoAbiPayload(wasm, ...findRhoAbiSection(wasm));
-    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 1 });
+    assert.deepEqual(parsed.abiVersion, { major: 1, minor: 2 });
     assert.equal(parsed.hookPath, true, "a registering build records the panic-hook row");
     assert.equal(readRhoAbi(wasm)?.hookPath, true, "the compiler's reader answers the same");
   });
