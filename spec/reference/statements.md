@@ -463,15 +463,35 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   is what binds U), and the builtin enum methods hand the parameter type
   straight over (`parseI32(s).mapErr(fn(e) => "bad")` infers `e: ParseErr`,
   with the closure's return completing the answer's `Result[i32, string]`).
-  Where no fn type is known — or a fn parameter's type mentions a type
-  parameter no argument of the call binds — the compiler refuses with a pointed
-  wall — "annotate the parameter's fn type (no inference for untyped closures
-  yet)" — and never guesses: there is no unannotated-position inference in
-  this slice. Written parameter annotations are refused too (the expected fn
-  type is the one spelling the form takes), and the formatter prints the light
-  form canonically. Hover in the language server spells the inference result
-  on the closure's `fn` keyword — the only place the parameter types are
-  written down at all.
+  Where no fn type is known, the bare parameters infer from the body itself:
+  every use of a parameter must agree on one type, and the shapes that can
+  pin one are three. A binary or comparison operand beside an operand whose
+  type the body already names (`x * 2` pins `i32` — the literal's own
+  default; the other operand may be any expression the checker can type
+  context-free, a typed capture included). The parameter as a method-call
+  receiver: the concrete builtin surfaces that carry the method race in the
+  builtins reference's own table order (`string`, `Bytes`, `i32`, `i64`,
+  `f32`, `f64`), every method the body calls on the parameter must exist on
+  the survivor, and the FIRST surface that carries them all takes it —
+  `s.len()` pins `string` because the string row stands ahead of the Bytes
+  row. The generic rows (`Array[T]`, `Map[K, V]`, `Set[T]`, `Option[T]`, ...)
+  sit out the race — their type arguments cannot be named from the closure
+  alone, so a collection receiver keeps the pointed wall and the typed form
+  spells the intent. The tail expression's own type is the closure's return
+  (a zero-parameter light closure infers wholely from it). A disagreement —
+  two uses naming two different types — is one error naming both uses (each
+  use's site rides the diagnostic as a secondary label); a parameter nothing
+  pins keeps the pointed wall — "closure parameter 'x' has nothing to pin
+  its type … write the typed form 'fn(x: T) -> R { … }'" — and the closure's
+  body never checks, so the refusal is the closure's one diagnostic and a
+  call on the refused binding stays silent (no cascade). The expected-type
+  path is unchanged: an expectation pins the parameters as before, and a fn
+  parameter's type that mentions a type parameter no argument of the call
+  binds still refuses with the pointed wall. Written parameter annotations
+  are refused too (the typed form is the one spelling the form takes for
+  annotations), and the formatter prints the light form canonically. Hover
+  in the language server spells the inference result on the closure's `fn`
+  keyword — the only place the parameter types are written down at all.
 - Function types `(A, B) -> R` and `() -> R` appear wherever a type appears: parameter
   and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
   types.

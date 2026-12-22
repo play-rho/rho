@@ -2658,7 +2658,10 @@ describe("built website", () => {
     // memory statistics and the housekeeping's additions and removal —
     // moved it past the 192 recording (measures 193.45 there), and
     // std/toml's Added entry joins with this landing on the composite.
-    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
+    // The untyped-closure inference landing's Added entry (the body-derived
+    // parameter types and its law) moved it past the 200 recording
+    // (measures 206.36 on the lane's tree).
+    assert.ok(gzipKb("changelog") < 208, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.

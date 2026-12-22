@@ -1295,8 +1295,11 @@ fn main() -> i32 {
               single expression body, and takes every type from the expected fn type at the site:
               an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
               return position. It lowers to exactly the closure the annotated spelling names.
-              Where no fn type is known the compiler refuses with a pointed wall — annotate the
-              parameter's fn type (no inference for untyped closures yet) — and never guesses.
+              Where no fn type is known the bare parameters infer from the body — every use of a
+              parameter must agree on one type (a typed operand beside it, the parameter as a
+              method-call receiver racing the concrete builtin surfaces in the table's order, the
+              tail's own type for the return) — and a parameter nothing pins keeps the pointed
+              wall with the body unchecked, one diagnostic and no cascade.
             </li>
             <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
