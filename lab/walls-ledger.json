@@ -1067,6 +1067,68 @@
    "note": "the indexed-element read's retained-window elision (the arena probe's adjacent lever, lab/notes/arena.md fact 4): the census kernels are the probe's own lab/arena/today-structs.rho and reuse-structs.rho, whose 4x64x1000 indexed field reads are 256k get-internal retains + 256k/257k releases per run on the off side and zero retains (the frame's own array release the only drops) on the promoted side; stdout byte-identical across sides and rounds on every run; the off build is asserted to carry zero IR dups, so no other pass's traffic rides the delta"
   },
   {
+   "record": "i64-div-strength.json",
+   "kind": "absolute",
+   "harness": "lab/i64-div-ab.mjs",
+   "engines": "rho on V8 (the in-process engine) + wasmtime spawns, min-of-11 interleaved rounds per shape; one compiler, the internal strengthDivRemOpt switch makes both sides",
+   "retake": {
+    "command": [
+     "node",
+     "lab/i64-div-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/i64-div-strength.json",
+    "headlines": [
+     "kernels_builtin.i64-div7-chained.ratio",
+     "kernels_builtin.i64-div7-throughput.ratio",
+     "kernels_wasmtime.i64-div7-chained.ratio"
+    ]
+   },
+   "note": "item 100 lever 6's verdict record (47bdb395): the power-of-two shift-plus-bias window stays, the multiply-high magic path left the tree after the native div_s measured faster on the built-in engine; the retake re-measures the standing shift paths against the same native baselines"
+  },
+  {
+   "record": "vtable-share.json",
+   "kind": "absolute",
+   "harness": "lab/vtable-share-ab.mjs",
+   "engines": "rho on V8 (compile wall: min-of-7 interleaved rounds, the observed load named beside it); bytes are exact and load-independent",
+   "retake": {
+    "command": [
+     "node",
+     "lab/vtable-share-ab.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/vtable-share.json",
+    "headlines": [
+     "delta_bytes",
+     "delta_pct",
+     "after_compile_ms_best"
+    ]
+   },
+   "note": "item 100 lever 5's record (47bdb395): the type-id registry's content-keyed dedup holds a 600-instantiation same-layout fixture at 384024 bytes against the nominal keys' 404391 (5.0% smaller); the retake re-derives both sizes and the compile walls on one compiler"
+  },
+  {
+   "record": "strchar.json",
+   "kind": "ab-eras",
+   "reason": "the A/B harness was the landing lane's session tooling and never committed (item 64's merge b788fd8e carried only the record, the pins and the spec text); the before side is master's tip f9d88c92 built in a temp worktree per the record's provenance, so the row keeps the law's coverage without a re-take plan until a harness lands",
+   "note": "item 64's A/B (b788fd8e): the side-index layout against master's walk-from-zero charAt — the 10k-scalar CJK kernel 96.16 -> 0.34 ms median, the 4M-read warm loop ~2100x, the ASCII twin unchanged; the row keeps the coverage law's hand on the record until a committed harness takes it over"
+  },
+  {
+   "record": "strgrow.json",
+   "kind": "ab-eras",
+   "reason": "the string += growth law's A/B harness was session tooling never committed (item 95's landing 57d184f3 carried the record and the grow-to-class law, no lab script); the grow-to-class caps are pinned by free-list tests, the record is the landing's wall evidence",
+   "note": "item 95's A/B (57d184f3): the grow-to-class law measured against the doubling law it replaced — the caps themselves are pinned by the free-list tests, the record is the landing's wall evidence"
+  },
+  {
+   "record": "slice-window-ab.json",
+   "kind": "ab-eras",
+   "reason": "the slice-window bulk fill/copy A/B ran in the landing lane's session (item 66's 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
+   "note": "item 66's A/B (34a6b038): bulk fill/copy over slice windows and the scope-end un-move measured per driver; the window laws are pinned by tests/syntax and the std suites, the record is the landing's wall evidence"
+  },
+  {
    "record": "scheduling-probe.json",
    "kind": "absolute",
    "harness": "lab/sched/run.mjs",

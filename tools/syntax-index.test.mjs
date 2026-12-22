@@ -317,7 +317,13 @@ describe("the directory-unit fixture (tests/syntax/dirunit/)", () => {
   const ENTRY = join(DIR_UNIT, "mod.rho");
 
   it("has the three files of the one module, plus the vec sub-module", () => {
-    const names = readdirSync(DIR_UNIT).sort();
+    // Dot-entries are never module content (the resolver's candidate law
+    // answers only x.rho and x/mod.rho spellings), and the CLI's shared
+    // compile cache parks a generated .rho-cache/ beside any directory a
+    // root file compiled in — the fixture's own compile legs below write
+    // one here, so the enumeration reads the module's law, not the
+    // gitignored dev litter beside it.
+    const names = readdirSync(DIR_UNIT).filter((n) => !n.startsWith(".")).sort();
     assert.deepEqual(names, ["helpers.rho", "mod.rho", "parts.rho", "vec"]);
     assert.deepEqual(readdirSync(join(DIR_UNIT, "vec")).sort(), ["mod.rho"]);
   });
