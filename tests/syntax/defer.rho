@@ -1,0 +1,189 @@
+// title: defer — a block's deferred actions run last-registered first on every exit
+
+import "std/test";
+import "std/text";
+
+// The effects ride a shared log every deferred call can append to: the order
+// of the lines pins the order of the actions on each exit.
+struct Log {
+  lines: Array[string],
+}
+
+impl Log {
+  fn record(mut self, line: string) {
+    self.lines.push(line);
+  }
+
+  fn text(self) -> string {
+    text.join(self.lines, ";")
+  }
+}
+
+// The natural end of a block replays the actions last-registered first.
+fn naturalEnd(mut log: Log) {
+  defer log.record("first");
+  defer log.record("second");
+}
+
+// A `return` runs the actions of every block it leaves, innermost block
+// first, each block last-registered first — and the return value answers
+// before any action runs.
+fn returnExit(mut log: Log) -> i32 {
+  defer log.record("r-outer");
+  let v = 7;
+  if v == 7 {
+    defer log.record("r-inner");
+    return v;
+  }
+  return 0;
+}
+
+// A loop body's defer registers per iteration: a `continue` and a `break`
+// each end the current iteration, and its action runs with that iteration's
+// captured values.
+fn loopExits(mut log: Log) -> i32 {
+  let mut i = 0;
+  let mut hits = 0;
+  while i < 4 {
+    i += 1;
+    defer log.record("i${i}");
+    if i == 2 {
+      continue;
+    }
+    if i == 3 {
+      break;
+    }
+    hits += 1;
+  }
+  return hits;
+}
+
+// A registration only covers the exits after it: a `break` before a second
+// `defer` does not run that second action.
+fn breakBefore(mut log: Log) -> i32 {
+  let mut i = 0;
+  while i < 3 {
+    i += 1;
+    defer log.record("early");
+    if i == 1 {
+      break;
+    }
+    defer log.record("late");
+  }
+  return i;
+}
+
+// A `?` leaves the function through every enclosing block; each block's
+// actions run, innermost first — only what registered before the `?`.
+fn tryExit(mut log: Log) -> Result[i32, string] {
+  defer log.record("t-outer");
+  if log.lines.len() >= 0 {
+    defer log.record("t-inner");
+    let bad: Result[i32, string] = Err("boom");
+    let _ = bad?;
+  }
+  Ok(1)
+}
+
+// The arguments evaluate at the `defer`: the action replays the captured
+// value even though the binding moved on — and the binding itself stays
+// usable after the `defer`.
+fn evalAtDefer(mut log: Log) -> i32 {
+  let mut word = "kept";
+  defer log.record(word);
+  word = "changed";
+  return word.len();
+}
+
+// The assignment form: the value captures at the `defer`, the write lands at
+// the exits — a counter rolled back on early return and restored on the way
+// out of a pass.
+struct Box {
+  count: i32,
+}
+
+fn rollBack(fail: bool, box: Box) -> i32 {
+  let mut box = box;
+  let saved = box.count;
+  defer box.count = saved;
+  box.count += 5;
+  if fail {
+    return -1;
+  }
+  box.count += 100;
+  return box.count;
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+  let mut log = Log { lines: Array.new[string]() };
+
+  log.lines.clear();
+  naturalEnd(log);
+  let s = test.eqStr(
+    s,
+    "the natural end replays last-registered first",
+    "second;first",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test.eqI32(s, "the return answers its own value", 7, returnExit(log));
+  let s = test.eqStr(
+    s,
+    "a return runs every block's actions, innermost block first",
+    "r-inner;r-outer",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test.eqI32(s, "the loop kept its one full pass", 1, loopExits(log));
+  let s = test.eqStr(
+    s,
+    "a loop body's defer registers per iteration: continue and break each end theirs",
+    "i1;i2;i3",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test.eqI32(s, "the break stopped the loop", 1, breakBefore(log));
+  let s = test.eqStr(
+    s,
+    "a break before a registration runs only what came before it",
+    "early",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let mut crossed = 0;
+  match tryExit(log) {
+    Ok(_) => {
+      crossed = 1;
+    },
+    Err(e) => {
+      crossed = if e == "boom" { -1 } else { -2 };
+    },
+  }
+  let s = test.eqI32(s, "the `?` bubbles the failure out", -1, crossed);
+  let s = test.eqStr(
+    s,
+    "a `?` runs the actions of every block it leaves, innermost first",
+    "t-inner;t-outer",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test.eqI32(s, "the binding kept updating after the defer", 7, evalAtDefer(log));
+  let s = test.eqStr(s, "the action replays the value captured at the defer", "kept", log.text());
+
+  let b1 = Box { count: 0 };
+  let s = test.eqI32(s, "a pass answers the raised count", 105, rollBack(false, b1));
+  let s = test.eqI32(s, "the exit restored the saved field", 0, b1.count);
+
+  let b2 = Box { count: 1 };
+  let s = test.eqI32(s, "a fail answers early", -1, rollBack(true, b2));
+  let s = test.eqI32(s, "the early return still rolled the field back", 1, b2.count);
+
+  println(test.report(s));
+  test.exitCode(s)
+}

@@ -699,6 +699,9 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
     case "ReturnStmt":
       if (stmt.value !== undefined) walkExprBlocks(stmt.value, visit);
       return;
+    case "DeferStmt":
+      walkStmtBlocks(stmt.stmt, visit);
+      return;
     case "ExprStmt":
       walkExprBlocks(stmt.expr, visit);
       return;
@@ -920,6 +923,9 @@ function walkFactsStmt(
     case "ReturnStmt":
       if (stmt.value !== undefined) walkFactsExpr(stmt.value, counter, seq, facts, nested);
       return;
+    case "DeferStmt":
+      walkFactsStmt(stmt.stmt, counter, seq, facts, nested);
+      return;
     case "ExprStmt":
       walkFactsExpr(stmt.expr, counter, seq, facts, nested);
       return;
@@ -1121,6 +1127,8 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
     }
     case "ReturnStmt":
       return stmt.value !== undefined && exprUsesCounter(stmt.value, counter);
+    case "DeferStmt":
+      return stmtUsesCounter(stmt.stmt, counter);
     case "ExprStmt":
       return exprUsesCounter(stmt.expr, counter);
     default:

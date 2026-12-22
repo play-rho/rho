@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`defer` — the block's deferred actions** — `defer <call>;` and `defer
+  <assignment>;` register an action the enclosing block replays at every
+  exit: the block's natural end, every `break` and `continue` it surrounds,
+  every `return`, and a `?` that leaves the function — the same exit walks
+  the frame's release walk (and so `impl Drop`) rides. The actions run
+  last-registered first, innermost block's actions first when several blocks
+  leave together; a loop body's `defer` registers per iteration, so each
+  `continue` and `break` ends exactly its own pass; a registration covers
+  only the exits that follow it. The arguments evaluate at the `defer`
+  (Go's law): a call's receiver and arguments, an assignment's value and its
+  target's base object and index compute once, when the `defer` line runs,
+  and every exit replays the action over those captured values — a binding
+  captured by a `defer` stays fully usable after it (reads retain, nothing
+  moves). A trap runs no deferred actions under the default panic mode, the
+  same law `impl Drop` states. The checker refuses the shapes with no
+  capture to replay (a bare non-call expression, a `let`, a control
+  transfer), a unit-typed operand (the exits would re-run it instead of
+  replaying a capture), a deferred call leaning on parameter defaults (the
+  defaults would evaluate at the exits), and a later binding that would
+  shadow a deferred assignment's variable target (the exit-time write would
+  land in the shadow). The LSP offers the keyword beside the other
+  statement keywords and its analysis walks the deferred statements; the
+  formatter prints the form back. The law lives in
+  spec/reference/statements.md's "Deferred actions: `defer`" section; the
+  runnable pins are tests/syntax/defer.rho (compiled, run, leak-checked and
+  formatter-clean by the syntax index), the examples' 88-cleanup.rho with
+  its tests/examples/defer.test.rho suite, and the claimcheck probes for
+  reverse order, the exit kinds, per-iteration replay and evaluation at the
+  defer.
+
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The
   compiler synthesizes the copy on demand for every type whose members

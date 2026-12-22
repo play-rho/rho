@@ -369,6 +369,7 @@ export const RHO_KEYWORDS: readonly string[] = [
   "return",
   "break",
   "continue",
+  "defer",
   "true",
   "false",
   "pub",

@@ -1,6 +1,7 @@
 // The type checker, blocks, if and if-let expressions and the bare-None retyping — Checker members moved verbatim from checker.ts.
 
-import { BlockExpr, Expr, IdentExpr, IfExpr, PathExpr } from "../ast.js";
+import { BlockExpr, DeferStmt, DestructurePattern, Expr, IdentExpr, IfExpr, PathExpr } from "../ast.js";
+import { Span } from "../span.js";
 import { EnumType, RhoType, isSlice, typeName, typesEqual } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -27,7 +28,72 @@ return class extends Base {
     // spurious unassigned errors), and its assignments land in the copy,
     // never in the live state a branch join reads.
     let deadFlow: Set<number> | undefined;
+    // A deferred assignment names its target when the `defer` runs, but the
+    // write lands at the block's exits — after any later statement of this
+    // block has lowered. A binding declared LATER in the same block would
+    // shadow the target exactly there: the replayed write would land in the
+    // shadow and vanish with it. Refuse the shadowing binding and name both
+    // spellings out.
+    const deferWrittenNames = new Map<string, Span>();
+    // Same law for a deferred CALL through a name: the replay resolves the
+    // callee value when it fires, so a later shadow would hand the exits a
+    // different function than the one the `defer` checked. The maps carry
+    // the refusal's own wording, so the report names what the shadow would
+    // intercept.
+    const deferCalleeNames = new Map<string, Span>();
+    const shadowRefusal = (name: string, span: Span): void => {
+      const written = deferWrittenNames.get(name);
+      const isWrite = written !== undefined;
+      this.error(
+        isWrite
+          ? `this binding shadows '${name}', which a deferred assignment in this block writes — the defer's write lands at the block's exits, where this shadow would swallow it`
+          : `this binding shadows '${name}', which a deferred call in this block calls through — the exits would replay it against this shadow, not the function the defer checked`,
+        span,
+        "E0200",
+        {
+          help: "rename one of the two, or move the `defer` after this binding so the action names the binding it means",
+        },
+      );
+    };
     for (const stmt of block.stmts) {
+      if (stmt.kind === "DeferStmt") {
+        if (stmt.stmt.kind === "AssignStmt" && stmt.stmt.target.kind === "VarTarget") {
+          deferWrittenNames.set(stmt.stmt.target.name, stmt.stmt.target.span);
+        }
+        if (stmt.stmt.kind === "ExprStmt" && stmt.stmt.expr.kind === "CallExpr") {
+          const callee = stmt.stmt.expr.callee;
+          const root =
+            callee.kind === "IdentExpr"
+              ? callee.name
+              : callee.kind === "PathExpr"
+                ? callee.segments[0]
+                : undefined;
+          if (root !== undefined) deferCalleeNames.set(root, stmt.stmt.span);
+        }
+      }
+      if (stmt.kind === "LetStmt") {
+        if (
+          stmt.destructure === undefined &&
+          (deferWrittenNames.has(stmt.name) || deferCalleeNames.has(stmt.name))
+        ) {
+          shadowRefusal(stmt.name, stmt.nameSpan);
+        }
+        if (stmt.destructure !== undefined) {
+          const names: string[] = [];
+          const collect = (pat: DestructurePattern): void => {
+            for (const elem of pat.elems) {
+              if (elem.kind === "name") names.push(elem.name);
+              else collect(elem.pattern);
+            }
+          };
+          collect(stmt.destructure);
+          for (const name of names) {
+            if (deferWrittenNames.has(name) || deferCalleeNames.has(name)) {
+              shadowRefusal(name, stmt.nameSpan);
+            }
+          }
+        }
+      }
       if (dead) {
         if (deadFlow === undefined) deadFlow = new Set(this.assignedFlow);
         const live = this.assignedFlow;

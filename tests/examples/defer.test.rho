@@ -1,0 +1,101 @@
+// title: examples — cleanup with defer
+//
+// In-code pins for the `defer` example: the deferred actions of a block
+// replay at every exit, last-registered first, over the operands they
+// captured when the `defer` lines ran. The checks hold the example's audit
+// trail to the exact lines and main's answer to the exact checksum — the
+// reservation rolled back on every path, the checkpoint line carrying the
+// entry balances even where the body moved them.
+
+import "std/test";
+import "std/text";
+
+// --- 88-cleanup.rho: the example's own walk, replicated ---
+
+struct AccountEx88 {
+  name: string,
+  balance: i64,
+  reserved: i64,
+}
+
+struct AuditEx88 {
+  lines: Array[string],
+}
+
+impl AuditEx88 {
+  fn write(mut self, line: string) {
+    self.lines.push(line);
+  }
+}
+
+fn transferEx88(mut from: AccountEx88, amount: i64, mut audit: AuditEx88) -> Result[i64, string] {
+  let saved = from.reserved;
+  defer from.reserved = saved;
+  defer audit.write("checkpoint: ${from.name} holds ${from.balance}, reserved ${from.reserved}");
+  from.reserved += amount;
+
+  if amount <= 0 {
+    audit.write("declined: amount ${amount} is not positive");
+    return Err("nonpositive");
+  }
+  if from.balance < amount {
+    audit.write("declined: ${from.name} holds ${from.balance}, needs ${amount}");
+    return Err("insufficient");
+  }
+  audit.write("moved ${amount} from ${from.name}");
+  Ok(from.balance)
+}
+
+fn wrapEx88(mut audit: AuditEx88) -> Result[i64, string] {
+  defer audit.write("wrap: leaving, the failure handed straight out");
+  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
+  let handed = transferEx88(alice, 200, audit)?;
+  Ok(handed)
+}
+
+fn cleanupEx88() -> i64 {
+  let mut audit = AuditEx88 { lines: Array.new[string]() };
+
+  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
+  let moved = transferEx88(alice, 30, audit);
+
+  let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
+  let declined = transferEx88(carol, 50, audit);
+
+  let ok = wrapEx88(audit);
+
+  let value = fn(r: Result[i64, string]) -> i64 {
+    match r {
+      Ok(v) => v,
+      Err(_) => -1,
+    }
+  };
+  let a = value(moved);
+  let d = value(declined);
+  let o = value(ok);
+  alice.reserved * 1000000 + carol.reserved * 100000 + a * 100 + d * 10 + o
+}
+
+fn cleanupLinesEx88() -> string {
+  let mut audit = AuditEx88 { lines: Array.new[string]() };
+  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
+  let _ = transferEx88(alice, 30, audit);
+  let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
+  let _ = transferEx88(carol, 50, audit);
+  let _ = wrapEx88(audit);
+  text.join(audit.lines, "\n")
+}
+
+fn main() -> i32 {
+  let mut s = test.suiteNew();
+
+  s.eqI64(
+    "88-cleanup: main() (answers 120, -1, -1; both reservations rolled back)",
+    11989,
+    cleanupEx88(),
+  );
+  s.eqStr("88-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out", cleanupLinesEx88());
+
+  println(s.report());
+  s.exitCode()
+}

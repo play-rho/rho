@@ -443,6 +443,23 @@ registry disagree, so the page cannot drift from the probes.
 - `drop/redeclare-refused`
 - `drop/dyn-drop-borrowed-dispatch`
 
+## defer
+
+- `defer/reverse-order`
+- `defer/exit-kinds`
+- `defer/per-iteration`
+- `defer/trap-still-traps`
+- `defer/eval-at-defer`
+- `defer/use-before-assign`
+- `defer/if-join-unassigned`
+- `defer/while-body-never-counts`
+- `defer/double-init-immutable`
+- `defer/compound-is-a-read`
+- `defer/branch-both-assigned-runs`
+- `defer/early-return-path-runs`
+- `defer/heap-aggregates-leak-clean`
+- `defer/one-assignment-non-mut`
+
 ## range
 
 - `range/i64-bottom-edge`
@@ -978,18 +995,6 @@ registry disagree, so the page cannot drift from the probes.
 - `mem/str-grow-to-class-64k`
 - `mem/enum-tag-pack`
 - `mem/enum-tag-weak-retire`
-
-## defer
-
-- `defer/use-before-assign`
-- `defer/if-join-unassigned`
-- `defer/while-body-never-counts`
-- `defer/double-init-immutable`
-- `defer/compound-is-a-read`
-- `defer/branch-both-assigned-runs`
-- `defer/early-return-path-runs`
-- `defer/heap-aggregates-leak-clean`
-- `defer/one-assignment-non-mut`
 
 ## cov
 

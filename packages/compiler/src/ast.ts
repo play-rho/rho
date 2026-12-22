@@ -393,7 +393,26 @@ export type Stmt =
   | ReturnStmt
   | BreakStmt
   | ContinueStmt
+  | DeferStmt
   | ExprStmt;
+
+/**
+ * `defer <statement>;` — a deferred action for the enclosing block. The
+ * action's operands (a call's receiver and arguments, an assignment's value
+ * and its target's base and index) evaluate when the `defer` statement runs;
+ * the action itself runs on every exit of the enclosing block — the natural
+ * end, every `break`/`continue` leaving it, every `return` and every `?`
+ * that leaves the function through it — last registered first. The inner
+ * statement is exactly an expression statement over a call or an assignment;
+ * every other statement form is refused (a `let`, a loop or a control
+ * transfer has no action the exits could replay).
+ */
+export interface DeferStmt {
+  kind: "DeferStmt";
+  /** The deferred action, kept as the written statement so printing round-trips. */
+  stmt: ExprStmt | AssignStmt;
+  span: Span;
+}
 
 export interface LetStmt {
   kind: "LetStmt";

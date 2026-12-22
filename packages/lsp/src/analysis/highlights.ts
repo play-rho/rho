@@ -165,6 +165,9 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
     case "ReturnStmt":
       if (stmt.value !== undefined) collectKindsInExpr(stmt.value, kinds);
       return;
+    case "DeferStmt":
+      collectKindsInStmt(stmt.stmt, kinds);
+      return;
     case "ExprStmt":
       collectKindsInExpr(stmt.expr, kinds);
       return;

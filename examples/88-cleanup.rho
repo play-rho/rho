@@ -1,0 +1,93 @@
+// title: Cleanup with defer — an action the block replays at every exit
+
+// A ledger transfer reserves against one account, moves the amount through
+// the audit trail, and leaves the account exactly as it found it: the
+// reservation is scratch, so its restore is a `defer`. Whatever way the
+// block leaves — the natural end, an early `return`, a `?` carrying a
+// failure out — the actions replay last-registered first, and their
+// operands are the values they captured when the `defer` lines ran.
+
+struct Account {
+  name: string,
+  balance: i64,
+  reserved: i64,
+}
+
+struct Audit {
+  lines: Array[string],
+}
+
+impl Audit {
+  fn write(mut self, line: string) {
+    self.lines.push(line);
+  }
+}
+
+// One transfer attempt. The reservation is scratch: bumped for the check,
+// restored at the exit by the first `defer`. The checkpoint line is a
+// `defer` too, and its operands evaluate at the `defer` — the balances it
+// records are the entry balances, even on the paths that moved them. A
+// declined attempt registers one more action before its `return`, so the
+// trail reads newest first.
+fn transfer(mut from: Account, amount: i64, mut audit: Audit) -> Result[i64, string] {
+  let saved = from.reserved;
+  defer from.reserved = saved;
+  defer audit.write("checkpoint: ${from.name} holds ${from.balance}, reserved ${from.reserved}");
+  from.reserved += amount;
+
+  if amount <= 0 {
+    audit.write("declined: amount ${amount} is not positive");
+    return Err("nonpositive");
+  }
+  if from.balance < amount {
+    audit.write("declined: ${from.name} holds ${from.balance}, needs ${amount}");
+    return Err("insufficient");
+  }
+  audit.write("moved ${amount} from ${from.name}");
+  Ok(from.balance)
+}
+
+// A `?` leaves the function through every enclosing block: the attempt
+// declines, the `?` hands the failure out, and the checkpoint the caller
+// registered replays on the way out — the inner block's actions first, the
+// answer already in hand.
+fn wrap(mut audit: Audit) -> Result[i64, string] {
+  defer audit.write("wrap: leaving, the failure handed straight out");
+  let alice = Account { name: "alice", balance: 120, reserved: 0 };
+  let handed = transfer(alice, 200, audit)?;
+  Ok(handed)
+}
+
+fn main() -> i64 {
+  let mut audit = Audit { lines: Array.new[string]() };
+
+  // The good path: the moved line, then the checkpoint, then the restore.
+  let alice = Account { name: "alice", balance: 120, reserved: 0 };
+  let moved = transfer(alice, 30, audit);
+
+  // The declined path: the decline line, the checkpoint, the restore.
+  let carol = Account { name: "carol", balance: 5, reserved: 0 };
+  let declined = transfer(carol, 50, audit);
+
+  // The `?` path: the transfer declines inside wrap, and the wrap's own
+  // checkpoint replays after the transfer's trail, on the way out.
+  let ok = wrap(audit);
+
+  for line in audit.lines {
+    println(line);
+  }
+
+  let value = fn(r: Result[i64, string]) -> i64 {
+    match r {
+      Ok(v) => v,
+      Err(_) => -1,
+    }
+  };
+
+  // The three answers, and the two laws the cleanup demonstrates: the
+  // reservation rolled back to zero on every path, the balances untouched.
+  let a = value(moved);
+  let d = value(declined);
+  let o = value(ok);
+  alice.reserved * 1000000 + carol.reserved * 100000 + a * 100 + d * 10 + o
+}

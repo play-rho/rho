@@ -13,11 +13,13 @@ import {
   BreakStmt,
   CallExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   EnumDecl,
   EnumVariant,
   Expr,
+  ExprStmt,
   FieldExpr,
   ExternDecl,
   FnDecl,
@@ -1735,6 +1737,10 @@ class Parser {
         stmts.push(this.parseContinueStmt());
         continue;
       }
+      if (this.at("Defer")) {
+        stmts.push(this.parseDeferStmt());
+        continue;
+      }
 
       // Skip stray semicolons
       if (this.eat("Semi")) {
@@ -2560,6 +2566,49 @@ class Parser {
       stmt.labelSpan = labelSpan;
     }
     return stmt;
+  }
+
+  /**
+   * `defer <statement>;` — the deferred action for the enclosing block. The
+   * parser accepts exactly one statement after the keyword: an assignment
+   * (any target shape, any assignment operator) or a single expression
+   * statement. The statement-form laws (the action must be a call or an
+   * assignment; every other spelling has no action the block's exits could
+   * replay) belong to the checker, which names the two forms it admits.
+   */
+  private parseDeferStmt(): DeferStmt {
+    const start = this.advance().span; // 'defer'
+    const expr = this.parseExpr(true, 1, false, true);
+    const assignOp = ASSIGN_OPS[this.peek().kind];
+    let inner: ExprStmt | AssignStmt;
+    if (assignOp !== undefined) {
+      this.advance();
+      const value = this.parseExpr(true);
+      const semi = this.expect("Semi", "';' after deferred assignment");
+      const endSpan = semi?.span ?? value.span;
+      const target = this.exprToAssignTarget(expr);
+      if (target === undefined) {
+        // Not a writable place (a call, a literal, ...): the checker's
+        // target law would repeat it; one honest parse report instead.
+        this.error("the left side of a deferred assignment must be a variable, a field or an index", expr.span);
+      }
+      inner = {
+        kind: "AssignStmt",
+        target: target ?? { kind: "VarTarget", name: "", span: expr.span },
+        op: assignOp,
+        value,
+        span: mergeSpans(expr.span, endSpan),
+      };
+    } else {
+      const semi = this.expect("Semi", "';' after deferred statement");
+      inner = {
+        kind: "ExprStmt",
+        expr,
+        hasSemi: true,
+        span: mergeSpans(expr.span, semi?.span ?? expr.span),
+      };
+    }
+    return { kind: "DeferStmt", stmt: inner, span: mergeSpans(start, inner.span) };
   }
 
   /**

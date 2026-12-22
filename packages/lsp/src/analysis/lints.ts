@@ -197,6 +197,9 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
     case "ReturnStmt":
       if (stmt.value !== undefined) lintBindingsInExpr(stmt.value, out);
       return;
+    case "DeferStmt":
+      lintBindingsInStmt(stmt.stmt, out);
+      return;
     case "ExprStmt":
       lintBindingsInExpr(stmt.expr, out);
       return;
@@ -496,6 +499,9 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
       return;
     case "ReturnStmt":
       if (stmt.value !== undefined) lintExpr(stmt.value, doc, out);
+      return;
+    case "DeferStmt":
+      lintStmt(stmt.stmt, doc, out);
       return;
     case "ExprStmt":
       lintExpr(stmt.expr, doc, out);
