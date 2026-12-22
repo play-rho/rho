@@ -215,7 +215,10 @@ describe("rho build --lib", () => {
       // cross-module link exists yet).
       const sections = WebAssembly.Module.customSections(mod, "name");
       assert.equal(sections.length, 0, "a dynamic library ships no name section by default");
-      const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+      // The specification-name set is spec/abi.md chapter 7's class;
+      // `__rho_trap_leaked` joined it when the trap law made the leak
+      // answer a specification export of every module.
+      const specNames = new Set(["memory", "__rho_live_objects", "__rho_trap_leaked", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
       const residual = exportNames.filter((name) => !specNames.has(name) && !["twice", "describe", "area"].includes(name));
       assert.ok(
         residual.every((name) => name.startsWith("$")),

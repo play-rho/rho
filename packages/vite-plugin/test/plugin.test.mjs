@@ -147,10 +147,17 @@ describe("@play-rho/vite-plugin", () => {
     ]) {
       assert.ok(appDts.includes(line), `app.rho.d.ts must spell: ${line}`);
     }
-    // The imported module gets its own declarations, main-free.
+    // The imported module gets its own declarations, main-free. The check
+    // reads declaration lines, not raw substrings: since the trap law the
+    // glue declarations carry the trapState doc comment, whose prose
+    // mentions main ("a fresh main run clears it") without declaring it.
     const libDts = readFileSync(join(FIXTURE, "lib.rho.d.ts"), "utf8");
     assert.ok(libDts.includes("export declare const answer: () => number;"), "lib.rho.d.ts declares answer");
-    assert.ok(!libDts.includes("main"), "a library module declares no main");
+    assert.ok(
+      !libDts.split("\n").some((line) => line.startsWith("export declare") && line.includes("main")),
+      "a library module declares no main",
+    );
+    assert.ok(libDts.includes("export declare const trapState:"), "the glue's trapState declaration ships");
 
     // The declarations cannot drift from the runtime surface: a module that
     // just re-exports app.rho exports exactly the names the .d.ts declares,

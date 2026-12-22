@@ -70,15 +70,16 @@ async function runMain<T = number>(source: string): Promise<{
 describe("end-to-end wasm execution", () => {
   it("the empty program compiles, instantiates clean, and exports no functions", async () => {
     // `""` is a valid module with no items: the pipeline answers with a
-    // module whose surface is exactly the runtime's own exports — memory
-    // and the leak probe — and no `main`, so a host that calls into it
-    // finds nothing to call and nothing leaks.
+    // module whose surface is exactly the runtime's own exports — memory,
+    // the leak probe, and (since the trap law) the trap-law twin
+    // `__rho_trap_leaked` beside it — and no `main`, so a host that calls
+    // into it finds nothing to call and nothing leaks.
     const result = compile("", { path: "empty.rho" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
     assert.equal(result.rcVerify?.ok, true, JSON.stringify(result.rcVerify?.diagnostics));
     const instance = await instantiateRho(result.wasm.slice(), () => {});
-    assert.deepEqual(Object.keys(instance.exports).sort(), ["__rho_live_objects", "memory"]);
+    assert.deepEqual(Object.keys(instance.exports).sort(), ["__rho_live_objects", "__rho_trap_leaked", "memory"]);
     assert.equal(instance.exports["main"], undefined, "no main exists to call");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
@@ -1735,7 +1736,9 @@ describe("the `_start` WASI-command wrapper", () => {
       WebAssembly.Module.exports(mod)
         .filter((e) => e.kind === "function")
         .map((e) => e.name),
-      ["__rho_live_objects", "main", "_start"],
+      // The trap law's `__rho_trap_leaked` rides every module's export
+      // surface, right after its leak-counter twin (lane-traplaw128).
+      ["__rho_live_objects", "__rho_trap_leaked", "main", "_start"],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`),

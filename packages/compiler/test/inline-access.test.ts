@@ -226,9 +226,11 @@ describe("inline element access: values", () => {
 
 describe("inline element access: the runtime stays out of the module", () => {
   it("a get/len program carries no element-access helper bodies", () => {
-    // live counter + main + _start + alloc/raw_alloc (the push) + drop +
-    // the disposal walk pair + array_new + dup (the heap-element get dups) —
-    // and no rho_array_get/_b or rho_array_len/_b body anywhere.
+    // live counter + the trap law's leak answer + main + _start +
+    // alloc/raw_alloc (the push) + drop + the disposal walk pair + array_new
+    // + dup (the heap-element get dups) — and no rho_array_get/_b or
+    // rho_array_len/_b body anywhere. The ceiling moved +1 for the trap
+    // law's `__rho_trap_leaked` body in every module.
     const wasm = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = Array.new();
@@ -237,7 +239,7 @@ describe("inline element access: the runtime stays out of the module", () => {
         return s;
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 13, `get/len module has ${bodyCount(wasm)} bodies`);
+    assert.ok(bodyCount(wasm) <= 14, `get/len module has ${bodyCount(wasm)} bodies`);
     // The same module through the pre-inline emitter carried the get_b and
     // len_b bodies too; two fewer bodies is the size win this feature sells.
     const arithmeticOnly = compile(
@@ -259,7 +261,8 @@ describe("inline element access: the runtime stays out of the module", () => {
         return b.get(0) as i32 + b.len();
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 13, `bytes module has ${bodyCount(wasm)} bodies`);
+    // The ceiling moved +1 for the trap law's `__rho_trap_leaked` body.
+    assert.ok(bodyCount(wasm) <= 14, `bytes module has ${bodyCount(wasm)} bodies`);
   });
 
   it("the local cleanup folds straight-line temporaries: fewer local.set round trips", () => {
