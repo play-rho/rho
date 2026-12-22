@@ -808,6 +808,11 @@ describe("built website", () => {
           return null;
         },
         dependencyUnits,
+        // The embedded layer is the std dependency for the std-only gate
+        // (the same root the playground's engine passes): std/memory's
+        // wrappers call the mem_stats_* primitives at ungated sites, so a
+        // unit compiled as an import needs its root named.
+        lints: { stdRoots: ["std"] },
       });
       assert.equal(
         compiled.result.ok,
@@ -824,16 +829,16 @@ describe("built website", () => {
     // programs, plus one ?std= arrival per shipped std unit. The sweep
     // compiled every payload clean above; these totals keep it from
     // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: env, the 32nd unit,
-    // joined with the args/env landing (its ?std= arrival, its two
-    // module-intro fences and the gallery's greet example are the new
-    // payloads), and the eqcmp60 merge's renumbered eq-cmp example
-    // (87-eq-cmp.rho) joins the gallery with one more card payload —
-    // 382 unique payloads, 32 ?std= arrivals, 34 multi-file
-    // arrivals (2 project cards + the 32 unit arrivals).
-    assert.equal(stdPayloads, 33, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 382, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 34, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // std unit joins or an example joins the gallery: the renumbered
+    // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
+    // payload, process joins with its ?std= arrival, and memory joins with
+    // its ?std= arrival and its unit fence, beside the composite's other
+    // card growth the two unions carry — 387 unique payloads, 34 ?std=
+    // arrivals, 36 multi-file arrivals (2 project cards + the 34 unit
+    // arrivals).
+    assert.equal(stdPayloads, 34, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 387, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 36, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2003,8 +2008,8 @@ describe("built website", () => {
     // manifest.
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-      "sort", "test", "text", "time", "unicode", "wasm",
+      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom",
+      "simd", "sort", "test", "text", "time", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2533,8 +2538,8 @@ describe("built website", () => {
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
-    // tagline grows: env's entry joined with the args/env landing
-    // (measures 5.42).
+    // tagline grows: memory's entry joined with the item-94 statistics
+    // landing (measures 5.63).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2559,10 +2564,11 @@ describe("built website", () => {
     }
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
-    // (measures 479.27: env's chunk joined with the args/env landing, and
-    // the std splits' directory composites grew the split units' sources).
-    // The library modules' sources ship in their own per-package chunks
-    // beside these. Raise when the library's docs or sources grow.
+    // (measures 490.59: memory's and process's chunks joined with the two
+    // units' landings, and the std splits' directory composites grew the
+    // split units' sources). The library modules' sources ship in their
+    // own per-package chunks beside these. Raise when the library's docs
+    // or sources grow.
     assert.ok(
       unitChunkTotal < 520,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
@@ -2631,10 +2637,11 @@ describe("built website", () => {
     // release-note bullet (bilingual) rides it. The compiler.js budget
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The day's landings' entries — the borrowed
-    // receivers, the aggregate constants, the std splits, the sited OOM
-    // and args/env — moved it past the 182 recording (measures 184.11).
-    assert.ok(gzipKb("changelog") < 192, "changelog grew past its budget");
+    // version's section. The day's landings' entries — the runtime
+    // package, the trap law, the synthesized Clone, the build defines, the
+    // memory statistics and the housekeeping's additions and removal —
+    // moved it past the 192 recording (measures 193.45).
+    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2664,8 +2671,9 @@ describe("built website", () => {
     // pure data — one unit's full source rides in whole — so a unit
     // joining moves it by that unit's whole size, and the ceiling keeps
     // the ~10% margin over the measurement this tripwire has always
-    // carried. It moves when a unit's source grows or a unit joins: env,
-    // the 32nd unit, joined with the args/env landing (measures 570.41).
+    // carried. It moves when a unit's source grows or a unit joins:
+    // memory, the 33rd unit, joined with the item-94 statistics landing
+    // (measures 572.9).
     assert.ok(gzipKb("std-sources") < 616, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
@@ -2697,7 +2705,9 @@ describe("built website", () => {
     // constants landing added the checker's folder and the pool's lowering
     // and emit passes, and the leak-fail default added the allow-leaks
     // capability record to the abi reader — the union measures 290.40.
-    assert.ok(gzipKb("compiler") < 295, "compiler.js grew past its budget");
+    // The memory statistics join: the counters' runtime bodies and getters
+    // ride the fixed runtime the emitter spells (measures 296.6).
+    assert.ok(gzipKb("compiler") < 300, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3299,12 +3309,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 33 units on
-      // the api page (wasm the artifact reader and env the program
-      // environment are the newest), so 33 sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 34 units on
+      // the api page (memory the heap statistics and process the program
+      // surface are the newest), so 35 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        33,
+        35,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3351,10 +3361,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 33 units,
+      // One unit-page link per unit section — @play-rho/std's 34 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 33, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 34, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -4149,6 +4159,7 @@ describe("website in a real browser", () => {
           path: name,
           resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
+          lints: { stdRoots: ["std"] },
         });
         assert.equal(reference.ok, true, `${name}: the reference run failed: ${reference.error ?? ""}`);
         assert.equal(value, `main() → ${reference.value ?? ""}`, `${name}: the strip shows '${value}'`);
@@ -4164,6 +4175,7 @@ describe("website in a real browser", () => {
           path: row.file,
           resolve: stdLayerResolve,
           dependencyUnits: DEPENDENCY_UNITS,
+          lints: { stdRoots: ["std"] },
         });
         assert.equal(reference.ok, true, `${row.file}: the reference run failed: ${reference.error ?? ""}`);
         assert.equal(
@@ -4341,6 +4353,7 @@ describe("website in a real browser", () => {
                 path: run.file,
                 resolve: stdLayerResolve,
                 dependencyUnits: DEPENDENCY_UNITS,
+                lints: { stdRoots: ["std"] },
               })
             : undefined;
           const env =
@@ -4351,6 +4364,7 @@ describe("website in a real browser", () => {
             path: run.file,
             resolve: stdLayerResolve,
             dependencyUnits: DEPENDENCY_UNITS,
+            lints: { stdRoots: ["std"] },
             ...(env !== undefined ? { imports: env } : {}),
           });
           assert.equal(reference.ok, true, `${run.file}: the reference run failed: ${reference.error ?? ""}`);

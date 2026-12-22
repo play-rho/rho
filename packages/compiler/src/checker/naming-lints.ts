@@ -84,6 +84,15 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["atomic_store_i64", "atomic.storeI64(a, v)"],
   ["atomic_add_i64", "atomic.addI64(a, v)"],
   ["atomic_cas_i64", "atomic.casI64(a, e, s)"],
+  // The memory statistics' primitives (std/memory is their only home):
+  // reads over the allocator's counters, no allocation, no host group.
+  ["mem_stats_live_objects", "memory.liveObjects()"],
+  ["mem_stats_allocs", "memory.allocations()"],
+  ["mem_stats_frees", "memory.deallocations()"],
+  ["mem_stats_live_bytes", "memory.liveBytes()"],
+  ["mem_stats_high_water", "memory.highWater()"],
+  ["mem_stats_pages", "memory.pages()"],
+  ["mem_stats_hist", "memory.classCount(i)"],
 ]);
 
 /**

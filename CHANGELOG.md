@@ -154,6 +154,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   signature, and colors the keyword; the grammar and the playground
   highlighter color it with the keywords.
 
+- **std/memory — the heap's statistics** — the question "how much heap is my
+  program using" has a surface. The allocator keeps counters beside its free
+  lists (allocations, deallocations, live bytes, the high-water mark, the
+  per-size-class histogram) in a bump-reserved region; every module exports
+  the read-side as six specification functions (`__rho_stats_allocs`,
+  `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`,
+  `__rho_stats_pages`, `__rho_stats_hist`) beside `__rho_live_objects`, and
+  the identity is the allocator's own: `allocations - deallocations` answers
+  the live counter at every pause, so the exit-time leak check and the
+  statistics agree by construction — a clean run reads zero everywhere, a
+  leaking run names its leak in both voices. `std/memory` is the
+  program-facing surface (`stats()`, the scalar readers, `classCount(i)`);
+  the scalar readers allocate nothing and need no host group. `rho run
+  --mem-report` prints the totals after the run — under a failure too, the
+  memory surviving a trap — with one line per class still holding live
+  objects. The exports ride the export table the `rho_abi` section already
+  keeps (no new record kind), the browser playground and the docs pages
+  serve the unit through their std layers, and the dynamic-core shape reads
+  the counters through the shared core. Item 94's ring half stays in the
+  todo.
 - **the ergonomics batch** — the eight small walls a user hit in the first
   week come down. Collections built without any type information refuse
   with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,

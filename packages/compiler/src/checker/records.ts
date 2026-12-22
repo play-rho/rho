@@ -202,6 +202,17 @@ export interface BuiltinCallInfo {
   | "atomic_cas_i64"
   | "atomic_poll_i32"
   | "atomic_notify_i32"
+  // The memory statistics' std-only primitives (std/memory's vocabulary;
+  // the lowering turns each into the fixed-runtime getter call — the same
+  // specification exports the host reads, so both surfaces answer one
+  // number by construction).
+  | "mem_stats_live_objects"
+  | "mem_stats_allocs"
+  | "mem_stats_frees"
+  | "mem_stats_live_bytes"
+  | "mem_stats_high_water"
+  | "mem_stats_pages"
+  | "mem_stats_hist"
   | "raw_load32"
   | "raw_load64"
   | "raw_load8"

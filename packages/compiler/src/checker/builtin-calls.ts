@@ -675,6 +675,47 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
       }
+      // The memory statistics' primitives (std/memory is their only home —
+      // the std-only gate above refuses the raw names everywhere else, and
+      // the unit's wrappers are the user surface). Each lowers to the call
+      // of the fixed-runtime getter it is named for — the same
+      // specification exports the host's `--mem-report` reads — so the std
+      // surface and any host answer one number by construction. The reads
+      // allocate nothing and touch no host group: a pure module answers
+      // them from the empty import object. live_objects rides the existing
+      // leak counter (the exit check's own export); pages reads
+      // memory.size; the histogram's class index is unsigned, and an index
+      // outside the 32-class ladder answers 0.
+      case "mem_stats_live_objects":
+      case "mem_stats_pages": {
+        if (expr.args.length !== 0) {
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
+      case "mem_stats_allocs":
+      case "mem_stats_frees":
+      case "mem_stats_live_bytes":
+      case "mem_stats_high_water": {
+        if (expr.args.length !== 0) {
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i64;
+      }
+      case "mem_stats_hist": {
+        if (expr.args.length !== 1) {
+          this.error(`mem_stats_hist expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(at, this.ctx.i32, expr.args[0]!.span, "mem_stats_hist class index");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
       // The core route's raw bootstrap vocabulary (the core-only law gated
       // the spelling above): the address group lowers to one wasm memory
       // instruction each, the trap vocabulary stages the record and traps,

@@ -169,6 +169,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
       },
       {
+        flag: "--mem-report",
+        text: "the heap statistics' totals on stderr after the run — allocations, deallocations, live objects and bytes, the high-water mark; a trapped run prints too",
+      },
+      {
         flag: "--serial-transcripts",
         text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
       },

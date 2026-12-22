@@ -1166,7 +1166,7 @@ return class extends Base {
       this.error(
         externRestriction(
           decl.name,
-          "collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked); pick another",
+          "collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
         ),
         decl.nameSpan,
         "E0202",
