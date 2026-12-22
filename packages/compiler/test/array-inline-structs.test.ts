@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho } from "../src/index.js";
+import {
+  check,
+  compile,
+  instantiateRho,
+  ALLOC_LOG_STATE_ADDR,
+  ALLOC_LOG_ENTRY_SIZE,
+} from "../src/index.js";
 import { groupArrayLayout, layoutFromWidths } from "../src/grouparray.js";
 import type { IrInstr, IrModule } from "../src/ir.js";
 import type { RhoType, WasmVal } from "../src/types.js";
@@ -424,6 +430,118 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
     `);
     const hit = errs.find((e) => e.code === "E0214" && e.message.includes("Array[V128] elements"));
     assert.ok(hit !== undefined, `expected the V128 refusal, got: ${JSON.stringify(errs)}`);
+  });
+});
+
+describe("inline enum element arrays: the item-63 acceptance pins", () => {
+  it("Array[Option[i32]] of 100k entries allocates one object, correct through for, push and set, leak-free", async () => {
+    // The item-63 acceptance's alloc-log pin: the group array's own shell
+    // is the ONE rho_alloc the whole build makes (the element buffer is
+    // the shell's raw second allocation, the packed groups carry no RC
+    // word), so a 100 000-entry table of Options costs one object where
+    // the boxed layout cost one per entry. The alloc-log table counts
+    // every rho_alloc the run made; `used` answers the tally, `tombs` the
+    // entries the disposal walk retired.
+    const src = `
+      fn main() -> i32 {
+        let mut xs: Array[Option[i32]] = Array.new(100000);
+        let mut filled = 0;
+        for k in 0..100000 {
+          xs.push(if k % 3 == 0 { Option.Some(k) } else { Option.None });
+          if k % 2 == 0 { xs.set(k, if k % 3 == 0 { Option.Some(k) } else { Option.None }); filled += 1; }
+        }
+        let mut sum = 0;
+        let mut nones = 0;
+        for v in xs {
+          match v {
+            Option.Some(n) => { sum += n; }
+            Option.None => { nones += 1; }
+          }
+        }
+        print(filled);
+        print(",");
+        print(nones);
+        print(",");
+        print(sum);
+        0
+      }
+    `;
+    const result = compile(src, { build: { allocLog: true } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify?.diagnostics)}`);
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      stdout += t;
+    });
+    assert.equal((instance.exports.main as () => number)(), 0);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+    const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+    const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    const liveEntries: number[] = [];
+    if (base !== 0 && cap !== 0) {
+      for (let slot = 0; slot < cap; slot++) {
+        const ptr = view.getUint32(base + slot * ALLOC_LOG_ENTRY_SIZE, true);
+        if (ptr !== 0 && ptr !== 0xffffffff) liveEntries.push(ptr);
+      }
+    }
+    // The correctness half: filled 50 000, nones 66 666 (the set rewrites
+    // half the slots to the value the push already stored), and the sum of
+    // every third k below 100 000 is 1 666 683 333.
+    assert.equal(stdout, "50000,66666,1666683333", stdout);
+    assert.equal(tombs, 1, "exactly ONE rho_alloc the run made: the array's own shell, retired at the end");
+    assert.equal(liveEntries.length, 0, "nothing lives after main returns");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a value-struct field inside an inline enum inside an array round-trips", async () => {
+    // The mixed-width shape the width-cast law serves: Shape's payload
+    // slot declares its widest word f64 (the Circle arm), the Rect arm's
+    // Point words store bit-exact into it and read back — through push,
+    // set, the for walk and the element read. The result code folds every
+    // answer (area as its i32 cents, the perimeter, the third element) so
+    // the alloc-log tally sees only the array's own shell.
+    const src = `
+      value struct Point { x: i32, y: i32 }
+      enum Shape { Circle(f64), Rect(Point) }
+      fn main() -> i32 {
+        let mut xs: Array[Shape] = Array.new();
+        xs.push(Shape.Circle(1.5));
+        xs.push(Shape.Rect(Point { x: 3, y: 4 }));
+        xs.set(0, Shape.Circle(2.25));
+        let mut cents = 0;
+        let mut perimeter = 0;
+        for v in xs {
+          match v {
+            Shape.Circle(r) => { cents += (r * 200.0) as i32; }
+            Shape.Rect(p) => { perimeter += p.x + p.y; }
+          }
+        }
+        let a = xs[1];
+        let third = match a {
+          Shape.Circle(r) => r as i32,
+          Shape.Rect(p) => p.x * 10 + p.y,
+        };
+        cents * 100000 + perimeter * 1000 + third
+      }
+    `;
+    const result = compile(src, { build: { allocLog: true } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports.main as () => number)(), 45007_034, "cents 450, perimeter 7, third 34");
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+    const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    let liveEntries = 0;
+    for (let slot = 0; slot < cap; slot++) {
+      const ptr = view.getUint32(base + slot * ALLOC_LOG_ENTRY_SIZE, true);
+      if (ptr !== 0 && ptr !== 0xffffffff) liveEntries += 1;
+    }
+    assert.equal(tombs, 1, "one rho_alloc: the array's own shell");
+    assert.equal(liveEntries, 0);
   });
 });
 

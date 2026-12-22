@@ -195,6 +195,17 @@ export class FuncEmitter {
    * pairs wrap (an i32 word out of an i64-declared slot) or zero-extend
    * (an i32 word into an i64-declared slot) — both bit-preserving for the
    * word itself, the extra lane only pads. Same-width words emit nothing.
+   *
+   * The CROSS-SIZE pairs ride the bit route through the declared slot's
+   * own width class: an i32 word into an f64-declared slot stores its bits
+   * zero-extended through i64 (extend + reinterpret), an f32 word into an
+   * i64 slot rides reinterpret + extend, the float float pairs pass
+   * through the integer class — every route bit-preserving, so a
+   * narrower-variant word stores bit-exact into the widest variant's
+   * declared slot and reads back the same bits (no float convert sits on
+   * the path: an engine may canonicalize a NaN through convert/demote,
+   * and the copy law's round trip is a bit law). The word positions never
+   * move — only the carrying width widens.
    */
   emitWidthCast(srcW: WasmVal | undefined, dstW: WasmVal): void {
     if (srcW === undefined || srcW === dstW) return;
@@ -204,6 +215,27 @@ export class FuncEmitter {
     else if (dstW === "f64" && srcW === "i64") this.w.byte(OP_F64_REINTERPRET_I64);
     else if (dstW === "i32" && srcW === "i64") this.w.byte(OP_I32_WRAP_I64);
     else if (dstW === "i64" && srcW === "i32") this.w.byte(OP_I64_EXTEND_I32_U);
+    else if (dstW === "f64" && srcW === "i32") {
+      this.w.byte(OP_I64_EXTEND_I32_U);
+      this.w.byte(OP_F64_REINTERPRET_I64);
+    } else if (dstW === "i32" && srcW === "f64") {
+      this.w.byte(OP_I64_REINTERPRET_F64);
+      this.w.byte(OP_I32_WRAP_I64);
+    } else if (dstW === "i64" && srcW === "f32") {
+      this.w.byte(OP_I32_REINTERPRET_F32);
+      this.w.byte(OP_I64_EXTEND_I32_U);
+    } else if (dstW === "f32" && srcW === "i64") {
+      this.w.byte(OP_I32_WRAP_I64);
+      this.w.byte(OP_F32_REINTERPRET_I32);
+    } else if (dstW === "f64" && srcW === "f32") {
+      this.w.byte(OP_I32_REINTERPRET_F32);
+      this.w.byte(OP_I64_EXTEND_I32_U);
+      this.w.byte(OP_F64_REINTERPRET_I64);
+    } else if (dstW === "f32" && srcW === "f64") {
+      this.w.byte(OP_I64_REINTERPRET_F64);
+      this.w.byte(OP_I32_WRAP_I64);
+      this.w.byte(OP_F32_REINTERPRET_I32);
+    }
   }
 
   isHeap(irLocalIndex: number): boolean {
