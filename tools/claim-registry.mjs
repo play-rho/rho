@@ -35,6 +35,7 @@ import { stdWebcodecs } from "./claims/std-webcodecs.mjs";
 import { stdWebgl } from "./claims/std-webgl.mjs";
 import { stdWebgpu } from "./claims/std-webgpu.mjs";
 import { slices } from "./claims/slices.mjs";
+import { assoc } from "./claims/assoc.mjs";
 import { variadics } from "./claims/variadics.mjs";
 import { panichook } from "./claims/panichook.mjs";
 
@@ -98,6 +99,7 @@ export const P = [
   ...stdWebgl,
   ...stdWebgpu,
   ...slices,
+  ...assoc,
   ...variadics,
   ...panichook,
 ];

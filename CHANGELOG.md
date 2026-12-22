@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the emitter's instruction coverage grows its first families** (item 96's
+  emitter half — the SIMD-library remainder stays in the item) — every
+  signed narrow reduction (a cast to `i8`/`i16`, the binop-law masks) emits
+  ONE `i32.extend8_s`/`i32.extend16_s` where the shift pair
+  (`const N; shl; const N; shr_s`) spelled four instructions, the values the
+  same two's-complement readings; an enum `match` whose pre-terminator arms
+  are all payload-free variant patterns over contiguous tags (the
+  terminator the wildcard, or nothing) lowers to one IR `switch` node the
+  emitter spells as ONE `br_table` over one nested block per target — the
+  per-arm flag chain it replaced built a test `if` per arm (the item's
+  six-arm probe: 16 `if`, 34 `local.set`) — with every tag outside the case
+  set routed to the fallback and sparse matches (more than eight fill
+  entries), payload patterns and guards keeping the O(N) chain; a splat
+  whose operand the plan serves as a constant emits the whole vector as
+  one `v128.const` literal (the lane value replicated little-endian; the
+  scanner decodes it and the re-recorded sweep pins that 12 occurs while
+  `i8x16.shuffle` still never does); identity conversion pairs
+  (`(a as i64) as i32` and every widen-to-64-then-read-back chain) fold to
+  the second convert's own effect on the original word — the extend is
+  dead; and the temp-IR diet: a producer whose sole read is the ADJACENT
+  next instruction's condition, store source or return source loses its
+  trailing `local.set` and the consumer loses its `local.get` (the value
+  rides the operand stack one step — the while-condition fold's
+  straight-line twin), the compile-time budget one linear walk and the
+  compile-scaling pins holding. std/atomic grows the fetch family's
+  remainder: `subI32/I64`, `andI32/I64`, `orI32/I64`, `xorI32/I64` and
+  `xchgI32/I64` (every one answering the OLD value through the plan's
+  one-instruction `atomicRmw` inline: 0x25/0x26, 0x2c/0x2d, 0x33/0x34,
+  0x3a/0x3b, 0x41/0x42) and `memory.atomic.wait64` as `pollI64`/
+  `AtomicI64.poll`, so the wide cell parks on the i64 word itself instead
+  of an i32 flag beside it. Each shape is bit-identical where the law says
+  so and the byte deltas are the folds' own — the byte-identity pins
+  re-recorded with the mover named (structs −4, weak −4, strings −12,
+  Option[string] −4, the signfix probe's gap 20→19), the emit-and-run pins
+  in the compiler suite's `instruction-coverage.test.ts` (the extends
+  present with the shift-pair byte shape asserted absent, the six-arm
+  dispatch's `br_table` with every arm answering exactly case by case, the
+  literal consumed, main's body free of adjacent set/get pairs over one
+  temp), the one-scratch-build A/B in `lab/results/opcodes.json` (the
+  dispatch kernel −185 bytes with `br_table` 0→1, the fir tap narrowing
+  kernel −20 with the extends 0→1/0→3, the const splat +22 bytes for −2
+  instructions recorded as measured), and `lab/notes/opcode-coverage.md`
+  naming every family's state with the SIMD remainder's floor. Threads
+  13/13 through the shared emitter, claimcheck unfiltered GREEN=890 RED=0,
+  compiler fast 5151/0.
 - **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
   the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
   and its trailing-bytes versioning are gone. The section now opens with an
@@ -111,6 +156,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+- **associated types and consts** — a trait names its own members and the
+  impls bind them. `trait Iter { type Item; fn next(mut self) ->
+  Option[Item]; }` declares an associated type (an associated const,
+  `const CAP: i32;`, works the same with an integer type), the impl binds
+  each member exactly once (`type Item = i32;`, `const CAP: i32 = 64;` — a
+  generic impl's binding may name its own parameters, and an impl that
+  omits, invents or duplicates a binding refuses with E0236, the errors
+  page's unbound-associated-member law), and a generic body bounded by the
+  trait reads the binding through the projection — `T.Item`, `Self.Item`
+  inside an impl — in every type position, with a fixed-array length or a
+  repeat-literal count reading an associated const per instantiation
+  (`[f32; T.CAP]`, `[0.0; T.CAP]`; the resolved value rides the ordinary
+  literal fields, so the lowering sees the fixed array it always did). A
+  bound may constrain the member (`fn drive[T: Iter[Item = i32]](it: T)`
+  accepts only impls binding `Item` exactly as `i32`), and a trait with
+  associated members has no `dyn` form (a flat vtable needs every
+  signature concrete; a member is a per-impl name). The LSP renames,
+  references, highlights and go-to-definition through the projection off
+  the checker's own use records. std/iter's lazy view is rewritten over
+  the new `View` trait — the pipeline's element types are the trait's
+  associated members (`type Item = U; type Raw = T;` bound once, the
+  requirement signatures spelling `Self.Item`), the method bodies, mangled
+  names, fused-loop cost shape and every driver output byte-identical.
+  The formatter prints the members in written order and round-trips the
+  constraints and projected lengths (fmt∘fmt fixed point); the syntax
+  index registers the construct (tests/syntax/associated-types.rho), the
+  tree-sitter grammar, its highlights, the VS Code tmLanguage and the
+  playground highlighter keep step, and spec/reference/generics.md carries
+  the law.
+- **slice follow-ups — bulk fill and copy over slice windows, slice SIMD
+  windows, and the scope-end un-move** (item 66) — the four named
+  slice follow-ups land together. The bulk fill/copy recognitions key on
+  slice windows: a fill loop whose bound is the view's own length and
+  whose value traces to a producer outside the loop rewrites to ONE
+  `memory.fill` through the view's owner word, a copy loop over two
+  windows to ONE `memory.copy` (the loop-invariant view words
+  materialized where the rewrite's splice needs them; the counting law's
+  deleted check groups or the `*Unchecked` names are the proof, exactly
+  as for collections; a rebind of the view inside the loop keeps the
+  scalar spelling). The pre-sizing pass accepts a view's length as the
+  bound: a fresh-array push loop whose condition reads the view's len
+  word (inline snapshot or hoisted `let n = s.len()`) pre-allocates that
+  capacity, refusing when the view or its root is written between the
+  hoisted read and the loop. The SIMD windows join the slice surface:
+  `loadF32x4(i)`/`storeF32x4(i, v)` and the `i32x4` twins plus their
+  `*Unchecked` hatches — an element view indexes 4-element windows, a
+  `Slice[byte]` view indexes 16-byte windows and carries both lane
+  families (an element view wants its own, E0206), each checked against
+  the view's own length with the element check's record, riding the
+  array/bytes helpers over the view's owner word — no new runtime
+  functions; stores refuse through a `let` view (E0218) and through a
+  view whose root is moved (E0200), and a pinned emit test holds the
+  slice twin's window bytes identical to the array twin's. And the move
+  learned to end: the scope-end un-move — the scope that created a view
+  ends with the root's restore, so after the block the owner is an
+  ordinary mutable binding again (writes, `push`, reassignment, a fresh
+  root view) while a use inside the view's scope still refuses (E0200,
+  the moved-into-a-view voice); a view bound further out holds the
+  silence to the shallowest live view's scope, a caller-side freeze
+  lifting the same way at the statement's scope. The pass also caught a
+  real wrong-code bug on the way: the slice `*Unchecked` hatch's helper
+  calls rode an unmarked receiver, so rc-insert dropped the owner per
+  call and a rolled loop freed the owner mid-flight — the freed block's
+  link byte landed in slot 0 (any fill/copy loop past the unroller's
+  bound computed garbage, on master since the hatch landed); the calls
+  now spell `borrowRecv` exactly as the indexed access does, and three
+  value pins hold the hatch's rolled-loop values exact. Real numbers: a
+  4 KB window fill saves 1.67 µs per operation against its element-loop
+  twin (a 1.6x median ratio) and a window copy 1.72 µs (1.22x), both
+  legs sharing the same buffer-setup shape so the delta is the
+  operation's own saving (lab/results/slice-window-ab.json, interleaved
+  same-process rounds, load averages recorded in the record);
+  tools/examples.test.mjs compiles and runs every example on the union,
+  the compiler package's suite is 5178 pass / 0 fail with the new pins
+  (presize 4, bulkcopy 5, simd 10, slices 6 + 3 hatch pins, the
+  tests/syntax/slices.rho tour section extended), and the `slices/*`
+  claimcheck probes stay green.
 
 - **the file seam's examples run in the browser** — the examples gallery
   gains the file tools' own group: `87-cat.rho`, `88-wc.rho` and
@@ -126,6 +248,101 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   std/stream by name — a visitor-typed program there refuses exactly as
   before, now with the fs tier's own refusal spelling it); the curated
   cards are the fs-capable surface.
+- **tuples and heap-element collections cross the host boundary** —
+  the boundary value table grows five kinds, riding `RHO_ABI_MINOR = 2`
+  and the section grammar's addition range: the **tuple** (edge code 15 —
+  the anonymous positional struct spelled inline with its own layout
+  records, `name, size, tag, count, (offset, EDGE)^count`; JavaScript
+  maps it to the fixed-length array `[t0, t1, ...]`, element j at
+  position j, a wrong arity refusing at the tuple itself), **Array[string]**
+  (16 — the heap-element array over string objects, `string[]` both ways),
+  **Array[S] over an exported struct or tuple** (17 — one EDGE for the
+  element type, the element's own array converted element by element),
+  **Map[K, V]** (18 — key EDGE then value EDGE) and **Set[T]** (19 — one
+  EDGE). The copy law is one rule for all five: every crossing is a DEEP
+  COPY element by element — a result read out of linear memory into fresh
+  JavaScript values, a parameter allocated into the module's memory one
+  object at a time — and no view ever exists over a collection (the
+  typed scalar arrays' `[web.views]` mode is theirs alone). The
+  validation law names the position: a wrong element is refused as
+  `xs[j]`, a tuple's as `t.j`, a table entry's as `#N` with the key
+  spelled `#N.key` — the whole tree checked before the first allocation,
+  so a wrong tree costs one `TypeError`, never a half-built table. The
+  **key law**: a Map's keys and a Set's elements must be kinds the
+  module's hash table can hash and compare by content — the integer
+  scalars, bool, char, string, Bytes — a composite or float key refuses
+  (E0228's clause spells the fix: key the entries by a scalar or a
+  string, or export the pairs as a plain struct); Map values and
+  everything else recurse freely (`Map[string, Point]` as legal as
+  `Map[i32, i64]`). A table PARAMETER builds through two new
+  specification exports — **the table doors**, `rho_abi_table_new(tag,
+  wide)` and `rho_abi_table_insert(obj, kLo, kHi, vLo, vHi, kStr)`,
+  present exactly when a signature carries a Map or a Set (an import row
+  carrying one needs no doors): the shell allocated by the module's own
+  hash-table machinery (chapter 3's 40-byte layout, 16-byte slots — 24
+  under the wide bit for an i64/f64 value), one insert per entry in the
+  JS Map's order, the module's own hash, probe, growth and modification
+  counter doing the work, and the doors' guards trapping with the
+  kind-13 record (a tag outside 4..9, a wide bit past 1, a wide set) that
+  the generated glue never meets — it validates the same shapes on its
+  side and refuses as a `TypeError`. A table RESULT reads the live slots
+  in the table's own slot order (hash order, deliberately unspecified —
+  the same order rho's iteration answers, never the JS insertion order).
+  A heap-element array parameter allocates through `rho_abi_alloc`'s new
+  kind 14 (the 24-byte array object over pointer slots). The extern side
+  reads the same kinds: a collection parameter decodes BORROWED (the
+  host reads the live table or array during the call), and the extern
+  RESULT set stays flat (the element-walking collections and the
+  composite kinds are parameter-side only, the refusal now says so).
+  The checker's boundary walk recurses the five kinds at any depth, the
+  generated glue's descriptors and strict-tsc declarations spell them,
+  and the refusals keep the set honest: an array over enum values, a
+  nested Result, an Option inside an Option and a recursive shape stay
+  outside (E0228's list updated). Every cell is round-trip-tested (the
+  web glue's suite pins tuple, Array[string], Array[struct], Map and Set
+  out and in, slot-order reads and the doors' slot builds end to end,
+  leak-free), the seeded boundary fuzz hammers the five kinds with
+  hostile shells, wrong elements named at their index and table
+  position, lying `size` properties and wrong table classes through a
+  JS mirror predicting the exact messages, and spec/abi.md carries the
+  law: chapter 2's edge table (15..19, the alphabet 0..19 assigned),
+  chapter 4's tuple row, chapter 5's five table cells with the copy,
+  key, table-door and slot-order paragraphs, chapter 7's frozen export
+  list naming the doors, and chapter 8's borrowed collection decode.
+- **untyped light closures infer their parameter types from the body** —
+  `fn(a, b) => expr` checked with no expected fn type no longer hits the
+  inference wall when the body itself names the types: every use of a bare
+  parameter must agree on one type, and the shapes that pin one are the
+  binary or comparison operand beside a typed operand (`let f = fn(x) =>
+  x * 2;` infers `fn(i32) -> i32` — the literal's own default; the other
+  operand may be any expression the checker can type context-free, a typed
+  capture included), the parameter as a method-call receiver (`fn(s) =>
+  s.len()` pins `string`), and the tail expression's own type for the
+  return (a zero-parameter `fn() => 42` infers `fn() -> i32`). The
+  method-receiver shape races the concrete builtin surfaces — `string`,
+  `Bytes`, `i32`, `i64`, `f32`, `f64`, in the builtins reference's own
+  table order — every method the body calls on the parameter must exist on
+  the survivor, and the first surface that carries them all takes it, so
+  `s.len()` reads `string` (the string row stands ahead of the Bytes row)
+  and `b.push(1)` reads `Bytes`; the generic rows (`Array[T]`,
+  `Map[K, V]`, `Set[T]`, `Option[T]`, ...) sit out because their type
+  arguments cannot be named from the closure alone, so a collection
+  receiver keeps the pointed wall and the typed form spells the intent.
+  A disagreement — two uses naming two different types — is one error
+  naming both uses, each use's site riding the diagnostic as a secondary
+  label; a parameter nothing pins keeps the pointed wall, the body never
+  checks, and a call on the refused binding stays silent — the
+  "value of type '<error>' is not callable" cascade is gone (the refusal
+  is exactly one diagnostic, also for a binding refused by any other
+  initializer). The expected-type path is unchanged (a fn-typed parameter,
+  an annotated let, a return position, the generic-call and enum-method
+  expectations, and the parameters-only partial scheme), the wall family's
+  voice is rewritten for the new law (E0230 keeps the code; the honest
+  walls stay where the body pins nothing or a generic call's parameter
+  binds nothing), hover in the language server spells the inferred type on
+  the closure's `fn` keyword (a new feature-parity pin holds it for a
+  no-expectation closure), and the spec's closure chapter, the E0230 page
+  and the site's spec port carry the law.
 - **the threads tier's examples** — `examples/` carries the tier's two
   shapes as real jobs, both on the showcase's law (general capabilities
   only, no new language surface): `90-parallel-filter.rho` — the pool
@@ -207,6 +424,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grammar color it as a string, and the tree-sitter grammar parses it. A
   `tests/syntax/raw-strings.rho` fixture embeds a JSON document and a regex and reads
   them back byte-exact.
+
 
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two

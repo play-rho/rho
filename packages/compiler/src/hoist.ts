@@ -223,6 +223,10 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
       case "if":
         stack.push(...instr.then, ...instr.else);
         break;
+      case "switch":
+        for (const c of instr.cases) stack.push(...c.body);
+        stack.push(...instr.fallback);
+        break;
       case "while":
         stack.push(...instr.condInstrs, ...instr.body);
         break;
@@ -316,6 +320,10 @@ export function hoistInvariantAccess(module: IrModule): void {
         stack.push({ instrs: instr.condInstrs, i: 0 }, { instrs: instr.body, i: 0 });
       } else if (instr.k === "if") {
         stack.push({ instrs: instr.then, i: 0 }, { instrs: instr.else, i: 0 });
+      } else if (instr.k === "switch") {
+        // The match dispatch's arms, in arm order (LIFO pops case 0 first).
+        stack.push({ instrs: instr.fallback, i: 0 });
+        for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push({ instrs: instr.cases[ci]!.body, i: 0 });
       } else if (instr.k === "blockScope") {
         stack.push({ instrs: instr.body, i: 0 });
       }
@@ -465,6 +473,8 @@ function collapseLenReads(root: IrInstr[]): void {
         instrs[pos] = { k: "loadLocal", dst: instr.dst, src: instr.hoistedLen, wasm: "i32" };
       } else if (instr.k === "if") {
         stack.push(instr.then, instr.else);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.condInstrs, instr.body);
       } else if (instr.k === "blockScope") {

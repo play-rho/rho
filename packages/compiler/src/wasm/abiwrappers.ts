@@ -83,30 +83,47 @@
  */
 
 import { ByteWriter, encodeLocals, ValType } from "./encoder.js";
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG } from "../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK } from "../types.js";
 import { emitAllocSiteArg } from "./emit/alloc.js";
 
 // Wasm opcodes (spec bytes; the emitter keeps its own private copies).
 const OP_END = 0x0b;
 const OP_IF = 0x04;
 const OP_ELSE = 0x05;
+const OP_BLOCK = 0x02;
+const OP_BR = 0x0c;
+const OP_BR_IF = 0x0d;
+const OP_RETURN = 0x0f;
 const OP_CALL = 0x10;
 const OP_LOCAL_GET = 0x20;
 const OP_LOCAL_SET = 0x21;
+const OP_I32_LOAD = 0x28;
 const OP_I32_STORE = 0x36;
 const OP_I32_CONST = 0x41;
 const OP_I32_ADD = 0x6a;
 const OP_I32_EQ = 0x46;
 const OP_I32_GE_U = 0x4f;
+const OP_I32_GT_U = 0x4b;
+const OP_I32_LE_U = 0x4d;
+const OP_I32_LT_U = 0x49;
+const OP_I32_AND = 0x71;
 const OP_I32_SHL = 0x74;
 const OP_I32_OR = 0x72;
 const OP_I32_MUL = 0x6c;
+const OP_I64_CONST = 0x42;
+const OP_I64_EXTEND_I32_U = 0xad;
+const OP_I64_SHL = 0x86;
+const OP_I64_OR = 0x84;
 const OP_SELECT = 0x1b;
+const BLOCK_VOID = 0x40;
 
 /** Heap object layout offsets for strings and Bytes/Array objects (ir.ts). */
 const LEN_OFFSET = 12;
 const CAP_OFFSET = 16;
 const STR_DATA_OFFSET = 20;
+/** The table object's cells the doors read (wasm/emit/layout.ts's law). */
+const TYPE_TAG_OFFSET = 8;
+const HT_SLOT_SIZE_FIELD = 28;
 
 /** The `rho_abi` value-kind codes the allocator's `kind` parameter takes. */
 const KIND_STRING = 1;
@@ -114,6 +131,13 @@ const KIND_BYTES = 2;
 const KIND_ARRAY_BYTE = 3;
 const KIND_ARRAY_I64 = 9;
 const KIND_ARRAY_F64 = 11;
+/** The heap-element array (Array[string], Array[struct]): word-pointer slots under the heap-array tag. */
+const KIND_ARRAY_HEAP = 14;
+/** The trap record's invalid-boundary-span kind — the doors' refusal voice. */
+const TRAP_KIND_BOUNDARY_SPAN = 13;
+/** The table tags the doors serve: 4..7 the map shapes, 8..9 the sets. */
+const TABLE_TAG_MIN = 4;
+const TABLE_TAG_MAX = 9;
 
 // Tiny emitters for the moves the body spells most.
 const get = (w: ByteWriter, i: number): void => void w.byte(OP_LOCAL_GET).u32(i);
@@ -212,15 +236,23 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   get(w, 0);
   w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
   w.byte(OP_ELSE);
-  // tag = kind == BYTES ? BYTES : kind == ARRAY_BYTE ? ARRAY_BYTE : ARRAY —
+  // tag = kind == BYTES ? BYTES : kind == ARRAY_BYTE ? ARRAY_BYTE
+  //     : kind == ARRAY_HEAP ? ARRAY_HEAP : ARRAY —
   // the typed scalar arrays carry the same tag the module's own word-slot
   // arrays do (wide-slot i64/f64 arrays carry it too; the disposal walk
-  // recycles their buffers understated, per the free-list law). The two
-  // selects chain [24, tag] for rho_alloc(24, tag).
+  // recycles their buffers understated, per the free-list law), and the
+  // heap-element array (kind 14) carries the heap-array tag whose disposal
+  // walk releases the element objects the slots point at. The selects chain
+  // [24, tag] for rho_alloc(24, tag).
   cst(w, 24);
   cst(w, BYTES_TYPE_TAG);
   cst(w, ARRAY_BYTE_TYPE_TAG);
+  cst(w, ARRAY_HEAP_TYPE_TAG);
   cst(w, ARRAY_TYPE_TAG);
+  get(w, 1);
+  cst(w, KIND_ARRAY_HEAP);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_SELECT);
   get(w, 1);
   cst(w, KIND_ARRAY_BYTE);
   w.byte(OP_I32_EQ);
@@ -306,6 +338,209 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   w.byte(OP_I32_STORE).u32(2).u32(STR_DATA_OFFSET);
   w.byte(OP_END);
   get(w, 2);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the table doors' shared tag guard, as one void block: the tag in
+ * `tagLocal` must name one of the table shapes the boundary serves — 4..7
+ * the map key/value heap shapes, 8..9 the two set shapes. A word INSIDE the
+ * band branches out of the guard block, landing on the ok path the caller
+ * emits right after; a word outside falls through to the trap call —
+ * `__rho_trap(13, tag, 9, 0, 0, 0)`: the offending tag as the refused index,
+ * the band's top as the refused bound, no source site (these doors are
+ * boundary plumbing) — whose body ends in `unreachable`, so the ok path
+ * never sees a bad tag at runtime. A raw host that guesses at the protocol
+ * meets exactly this record instead of a silently corrupted table.
+ */
+function emitTableTagGuard(w: ByteWriter, tagLocal: number, indexOf: (name: string) => number): void {
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  // good = tag >= 4 && tag <= 9 — branch out of the guard block to the ok path.
+  get(w, tagLocal);
+  cst(w, TABLE_TAG_MIN);
+  w.byte(OP_I32_GE_U);
+  get(w, tagLocal);
+  cst(w, TABLE_TAG_MAX);
+  w.byte(OP_I32_LE_U);
+  w.byte(OP_I32_AND);
+  w.byte(OP_BR_IF).u32(0);
+  // The bad path: fills the record, then traps (the callee's unreachable).
+  cst(w, TRAP_KIND_BOUNDARY_SPAN);
+  get(w, tagLocal);
+  cst(w, TABLE_TAG_MAX);
+  cst(w, 0);
+  cst(w, 0);
+  cst(w, 0);
+  w.byte(OP_CALL).u32(indexOf("__rho_trap"));
+  w.byte(OP_END);
+}
+
+/**
+ * Emit `rho_abi_table_new(tag: i32, wide: i32) -> i32`: the module's own
+ * fresh empty hash table under the requested tag — `rho_map_new` (or the
+ * wide-value twin `rho_map_new8`, whose slots carry the 8-byte value word)
+ * handed through after the guards. The layout is one law across the six
+ * table tags; the object carries the tag it was built under, and the
+ * disposal walk reads it to know which of key/value/element are heap, and
+ * the slot-byte size at +28 to know the value width. Exported exactly when a
+ * signature carries a `Map` or a `Set` (module.ts's table scan): the
+ * boundary `map` and `set` kinds' parameter objects come into being here,
+ * one door call per table the host builds, before the inserts fill it.
+ */
+export function emitRhoAbiTableNewBody(indexOf: (name: string) => number): Uint8Array {
+  // params: 0 = tag, 1 = wide.
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  emitTableTagGuard(w, 0, indexOf);
+  // wide must be 0 or 1, and a set (tags 8..9) is word-only — the sets'
+  // insert family rides the 16-byte slot stride, so a wide set request is
+  // the same refused-boundary-span trap a bad tag is (index = the wide word,
+  // the refused bound 1).
+  get(w, 1);
+  cst(w, 1);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  cst(w, TRAP_KIND_BOUNDARY_SPAN);
+  get(w, 1);
+  cst(w, 1);
+  cst(w, 0);
+  cst(w, 0);
+  cst(w, 0);
+  w.byte(OP_CALL).u32(indexOf("__rho_trap"));
+  w.byte(OP_END);
+  // wide && tag >= 8: a set never rides wide slots — same refusal, the tag
+  // as the index word.
+  get(w, 1);
+  get(w, 0);
+  cst(w, 8);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  cst(w, TRAP_KIND_BOUNDARY_SPAN);
+  get(w, 0);
+  cst(w, TABLE_TAG_MAX);
+  cst(w, 0);
+  cst(w, 0);
+  cst(w, 0);
+  w.byte(OP_CALL).u32(indexOf("__rho_trap"));
+  w.byte(OP_END);
+  // The dispatch: wide picks the slot stride twin, the tag re-pushed per arm
+  // (the if consumed the pair).
+  get(w, 1);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  get(w, 0);
+  w.byte(OP_CALL).u32(indexOf("rho_map_new8"));
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  get(w, 0);
+  w.byte(OP_CALL).u32(indexOf("rho_map_new"));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_abi_table_insert(obj, kLo, kHi, vLo, vHi, kStr)`: one entry into
+ * the table `obj`, the module's own insert machinery doing the hash, the
+ * probe, the growth and the modification counter — the door never re-makes
+ * the table law in the host, it dispatches to the runtime family the module's
+ * own `map.set`/`set.add` compile to. The dispatch reads the receiver: the
+ * tag word's low half picks the family (8..9 the sets — the value halves
+ * ignored), the slot-byte size at +28 picks the value width (16 the word
+ * slots, 24 the wide i64/f64 slots — the wide halves assemble into the one
+ * i64 the 8-byte value slot stores, byte-identical for an f64's bits). The
+ * heap flags ride the tag (5/7 keys, 6/7 values, 9 set elements), the key
+ * mode is the caller's `kStr` (0 raw halves, 1 string, 2 Bytes — the same
+ * modes the module's own call sites pass). The variants are the BORROWED
+ * twins (`_b`): the door does not consume the receiver — the caller's export
+ * call does that per the ownership law — and the handed key/value pointers
+ * transfer as-is, the fresh objects the host allocated through
+ * `rho_abi_alloc` entering the table at strong RC 1.
+ */
+export function emitRhoAbiTableInsertBody(indexOf: (name: string) => number): Uint8Array {
+  // params: 0 = obj, 1 = kLo, 2 = kHi, 3 = vLo, 4 = vHi, 5 = kStr;
+  // locals: 6 = tag, 7 = kHeap, 8 = vHeap, 9 = v64 (i64), 10 = slotSize.
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I64, ValType.I32]));
+  // tag = *(obj + 8) & 0xffff, guarded.
+  get(w, 0);
+  w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  cst(w, TYPE_TAG_LOW_MASK);
+  w.byte(OP_I32_AND);
+  set(w, 6);
+  emitTableTagGuard(w, 6, indexOf);
+  // kHeap = (tag == 5 || tag == 7 || tag == 9); vHeap = (tag == 6 || tag == 7).
+  get(w, 6);
+  cst(w, 5);
+  w.byte(OP_I32_EQ);
+  get(w, 6);
+  cst(w, 7);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  get(w, 6);
+  cst(w, 9);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  set(w, 7);
+  get(w, 6);
+  cst(w, 6);
+  w.byte(OP_I32_EQ);
+  get(w, 6);
+  cst(w, 7);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  set(w, 8);
+  // A set: the element lands alone (the value halves ignored), then done.
+  get(w, 6);
+  cst(w, 8);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  get(w, 0);
+  get(w, 1);
+  get(w, 2);
+  get(w, 5);
+  get(w, 7);
+  w.byte(OP_CALL).u32(indexOf("rho_set_add_b"));
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  // A map: the slot-byte size at +28 picks the value width.
+  get(w, 0);
+  w.byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  set(w, 10);
+  get(w, 10);
+  cst(w, 16);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Word slots: the value rides vLo (a scalar, or the heap pointer).
+  get(w, 0);
+  get(w, 1);
+  get(w, 2);
+  get(w, 3);
+  get(w, 5);
+  get(w, 7);
+  get(w, 8);
+  w.byte(OP_CALL).u32(indexOf("rho_map_set_b"));
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  // Wide slots: the halves assemble into the one i64 the value slot stores
+  // (an f64 value crosses as its bit pattern — byte-identical through the
+  // 8-byte store the wide body writes).
+  get(w, 3);
+  w.byte(OP_I64_EXTEND_I32_U);
+  get(w, 4);
+  w.byte(OP_I64_EXTEND_I32_U);
+  w.byte(OP_I64_CONST).s64(32n);
+  w.byte(OP_I64_SHL);
+  w.byte(OP_I64_OR);
+  set(w, 9);
+  get(w, 0);
+  get(w, 1);
+  get(w, 2);
+  get(w, 9);
+  get(w, 5);
+  get(w, 7);
+  get(w, 8);
+  w.byte(OP_CALL).u32(indexOf("rho_map_set8_b"));
   w.byte(OP_END);
   return w.bytes;
 }

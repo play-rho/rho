@@ -2734,8 +2734,10 @@ describe("built website", () => {
     // 192 recording, the composite's own entries (the SPSC ring, the
     // canonical-flat boundary, the variadics, the IO traits) landed past
     // the 200 recording, the ordered-map landing's entry joined (the
-    // union measures 206.37), and the file-seam browser-run entry joins
-    // after (measures 207.67 on the unionheal gate).
+    // union measures 206.37), the untyped-closure inference landing's
+    // Added entry joins after it (the union measures 207.62), and the
+    // file-seam browser-run entry joins beside it (measures 207.67 on the
+    // unionheal gate — the ceiling stands).
     assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
@@ -2814,11 +2816,15 @@ describe("built website", () => {
     // host groups, the overflow opt-in, the trap record plumbing and the
     // synthesized Eq/Cmp/Clone walks — and the composite carries the defer
     // walk, the optional-externs table and the float-fit checker beside
-    // them (measures 309.06). No toml bytes in the chunk. The raw-strings
-    // landing's lexer/parser joined after — RawStringLit's scan and the
-    // parser's raw fold — re-measured 321.62 on the unionheal gate; 324
-    // records it.
-    assert.ok(gzipKb("compiler") < 324, "compiler.js grew past its budget");
+    // them (measures 309.06). No toml bytes in the chunk. The untyped-
+    // closure inference walk joins (checker/closure-infer.ts: the
+    // shadow-tracking body walk, the probe frame and the receiver race)
+    // beside the raw-strings lexer/parser surface (RawStringLit's scan and
+    // the parser's raw fold; the closures union measured 324.31), and the
+    // associated-types checker fragment joins after — checker/assoc.ts,
+    // the keyed binding tables and the per-instance materialization —
+    // re-measured 328.71 on the unionheal gate; 332 records it.
+    assert.ok(gzipKb("compiler") < 332, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

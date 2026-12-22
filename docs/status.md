@@ -1244,6 +1244,13 @@ registry disagree, so the page cannot drift from the probes.
 - `webgpu/round-trip-law`
 - `webgpu/lifetime-law`
 
+## assoc
+
+- `assoc/projection-and-binding`
+- `assoc/const-array-length`
+- `assoc/constraint-pins-binding`
+- `assoc/std-iter-view-trait`
+
 ## variadic
 
 - `variadic/gather-infer`

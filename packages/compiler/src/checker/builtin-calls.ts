@@ -616,7 +616,17 @@ return class extends Base {
       case "atomic_load_i32":
       case "atomic_load_i64":
       case "atomic_add_i32":
-      case "atomic_add_i64": {
+      case "atomic_add_i64":
+      case "atomic_sub_i32":
+      case "atomic_sub_i64":
+      case "atomic_and_i32":
+      case "atomic_and_i64":
+      case "atomic_or_i32":
+      case "atomic_or_i64":
+      case "atomic_xor_i32":
+      case "atomic_xor_i64":
+      case "atomic_xchg_i32":
+      case "atomic_xchg_i64": {
         const is64 = name.endsWith("_i64");
         const expect = name === "atomic_load_i32" || name === "atomic_load_i64" ? 1 : 2;
         if (expr.args.length !== expect) {
@@ -666,6 +676,7 @@ return class extends Base {
         return valType;
       }
       case "atomic_poll_i32":
+      case "atomic_poll_i64":
       case "atomic_notify_i32": {
         if (expr.args.length !== 2) {
           this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -673,9 +684,11 @@ return class extends Base {
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(at, this.ctx.i32, expr.args[0]!.span, `${name} address`);
-        const secondType = name === "atomic_poll_i32" ? this.ctx.i32 : this.ctx.i32;
+        // The wide poll's expected word is an i64 (memory.atomic.wait64);
+        // the i32 poll's and the notify's count are i32.
+        const secondType = name === "atomic_poll_i64" ? this.ctx.i64 : this.ctx.i32;
         const v = this.checkExpr(expr.args[1]!, secondType);
-        this.unify(v, secondType, expr.args[1]!.span, name === "atomic_poll_i32" ? "atomic_poll_i32 expected" : "atomic_notify_i32 count");
+        this.unify(v, secondType, expr.args[1]!.span, name === "atomic_notify_i32" ? "atomic_notify_i32 count" : `${name} expected`);
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i32;
       }

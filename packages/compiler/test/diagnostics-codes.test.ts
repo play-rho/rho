@@ -270,9 +270,10 @@ describe("diagnostics code census", () => {
     // override family (the build-define landing's mismatch law), E0234
     // the float literal fit family (a literal that rounds to infinity, or a
     // non-zero literal that rounds to zero, refuses naming the neighbors),
-    // and E0235 the panic hook's composite-only registration family; the
-    // next new family takes E0236.
-    for (let n = 200; n <= 235; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // E0235 the panic hook's composite-only registration family, and E0236
+    // the associated-member binding law (an impl binds exactly its trait's
+    // associated types and consts); the next new family takes E0237.
+    for (let n = 200; n <= 236; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

@@ -26,6 +26,43 @@
 // the same type) — the depth-1 pipeline never executes a wrapper, and the
 // dormant identity is the one call a no-map view still makes.
 
+/// The lazy view's contract, spelled once so other code can name the stages:
+/// the pipeline's two element types are the trait's ASSOCIATED TYPES —
+/// `Item` is what the terminals yield (the map stage's output), `Raw` is
+/// what the filter stage tests (the root array's own element type) — and
+/// every method the fluent chain spells is a requirement of this trait. An
+/// impl binds the members once (`type Item = U; type Raw = T;`), and a
+/// generic body bounded by `T: View` reads them through the projections
+/// (`T.Item`, `(T.Raw) -> bool`) the associated-types law defines. The
+/// requirement signatures spell the members (`Self.Item`), so the trait
+/// names its element types — the fact a two-parameter struct signature used
+/// to carry by hand. The trait has no `dyn` form (associated members are
+/// per-impl names a flat vtable cannot spell); dispatch stays static, which
+/// is what the fused-loop cost law below prices in anyway.
+pub trait View {
+  /// What the terminals yield: the map stage's output type. The impl binds
+  /// it to the view's second parameter (`type Item = U;`).
+  type Item;
+  /// What the filter stage tests: the root array's own element type. The
+  /// impl binds it to the view's first parameter (`type Raw = T;`).
+  type Raw;
+  fn filter(self, p: (Self.Raw) -> bool) -> Self;
+  fn map(self, g: (Self.Item) -> Self.Item) -> Self;
+  fn take(self, n: i32) -> Self;
+  fn count(self) -> i32;
+  fn sum(self) -> i32;
+  fn sumI64(self) -> i64;
+  fn sumF64(self) -> f64;
+  fn collect(self) -> Array[Self.Item];
+  fn forEach(self, visit: (Self.Item) -> unit) -> unit;
+  fn first(self) -> Option[Self.Item];
+  fn join(self, sep: string) -> string;
+  fn enumerate(self) -> Array[(i32, Self.Item)];
+  fn chunks(self, n: i32) -> Array[Array[Self.Item]];
+  fn windows(self, n: i32) -> Array[Array[Self.Item]];
+  fn chain(self, more: Array[Self.Item]) -> Array[Self.Item];
+}
+
 /// The lazy view over `xs`: the root array, the filter and map stages, and
 /// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
 /// `.take` / `lazyMap`, consume with a terminal (`.sum`, `.count`,
@@ -125,7 +162,11 @@ pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
   }, hasMap: true, limit: v.limit }
 }
 
-/// The view's state surface. Every wrap (filter/map/take) rebuilds the view
+/// The view's state surface, carried as the `View` trait's impl (the trait
+/// above names the element types as associated members and every method is
+/// its requirement — the mangled names and the dispatch are the inherent
+/// impl's, so the call sites read exactly as they always did). Every wrap
+/// (filter/map/take) rebuilds the view
 /// value — fields are immutable, the input view is never touched — and every
 /// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join, and since
 /// 1.5 the producers enumerate/chunks/windows/chain — the exit-shaped
@@ -135,7 +176,13 @@ pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
 /// is what keeps the lazy pipeline's per-element cost at the hand-rolled
 /// loop's own call floor (lab/notes/std-iter-lazy.md has the numbers and the
 /// attribution of what remains).
-impl Lazy[T, U] {
+impl View for Lazy[T, U] {
+  // The associated bindings: the view's two parameters, named once here so
+  // the trait's requirement signatures (`Self.Item`, `(Self.Raw) -> bool`)
+  // materialize per instantiation against them.
+  type Item = U;
+  type Raw = T;
+
   /// `v` keeping the raw elements `p` accepts. `p` ALWAYS tests the raw
   /// element — the root array's own element type `T` — never a mapped
   /// value (the view's own law): the chain
