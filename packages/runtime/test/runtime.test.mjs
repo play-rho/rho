@@ -36,6 +36,9 @@ import {
   defaultBinding,
   isBuiltinImport,
   wasmBridgeFunction,
+  readSharedMemoryImport,
+  spawnRhoWorkerPool,
+  rhoPoolWorkerBody,
 } from "../dist/index.js";
 
 /** Compile rho source and return { wasm, exports, memory } over one instance. */
@@ -744,5 +747,129 @@ describe("the host-function bridge (the optional externs' funcref crossing)", ()
     table.set(1, b);
     assert.equal(typeof table.get(0), "function");
     assert.equal(typeof table.get(1), "function");
+  });
+});
+
+describe("the threads tier's browser pool: the laws the --workers CLI mirrors", () => {
+  // A threads-built module with a real worker entry: each worker answers
+  // twice its share — the tier's build shapes (the shared-memory import,
+  // the reserved region) are build-level, so these fixtures need no std
+  // import and compile with the plain API. The atomics-across-threads
+  // proofs (the adds totaling exactly) ride the CLI's pool in
+  // tools/threads.test.mjs and the browser legs.
+  const POOL_SOURCE = `#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  42 * (workerId + 1)
+}
+fn main() -> i32 { 0 }
+`;
+  const plainSource = `fn main() -> i32 { 0 }
+`;
+  const externSource = `extern "env" fn hostDouble(x: i32) -> i32;
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 { hostDouble(workerId) }
+fn main() -> i32 { 0 }
+`;
+  const compileOf = (source) => {
+    const out = compile(source, { build: { features: ["threads"] } });
+    assert.equal(out.ok, true, `fixture compile failed: ${out.diagnostics.map((d) => d.message).join("; ")}`);
+    return out.wasm;
+  };
+  const plainBytes = (() => {
+    const out = compile(plainSource);
+    assert.equal(out.ok, true);
+    return out.wasm;
+  })();
+
+  it("readSharedMemoryImport answers the threads build's limits and undefined otherwise", () => {
+    const limits = readSharedMemoryImport(compileOf(POOL_SOURCE));
+    assert.ok(limits !== undefined, "the threads module imports a shared memory");
+    assert.ok(Number.isInteger(limits.initial) && limits.initial >= 1, "initial pages read back");
+    assert.ok(Number.isInteger(limits.maximum) && limits.maximum >= limits.initial, "the maximum read back (the proposal's rule)");
+    assert.equal(readSharedMemoryImport(plainBytes), undefined, "a plain module imports no shared memory");
+    // The walk never throws: truncated and garbage bytes answer undefined
+    // and the caller's refusal speaks.
+    const threads = compileOf(POOL_SOURCE);
+    assert.equal(readSharedMemoryImport(threads.slice(0, 12)), undefined, "truncated bytes answer undefined");
+    assert.equal(readSharedMemoryImport(new Uint8Array(64).fill(9)), undefined, "garbage bytes answer undefined");
+  });
+
+  it("the worker body instantiates against the given memory and posts the entry's verdict", () => {
+    const wasm = compileOf(POOL_SOURCE);
+    const limits = readSharedMemoryImport(wasm);
+    const memory = new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum, shared: true });
+    const module = new WebAssembly.Module(wasm);
+    // Two bodies, SAME module, SAME memory: the sharing is the pool's
+    // mechanism, and the entries' returns ride the verdicts.
+    const posts = [];
+    const port = { postMessage: (m) => posts.push(m) };
+    rhoPoolWorkerBody({ module, memory, entry: "workerMain", id: 0 }, port);
+    rhoPoolWorkerBody({ module, memory, entry: "workerMain", id: 1 }, port);
+    assert.deepEqual(posts.map((m) => m.ok), [true, true]);
+    assert.deepEqual(posts.map((m) => m.result), [42, 84]);
+    // Both bodies instantiated against the ONE memory the caller handed
+    // in (the object IS the sharing — one shared buffer, two instances);
+    // a worker body that could not bind rho.memory would have posted a
+    // failure instead of a return.
+    assert.ok(memory.buffer instanceof SharedArrayBuffer, "the pool's memory is shared");
+  });
+
+  it("the worker body names a missing entry instead of throwing", () => {
+    const wasm = compileOf(POOL_SOURCE);
+    const limits = readSharedMemoryImport(wasm);
+    const memory = new WebAssembly.Memory({ initial: limits.initial, maximum: limits.maximum, shared: true });
+    const module = new WebAssembly.Module(wasm);
+    const posts = [];
+    rhoPoolWorkerBody({ module, memory, entry: "noSuchEntry", id: 3 }, { postMessage: (m) => posts.push(m) });
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].ok, false);
+    assert.match(posts[0].message, /exports no 'noSuchEntry' function/);
+  });
+
+  it("spawnRhoWorkerPool refuses the --workers law's bounds, naming them", () => {
+    const wasm = compileOf(POOL_SOURCE);
+    assert.throws(() => spawnRhoWorkerPool({ source: wasm, workers: 0 }), /workers expects an integer in 1..64, found 0/);
+    assert.throws(() => spawnRhoWorkerPool({ source: wasm, workers: 65 }), /workers expects an integer in 1..64, found 65/);
+    assert.throws(() => spawnRhoWorkerPool({ source: wasm, workers: 1.5 }), /workers expects an integer in 1..64, found 1.5/);
+    assert.throws(() => spawnRhoWorkerPool({ source: wasm, workers: 2, entry: "" }), /entry expects a non-empty export name/);
+  });
+
+  it("spawnRhoWorkerPool refuses a non-threads module, naming the tier", () => {
+    assert.throws(
+      () => spawnRhoWorkerPool({ source: plainBytes, workers: 2 }),
+      /built without the threads feature/,
+      "the refusal names the missing feature",
+    );
+  });
+
+  it("spawnRhoWorkerPool refuses a module with host-function imports the workers cannot bind", () => {
+    const wasm = compileOf(externSource);
+    assert.throws(
+      () => spawnRhoWorkerPool({ source: wasm, workers: 2 }),
+      /cannot bind \(env\.hostDouble\)/,
+      "the refusal names the pair",
+    );
+  });
+
+  it("spawnRhoWorkerPool refuses a module without the entry, naming it", () => {
+    const out = compile(`#[cfg(threads)]
+fn helper() -> i32 { 1 }
+fn main() -> i32 { 0 }`, { build: { features: ["threads"] } });
+    assert.equal(out.ok, true);
+    assert.throws(
+      () => spawnRhoWorkerPool({ source: out.wasm, workers: 2 }),
+      /exports no 'workerMain' entry/,
+    );
+  });
+
+  it("spawnRhoWorkerPool names the host floor when no worker embedding exists", () => {
+    // In-process Node: every module check passed, so this refusal is the
+    // CAPABILITY one — the browser floor named, the CLI's pool pointed at.
+    const wasm = compileOf(POOL_SOURCE);
+    if (typeof Worker === "undefined") {
+      assert.throws(() => spawnRhoWorkerPool({ source: wasm, workers: 2 }), /no Worker\/Blob embedding/);
+    } else {
+      assert.ok(true, "this host embeds workers; the browser legs pin the spawn");
+    }
   });
 });

@@ -30,6 +30,10 @@ export interface RunRequestMessage {
   /** The in-memory file root the run binds (the playground's fs shim):
    * the seeded names a file-reading program opens. */
   fsFiles?: Record<string, string> | undefined;
+  /** The threads run's shared memory (the pool's — the page spawned the
+   * worker pool over the same module bytes and hands its memory here, so
+   * the run's main half and every pool worker share one linear memory). */
+  memory?: WebAssembly.Memory | undefined;
 }
 
 /**
@@ -100,8 +104,9 @@ export function runInWorker(
   input?: Uint8Array,
   source?: string,
   fsFiles?: Record<string, string>,
+  memory?: WebAssembly.Memory,
 ): Promise<ExecutionResult> {
-  return viaWorker(wasm, limitMs, { input, source, fsFiles }, () =>
-    executeProgram(wasm, input, source, fsFiles),
+  return viaWorker(wasm, limitMs, { input, source, fsFiles, memory }, () =>
+    executeProgram(wasm, input, source, fsFiles, memory),
   );
 }

@@ -120,6 +120,8 @@ export const PG_COPY: Copy = {
     // run-time limit; Continue, the three steps or Stop end the park.
     "pg.debug.toggle": "Debugger (gutter breakpoints)",
     "pg.debug.unavailable": "The debugger needs cross-origin isolation: this page was not served with COOP/COEP headers, so the debuggee cannot park.",
+    "pg.threads.toggle": "Threads (worker pool)",
+    "pg.threads.unavailable": "Threads need cross-origin isolation: this page was not served with COOP/COEP headers, so no SharedArrayBuffer exists for the worker pool. The local preview can send them; GitHub Pages cannot, so the threads toggle stays off there.",
     "pg.panel.debug": "Debugger",
     "pg.debug.continue": "Continue",
     "pg.debug.stepOver": "Step over",
@@ -301,6 +303,8 @@ export const PG_COPY: Copy = {
     // 暂停中的运行挂起运行时限；继续、三种单步或停止都会结束暂停。
     "pg.debug.toggle": "调试器（行槽断点）",
     "pg.debug.unavailable": "调试器需要跨源隔离：本页面未以 COOP/COEP 响应头提供，被调试程序无法暂停。",
+    "pg.threads.toggle": "线程（worker 池）",
+    "pg.threads.unavailable": "线程需要跨源隔离：本页面未以 COOP/COEP 响应头提供，worker 池所需的 SharedArrayBuffer 不存在。本地预览可以发送这些响应头；GitHub Pages 不能，因此线程开关在那里无法打开。",
     "pg.panel.debug": "调试器",
     "pg.debug.continue": "继续",
     "pg.debug.stepOver": "逐过程",

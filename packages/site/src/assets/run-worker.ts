@@ -40,6 +40,9 @@ interface RunRequest {
   source?: string;
   /** The in-memory file root the run binds, when the page seeds one. */
   fsFiles?: Record<string, string>;
+  /** The threads run's shared memory (the pool's — the run binds it as
+   * rho.memory, so main and every pool worker share one linear memory). */
+  memory?: WebAssembly.Memory;
   /** When present, call this export instead of running `main`. */
   call?: { name: string; params: string[]; result?: string; args: unknown[] };
 }
@@ -52,10 +55,10 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input, source, fsFiles, call } = event.data;
+  const { id, wasm, input, source, fsFiles, memory, call } = event.data;
   const work =
     call === undefined
-      ? executeProgram(wasm, input, source, fsFiles)
+      ? executeProgram(wasm, input, source, fsFiles, memory)
       : callRhoExport(wasm, call, call.args, source);
   void work.then((result) => scope.postMessage({ id, result }));
 };

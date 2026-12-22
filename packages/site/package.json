@@ -9,6 +9,7 @@
     "@play-rho/compiler": "workspace:*",
     "@play-rho/lsp": "workspace:*",
     "@play-rho/playground": "workspace:*",
+    "@play-rho/runtime": "workspace:*",
     "@play-rho/vite-plugin": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

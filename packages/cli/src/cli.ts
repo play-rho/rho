@@ -1293,6 +1293,7 @@ function resolveBuildOptions(
     ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(base.sharedRegionBytes !== undefined ? { sharedRegionBytes: base.sharedRegionBytes } : {}),
     ...(rawStackBudget !== undefined ? { stackBudget: rawStackBudget === 0 ? false : rawStackBudget } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.features !== undefined ? { features: base.features } : {}),

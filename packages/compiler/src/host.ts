@@ -795,7 +795,7 @@ export async function instantiateRho(
   wasm: BufferSource | Uint8Array<ArrayBufferLike>,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
-  opts?: { oomHook?: boolean } & HostImports,
+  opts?: { oomHook?: boolean; memory?: WebAssembly.Memory } & HostImports,
 ): Promise<WebAssembly.Instance> {
   // `bytes` must stay an ArrayBuffer-backed view for `WebAssembly.instantiate`
   // (a `BufferSource`); see the widening note above for the one cast's reason.
@@ -889,8 +889,23 @@ export async function instantiateRho(
   const sharedLimits = readSharedMemoryImport(bytes);
   let importsForInstantiate = host.imports;
   if (sharedLimits !== undefined) {
-    const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
-    importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    // The host may hand its OWN shared memory (the worker pool's — the
+    // object its workers already hold) instead of letting this loader
+    // create one; a mismatch with the import's limits is a refused
+    // instantiation the engine's validation names anyway. No shared
+    // import and a memory given is a refused option — the memory would
+    // never be bound, and a knob that silently did nothing would be a
+    // typo wearing a name.
+    if (opts?.memory !== undefined) {
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: opts.memory } };
+    } else {
+      const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
+      importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+    }
+  } else if (opts?.memory !== undefined) {
+    throw new Error(
+      "instantiateRho: opts.memory names a memory this module does not import — the module was not built with the threads feature (a shared memory to bind), so there is no rho.memory to hand",
+    );
   }
   const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);

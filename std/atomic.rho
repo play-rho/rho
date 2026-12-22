@@ -33,6 +33,37 @@
 /// `addI32` are exact regardless of interleaving, and a `casI32` claim loop
 /// partitions work exactly once no matter who claims when.
 ///
+/// THE PATTERNS (the futex shapes, packaged). Three coordination patterns
+/// recur over the two primitives, and this unit carries them as documented
+/// library shapes so a program composes the laws instead of re-deriving
+/// them (std/parallel's handshake and ring lean on the same shapes):
+///
+/// - THE HANDOFF — `handoffI32` / `handoffI64`. The publish half of every
+///   wait/notify exchange: store the value FIRST, then notify, answering
+///   how many parkers woke. The order is the pattern's whole law — a
+///   waiter that parks after the store but before the notify is woken by
+///   the notify, and a waiter that decides after the notify finds the
+///   value already there; reversed, a wake could land before the value it
+///   announces exists. The waiting half is `pollI32`/`pollI64` itself.
+/// - THE GENERATION COUNTER — `waitPastI32` / `waitPastI64`. Park past a
+///   value, answer the fresh one: the `seen` argument is the value the
+///   caller's blocking decision read, NEVER a fresh load — parking on a
+///   value read after the decision can wait out the very event that
+///   answered it and deadlock both parties. The monotonic sequence the
+///   callers pass back and forth IS the generations: a parked thread
+///   waits past exactly the value it saw, and the other side's
+///   `handoffI32` store-plus-notify moves it.
+/// - THE BARRIER — `barrierInit` / `barrierWait`. The reusable
+///   sense-reversing barrier over three laid-out cells: every party
+///   arrives by an atomic add, the last arrival resets the count, flips
+///   the sense word and wakes the parkers, and every other party parks
+///   until the sense differs from the one IT carries in — the caller's
+///   own `sense` value across rounds is what makes the barrier REUSABLE,
+///   because an arrival is counted for exactly the round its caller is
+///   passing through (a fast party's next-round arrival can never be
+///   absorbed by the previous round's reset). `barrierWait` answers the
+///   fresh sense; pass it back in on the next round.
+///
 /// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
 /// whose `[build].features` list omits `threads` compiles this unit to
 /// nothing — importing it stays clean, and a use of one of its names is
@@ -451,5 +482,133 @@ impl AtomicI64 {
   #[cfg(threads)]
   pub fn poll(self, expected: i64) -> i32 {
     pollI64(self.addr, expected)
+  }
+}
+
+// ------------------------------------------------------------ patterns ---
+
+/// THE HANDOFF: store `v` into the i32 at `addr`, then wake up to
+/// `waiters` threads parked in `pollI32` on it, answering how many woke.
+/// The store lands FIRST — a waiter that parks between the store and the
+/// notify is woken by the notify, and a waiter that decides after the
+/// notify finds the value already there; reversed, a wake could land
+/// before the value it announces exists. This is the publish half of
+/// every wait/notify exchange (the waiting half is `pollI32`); the
+/// generation counter and the ring's both directions lean on this order.
+/// Worker-safe: two primitives, no allocation.
+#[cfg(threads)]
+pub fn handoffI32(addr: i32, v: i32, waiters: i32) -> i32 {
+  storeI32(addr, v);
+  notifyI32(addr, waiters)
+}
+
+/// The wide spelling of `handoffI64`: store the i64 word, then notify —
+/// the notify is width-agnostic (memory.atomic.notify names the address,
+/// not the width), so a waiter parked in `pollI64` on the same address
+/// wakes exactly as the narrow handoff's does.
+#[cfg(threads)]
+pub fn handoffI64(addr: i32, v: i64, waiters: i32) -> i32 {
+  storeI64(addr, v);
+  notifyI32(addr, waiters)
+}
+
+/// THE GENERATION COUNTER's wait: park until the i32 at `addr` stops
+/// holding `seen`, then answer the fresh value. `seen` must be the value
+/// the caller's blocking decision read, never a fresh load — parking on a
+/// value read AFTER the decision can wait out the very event that answered
+/// it (the other side parks too, nobody notifies, both deadlock). A cell
+/// whose value already differs from `seen` answers through the fast path
+/// without parking. The value that moves the cell is the caller's business
+/// — usually `handoffI32`, whose store-before-notify is exactly the order
+/// this wait's reload expects. The sequences passed back and forth are the
+/// generations: a parked thread waits past exactly the value it saw.
+/// Worker-safe: one poll, one load, no allocation.
+#[cfg(threads)]
+pub fn waitPastI32(addr: i32, seen: i32) -> i32 {
+  pollI32(addr, seen);
+  loadI32(addr)
+}
+
+/// The wide spelling of `waitPastI32`: the park rides `pollI64` (the i64
+/// word parks on itself), the fresh answer loads full-width.
+#[cfg(threads)]
+pub fn waitPastI64(addr: i32, seen: i64) -> i64 {
+  pollI64(addr, seen);
+  loadI64(addr)
+}
+
+/// THE BARRIER's layout, once per run, before any party waits: the
+/// arrival count at `base + 0`, the sense word at `base + 4`, the party
+/// count at `base + 8` — 12 bytes at an 8-aligned `base` the program
+/// chose in the shared region. `parties` below 1 answers 1, so every
+/// downstream law stays total. The parties store lands LAST (after the
+/// zeroed count and sense) and wakes whoever parked on the still-fresh
+/// layout, because a party may start before the program's main ran —
+/// `barrierWait` waits the layout out exactly like the ring's
+/// `ringReady` does.
+#[cfg(threads)]
+pub fn barrierInit(base: i32, parties: i32) {
+  let p = if parties < 1 { 1 } else { parties };
+  storeI32(base + 0, 0);
+  storeI32(base + 4, 0);
+  storeI32(base + 8, p);
+  notifyI32(base + 8, 64);
+}
+
+/// The barrier's party count at `base`, parking while the layout is
+/// still fresh (a parties cell reading 0): answers `barrierInit`'s
+/// stored count once its store-and-notify lands. Never answers 0.
+/// Worker-safe: allocation-free, parks instead of spinning.
+#[cfg(threads)]
+fn barrierParties(base: i32) -> i32 {
+  let mut p = loadI32(base + 8);
+  while p == 0 {
+    pollI32(base + 8, 0);
+    p = loadI32(base + 8);
+  }
+  p
+}
+
+/// THE BARRIER: arrive at the barrier laid out at `base`, park until
+/// every party of the round arrived, answer the round's fresh sense. The
+/// reusable, sense-reversing shape: `sense` is the value the caller
+/// carried in — the previous `barrierWait`'s answer, or 0 for a fresh
+/// region (a fresh shared memory reads zero) — and the answer feeds the
+/// next round's call in a `mut` local:
+///
+/// ```rho
+/// let mut sense = 0;
+/// while running {
+///   // ... this round's work ...
+///   sense = atomic.barrierWait(base, sense);
+/// }
+/// ```
+///
+/// Every party's arrival is one atomic add; the arrival that reports
+/// `parties - 1` (the last of the round) resets the count, flips the
+/// sense word, and wakes the parkers — the reset lands BEFORE the flip,
+/// so a next-round arrival always increments a zeroed count. Every other
+/// party parks on ITS OWN carried sense, and that is the reusability's
+/// whole law: an arrival is counted for exactly the round its caller is
+/// passing through, so a fast party's next-round arrival can never be
+/// absorbed by the previous round's reset (its increment survives, and
+/// the round it belongs to releases when exactly `parties` arrivals of
+/// that round landed). A party late to a round is released by that
+/// round's flip — the fast path answers without parking — and counts
+/// toward the next. Worker-safe: allocation-free, parks instead of
+/// spinning.
+#[cfg(threads)]
+pub fn barrierWait(base: i32, sense: i32) -> i32 {
+  let parties = barrierParties(base);
+  let old = addI32(base + 0, 1);
+  if old == parties - 1 {
+    storeI32(base + 0, 0);
+    let fresh = 1 - sense;
+    storeI32(base + 4, fresh);
+    notifyI32(base + 4, 64);
+    fresh
+  } else {
+    pollI32(base + 4, sense);
+    loadI32(base + 4)
   }
 }

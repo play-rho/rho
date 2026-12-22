@@ -188,12 +188,30 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   // The threads build's shared region (the law in threads.ts): reserved
   // below the heap start; every other build's layout stays byte-identical.
+  // The size is `EmitOptions.sharedRegionBytes` when the build spells one
+  // (the manifest's `shared-region-bytes`), the phase-1 default constant
+  // otherwise; the knob is refused without the tier — a region exists only
+  // where a shared memory does — and its shape is validated here so a bad
+  // value fails loudly before any byte is built.
   const threadsOn = opts?.features?.includes("threads") === true;
+  const regionBytes = opts?.sharedRegionBytes;
+  if (regionBytes !== undefined) {
+    if (!threadsOn) {
+      throw new Error(
+        'emitWasm: sharedRegionBytes needs the threads feature — the shared region exists only in a threads build; add "threads" to the build\'s features list, or drop shared-region-bytes',
+      );
+    }
+    if (!Number.isInteger(regionBytes) || regionBytes < 16 || regionBytes % 8 !== 0) {
+      throw new Error(
+        `emitWasm: sharedRegionBytes must be an 8-aligned integer of at least 16 bytes (16 keeps std/parallel's coordination block addressable), found ${String(regionBytes)}`,
+      );
+    }
+  }
   const sharedBase = reserveSharedRegion(heapStart);
   if (threadsOn) {
     setThreadsEmit(true);
     setSharedRegionEmit(sharedBase);
-    heapStart = sharedBase + SHARED_REGION_BYTES;
+    heapStart = sharedBase + (regionBytes ?? SHARED_REGION_BYTES);
   } else {
     setThreadsEmit(false);
     setSharedRegionEmit(-1);

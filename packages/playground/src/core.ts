@@ -369,13 +369,19 @@ function hostRunOptions(wasm: Uint8Array): {
  * (`RhoFsUnavailable`) surfaces as the run's runtime error — the page
  * reports it like any other refusal. A program that never returns blocks
  * the caller; pages that run untrusted edits should execute in a worker
- * instead.
+ * instead. `memory`, when given, is the shared memory the run binds as
+ * `rho.memory` — the threads tier's worker-pool shape: the caller spawned
+ * the pool over the same module bytes and hands its memory here, so the
+ * run's main half and every worker share one linear memory (a threads
+ * module without it instantiates against a fresh unshared memory, and no
+ * worker could ever see its cells).
  */
 export async function executeProgram(
   wasm: Uint8Array,
   input?: Uint8Array,
   source?: string,
   fsFiles?: FsSeedFiles,
+  memory?: WebAssembly.Memory,
 ): Promise<ExecutionResult> {
   const runStart = performance.now();
   let printed = "";
@@ -399,13 +405,14 @@ export async function executeProgram(
     }
     const host = hostRunOptions(wasm);
     const options =
-      host === undefined && fsHost === undefined
+      host === undefined && fsHost === undefined && memory === undefined
         ? undefined
         : {
             ...(host ?? {}),
             ...(fsHost === undefined
               ? {}
               : { imports: { ...(host?.imports ?? {}), ...fsHost.imports } }),
+            ...(memory !== undefined ? { memory } : {}),
           };
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {

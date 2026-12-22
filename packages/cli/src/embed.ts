@@ -101,6 +101,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     oom: build.oom,
     ...(build.initialPages !== undefined ? { initialPages: build.initialPages } : {}),
     ...(build.maxPages !== undefined ? { maxPages: build.maxPages } : {}),
+    ...(build.sharedRegionBytes !== undefined ? { sharedRegionBytes: build.sharedRegionBytes } : {}),
     ...(build.fixedMemory ? { fixedMemory: true } : {}),
     ...(build.stackBudget !== undefined
       ? { stackBudget: build.stackBudget === 0 ? false : build.stackBudget }
