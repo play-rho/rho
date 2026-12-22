@@ -4024,6 +4024,117 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// VARIADICS — THE ZERO-ALLOC REFINEMENT: a callee that never stores `rest`
+// takes a borrowing view of the caller's storage, so a spread-only call
+// site files zero allocations — the module's whole allocation-call surface
+// is the source literal, the side table answers 1 (the literal's own
+// entry, tombstoned at main's exit drop) and the loop's 200 calls add
+// nothing. The storing control (the callee returns `rest`, the caller
+// keeps every build alive) records a live entry per call: 200 builds plus
+// the keeper array's own object and buffer.
+{
+  const name = "variadics/zero-alloc-refinement";
+  const refined = [
+    "fn maxOf(rest: T...) -> T {",
+    "  let mut best = rest[0];",
+    "  for v in rest {",
+    "    if v > best {",
+    "      best = v;",
+    "    }",
+    "  }",
+    "  best",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let xs: Array[i32] = [5, 9, 2];",
+    "  let mut acc = 0;",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    acc += maxOf(xs...);",
+    "    i += 1;",
+    "  }",
+    "  if acc != 1800 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const storing = [
+    "fn echo(rest: T...) -> Array[T] {",
+    "  rest",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut kept: Array[Array[i32]] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    kept.push(echo(i, 1));",
+    "    i += 1;",
+    "  }",
+    "  let mut acc = 0;",
+    "  let mut j = 0;",
+    "  while j < kept.len() {",
+    "    acc += kept.get(j).len();",
+    "    j += 1;",
+    "  }",
+    "  if acc != 400 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const allocSites = (ir) => {
+    let n = 0;
+    const walk = (instrs) => {
+      for (const ins of instrs) {
+        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+        // An array build is its own IR call (the two array-news), not a bare
+        // rho_alloc — the rest array's build and the keeper both ride them.
+        if (ins.k === "call" && (ins.func === "rho_alloc" || ins.func === "rho_array_new" || ins.func === "rho_array_new_cap")) n++;
+        for (const key of ["then", "else", "body", "condInstrs"]) {
+          const sub = ins[key];
+          if (sub !== undefined) walk(sub);
+        }
+      }
+    };
+    for (const f of ir.funcs) {
+      if (f.extern !== undefined) continue;
+      walk(f.body);
+    }
+    return n;
+  };
+  const read = async (source) => {
+    const c = compile(source, { build: { allocLog: true } });
+    if (!c.ok) return { fail: "compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?") };
+    const instance = await instantiateRho(c.wasm.slice(), () => {});
+    if (instance.exports.main() !== 0) return { fail: "main()=" + instance.exports.main() + ", want 0" };
+    const view = new DataView(instance.exports.memory.buffer);
+    const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    return {
+      sites: allocSites(c.ir),
+      used,
+      tombs,
+      live: instance.exports.__rho_live_objects(),
+    };
+  };
+  const why = [];
+  const rz = await read(refined);
+  if (rz.fail) why.push("refined " + rz.fail);
+  else if (rz.sites !== 1) why.push("refined module carries " + rz.sites + " array-build call sites, want exactly 1 (the `[5, 9, 2]` literal's own build — the 200 spread calls file nothing)");
+  else if (rz.tombs !== 1) why.push("refined run files " + rz.tombs + " allocations, want 1 (the literal's own build, tombstoned at the drop)");
+  else if (rz.used !== 0) why.push("refined run keeps " + rz.used + " live entries, want 0");
+  else if (rz.live !== 0) why.push("refined run leaves " + rz.live + " live objects");
+  const st = await read(storing);
+  if (st.fail) why.push("storing " + st.fail);
+  else if (st.sites !== 2) why.push("storing module carries " + st.sites + " array-build call sites, want 2 (the rest build at the call site plus the keeper)");
+  else if (st.used + st.tombs !== 201) why.push("storing run files " + (st.used + st.tombs) + " allocations, want 201 (200 rest builds + the keeper)");
+  else if (st.live !== 0) why.push("storing run leaves " + st.live + " live objects");
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the refined spread-only shape's whole run files exactly one allocation (the `[5, 9, 2]` literal's own build; the 200 calls ride the borrowing view and file nothing), the storing form files 201 (200 rest builds + the keeper), both leak-free at exit");
+  }
+}
+
 // AGGREGATE CONSTANTS — UNUSED EMITS NOTHING: a heap-shaped constant no
 // body mentions contributes no const-pool bytes (the report's
 // constPoolBytes is 0), the mentioned twin carries them, and heapStart

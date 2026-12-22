@@ -306,7 +306,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
         `unknown capability '${capability}' in the section`,
       );
     }
-    assert.equal(RHO_ABI_VERSION, 9, "ABI v9 is the capability-set plus exported-types version plus the core version pair plus the build identity");
+    assert.equal(RHO_ABI_VERSION, 10, "ABI v10 is the capability-set plus exported-types version plus the core version pair plus the build identity plus the variadic-export list");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

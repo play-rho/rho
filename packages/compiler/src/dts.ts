@@ -210,6 +210,13 @@ interface DeclaredMethod {
    * folded constant the glue fills an omitted argument with.
    */
   paramDefaults?: (ParamDefault | undefined)[];
+  /**
+   * True for a variadic export (ABI v10's list): the LAST parameter is the
+   * rest parameter (`rest: T...`) — every declaration flavor spells it as
+   * the JS rest parameter (`...rest: number[]`), the gathered array the
+   * wrapper packs.
+   */
+  variadicRest?: boolean;
   result: string;
   rawParams: RhoAbiValueType[];
   rawResult?: RhoAbiValueType;
@@ -313,6 +320,7 @@ function declarableMethods(
       params: paramTypes as string[],
       paramNames: exp.paramNames,
       ...(exp.paramDefaults !== undefined ? { paramDefaults: exp.paramDefaults } : {}),
+      ...(abi.variadicExports.includes(exp.name) ? { variadicRest: true } : {}),
       result: resultType,
       rawParams: exp.params,
       ...(exp.result !== undefined ? { rawResult: exp.result } : {}),
@@ -456,7 +464,10 @@ export function generateDeclarations(
         // source, so the declaration spells `width?: number`. The wasm export
         // still takes every slot — the module's header note names that law,
         // and a host that wants the filling done reads the glue (whose
-        // wrapper substitutes the ABI-recorded constant).
+        // wrapper substitutes the ABI-recorded constant). A variadic rest
+        // keeps the gathered-array row here: the raw flavor's host packs the
+        // array itself (one pointer), and the JS rest parameter is the GLUE
+        // flavor's spelling, where a wrapper does the packing.
         const optional = method.paramDefaults?.[i] !== undefined ? "?" : "";
         return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`;
       })

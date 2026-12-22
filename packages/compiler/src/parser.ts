@@ -996,9 +996,14 @@ class Parser {
     const params: Param[] = [];
     // The trailing-default law's state: once one parameter carries `= expr`,
     // every later parameter must too (`sawDefault`), and the violation's
-    // message names the defaulted parameter ahead of it (`prevName`).
+    // message names the defaulted parameter ahead of it (`prevName`). The
+    // variadic law's state rides beside it: once one parameter carries `...`
+    // (`sawVariadic`), every later parameter is the refusal's own evidence,
+    // named against the variadic one (`variadicName`).
     let sawDefault = false;
     let prevName = "";
+    let sawVariadic = false;
+    let variadicName = "";
     this.expect("LParen", "'('");
     // `fn f( -> T { ... }` — the `(` is stray (or a parameter name was never
     // written): the shape's one diagnostic fires here, the return type still
@@ -1070,6 +1075,27 @@ class Parser {
         // leaves the parameter ordinary.
         this.expect("Colon", "':' after parameter name");
         const pType = this.parseTypeExpr();
+        // The variadic marker, `rest: T...`: the type parses whole first
+        // (maximal munch would otherwise read the `...` of `Array[T]...` as
+        // the array's own syntax), then the Ellipsis marks the parameter as
+        // the call site's rest. Only the TRAILING shape is a syntax law: a
+        // parameter after a variadic one leaves the marker nothing to gather,
+        // so the refusal names both parameters. Whether this variadic
+        // parameter is legal where it stands (a free function's trailing
+        // parameter, never a closure's, an extern's or a trait
+        // requirement's) is the checker's law.
+        let variadic = false;
+        const ellipsis = this.eat("Ellipsis");
+        if (ellipsis !== undefined) {
+          variadic = true;
+          sawVariadic = true;
+          variadicName = pName.text;
+        } else if (sawVariadic) {
+          this.error(
+            `a parameter cannot follow '${variadicName}' (the variadic one): '...' gathers the call's remaining arguments, so the variadic parameter is the last — move '${pName.text}' before '${variadicName}'`,
+            pName.span,
+          );
+        }
         // A trailing parameter may carry a default: `= expr`. The expression
         // parses in full (its constant law is the checker's E0200, not the
         // parser's); only the TRAILING shape is a syntax law — once one
@@ -1078,8 +1104,17 @@ class Parser {
         let defaultValue: Expr | undefined;
         const eq = this.eat("Eq");
         if (eq !== undefined) {
-          defaultValue = this.parseExpr(true);
-          sawDefault = true;
+          if (variadic) {
+            this.error(
+              `a variadic parameter cannot carry a default: '${pName.text}: ${"..."}` +
+                " gathers the call's remaining arguments, so there is nothing to omit — drop the '= expr'",
+              ellipsis?.span ?? pType.span,
+            );
+            defaultValue = this.parseExpr(true);
+          } else {
+            defaultValue = this.parseExpr(true);
+            sawDefault = true;
+          }
         } else if (sawDefault) {
           this.error(
             `a parameter without a default cannot follow '${prevName}' (which has one): default parameters are trailing — give this parameter its own '= expr' default or move it before '${prevName}'`,
@@ -1092,7 +1127,11 @@ class Parser {
           type: pType,
           ...(defaultValue !== undefined ? { defaultValue } : {}),
           ...(mutBinding ? { mutBinding: true } : {}),
-          span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
+          ...(variadic ? { variadic: true } : {}),
+          span:
+            mutSpan !== undefined
+              ? mergeSpans(mutSpan, ellipsis?.span ?? pType.span)
+              : mergeSpans(pName.span, ellipsis?.span ?? pType.span),
         });
         prevName = pName.text;
       }
@@ -1971,12 +2010,21 @@ class Parser {
         });
       } else if (this.eat("Colon")) {
         const pType = this.parseTypeExpr();
+        // The variadic marker parses for recovery (`fn(rest: T...)`), but a
+        // closure's type is a fixed parameter list — the checker refuses the
+        // carrier with its pointed error, so the shape never silently reads
+        // as an ordinary array parameter.
+        const variadic = this.eat("Ellipsis") !== undefined;
         const param: Param = {
           name: pName.text,
           nameSpan: pName.span,
           type: pType,
           ...(mutBinding ? { mutBinding: true } : {}),
-          span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
+          ...(variadic ? { variadic: true } : {}),
+          span:
+            mutSpan !== undefined
+              ? mergeSpans(mutSpan, pType.span)
+              : mergeSpans(pName.span, pType.span),
         };
         params.push(param);
         if (firstTyped === undefined) firstTyped = param;
@@ -2825,7 +2873,31 @@ class Parser {
       if (this.eat("LParen")) {
         const args: Expr[] = [];
         while (!this.at("RParen") && !this.atEof()) {
-          args.push(this.parseExpr(true));
+          const arg = this.parseExpr(true);
+          // The call-site spread, `f(prefix, xs...)`: the Ellipsis after the
+          // expression wraps it in the spread node. Only the LAST argument
+          // carries it — a comma after a spread has nothing left to gather,
+          // so the argument list ends here with the pointed error and the
+          // loop consumes the stray tail.
+          const ellipsis = this.eat("Ellipsis");
+          if (ellipsis !== undefined) {
+            args.push({
+              kind: "SpreadExpr",
+              expr: arg,
+              span: mergeSpans(arg.span, ellipsis.span),
+            });
+            if (this.eat("Comma") !== undefined && !this.at("RParen")) {
+              this.error(
+                "a spread argument must be the last — 'xs...' gathers the callee's remaining arguments, so no argument can follow it",
+                this.peek().span,
+              );
+              while (!this.at("RParen") && !this.atEof()) {
+                this.advance();
+              }
+            }
+            break;
+          }
+          args.push(arg);
           if (!this.eat("Comma")) break;
         }
         const rparen = this.expect("RParen", "')'");

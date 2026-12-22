@@ -138,6 +138,18 @@ export interface Param {
    * (a parameter is a binding like any other).
    */
   mutBinding?: boolean;
+  /**
+   * True for the variadic parameter, `rest: T...`: the call site gathers the
+   * arguments beyond the fixed prefix into one array and the callee sees
+   * `rest: Array[T]` (the checker builds that type; the AST keeps the ELEM
+   * type the source wrote). The written `type` is the element type — a bare
+   * name the declaration never bounds introduces an implicit, per-call-site
+   * inferred type parameter. The variadic parameter is a free function's
+   * trailing parameter only; the checker refuses it on closures, externs,
+   * trait requirements and impl methods, and the parser enforces the
+   * trailing shape (`...` after one parameter leaves room for no other).
+   */
+  variadic?: boolean;
   span: Span;
 }
 
@@ -701,7 +713,24 @@ export type Expr =
   | MatchExpr
   | LoopExpr
   | ClosureExpr
+  | SpreadExpr
   | ErrorExpr;
+
+/**
+ * A call-site spread argument, `f(prefix, xs...)`: the written expression's
+ * elements (an `Array[T]` or `Slice[T]`) append after the spread-free
+ * arguments to fill a variadic callee's rest parameter. The parser accepts
+ * it only as the LAST argument of an argument list — a comma after a spread
+ * is a pointed syntax error — and the checker answers every other position
+ * (a bare `xs...` expression, a spread to a non-variadic callee) with the
+ * refusal that names the shape. The inner expression keeps its own span; the
+ * spread's span covers `expr...` whole.
+ */
+export interface SpreadExpr {
+  kind: "SpreadExpr";
+  expr: Expr;
+  span: Span;
+}
 
 export interface IntLitExpr {
   kind: "IntLitExpr";

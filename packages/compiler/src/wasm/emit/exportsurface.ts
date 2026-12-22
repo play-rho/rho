@@ -244,6 +244,7 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       params: fn.params.map((p) => boundaryAbiValue(p.type)!),
       paramNames: fn.params.map((p) => p.name ?? ""),
       ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
+      ...(fn.variadicRest === true ? { variadicRest: true } : {}),
     };
     if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
     // The entry-export naming law: an `#[export("jsName")]` rename names the

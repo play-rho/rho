@@ -325,7 +325,24 @@ export class Lowerer {
   // ------------------------------------------------------------------
 
   typeOf(expr: Expr): RhoType {
-    return this.check.typeOf.get(expr) ?? { kind: "error" };
+    const t = this.check.typeOf.get(expr);
+    // The refined rest parameter IS the view: inside a refined variadic
+    // function's body, the rest ident reads as `Slice[elem]` — the
+    // parameter's own signature type — so every read path (indexing, the
+    // len method, the for walk) routes through the view's shapes without a
+    // per-site override. The checker proved the body only ever reads it.
+    if (
+      t !== undefined &&
+      t.kind === "array" &&
+      expr.kind === "IdentExpr" &&
+      this.currentSig?.variadic?.refined === true
+    ) {
+      const local = this.lookupLocal(expr.name);
+      if (local !== undefined && local.index === this.currentSig.variadic.paramIndex) {
+        return this.check.ctx.sliceType(this.currentSig.variadic.elem);
+      }
+    }
+    return t ?? { kind: "error" };
   }
 
   /**

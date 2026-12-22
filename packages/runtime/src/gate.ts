@@ -14,7 +14,7 @@ import { RhoAbiMismatch } from "./errors.js";
  * own recorded offsets, v9's build id among them). The runtime package's
  * major tracks this number.
  */
-export const RHO_ABI_VERSION = 9;
+export const RHO_ABI_VERSION = 10;
 
 /**
  * The `rho_abi` format version a compiled module carries, or undefined when

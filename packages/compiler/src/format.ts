@@ -417,7 +417,10 @@ function paramText(p: Param): string {
   if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
   const dflt = p.defaultValue !== undefined ? ` = ${formatConstDefault(p.defaultValue)}` : "";
   const name = p.mutBinding === true ? `mut ${p.name}` : p.name;
-  return `${name}: ${formatTypeExpr(p.type)}${dflt}`;
+  // The variadic parameter spells the ELEMENT it gathers (`rest: T...`),
+  // never the gathered array type the checker builds from it.
+  const variadic = p.variadic === true ? "..." : "";
+  return `${name}: ${formatTypeExpr(p.type)}${variadic}${dflt}`;
 }
 
 function formatParams(params: Param[]): string {
@@ -837,6 +840,12 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return "()";
     case "IdentExpr":
       return expr.name;
+    case "SpreadExpr":
+      // The call-site spread: the inner expression's own text, the ellipsis
+      // tight against it — the only shape the parser accepts it in (the last
+      // argument of a call's argument list, which prints as one comma
+      // entry).
+      return `${formatExpr(ctx, expr.expr, level)}...`;
     case "PathExpr":
       return expr.segments.join(".");
     case "UnaryExpr": {

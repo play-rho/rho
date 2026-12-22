@@ -191,10 +191,70 @@ modules section).
     inside a set would never fill (see the section below); one function whose
     trailing parameters carry defaults serves the arities an overload pair
     would spell.
+  - a variadic member (see the section below) joins on its own arity window:
+    the fixed members match first, and a call whose argument count serves
+    both a fixed member and a variadic one calls the fixed one.
 - An internal set is invisible to the module's ABI: exports come only from
   `pub fns`, which cannot join a set, so `rho build --dts`, `rho doc` and the
   `rho_abi` section of an overload-using program are byte-identical to the
   same program with the members named apart.
+
+### Variadic functions
+
+- A variadic function's last parameter gathers the call's remaining arguments
+  into one array: `fn sum(rest: T...) -> T` accepts every argument count at
+  or above its fixed prefix (zero here), and the body sees `rest: Array[T]` —
+  owned, storable, every array surface (`len`, indexing, `for`, `push`)
+  working on it. The element type is homogeneous: every gathered argument
+  carries it. When the element is a type parameter — the bare `T` spelling
+  introduces one when it names no visible type — the gathered arguments
+  infer it (`sum(1, 2, 3)` instantiates `sum` with `T = i32`, exactly as a
+  generic call's arguments bind its parameters; explicit type arguments pin
+  it, `sum[i64](1, 2)`), and a disagreement refuses: the odd argument names
+  its position (E0200) or the parameter names the two types (E0207). With no
+  gathered argument at all the rest is an empty array — legal for a concrete
+  element, the cannot-infer valve (E0207) for an inferred one. A variadic
+  function has no first-class type (the fn type is a fixed parameter list —
+  call it directly), and the parameter is a free function's trailing
+  parameter only: a closure, an extern, a trait requirement and an impl
+  method refuse it, it never carries a `= expr` default, and a parameter
+  after it is a syntax error (`...` gathers everything the call has left).
+- A call site spreads an array or a slice as its last argument:
+  `f(prefix, xs...)` evaluates `xs` once at its written position and appends
+  its elements after the gathered prefix — the callee sees ONE array holding
+  the prefix and spread elements in written order. The spread source is
+  read, never consumed, and its element must equal the rest's (`Array[T]` or
+  `Slice[T]`; anything else names both types, E0205). A spread is the last
+  argument of the list — the parser refuses one with an argument after it.
+- Overload resolution reads arity windows: a fixed-arity member matches its
+  exact count, a variadic member matches every count at or above its
+  required prefix (the fixed parameters' count), and at a count both can
+  serve the fixed member wins — `f(5)` over `f(i32)` and
+  `f(i32, rest: i32...)` calls the fixed one; several variadic members rank
+  by the same argument-vs-parameter rules as fixed sets, the tail arguments
+  ranking against the rest's element.
+- The zero-alloc refinement: when the callee never stores `rest` — the body
+  only reads the length, reads and writes elements, and walks it (`for x in
+  rest`), with no other mention — the call passes a borrowing `Slice[T]`
+  view over the caller's storage instead of an owned array, and the callee's
+  reads ride the view. A spread-only call site (`maxOf(xs...)`) builds
+  nothing at all: the view's three words are the source's own region, and
+  the alloc-log records zero allocations for the call. Any other tail (a
+  prefix, literal gathered arguments) builds one caller-owned temp array the
+  view borrows — the array dies with the call site's scope. A callee that
+  stores `rest` — returns it, pushes it into a collection, captures it —
+  keeps the owned array form, built at the call site. A variadic function
+  never returns a view itself: the rest array is built at the call site, and
+  no scope protects a view rooted at it (E0216).
+- `#[export]` of a variadic `pub fn` is a JS rest parameter: the boundary
+  records the gathered array as the last parameter, the generated
+  declarations spell `...rest: number[]` (the element's own TS row), and the
+  generated glue's wrapper spells the same rest, validating each element and
+  packing them into the one array the callee owns and releases. The element
+  type is a boundary value — a concrete scalar (or `Array[byte]`-legal
+  element); an inferred `T` makes the function generic, and generics do not
+  cross a binary interface (E0201). An export never refines: the host's
+  packed array is the callee's to own.
 
 ### Default parameter values
 

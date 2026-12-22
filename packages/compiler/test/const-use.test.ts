@@ -233,8 +233,10 @@ describe("const-at-use: the measured size pin", () => {
     // empty name being one length byte. +86 on the trap-law composite:
     // the __rho_trap_leaked answer joins every module (its export entry,
     // name-section entry and body) and main's prologue records the live
-    // count into the fixed entry word (eight bytes).
-    assert.equal(wasm.length, 4738);
+    // count into the fixed entry word (eight bytes). +1 when ABI v10
+    // appended the variadic-export list, an empty list being one count
+    // byte.
+    assert.equal(wasm.length, 4739);
   });
 });
 
@@ -516,8 +518,10 @@ describe("set-value reposition: the measured size pin", () => {
     // being one length byte. +86 on the trap-law composite: the
     // __rho_trap_leaked answer joins every module (its export entry,
     // name-section entry and body) and main's prologue records the live
-    // count into the fixed entry word (eight bytes).
-    assert.equal(wasm.length, 4409);
+    // count into the fixed entry word (eight bytes). +1 when ABI v10
+    // appended the variadic-export list, an empty list being one count
+    // byte.
+    assert.equal(wasm.length, 4410);
   });
 });
 

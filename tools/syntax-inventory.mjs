@@ -78,6 +78,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Default parameter values"],
   },
   {
+    file: "variadics.rho",
+    group: "bindings",
+    spellings: ["fn sum(rest: T...) -> T { }", "sum(1, 2, 3)", "maxOf(xs...)", "f(prefix, xs...)"],
+    spec: ["variadic", "rest parameter", "zero-alloc refinement", "spreads an array or a slice"],
+    readme: [],
+    sections: ["Variadic functions"],
+  },
+  {
     file: "closures.rho",
     group: "bindings",
     spellings: ["fn(x: i32) -> i32 { x + 1 }"],

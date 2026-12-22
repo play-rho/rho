@@ -66,7 +66,17 @@ return class extends Base {
    */
   checkOverloadCall(expr: CallExpr, set: OverloadSet): RhoType {
     const declared = set.members.map((m) => overloadSigSpelling(set.name, m.sig)).join(", ");
-    const arityMatches = set.members.filter((m) => m.sig.params.length === expr.args.length);
+    // The candidate law: a FIXED-arity member matches its exact argument
+    // count; a VARIADIC member matches every count at or above its required
+    // prefix. At an argument count both can serve, the fixed member wins —
+    // `f(5)` over `f(i32)` and `f(i32, rest: i32...)` calls the fixed one.
+    const fixedMatches = set.members.filter(
+      (m) => m.sig.variadic === undefined && m.sig.params.length === expr.args.length,
+    );
+    const variadicMatches = set.members.filter(
+      (m) => m.sig.variadic !== undefined && expr.args.length >= m.sig.params.length - 1,
+    );
+    const arityMatches = fixedMatches.length > 0 ? fixedMatches : variadicMatches;
     if (arityMatches.length === 0) {
       this.error(
         `no overload of '${set.name}' takes ${expr.args.length} argument(s); declared as ${declared}`,
@@ -77,7 +87,11 @@ return class extends Base {
       return { kind: "error" };
     }
     if (arityMatches.length === 1) {
-      return this.checkResolvedOverloadCall(expr, set, arityMatches[0]!);
+      const member = arityMatches[0]!;
+      if (member.sig.variadic !== undefined) {
+        return this.checkVariadicMemberCall(expr, set, member);
+      }
+      return this.checkResolvedOverloadCall(expr, set, member);
     }
 
     // Several candidates share the arity: pre-check the arguments without an
@@ -112,13 +126,21 @@ return class extends Base {
         argTypes.push(undefined);
         continue;
       }
+      // A spread argument checks its SOURCE context-free (the spread node
+      // itself is no value; the ranking reads the source's element).
+      if (arg.kind === "SpreadExpr") {
+        argTypes.push(this.checkExpr(arg.expr, undefined));
+        continue;
+      }
       argTypes.push(this.checkExpr(arg, undefined));
     }
     if (argTypes.some((t) => t !== undefined && t.kind === "error")) {
       // Already reported at the argument; the deferred closures still check
       // exactly once, against a real member's shape.
       for (const i of deferred) {
-        this.checkDeferredOverloadClosure(expr.args[i]!, arityMatches[0]!.sig.params[i]!.type);
+        const slot = this.overloadSlotType(arityMatches[0]!, i);
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot);
       }
       return { kind: "error" };
     }
@@ -128,19 +150,43 @@ return class extends Base {
     // an exact match, so an exact member beats a widening one; two members
     // both reachable only by widening share the best rank and the ambiguity
     // valve below refuses the call — resolution never widens its way to a
-    // silent winner.
+    // silent winner. A variadic member's tail slots take the ELEMENT type:
+    // each gathered argument ranks against it, and a trailing spread ranks
+    // by its source's own element (exact equality — a spread source carries
+    // its types, there is no literal to re-infer).
     const ranked: Array<{ member: OverloadMember; rank: number }> = [];
     for (const m of arityMatches) {
       let rank = 0;
       let fits = true;
-      for (let i = 0; i < m.sig.params.length; i++) {
+      const v = m.sig.variadic;
+      const slotCount = v !== undefined ? expr.args.length : m.sig.params.length;
+      for (let i = 0; i < slotCount; i++) {
         const arg = expr.args[i]!;
-        const p = m.sig.params[i]!;
+        const slot = this.overloadSlotType(m, i);
+        if (slot === undefined) {
+          fits = false;
+          break;
+        }
+        const pType = slot;
+        if (arg.kind === "SpreadExpr") {
+          const src = argTypes[i];
+          const srcElem =
+            src !== undefined && src.kind === "array"
+              ? src.elem
+              : src !== undefined && src.kind === "struct" && src.def.slice !== undefined
+                ? src.def.slice.elem
+                : undefined;
+          if (srcElem === undefined || !typesEqual(srcElem, pType)) {
+            fits = false;
+            break;
+          }
+          continue;
+        }
         if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
           // A shape-only acceptance: the member's fn parameter must take the
           // closure's arity (the body's types decide nothing here — they
           // check under the winner, or the ambiguity valve names the fix).
-          if (!(p.type.kind === "fn" && p.type.params.length === arg.params.length)) {
+          if (!(pType.kind === "fn" && pType.params.length === arg.params.length)) {
             fits = false;
             break;
           }
@@ -150,16 +196,20 @@ return class extends Base {
           // A deferred argument accepts by shape alone: the light closure by
           // its parameter count, the empty literal by the collection kind —
           // the element type is the winner's to name, never a rank input.
+          if (v !== undefined && i >= m.sig.params.length - 1) {
+            fits = false; // a variadic tail names no shape for a deferred form
+            break;
+          }
           const ctor = isTypelessCollectionCtor(arg);
           const shapeOk =
             arg.kind === "ClosureExpr"
-              ? p.type.kind === "fn" && p.type.params.length === arg.params.length
+              ? pType.kind === "fn" && pType.params.length === arg.params.length
               : arg.kind === "ArrayLitExpr"
-                ? p.type.kind === "array"
+                ? pType.kind === "array"
                 : arg.kind === "MapLitExpr"
-                  ? p.type.kind === "map"
+                  ? pType.kind === "map"
                   : ctor
-                    ? p.type.kind === ctorWantedKind(arg)
+                    ? pType.kind === ctorWantedKind(arg)
                     : false;
           if (!shapeOk) {
             fits = false;
@@ -167,7 +217,7 @@ return class extends Base {
           }
           continue;
         }
-        const r = this.overloadArgRank(arg, argTypes[i]!, p.type);
+        const r = this.overloadArgRank(arg, argTypes[i]!, pType);
         if (r === undefined) {
           fits = false;
           break;
@@ -187,7 +237,9 @@ return class extends Base {
         "E0205",
       );
       for (const i of deferred) {
-        this.checkDeferredOverloadClosure(expr.args[i]!, arityMatches[0]!.sig.params[i]!.type);
+        const slot = this.overloadSlotType(arityMatches[0]!, i);
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot);
       }
       return { kind: "error" };
     }
@@ -199,24 +251,28 @@ return class extends Base {
         "E0205",
       );
       for (const i of deferred) {
-        this.checkDeferredOverloadClosure(expr.args[i]!, accepted[0]!.sig.params[i]!.type);
+        const slot = this.overloadSlotType(accepted[0]!, i);
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot);
       }
       return { kind: "error" };
     }
     const winner = accepted[0]!;
+    if (winner.sig.variadic !== undefined) {
+      return this.resolveVariadicOverloadWinner(expr, set, winner, argTypes);
+    }
     for (let i = 0; i < expr.args.length; i++) {
       const arg = expr.args[i]!;
+      const paramType = winner.sig.params[i]!.type;
       if (argTypes[i] === undefined) {
-        const paramType = winner.sig.params[i]!.type;
         const argType = this.checkExpr(arg, paramType);
         this.unify(argType, paramType, arg.span, `argument ${i + 1} of '${set.name}'`, arg);
         continue;
       }
-      this.adaptOverloadArg(arg, winner.sig.params[i]!.type);
+      this.adaptOverloadArg(arg, paramType);
       // A widening-accepted argument (the member won on rank 1) records its
       // inserted widening after the literal re-inference had its chance.
       const recorded = this.typeOf.get(arg);
-      const paramType = winner.sig.params[i]!.type;
       if (recorded !== undefined && !typesEqual(recorded, paramType)) {
         const up = wideningTarget(recorded, paramType);
         if (up !== undefined) this.recordWidening(arg, recorded, up);
@@ -224,6 +280,80 @@ return class extends Base {
     }
     this.overloadCalls.set(expr, winner.mangled);
     return winner.sig.returnType;
+  }
+
+  /**
+   * The slot type argument `i` checks against for one overload member: the
+   * parameter's type on the fixed prefix, the rest element on a variadic
+   * member's tail slots (the argument count is in range by construction —
+   * the member only entered ranking through its arity window). Undefined
+   * past a fixed member's parameter list (an over-filled call already
+   * refused upstream).
+   */
+  overloadSlotType(member: OverloadMember, i: number): RhoType | undefined {
+    const v = member.sig.variadic;
+    if (v !== undefined) {
+      return i < member.sig.params.length - 1 ? member.sig.params[i]!.type : v.elem;
+    }
+    return i < member.sig.params.length ? member.sig.params[i]!.type : undefined;
+  }
+
+  /**
+   * The winner-side work of a variadic member a multi-candidate call picked:
+   * the deferred arguments check under their slots (their first check), the
+   * literal tail arguments re-record under the winning element, and the call
+   * joins the variadic call table the lowerer builds the rest array from.
+   * The spread argument checked context-free in the pre-check — its source
+   * carries its own types and nothing adapts.
+   */
+  resolveVariadicOverloadWinner(
+    expr: CallExpr,
+    set: OverloadSet,
+    winner: OverloadMember,
+    argTypes: (RhoType | undefined)[],
+  ): RhoType {
+    const v = winner.sig.variadic!;
+    this.requireCapabilities(winner.mangled, set.name, expr.callee.span, winner.sig);
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      if (arg.kind === "SpreadExpr") continue;
+      const slot = this.overloadSlotType(winner, i)!;
+      if (argTypes[i] === undefined) {
+        const argType = this.checkExpr(arg, slot);
+        this.unify(argType, slot, arg.span, `argument ${i + 1} of '${set.name}'`, arg);
+        continue;
+      }
+      this.adaptOverloadArg(arg, slot);
+      const recorded = this.typeOf.get(arg);
+      if (recorded !== undefined && !typesEqual(recorded, slot)) {
+        const up = wideningTarget(recorded, slot);
+        if (up !== undefined) this.recordWidening(arg, recorded, up);
+      }
+    }
+    const spreadIndex = expr.args.findIndex((a) => a.kind === "SpreadExpr");
+    this.variadicCalls.set(expr, {
+      target: winner.mangled,
+      elem: v.elem,
+      fixedCount: winner.sig.params.length - 1,
+      ...(spreadIndex >= 0 ? { spreadArg: spreadIndex } : {}),
+    });
+    return winner.sig.returnType;
+  }
+
+  /**
+   * The one variadic member a call's arity window resolved to: the shared
+   * variadic call law over the member's declaration and signature (the
+   * fixed prefix, the gathered tail, the trailing spread, the element's
+   * inference or its concrete law).
+   */
+  checkVariadicMemberCall(expr: CallExpr, set: OverloadSet, member: OverloadMember): RhoType {
+    const decl = this.fnDecls.get(member.mangled);
+    if (decl === undefined) {
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return member.sig.returnType;
+    }
+    this.requireCapabilities(member.mangled, set.name, expr.callee.span, member.sig);
+    return this.checkVariadicCall(expr, set.name, decl, member.sig);
   }
 
   /**

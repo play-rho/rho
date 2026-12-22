@@ -34,6 +34,7 @@ import { stdWebcodecs } from "./claims/std-webcodecs.mjs";
 import { stdWebgl } from "./claims/std-webgl.mjs";
 import { stdWebgpu } from "./claims/std-webgpu.mjs";
 import { slices } from "./claims/slices.mjs";
+import { variadics } from "./claims/variadics.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -94,5 +95,6 @@ export const P = [
   ...stdWebgl,
   ...stdWebgpu,
   ...slices,
+  ...variadics,
 ];
 

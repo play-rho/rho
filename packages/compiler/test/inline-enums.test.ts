@@ -225,9 +225,11 @@ describe("inline enums: the two-layout law", () => {
     // and +86 on the trap-law composite (4647 → 4733: the
     // __rho_trap_leaked answer joins every module — its export entry,
     // name-section entry and body — and main's prologue records the live
-    // count into the fixed entry word, eight bytes) — and any real change
-    // to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4733);
+    // count into the fixed entry word, eight bytes), and +1 when ABI v10
+    // appended the variadic-export list (4733 → 4734, an empty list being
+    // one count byte) — and any real change to it must land as a
+    // deliberate re-pin.
+    assert.equal(result.wasm!.length, 4734);
     await runMain(src, 4);
   });
 

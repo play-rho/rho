@@ -147,6 +147,8 @@ function abiPayload(parts: {
   coreVersion?: { major: number; minor: number };
   /** The v9 build identity; the hand-built sections default to none. */
   buildId?: string;
+  /** The v10 variadic-export names; the hand-built sections default to none. */
+  variadicExports?: string[];
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -208,12 +210,16 @@ function abiPayload(parts: {
   const types = parts.types ?? [];
   u32(types.length);
   for (const t of types) out.push(...valueBytes(t));
-  // ABI v8: the core version pair; ABI v9: the build identity closes the
-  // payload (the empty name when the hand-built section names none).
+  // ABI v8: the core version pair; ABI v9: the build identity; ABI v10: the
+  // variadic-export list closes the payload (the empty list when the
+  // hand-built section names none).
   const coreVersion = parts.coreVersion ?? { major: 0, minor: 1 };
   u32(coreVersion.major);
   u32(coreVersion.minor);
   name(parts.buildId ?? "");
+  const variadic = parts.variadicExports ?? [];
+  u32(variadic.length);
+  for (const v of variadic) name(v);
   return out;
 }
 
@@ -466,6 +472,7 @@ describe("abi: absent and synthetic sections", () => {
       types: [],
       coreVersion: { major: 0, minor: 1 },
       buildId: "",
+      variadicExports: [],
     });
   });
 
@@ -642,10 +649,23 @@ describe("abi: absent and synthetic sections", () => {
     assert.equal(readRhoAbi(handSpelled), undefined);
   });
 
-  it("returns undefined when the payload carries bytes after the last export", () => {
+  it("returns undefined when the payload carries bytes after the variadic list", () => {
     const payload = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [] }] });
     const wasm = module(customSection("rho_abi", [...payload, 0x00]));
     assert.equal(readRhoAbi(wasm), undefined);
+    // A count naming more names than the payload holds also refuses.
+    const shortList = abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      variadicExports: ["total", "best"],
+    });
+    for (let cut = 1; cut <= 6; cut++) {
+      const head = shortList.slice(0, shortList.length - cut);
+      assert.equal(
+        readRhoAbi(module(customSection("rho_abi", head))),
+        undefined,
+        `variadic list truncated by ${cut} byte(s)`,
+      );
+    }
   });
 
   it("decodes the composite kinds: struct, enum, option, result, nested", () => {

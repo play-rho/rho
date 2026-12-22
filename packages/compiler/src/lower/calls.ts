@@ -1,22 +1,46 @@
 // The lowering pass, user function and method calls — Lowerer members moved verbatim from lower.ts.
 
-import { CallExpr, Expr, FieldExpr, IdentExpr } from "../ast.js";
-import { IrLocal } from "../ir.js";
+import { CallExpr, Expr, FieldExpr, IdentExpr, SpreadExpr } from "../ast.js";
+import { IrInstr, IrLocal } from "../ir.js";
+import { groupArrayLayout } from "../grouparray.js";
 import {
+  ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HEAP_TYPE_TAG,
+  ARRAY_TYPE_TAG,
   FnSignature,
+  RhoType,
   WasmVal,
   groupTypeMembers,
+  isHeap,
   isInlineEnum,
+  isSlice,
   isValueStruct,
   wasmOf,
 } from "../types.js";
-import { richExternResult } from "./shared.js";
+import {
+  BOOL_TYPE,
+  I32_TYPE,
+  arrayElemSuffix,
+  isByteType,
+  richExternResult,
+} from "./shared.js";
+import type { VariadicCallInfo } from "../checker/records.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithCalls<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
   lowerCall(expr: CallExpr, dst: IrLocal | undefined): void {
+    // A variadic call: the fixed prefix lowers like a plain call's, the rest
+    // parameter's array builds from the gathered tail — or, under the
+    // callee's zero-alloc refinement, the spread source's borrowing view
+    // passes through with nothing built at all.
+    const variadic = this.check.variadicCalls?.get(expr);
+    if (variadic !== undefined) {
+      this.lowerVariadicCall(expr, variadic, dst);
+      return;
+    }
+
     // Built-in function or method call
     const builtin = this.check.builtinCalls.get(expr);
     if (builtin !== undefined) {
@@ -568,6 +592,257 @@ return class extends Base {
     const owned = this.evalToTemp(expr, "fncallee");
     if (owned === undefined) return undefined;
     return this.borrowedRead(owned, "fncalleeOwn");
+  }
+
+  // ------------------------------------------------------------------
+  // Variadic calls
+  // ------------------------------------------------------------------
+
+  /**
+   * A call to a variadic function. The fixed prefix evaluates into its
+   * parameter temps exactly as a plain call's; the tail gathers into the
+   * rest parameter. Under the ordinary (owning) form the site builds one
+   * `Array[elem]` — `rho_array_new_cap(total)` presized, then one push per
+   * element in written order (the literal elements first, then the spread
+   * source's, read one and pushed one) — and the callee owns it. Under the
+   * zero-alloc refinement (the callee never stores `rest`) the site passes a
+   * `Slice[elem]` view instead: a spread-only tail views the source directly
+   * (nothing built, nothing copied — the three view words ride the source's
+   * own region), any other tail builds the caller temp array and views it,
+   * the temp staying owned by THIS frame and dropped at its scope's end.
+   */
+  lowerVariadicCall(expr: CallExpr, info: VariadicCallInfo, dst: IrLocal | undefined): void {
+    const sig = this.check.functions.get(info.target);
+    if (sig === undefined || sig.variadic === undefined) {
+      // Ill-typed site (compile already failed): evaluate for completeness.
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+    const elem = sig.variadic.elem;
+    const refined = sig.variadic.refined === true;
+    const fixed = info.fixedCount;
+    const args: number[] = [];
+    for (let i = 0; i < fixed; i++) {
+      const paramType = sig.params[i]!.type;
+      const argTemp = this.newTemp(paramType, `arg${i}`);
+      this.evalExpr(expr.args[i]!, argTemp);
+      args.push(argTemp.index);
+    }
+
+    const tail = expr.args.slice(fixed);
+    const spreadPos = info.spreadArg !== undefined ? info.spreadArg - fixed : -1;
+    if (refined) {
+      let view: IrLocal | undefined;
+      if (spreadPos >= 0 && tail.length === 1) {
+        view = this.emitRestViewOfSource((tail[0] as SpreadExpr).expr, elem);
+      }
+      if (view === undefined) {
+        const arr = this.emitRestArrayBuild(tail, spreadPos, elem, expr.span);
+        view = this.emitViewOverArray(arr, elem);
+      }
+      args.push(view.index);
+    } else {
+      const arr = this.emitRestArrayBuild(tail, spreadPos, elem, expr.span);
+      args.push(arr.index);
+    }
+
+    const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+    if (dst !== undefined && dst.wasm !== "none") {
+      this.emit({
+        k: "call",
+        dst: dst.index,
+        func: sig.name,
+        args,
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+        span: expr.span,
+      });
+    } else {
+      this.emit({
+        k: "call",
+        func: sig.name,
+        args,
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+        span: expr.span,
+      });
+    }
+  }
+
+  /**
+   * The rest array one call site gathers: presized `rho_array_new_cap`, then
+   * the literal tail elements pushed in written order, then the spread
+   * source's elements read one and pushed one. The source evaluates ONCE, at
+   * its written position (after the literal elements); its elements append in
+   * source order — the array the callee sees reads exactly in the argument
+   * order the source wrote.
+   */
+  emitRestArrayBuild(tail: Expr[], spreadPos: number, elem: RhoType, span: { start: number; end: number }): IrLocal {
+    const arrType: RhoType = { kind: "array", elem };
+    const tag = this.emitConstI32(
+      isHeap(elem) ? ARRAY_HEAP_TYPE_TAG : isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      "restTag",
+    );
+    let countT: IrLocal;
+    let src: IrLocal | undefined;
+    let srcLen: IrLocal | undefined;
+    let srcIsSlice = false;
+    if (spreadPos >= 0) {
+      const srcExpr = (tail[spreadPos] as SpreadExpr).expr;
+      const st = this.typeOf(srcExpr);
+      srcIsSlice = isSlice(st);
+      src = this.evalToTemp(srcExpr, "restSrc");
+      srcLen = this.newTemp(I32_TYPE, "restSrcLen");
+      if (src !== undefined) {
+        if (srcIsSlice) {
+          this.emit({ k: "groupGet", dst: srcLen.index, src: src.index, member: 2, wasm: "i32" });
+        } else {
+          // The array header's count at +12, the word every len reads.
+          this.emit({ k: "loadField", dst: srcLen.index, local: src.index, offset: 12, wasm: "i32", heap: false });
+        }
+      }
+      const lit = this.emitConstI32(tail.length - 1, "restLitCount");
+      countT = this.newTemp(I32_TYPE, "restCount");
+      this.emit({ k: "binop", dst: countT.index, op: "add", wasm: "i32", lhs: lit.index, rhs: srcLen.index });
+    } else {
+      countT = this.emitConstI32(tail.length, "restCount");
+    }
+    const arr = this.newTemp(arrType, "restArr");
+    this.emitLiteralCall(arr, `rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, countT.index]);
+
+    const pushInto = (value: IrLocal, at: { start: number; end: number }): void => {
+      // The receiver read rides the same loadLocal shape an `a.push(v)` call
+      // produces, so rc-insert folds the append exactly as it folds a
+      // literal's.
+      const recv = this.newTemp(arrType, "restRecv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
+      this.emitLiteralCall(
+        undefined,
+        `rho_array_push${arrayElemSuffix(elem)}`,
+        [recv.index, value.index],
+        [undefined, this.f32ArgConv(elem)],
+      );
+      void at;
+    };
+
+    for (let i = 0; i < tail.length; i++) {
+      if (i === spreadPos) continue;
+      const value = this.evalToTemp(tail[i]!, "restElem");
+      if (value === undefined) continue;
+      pushInto(value, tail[i]!.span);
+    }
+
+    if (src !== undefined && srcLen !== undefined) {
+      const spreadSpan = (tail[spreadPos] as SpreadExpr).span;
+      const cursor = this.newTemp(I32_TYPE, "restCopyIdx");
+      this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+      const cond = this.newTemp(BOOL_TYPE, "restCopyCond");
+      const condInstrs: IrInstr[] = [];
+      this.intoList(condInstrs, () => {
+        const l = this.newTemp(I32_TYPE, "restCopyL");
+        this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+        this.emit({ k: "binop", dst: cond.index, op: "lt", wasm: "i32", lhs: l.index, rhs: srcLen.index });
+      });
+      const bodyInstrs: IrInstr[] = [];
+      this.intoList(bodyInstrs, () => {
+        // src[cursor] — the checked read for an array source, the view's own
+        // check over (owner, start + i) for a slice source — then push.
+        const idxArg = this.newTemp(I32_TYPE, "restCopyIdxArg");
+        this.emit({ k: "loadLocal", dst: idxArg.index, src: cursor.index, wasm: "i32" });
+        const elemT = this.newTemp(elem, "restCopyElem");
+        if (!srcIsSlice) {
+          const recv = this.newTemp(this.typeOf((tail[spreadPos] as SpreadExpr).expr), "restCopyRecv");
+          this.emit({ k: "loadLocal", dst: recv.index, src: src.index, wasm: "i32" });
+          const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "restCopyHeap");
+          this.emit({
+            k: "call",
+            dst: elemT.index,
+            func: `rho_array_get${arrayElemSuffix(elem)}`,
+            args: [recv.index, idxArg.index, heapFlag.index],
+            resultConv: this.f32ResultConv(elem),
+            span: spreadSpan,
+          });
+        } else {
+          const { owner, addr } = this.emitSliceAccessParts(src, idxArg, spreadSpan, true);
+          if (isByteType(elem)) {
+            this.emit({
+              k: "call",
+              dst: elemT.index,
+              func: "rho_bytes_get_unchecked",
+              args: [owner.index, addr.index],
+              borrowRecv: true,
+              span: spreadSpan,
+            });
+          } else {
+            const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "restCopyHeap");
+            this.emit({
+              k: "call",
+              dst: elemT.index,
+              func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+              args: [owner.index, addr.index, heapFlag.index],
+              ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+              resultConv: this.f32ResultConv(elem),
+              span: spreadSpan,
+            });
+          }
+        }
+        pushInto(elemT, spreadSpan);
+        const one = this.emitConstI32(1, "restCopyOne");
+        const next = this.newTemp(I32_TYPE, "restCopyNext");
+        this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+        this.emit({ k: "storeLocal", dst: cursor.index, src: next.index, wasm: "i32" });
+      });
+      this.emit({ k: "while", condInstrs, cond: cond.index, body: bodyInstrs });
+    }
+    void span;
+    return arr;
+  }
+
+  /**
+   * The `Slice[elem]` view over a spread source: a slice source copies its
+   * own three window words (the view rides the same region, same window); an
+   * array source evaluates into an owned temp and the view borrows it — the
+   * temp keeps the array alive through the call, dropped at this frame's
+   * scope end.
+   */
+  emitRestViewOfSource(srcExpr: Expr, elem: RhoType): IrLocal | undefined {
+    const srcType = this.typeOf(srcExpr);
+    if (!srcType.kind || (srcType.kind !== "array" && !isSlice(srcType))) return undefined;
+    const src = this.evalToTemp(srcExpr, "restSrc");
+    if (src === undefined) return undefined;
+    if (isSlice(srcType)) {
+      const view = this.newTemp(this.check.ctx.sliceType(elem), "restView");
+      this.emit({ k: "storeLocal", dst: view.index, src: src.index, wasm: "i32" });
+      return view;
+    }
+    return this.emitViewOverArray(src, elem);
+  }
+
+  /**
+   * The view words over an owned array temp: (borrowed owner, 0, len at +12).
+   * The borrow leaves the array's reference in the temp — the frame drops it
+   * at its scope end, after the call has read what it needed.
+   */
+  emitViewOverArray(arr: IrLocal, elem: RhoType): IrLocal {
+    const view = this.newTemp(this.check.ctx.sliceType(elem), "restView");
+    const owner = this.newTemp(I32_TYPE, "restOwner");
+    this.emit({ k: "loadLocal", dst: owner.index, src: arr.index, wasm: "i32", borrow: true });
+    const len = this.newTemp(I32_TYPE, "restLen");
+    // The length read rides the BORROWED shape: the array temp stays this
+    // frame's owned reference until the scope's frame drop releases it. A
+    // plain read here would be the temp's last mention, and the RC pass
+    // drops a dead temp container the moment it reads it — freeing the
+    // array under the very view it just handed out.
+    this.emit({ k: "loadField", dst: len.index, local: arr.index, offset: 12, wasm: "i32", heap: false, borrowed: true });
+    const zero = this.emitConstI32(0, "restStart");
+    this.emit({
+      k: "groupInit",
+      dst: view.index,
+      fields: [
+        { src: owner.index, wasm: "i32" },
+        { src: zero.index, wasm: "i32" },
+        { src: len.index, wasm: "i32" },
+      ],
+    });
+    return view;
   }
 };
 }

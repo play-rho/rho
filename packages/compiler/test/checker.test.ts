@@ -1316,8 +1316,18 @@ describe("checker: builtin call signatures are pinned", () => {
     });
   }
 
-  it("print-family builtins take at most one argument", () => {
-    expectCheckerError("fn main() {\nprintln(1, 2);\n}", "println takes at most 1 argument, found 2", "E0205");
+  it("the print family takes operands of any arity, each through its own law", () => {
+    // Multi-operand calls type-check: every operand renders on its own, no
+    // packing. What refuses is a non-formattable operand.
+    const ok = check("fn main() {\nprintln(1, 2, 2.5, \"x\", 'c', true);\n}");
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+    // The refusal's home is a shape whose default printer cannot exist: a
+    // weak member (every printable struct otherwise materializes a default).
+    expectCheckerError(
+      "struct Other { n: i32 }\nstruct P { w: Weak[Other] }\nfn main() {\nprintln(1, P { w: Weak.new(Other { n: 1 }) });\n}",
+      "cannot write a value of type 'P' with 'println'; implement 'Show' (fn show(self) -> string) to print it",
+      "E0205",
+    );
   });
 
   it("Weak.new requires a heap value; upgrade names its receiver type", () => {

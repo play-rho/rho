@@ -1224,3 +1224,24 @@ registry disagree, so the page cannot drift from the probes.
 
 - `webgpu/round-trip-law`
 - `webgpu/lifetime-law`
+
+## variadic
+
+- `variadic/gather-infer`
+- `variadic/empty-tail`
+- `variadic/rest-is-a-value`
+- `variadic/spread-array`
+- `variadic/spread-slice`
+- `variadic/spread-with-prefix`
+- `variadic/overload-law`
+- `variadic/print-heterogeneous`
+- `variadic/print-single-identity`
+- `variadic/concrete-rest-refuse`
+- `variadic/inferred-rest-refuse`
+- `variadic/spread-source-refuse`
+- `variadic/spread-not-last-refuse`
+- `variadic/spread-non-variadic-refuse`
+- `variadic/no-first-class-refuse`
+- `variadic/default-carrier-refuse`
+- `variadic/default-before-rest-refuse`
+- `variadic/closure-carrier-refuse`

@@ -885,14 +885,21 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
     // The receiver carries its mut-ness in the resolved spelling too: a
     // `mut self` method hovers as `fn C__bump(mut self: C) -> ()`. A
     // trailing default rides its spelled value (`width: i32 = 0`), the same
-    // text the formatter would print.
+    // text the formatter would print. A variadic rest spells the element it
+    // gathers (`rest: i32...`), the shape the source wrote — never the
+    // gathered array (or the refined slice view) the checker builds.
     const params = sig.params
       .map((p, i) => {
+        const v = sig.variadic;
+        const spelled =
+          v !== undefined && i === v.paramIndex
+            ? `${formatRhoType(v.elem)}...`
+            : formatRhoType(p.type);
         const type = sig.mutSelf === true && i === 0 && p.name === "self"
-          ? `mut self: ${formatRhoType(p.type)}`
+          ? `mut self: ${spelled}`
           : p.mutBinding === true
-            ? `mut ${p.name}: ${formatRhoType(p.type)}`
-            : `${p.name}: ${formatRhoType(p.type)}`;
+            ? `mut ${p.name}: ${spelled}`
+            : `${p.name}: ${spelled}`;
         return p.defaultText !== undefined ? `${type} = ${p.defaultText}` : type;
       })
       .join(", ");
@@ -907,9 +914,10 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   const params = fn.params
     .map((p) => {
       if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+      const variadic = p.variadic === true ? "..." : "";
       const type = p.mutBinding === true
-        ? `mut ${p.name}: ${formatTypeExpr(p.type)}`
-        : `${p.name}: ${formatTypeExpr(p.type)}`;
+        ? `mut ${p.name}: ${formatTypeExpr(p.type)}${variadic}`
+        : `${p.name}: ${formatTypeExpr(p.type)}${variadic}`;
       return p.defaultValue !== undefined ? `${type} = ${formatConstDefaultText(p.defaultValue)}` : type;
     })
     .join(", ");
@@ -921,11 +929,18 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
 
 export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
   if (sig !== undefined) {
+    // The variadic rest spells the element it gathers (`rest: i32...`), the
+    // same law formatFnSignature carries.
     const params = sig.params
       .map((p, i) => {
+        const v = sig.variadic;
+        const spelled =
+          v !== undefined && i === v.paramIndex
+            ? `${formatRhoType(v.elem)}...`
+            : formatRhoType(p.type);
         const type = sig.mutSelf === true && i === 0 && p.name === "self"
-          ? `mut self: ${formatRhoType(p.type)}`
-          : `${p.name}: ${formatRhoType(p.type)}`;
+          ? `mut self: ${spelled}`
+          : `${p.name}: ${spelled}`;
         return p.defaultText !== undefined ? `${type} = ${p.defaultText}` : type;
       })
       .join(", ");
@@ -935,9 +950,10 @@ export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
   const params = fn.params
     .map((p) => {
       if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+      const variadic = p.variadic === true ? "..." : "";
       const type = p.mutBinding === true
-        ? `mut ${p.name}: ${formatTypeExpr(p.type)}`
-        : `${p.name}: ${formatTypeExpr(p.type)}`;
+        ? `mut ${p.name}: ${formatTypeExpr(p.type)}${variadic}`
+        : `${p.name}: ${formatTypeExpr(p.type)}${variadic}`;
       return p.defaultValue !== undefined ? `${type} = ${formatConstDefaultText(p.defaultValue)}` : type;
     })
     .join(", ");

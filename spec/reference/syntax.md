@@ -31,6 +31,7 @@ any of the three surfaces.
 | functions — typed parameters, recursion and early return | `fn f(x: T) -> R { }` | `tests/syntax/functions.rho` |
 | function overloads — one name, several parameter lists | `fn widen(x: i32) -> i64` `fn widen(x: i64) -> i64` | `tests/syntax/overloads.rho` |
 | default parameter values — a trailing `= expr` a call may omit | `fn pad(s: string, width: i32 = 0)` | `tests/syntax/defaults.rho` |
+| variadic functions — a trailing rest parameter, the spread call, the overload window | `fn sum(rest: T...) -> T { }` `sum(1, 2, 3)` `maxOf(xs...)` `f(prefix, xs...)` | `tests/syntax/variadics.rho` |
 | closures — captures, shared mutable cells and function types | `fn(x: i32) -> i32 { x + 1 }` | `tests/syntax/closures.rho` |
 | light closures — fn(a, b) => expr takes its types from the expectation | `fn(a, b) => expr` | `tests/syntax/closures-light.rho` |
 | method values and variants-as-functions — calls without calling | `let step = c.bumped` `apply(Tag.Id, 8)` | `tests/syntax/method-values.rho` |

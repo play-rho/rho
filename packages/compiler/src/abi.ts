@@ -371,6 +371,15 @@ export interface RhoAbi {
    * prints it (`none` for the empty string).
    */
   buildId: string;
+  /**
+   * The variadic exports' names (v10): the exports whose LAST parameter is a
+   * variadic rest (`rest: T...`). The wasm signature stays fixed — the last
+   * boundary row is the gathered `Array[T]` — and this list is what makes
+   * the generated declarations spell the JS rest parameter (`...rest: T[]`)
+   * and the glue pack its rest arguments into that array. Empty when the
+   * module exports no variadic function.
+   */
+  variadicExports: string[];
 }
 
 /**
@@ -991,9 +1000,18 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     // the opaque string it is; `rho run --build-info`, the glue and the
     // capability page report it.
     const buildId = readName();
-    // The emitter ends the payload at the build identity; trailing bytes
+    // v10's variadic exports, the payload's last field: a u32 count, then
+    // that many export names — the exports whose last parameter is a
+    // variadic rest (`rest: T...`). The declaration generators read the list
+    // to spell the JS rest parameter; every other consumer ignores it.
+    const variadicCount = readU32();
+    const variadicExports: string[] = [];
+    for (let v = 0; v < variadicCount; v++) {
+      variadicExports.push(readName());
+    }
+    // The emitter ends the payload at the variadic list; trailing bytes
     // mean the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
+    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId, variadicExports };
   }
 }

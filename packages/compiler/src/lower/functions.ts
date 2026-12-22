@@ -142,6 +142,11 @@ return class extends Base {
     // the body's bytes stay baseline).
     const stated = statedRequires(decl.attributes);
     if (stated.length > 0) fn.requires = stated;
+    // The variadic mark rides the IR: the `rho_abi` section marks the
+    // variadic exports (ABI v10), so the declarations and the glue spell the
+    // JS rest parameter. A variadic export never refines — the boundary
+    // always carries the owning array form.
+    if (sig.variadic !== undefined) fn.variadicRest = true;
     this.resultMain = undefined;
     // A root-module export (the default mode's `pub fn`s, or the
     // `#[export]`-annotated ones in explicit mode): the emitter exports it

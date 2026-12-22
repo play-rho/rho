@@ -25,6 +25,15 @@ export type ExportSig = {
   paramNames: string[];
   /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
   paramDefaults?: (ParamDefault | undefined)[];
+  /**
+   * True for a variadic export: the LAST parameter is the rest parameter the
+   * call sites gather into (`rest: T...`). The wasm signature stays fixed —
+   * the last row is the gathered `Array[T]` — and this mark is what makes
+   * the generated declarations spell the JS rest parameter (`...rest: T[]`)
+   * and the glue pack its rest arguments into that array. ABI v10 records
+   * the variadic exports' names as the payload's last field.
+   */
+  variadicRest?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -253,6 +262,20 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const buildId =
     opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
   abiPayload.name(buildId);
+  // The variadic exports (v10), the payload's last field: a u32 count, then
+  // that many export NAMES — the exports whose last parameter is a variadic
+  // rest (`rest: T...`). The wasm signature stays fixed (the last boundary
+  // row is the gathered `Array[T]`); the mark is what makes the generated
+  // declarations spell the JS rest parameter and the glue pack its rest
+  // arguments into one array. Appended after every earlier field, so a v9
+  // reader's trailing-bytes refusal fires exactly as its law states.
+  const variadicExports = exports
+    .filter((exp) => exp.sig?.variadicRest === true)
+    .map((exp) => exp.name);
+  abiPayload.u32(variadicExports.length);
+  for (const name of variadicExports) {
+    abiPayload.name(name);
+  }
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);

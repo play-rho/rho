@@ -840,7 +840,13 @@ describe("browser contract: module surface in Chrome", () => {
       assert.deepEqual(at("quietInst").imports, [], "a quiet unit-main module declares no imports");
       assert.deepEqual(
         at("quietInst").exports,
-        ["memory:memory", "function:__rho_live_objects", "function:main", "function:_start"],
+        [
+          "memory:memory",
+          "function:__rho_live_objects",
+          "function:__rho_trap_leaked",
+          "function:main",
+          "function:_start",
+        ],
         "the quiet program's export surface",
       );
       assert.equal(decodeResult(at("quietMain").result), undefined, "unit main");
@@ -858,7 +864,12 @@ describe("browser contract: module surface in Chrome", () => {
       assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
       assert.deepEqual(
         at("libInst").exports,
-        ["memory:memory", "function:__rho_live_objects", "function:add"],
+        [
+          "memory:memory",
+          "function:__rho_live_objects",
+          "function:__rho_trap_leaked",
+          "function:add",
+        ],
         "the library's export surface",
       );
       assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");
@@ -1107,6 +1118,36 @@ const GLUE_RUNNER = `
   }
 `;
 
+const VARIADIC_GLUE_RUNNER = `
+  async (glueText, wasmB64, runtimeB64) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    const runtimeUrl = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
+    );
+    const glued = glueText.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
+    try {
+      const mod = await import(url);
+      const m = await mod.load(bytes, { imports: {} });
+      const fixed = m.total(10, 1, 2, 3);
+      const empty = m.total(10);
+      const typed = m.total(100, ...Int32Array.of(2, 4));
+      const restView = m.total(...[1, 2]);
+      const joined = m.word(97, 98, 99);
+      return {
+        fixed,
+        empty,
+        typed,
+        restIsArray: restView === 3,
+        joined,
+        live: m.liveObjects(),
+      };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+`;
+
 describe("browser contract: the generated web glue with rich externs in Chrome", () => {
   const executable = findBrowser();
   const skip =
@@ -1167,6 +1208,85 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
       assert.equal(report.out, "rho", "the fetched payload crossed back as the string result");
       assert.equal(report.seen, "h\u00e9llo", "the string parameter arrived decoded, multi-byte intact");
       assert.equal(report.live, 0, "the borrowed parameter and the allocated result balanced");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe("browser contract: the variadic export's glue in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("a variadic export's JS rest parameter gathers the tail through the glue, clean heap", { skip }, async () => {
+    const source = [
+      "#[export]",
+      "pub fn total(a: i32, rest: i32...) -> i32 {",
+      "  let mut acc = a;",
+      "  for v in rest {",
+      "    acc += v;",
+      "  }",
+      "  acc",
+      "}",
+      "",
+      "#[export]",
+      "pub fn word(parts: char...) -> string {",
+      "  let mut out = \"\";",
+      "  let mut i = 0;",
+      "  while i < parts.len() {",
+      "    out = out + \"${parts.get(i)}\";",
+      "    i += 1;",
+      "  }",
+      "  out",
+      "}",
+      "",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const compiled = compileOk(source);
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
+      module: imp.module,
+      name: imp.name,
+      kind: imp.kind,
+    }));
+    const generated = generateGlue(compiled, imports);
+    assert.ok(generated !== undefined, "the glue generates");
+    // The glue spells the JS rest parameter; the raw d.ts keeps the
+    // gathered-array row (the pointer law's row, for direct hosts).
+    assert.match(generated.js, /const total = \(arg0, \.\.\.arg1\) =>/);
+    assert.match(generated.dts, /total\(a: number, \.\.\.rest: number\[\] \| Int32Array\): number;/);
+    assert.match(generated.dts, /word\(\.\.\.parts: number\[\] \| Uint32Array\): string;/);
+    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
+    // A blob module imports against a real origin, so the page opens on a
+    // loopback HTTP origin (the GLUE_RUNNER test's same mechanics).
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho variadic glue</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
+    try {
+      const report = await page.evaluate(
+        `(${VARIADIC_GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
+      );
+      assert.equal(report.fixed, 16, "10 + 1 + 2 + 3 — the rest gathered beside the fixed head");
+      assert.equal(report.empty, 10, "an omitted tail is an empty rest");
+      assert.equal(report.typed, 106, "an Int32Array spread rides the same rest parameter");
+      assert.equal(report.joined, "abc", "char rest elements cross decoded into the string result");
+      assert.equal(report.live, 0, "the gathered arrays balanced");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -1406,7 +1526,13 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     assert.deepEqual(at("quietInst").imports, [], "a quiet unit-main module declares no imports");
     assert.deepEqual(
       at("quietInst").exports,
-      ["memory:memory", "function:__rho_live_objects", "function:main", "function:_start"],
+      [
+        "memory:memory",
+        "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
+        "function:main",
+        "function:_start",
+      ],
       "the quiet program's export surface",
     );
     assert.equal(decodeResult(at("quietMain").result), undefined, "unit main");
@@ -1421,7 +1547,12 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
     assert.deepEqual(
       at("libInst").exports,
-      ["memory:memory", "function:__rho_live_objects", "function:add"],
+      [
+        "memory:memory",
+        "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
+        "function:add",
+      ],
       "the library's export surface",
     );
     assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");

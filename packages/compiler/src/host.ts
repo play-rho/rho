@@ -94,7 +94,7 @@ import { TRAP_RECORD_ADDR } from "./ir.js";
  * identity field `rho run --build-info` prints, the generated glue reports
  * and the capability page shows.
  */
-export const RHO_ABI_VERSION = 9;
+export const RHO_ABI_VERSION = 10;
 
 
 /**
