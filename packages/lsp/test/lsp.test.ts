@@ -4775,27 +4775,38 @@ describe("LSP extern declarations", () => {
 
   it("publishes the checker's boundary diagnostics for a non-boundary extern parameter", () => {
     const h = createHarness();
-    // A rich extern parameter is INSIDE the boundary set now (the shared
-    // table); a map is past it, for every surface the same way.
-    const bad = 'extern "env" fn f(m: Map[string, i32]);\nfn main() { 0; }';
+    // Re-recorded for item 87's widened extern parameter side (the export
+    // boundary's set, item 79's collection boundary kinds in the shared
+    // table): a Map parameter crosses clean now, so the refusal case here
+    // is a Result parameter — it still has no receiving mapping on the
+    // extern side, and the diagnostic keeps spanning the parameter name.
+    const bad = 'extern "env" fn f(r: Result[i32, string]);\nfn main() { 0; }';
     h.notify("textDocument/didOpen", {
       textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: bad },
     });
     const published = h.lastDiagnostics(SAMPLE_URI);
     assert.ok(published !== undefined);
     const hit = published.diagnostics.find((d) =>
-      d.message.startsWith("extern 'f' takes a 'Map[string, i32]' parameter ('m')"),
+      d.message.startsWith("extern 'f' takes a 'Result[i32, string]' parameter ('r')"),
     );
     assert.ok(hit !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
     assert.equal(hit.severity, DiagnosticSeverity.Error);
-    // The diagnostic spans the offending parameter name `m`.
+    // The diagnostic spans the offending parameter name `r`.
     assert.equal(hit.range.start.line, 0);
     assert.equal(hit.range.start.character, 18);
     assert.equal(hit.range.end.character, 19);
+    // The widened set: a scalar-keyed Map parameter compiles clean.
+    const map = 'extern "env" fn f(m: Map[string, i32]);\nfn main() { 0; }';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 2, text: map },
+    });
+    const mapPublished = h.lastDiagnostics(SAMPLE_URI);
+    assert.ok(mapPublished !== undefined);
+    assert.deepEqual(mapPublished.diagnostics, []);
     // A rich extern compiles clean, hover included.
     const rich = 'extern "env" fn g(s: string) -> Bytes;\nfn main() { 0; }';
     h.notify("textDocument/didOpen", {
-      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 2, text: rich },
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 3, text: rich },
     });
     const clean = h.lastDiagnostics(SAMPLE_URI);
     assert.ok(clean !== undefined);

@@ -218,7 +218,10 @@ describe("rho build --report: the report's bytes sum to the module the command w
       assert.equal(rows.main.chain, "main (program entry)");
       assert.equal(rows.outer.chain, "main (program entry) -> outer (called by main)");
       assert.match(rows.inner.chain, /inner \(called by outer\)$/);
-      assert.match(text, /^tree-shaken 2: deadA, deadB$/m, "the unused pair is named as gone");
+      // The core unit's panic-hook fire path loads with every compile
+      // (panichook65) and no registration roots it here, so the shaker
+      // names it beside the program's own dead pair.
+      assert.match(text, /^tree-shaken 3: builtins.panicHookFire, deadA, deadB$/m, "the unused pair is named as gone");
       assert.ok(!rows.deadA && !rows.deadB, "the tree-shaken functions have no fn lines");
     });
   });
@@ -240,7 +243,9 @@ describe("rho build --report: the report's bytes sum to the module the command w
       assert.ok(names.includes("extra.entry"), "the imported unit's called function is in the module");
       assert.ok(!names.includes("extra.unusedThing"), "the unused pub fn is tree-shaken (module pub fns are not roots)");
       assert.ok(!names.includes("extra.unusedHelper"), "its helper went with it");
-      assert.match(text, /^tree-shaken 3: extra.unusedHelper, extra.unusedThing, usedFn$/m);
+      // The unregistered panic-hook fire path (panichook65's core-unit
+      // source) joins the program's own three dead names in the list.
+      assert.match(text, /^tree-shaken 4: builtins.panicHookFire, extra.unusedHelper, extra.unusedThing, usedFn$/m);
       assert.ok(!names.includes("usedFn"), "the root file's own uncalled function is tree-shaken too");
       // The per-unit split names both files with their own bodies' bytes.
       assert.match(text, /^units \(user code only\) 2$/m);
