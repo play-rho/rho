@@ -157,6 +157,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **untyped light closures infer their parameter types from the body** —
+  `fn(a, b) => expr` checked with no expected fn type no longer hits the
+  inference wall when the body itself names the types: every use of a bare
+  parameter must agree on one type, and the shapes that pin one are the
+  binary or comparison operand beside a typed operand (`let f = fn(x) =>
+  x * 2;` infers `fn(i32) -> i32` — the literal's own default; the other
+  operand may be any expression the checker can type context-free, a typed
+  capture included), the parameter as a method-call receiver (`fn(s) =>
+  s.len()` pins `string`), and the tail expression's own type for the
+  return (a zero-parameter `fn() => 42` infers `fn() -> i32`). The
+  method-receiver shape races the concrete builtin surfaces — `string`,
+  `Bytes`, `i32`, `i64`, `f32`, `f64`, in the builtins reference's own
+  table order — every method the body calls on the parameter must exist on
+  the survivor, and the first surface that carries them all takes it, so
+  `s.len()` reads `string` (the string row stands ahead of the Bytes row)
+  and `b.push(1)` reads `Bytes`; the generic rows (`Array[T]`,
+  `Map[K, V]`, `Set[T]`, `Option[T]`, ...) sit out because their type
+  arguments cannot be named from the closure alone, so a collection
+  receiver keeps the pointed wall and the typed form spells the intent.
+  A disagreement — two uses naming two different types — is one error
+  naming both uses, each use's site riding the diagnostic as a secondary
+  label; a parameter nothing pins keeps the pointed wall, the body never
+  checks, and a call on the refused binding stays silent — the
+  "value of type '<error>' is not callable" cascade is gone (the refusal
+  is exactly one diagnostic, also for a binding refused by any other
+  initializer). The expected-type path is unchanged (a fn-typed parameter,
+  an annotated let, a return position, the generic-call and enum-method
+  expectations, and the parameters-only partial scheme), the wall family's
+  voice is rewritten for the new law (E0230 keeps the code; the honest
+  walls stay where the body pins nothing or a generic call's parameter
+  binds nothing), hover in the language server spells the inferred type on
+  the closure's `fn` keyword (a new feature-parity pin holds it for a
+  no-expectation closure), and the spec's closure chapter, the E0230 page
+  and the site's spec port carry the law.
 - **the threads tier's examples** — `examples/` carries the tier's two
   shapes as real jobs, both on the showcase's law (general capabilities
   only, no new language surface): `90-parallel-filter.rho` — the pool

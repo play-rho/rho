@@ -470,26 +470,6 @@ law that every `cfg` arm has a fallback or the build refuses by name.
 LSP rename respect it; a file with browser/node/wasmtime arms compiles
 under each target and the capability page shows which arm built.
 
-### 70. Closure parameter inference without an expected type
-
-**Why.** `let f = fn(x) => x * 2;` is E0207 ("no inference for untyped
-closures yet") followed by a second, cascading E0205 (`'<error>' is not
-callable`) — the first is a language gap (Rust and TypeScript both infer
-from the body), the second is noise.
-
-**Change.** An untyped closure's parameters are inferred from the body
-when every use of the parameter agrees: a binary operator with a typed
-operand, a method call on a typed receiver, a return of a typed value, a
-comparison; a disagreement is E0207 naming the two uses. Where inference
-has nothing to go on the parameter stays an error — with one diagnostic,
-never a cascade. The expected-type path (a closure passed to a typed
-parameter) is unchanged.
-
-**Acceptance.** `let f = fn(x) => x * 2;` infers `fn(i32) -> i32` and
-`fn(s) => s.len()` infers `string`; a conflicting use is one error naming
-both; the cascade is gone (pinned as "exactly one diagnostic"); the LSP
-hover shows the inferred type.
-
 ### 73. Variadics
 
 **Why.** `println("a", 1, 2.5)` is E0205: "println takes at most 1
@@ -1868,8 +1848,8 @@ Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
   collections · 64 char access · 66 slices · 67 fixed
-  arrays · 69 aliases and cfg(target) · 70 closure
-  inference · 73 variadics · 129 unwinding traps (after 74) ·
+  arrays · 69 aliases and cfg(target) · 73 variadics ·
+  129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
   (after 67 and 75) · 132 dynamic (after 80 and 85)
 

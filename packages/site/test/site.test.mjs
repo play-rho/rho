@@ -2658,8 +2658,9 @@ describe("built website", () => {
     // version's section. The day's landings' entries moved it past the
     // 192 recording, the composite's own entries (the SPSC ring, the
     // canonical-flat boundary, the variadics, the IO traits) landed past
-    // the 200 recording, and the ordered-map landing's entry joins (the
-    // union measures 206.37).
+    // the 200 recording, the ordered-map landing's entry joins (measures
+    // 206.37 on its union), and the untyped-closure inference landing's
+    // Added entry joins (the union measures 207.62 — the ceiling stands).
     assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
@@ -2738,8 +2739,12 @@ describe("built website", () => {
     // host groups, the overflow opt-in, the trap record plumbing and the
     // synthesized Eq/Cmp/Clone walks — and the composite carries the defer
     // walk, the optional-externs table and the float-fit checker beside
-    // them (measures 309.06). No toml bytes in the chunk.
-    assert.ok(gzipKb("compiler") < 315, "compiler.js grew past its budget");
+    // them (measures 309.06). No toml bytes in the chunk. The untyped-
+    // closure inference walk joins (checker/closure-infer.ts: the
+    // shadow-tracking body walk, the probe frame and the receiver race)
+    // beside the raw-strings lexer/parser surface — the union measures
+    // 324.31.
+    assert.ok(gzipKb("compiler") < 328, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

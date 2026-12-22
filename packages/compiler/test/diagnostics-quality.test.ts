@@ -773,13 +773,15 @@ describe("corpus: one diagnostic per root cause", () => {
 
   it("a closure with no fn type at all keeps the honest wall", () => {
     // No call frame at all: the no-witness law, untouched by the carrier.
+    // Neither bare parameter is pinnable (each operand is the other), so the
+    // body never checks and the wall is the run's one diagnostic.
     const source = "fn main() -> i32 {\n  let f = fn(a, b) => a - b;\n  0\n}";
     const result = compile(source);
     assert.equal(result.ok, false);
     const walls = result.diagnostics.filter((d) => d.code === "E0230");
     assert.equal(walls.length, 1, `the wall fires: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
-      walls[0]!.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
+      walls[0]!.message.includes("has nothing to pin its type"),
       walls[0]!.message,
     );
   });

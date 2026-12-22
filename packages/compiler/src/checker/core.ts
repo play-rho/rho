@@ -1584,6 +1584,7 @@ export interface Checker {
   checkStructLitExpr(expr: StructLitExpr, expected: RhoType | undefined): RhoType;
   checkClosureExpr(expr: ClosureExpr, expected?: RhoType): RhoType;
   checkLightClosure(expr: ClosureExpr, expected: RhoType | undefined): RhoType;
+  inferLightClosureParams(expr: ClosureExpr): FnSignature["params"] | undefined;
   refusingCallCovers(closureSpan: Span): boolean;
   lightClosureFnExpected(arg: Expr, paramTypes: RhoType[]): RhoType | undefined;
   checkClosureBody(
