@@ -5,6 +5,9 @@ paths after the earlier landings (the byte-cursor json parse, the big-match
 find, the string-append amortization law). One site earned a fix; two more
 carry measured growth curves and honest refuse verdicts. Kernels and the
 committed numbers: `lab/stdalg/run.mjs` and `lab/results/stdalg.json`.
+(The ordered-map landing later lifted the rule that kept ini's section
+scan a keep — the plan gained a field — and the section index landed
+under the same kernels; the ini section below carries the A/B.)
 
 ## Method
 
@@ -104,17 +107,25 @@ The census's original `isWideChar` numbers (564 ms for 32k chars, the
 the pre/post pair above re-measured both sides on the current compiler
 under load (best pass of eight interleaved, so the ratio travels).
 
-### Examined and kept: ini's section/key scans (std/ini `findSection`/`findKey`)
+### Fixed: ini's section scan (the plan's section index)
 
-Every `[section]` header runs `findSection`'s linear `rangeEq` walk over
-the sections collected so far — O(S^2) per file, confirmed by the kernel's
-slope (1.6x at S=200 rising to 3.4–3.5x per doubling by S=800..1600; 10.7
-ms at S=1600). Realistic configs sit far below the knee (S=100 parses in
-0.2 ms), and the fix that answers — a `Map[string]` first-position index
-on the plan — needs a new plan field, which this lane's
-function-bodies-only rule forbids. Recorded for a later lane that may
-touch the struct; the insertion-order law (reopen merges to the FIRST
-position) is exactly an insert-if-absent map.
+The census examined and kept `findSection`'s per-header linear `rangeEq`
+walk — O(S^2) per file, the before kernel's slope 1.6x at S=200 rising to
+3.4–3.5x per doubling by S=800..1600, 10.7 ms at S=1600 — because the fix
+that answers needed a new `IniPlan` field, which that lane's
+function-bodies-only rule forbids. The ordered-map landing relaxed exactly that: the
+plan now carries `secIndex`, a `Map[Bytes, i32]` the parser fills as it
+goes (the name's bytes hashed once per header; the value the section's
+FIRST position, so a reopen is insert-if-absent and the insertion-order
+law is unchanged), and the per-header lookup is O(1). The A/B
+(`lab/stdalg/run.mjs`'s inisec kernels, the before body resolving ini to
+the pre-fix snapshot `lab/stdalg/before-ini.rho`, both sides gated on the
+same section count, best pass of eight interleaved, load ~20):
+10.97 ms → 0.83 ms at S=1600 (13.2x), 3.29 → 0.52 ms at S=800, the
+before side's doubling slope 1.61/2.70/3.51/3.33 against the after side's
+1.19/1.49/1.61/1.60 — the quadratic shape gone, the residue linear in
+the document the parser already walks. The per-key scan `findKey` keeps
+(sections hold a handful of keys; the census bounds stand).
 
 ### The smaller keeps, with their bounds
 

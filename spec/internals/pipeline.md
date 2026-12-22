@@ -213,3 +213,67 @@ discipline: re-binding
 a heap-typed parameter drops the reference it replaced, loop iterations release
 their own temporaries at the back-edge, and `verifyRcBalance` checks the
 transformed bodies — trampolines included — like any lowered loop.
+
+### Item 96's emit shapes: the extends, the switch dispatch, the constant splat, the identity-pair fold, and the adjacent stack ride
+
+*Landed 2026-12-23 (todo 96's emitter half; the SIMD-family remainder
+stays in the item's section). The compiler suite's
+`instruction-coverage.test.ts` holds the emit-and-run pins,
+`scan.test.ts` the re-recorded vocabulary sweep, and
+`lab/results/opcodes.json` the A/B with `lab/notes/opcode-coverage.md`
+naming each family's state.*
+
+Five emitter laws, each a bit-identical rewrite of the bytes it
+replaces:
+
+- **The signed narrow reductions** — `emitNarrowReduction` and the
+  `reduce8`/`reduce16` helpers spell ONE `i32.extend8_s`/`i32.extend16_s`
+  (0xC0/0xC1) where the shift pair (`const N; shl; const N; shr_s`)
+  spelled four instructions. The extend reads the same two's-complement
+  word the shifts produced. The i64 twins have no production site: the
+  narrow types are i32 words.
+- **The enum-match switch dispatch** — `lower/match.ts`'s
+  `tryLowerSwitchDispatch` recognizes the shape (every pre-terminator
+  arm a payload-free variant pattern with no guard, tags contiguous
+  from their base, at most eight default-fill entries below it, the
+  terminator the wildcard or absent) and emits one IR `switch` node the
+  emitter spells as one `br_table` over one nested void block per
+  target — shared exit, fallback, cases innermost-first — with every
+  tag outside the case set routed to the fallback (the tag is the
+  scrutinee's own clean index, so the table needs no bounds check on
+  either side). Sparse matches, payload patterns and guards keep the
+  armOk chain and its O(N) law. The node is threaded through every IR
+  walker (bounds, constprop's N+1-arm merge, RC insert and verify,
+  inline, tailrec, devirt, unroll/unswitch/vec/strength/hoist, the emit
+  plan, scan, reach); the scan vocabulary carries `br_table`'s label
+  vector and its stack delta.
+- **The constant splat's literal** — a `simdSplat` whose operand the
+  plan serves as a constant emits the whole vector as one `v128.const`
+  (0xFD 12), the lane value replicated little-endian across the sixteen
+  payload bytes. The scanner decodes the literal; the scan sweep pins
+  that 12 occurs (the decode arm is live) and that `i8x16.shuffle` (13)
+  still never occurs.
+- **The identity-pair fold** — `FnPlan.pairFold`: `(a as i64) as i32`
+  and every widen-to-64-then-read-32-bits-back chain (through
+  write-once carrier copies, each hop claimed) re-emits the second
+  convert as a plain read of the pair's original source; the extend is
+  dead because both 64-bit extensions preserve every bit the wrap and
+  masks read back. A pair either of whose halves another fold claims
+  (a const-at-use reader, a deferred producer, a sign-fix convert) is
+  refused.
+- **The adjacent stack ride** — the temp-IR diet: a producer whose sole
+  read is the ADJACENT next instruction's condition, store source or
+  return source loses its trailing `local.set`, and the consumer loses
+  its `local.get` (the value pushes and the branch, store or return
+  pops it — the `if` emit case consults the same `skipGet`
+  suppression `pushOperand` applies). This is the while-condition
+  fold's straight-line twin, riding the same `deferSet`/`skipGet`
+  machinery; every other fold's claim on the producer or the operand
+  refuses the pairing. The compile-time budget is one linear walk per
+  function list, and the compile-scaling pins hold on the composite.
+
+The same landing carries std/atomic's rmw family (`sub/and/or/xor/xchg`
+in both widths, every one answering the OLD value through the plan's
+one-instruction `atomicRmw` inline) and `memory.atomic.wait64` as
+`pollI64`/`AtomicI64.poll` — `tools/threads.test.mjs`'s API driver pins
+the whole surface's answers.

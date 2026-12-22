@@ -207,4 +207,72 @@ describe("the TextMate grammar under the real tokenizer engine", () => {
     assertScope(tokens, "i32", "storage.type.primitive.rho");
     assertScope(tokens, "total", "entity.name.function.rho");
   });
+
+  it("colors a raw triple-quoted string as one string: bare quotes stay content", async () => {
+    const tokens = scopesOf('  let s = """a "b" c""";');
+    const content = tokens.find((token) => token.text === 'a "b" c');
+    assert.ok(
+      content !== undefined && content.scopes.includes("string.quoted.triple.raw.rho"),
+      "the raw content rides the triple-quoted string face (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+    const delims = tokens.filter((token) => token.text === '"""');
+    assert.equal(delims.length, 2, "both delimiters tokenize: " + JSON.stringify(tokens));
+    assert.ok(delims[0].scopes.includes("punctuation.definition.string.begin.rho"));
+    assert.ok(delims[1].scopes.includes("punctuation.definition.string.end.rho"));
+    assert.ok(
+      delims.every((token) => token.scopes.includes("string.quoted.triple.raw.rho")),
+      "both delimiters sit under the raw string's scope",
+    );
+  });
+
+  it("colors an associated member's keyword and name in trait and impl bodies", async () => {
+    // The trait's requirement spelling and the impl's binding share the
+    // `type` keyword face; the member name carries the associated-type face.
+    const traitTokens = scopesOf("trait Iter { type Item; }");
+    const traitKeyword = traitTokens.find((token) => token.text === "type");
+    assert.ok(
+      traitKeyword !== undefined && traitKeyword.scopes.includes("keyword.declaration.associated.rho"),
+      "the trait's `type` keyword paints (tokens: " + JSON.stringify(traitTokens) + ")",
+    );
+    const traitName = traitTokens.find((token) => token.text === "Item");
+    assert.ok(
+      traitName !== undefined && traitName.scopes.includes("entity.name.type.associated.rho"),
+      "the member name paints",
+    );
+
+    const implTokens = scopesOf("impl Iter for C { type Item = i32; }");
+    const implName = implTokens.find((token) => token.text === "Item");
+    assert.ok(
+      implName !== undefined && implName.scopes.includes("entity.name.type.associated.rho"),
+      "the binding's name paints (tokens: " + JSON.stringify(implTokens) + ")",
+    );
+    // A variable named `type` is an ordinary identifier: the rule needs
+    // `type <name>`, and an equals alone never matches.
+    const varTokens = scopesOf("  let type = 5;");
+    const name = varTokens.find((token) => token.text.includes("type"));
+    assert.ok(
+      name !== undefined && !name.scopes.some((scope) => scope.startsWith("keyword.declaration")),
+      "a binding named `type` stays an identifier (tokens: " + JSON.stringify(varTokens) + ")",
+    );
+  });
+
+  it("paints the raw string's guard backslash as the escape face and closes on the next run", async () => {
+    const tokens = scopesOf('  let t = """x\\"""y""";');
+    const guard = tokens.find((token) => token.text === "\\");
+    assert.ok(
+      guard !== undefined && guard.scopes.includes("constant.character.escape.rho"),
+      "the guard backslash carries the escape face (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+    const content = tokens.find((token) => token.text === '"""y');
+    assert.ok(
+      content !== undefined && content.scopes.includes("string.quoted.triple.raw.rho"),
+      "the quotes after the guard stay content between the delimiters (tokens: " +
+        JSON.stringify(tokens.map((token) => [token.text, token.scopes])) +
+        ")",
+    );
+  });
 });

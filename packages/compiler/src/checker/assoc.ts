@@ -1,0 +1,774 @@
+// The checker, associated types and consts: a trait's associated members
+// (`type Item;`, `const CAP: i32;`), the impl's binding of each (`type Item =
+// i32;`, `const CAP: i32 = 64;`), the projection that reads a binding through
+// a bounded type parameter or through `Self` (`T.Item`, `Self.Item`), and the
+// bound constraint that pins a binding at the use sites (`T:
+// Iter[Item = i32]`).
+
+import {
+  AssocConstraint,
+  ImplDecl,
+  TraitDecl,
+  TypeExpr,
+  TypeParamBound,
+} from "../ast.js";
+import { Span } from "../span.js";
+import { EnumType, RhoType, StructType, typeName, typesEqual } from "../types.js";
+import { ConstScalarValue } from "./records.js";
+import type { CheckerCtor } from "./core.js";
+import { foldConstInit } from "./const-fold.js";
+
+/** The integral primitive names an associated const may declare. */
+const ASSOC_CONST_TYPES: ReadonlySet<string> = new Set([
+  "i32", "i64", "byte", "u32", "u64", "u16", "i8", "i16",
+]);
+
+export function WithAssoc<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  // ------------------------------------------------------------------
+  // Declarations
+  // ------------------------------------------------------------------
+
+  /**
+   * Declaration-time validation of a trait's associated members: the names
+   * pass the member lint, they are unique across both member families, an
+   * associated const declares an integral scalar type (the one family a use
+   * site reads — the fixed-array length), and the declared type resolves as
+   * an ordinary type expression. The members are REQUIREMENTS: the trait
+   * itself binds nothing, so no initializer is accepted anywhere in the
+   * trait body (the parser refuses the `=` shapes; nothing reaches here).
+   */
+  validateTraitAssocMembers(trait: TraitDecl): void {
+    const seen = new Set<string>();
+    for (const member of trait.assocTypes ?? []) {
+      this.lintName(member.name, member.nameSpan, "type");
+      if (seen.has(member.name)) {
+        this.error(
+          `associated member '${member.name}' is already declared in trait '${trait.name}' — one name, one member`,
+          member.nameSpan,
+          "E0236",
+        );
+        continue;
+      }
+      seen.add(member.name);
+    }
+    for (const member of trait.assocConsts ?? []) {
+      // The const family takes the constant naming convention (the top-level
+      // constants' law), which the lint does not police.
+      if (seen.has(member.name)) {
+        this.error(
+          `associated member '${member.name}' is already declared in trait '${trait.name}' — one name, one member`,
+          member.nameSpan,
+          "E0236",
+        );
+        continue;
+      }
+      seen.add(member.name);
+      const type = this.resolveTypeExpr(member.type);
+      if (type.kind === "error") continue; // the resolver reported
+      if (type.kind !== "prim" || !ASSOC_CONST_TYPES.has(type.name)) {
+        this.error(
+          `associated const '${member.name}' must declare an integer type — i32, i64, byte, u32, u64, u16, i8 or i16: its value inlines into every type position that reads it (a fixed-array length needs an integer), so '${typeName(type)}' has no law to answer`,
+          member.type.span,
+          "E0236",
+        );
+      }
+    }
+  }
+
+  /**
+   * Whether `trait` declares an associated member named `member`, and which
+   * family it belongs to.
+   */
+  assocMemberOf(trait: TraitDecl, member: string): "type" | "const" | undefined {
+    if ((trait.assocTypes ?? []).some((m) => m.name === member)) return "type";
+    if ((trait.assocConsts ?? []).some((m) => m.name === member)) return "const";
+    return undefined;
+  }
+
+  // ------------------------------------------------------------------
+  // Impl bindings
+  // ------------------------------------------------------------------
+
+  /**
+   * Collect one trait impl's associated bindings. Concrete impls resolve
+   * their binding types now and store them in the tables (first impl wins,
+   * the same law the trait-impl registry follows); a generic template impl
+   * validates its bindings symbolically against the template's own
+   * parameters and materializes per instantiation. Both shapes check
+   * completeness here: every member the trait declares must be bound exactly
+   * once, and no binding may name a member the trait does not declare.
+   */
+  collectImplAssocBindings(
+    decl: ImplDecl,
+    traitName: string,
+    traitDecl: TraitDecl,
+    templateParams: string[] | undefined,
+  ): void {
+    const bindings = [...(decl.assocTypes ?? []), ...(decl.assocConsts ?? [])];
+    const seen = new Set<string>();
+    for (const binding of bindings) {
+      if (binding.kind === "AssocTypeBinding") this.lintName(binding.name, binding.nameSpan, "type");
+      const member = this.assocMemberOf(traitDecl, binding.name);
+      if (member === undefined) {
+        this.error(
+          `'${binding.name}' is not an associated member of trait '${traitDecl.name}' — the trait declares (${[...(traitDecl.assocTypes ?? []).map((m) => `type ${m.name}`), ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`)].join(", ") || "no associated members"}); an impl binds exactly its trait's members`,
+          binding.nameSpan,
+          "E0236",
+        );
+        continue;
+      }
+      if (seen.has(binding.name)) {
+        this.error(
+          `associated member '${binding.name}' is already bound in this impl — one binding per member`,
+          binding.nameSpan,
+          "E0236",
+        );
+        continue;
+      }
+      seen.add(binding.name);
+      if (member === "type") {
+        // A TYPE binding: concrete impls resolve now; templates validate in
+        // scope (the binding may name the template's parameters) and
+        // materialize at the instances.
+        if (templateParams === undefined) {
+          const bound = this.resolveTypeExpr((decl.assocTypes ?? []).find((b) => b.name === binding.name)!.type);
+          if (bound.kind === "error") continue;
+          const table = this.assocTypeBindings.get(traitName) ?? new Map();
+          this.assocTypeBindings.set(traitName, table);
+          const byType = table.get(typeName(this.currentSelfType!)) ?? new Map();
+          if (!byType.has(binding.name)) byType.set(binding.name, bound);
+          table.set(typeName(this.currentSelfType!), byType);
+        } else {
+          this.validateTypeExprInScope(
+            (decl.assocTypes ?? []).find((b) => b.name === binding.name)!.type,
+            templateParams,
+            `the binding of associated type '${binding.name}'`,
+          );
+        }
+        continue;
+      }
+      // A CONST binding: the declared type must be the trait's declared type
+      // exactly, and the initializer checks against it now (the fold itself
+      // is lazy at the first projection — the top-level constant registry
+      // completes only after the impl blocks collect). A template's binding
+      // validates its annotation in scope and defers both the resolution and
+      // the fold to the instances.
+      const declared = (decl.assocConsts ?? []).find((b) => b.name === binding.name)!;
+      if (templateParams === undefined) {
+        const bindingType = this.resolveTypeExpr(declared.type);
+        if (bindingType.kind === "error") continue;
+        const traitDeclared = this.resolveTypeExpr(
+          traitDecl.assocConsts!.find((m) => m.name === binding.name)!.type,
+        );
+        if (traitDeclared.kind === "error") continue;
+        if (!typesEqual(bindingType, traitDeclared)) {
+          this.error(
+            `the binding of associated const '${binding.name}' declares '${typeName(bindingType)}', but trait '${traitDecl.name}' declares '${typeName(traitDeclared)}' — the impl must spell the trait's type`,
+            declared.type.span,
+            "E0236",
+          );
+          continue;
+        }
+        const initType = this.checkExpr(declared.init, bindingType);
+        if (initType.kind !== "error") {
+          this.unify(initType, bindingType, declared.init.span, `associated const '${binding.name}'`);
+        }
+        const table = this.assocConstBindings.get(traitName) ?? new Map();
+        this.assocConstBindings.set(traitName, table);
+        const byType = table.get(typeName(this.currentSelfType!)) ?? new Map();
+        if (!byType.has(binding.name)) {
+          byType.set(binding.name, { type: bindingType, init: declared.init });
+        }
+        table.set(typeName(this.currentSelfType!), byType);
+      } else {
+        this.validateTypeExprInScope(declared.type, templateParams, `the binding of associated const '${binding.name}'`);
+      }
+    }
+    // Completeness: every member the trait declares must be bound. This is
+    // the unbound-associated-member refusal (E0236) — an impl that omits a
+    // binding leaves the trait's requirements unspellable at every use site
+    // that reads the projection, so the omission refuses at the impl, naming
+    // the missing member and the binding spelling.
+    for (const member of traitDecl.assocTypes ?? []) {
+      if (!seen.has(member.name)) {
+        this.error(
+          `unbound associated type '${member.name}' in impl '${traitName}' — the trait requires it, so every impl binds it: write 'type ${member.name} = <the type>;' in this impl`,
+          decl.traitNameSpan ?? decl.span,
+          "E0236",
+        );
+      }
+    }
+    for (const member of traitDecl.assocConsts ?? []) {
+      if (!seen.has(member.name)) {
+        this.error(
+          `unbound associated const '${member.name}' in impl '${traitName}' — the trait requires it, so every impl binds it: write 'const ${member.name}: <type> = <value>;' in this impl`,
+          decl.traitNameSpan ?? decl.span,
+          "E0236",
+        );
+      }
+    }
+  }
+
+  /** The refusal for associated members on an impl that declares no trait. */
+  refuseAssocOnInherentImpl(decl: ImplDecl): void {
+    for (const binding of decl.assocTypes ?? []) {
+      this.error(
+        `'type ${binding.name} = ...;' binds an associated type, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for ${decl.targetType.kind === "NamedType" ? decl.targetType.name : "<type>"}'`,
+        binding.nameSpan,
+        "E0236",
+      );
+    }
+    for (const binding of decl.assocConsts ?? []) {
+      this.error(
+        `'const ${binding.name} = ...;' binds an associated const, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for ${decl.targetType.kind === "NamedType" ? decl.targetType.name : "<type>"}'`,
+        binding.nameSpan,
+        "E0236",
+      );
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Use recording (the editor queries' answer table)
+  // ------------------------------------------------------------------
+
+  /**
+   * Record one associated-member use: the member segment's own span under the
+   * (trait, member) identity. Deduped by span, so a site the per-instantiation
+   * re-resolutions visit again stays one entry.
+   */
+  recordAssocUse(traitName: string, member: string, span: Span): void {
+    const key = `${traitName}\u0000${member}\u0000${span.start}`;
+    if (this.assocUseSeen.has(key)) return;
+    this.assocUseSeen.add(key);
+    this.assocUses.push({ traitName, member, span });
+  }
+
+  // ------------------------------------------------------------------
+  // Requirement resolution
+  // ------------------------------------------------------------------
+
+  /**
+   * Run `fn` with the associated-member context of `traitName` active: a
+   * bare associated name (`Item`) and `Self.Item` inside the trait's own
+   * requirement signatures resolve through the trait's members and the impl
+   * being checked (the tables hold the concrete impl's bindings; a generic
+   * template materializes under the active `typeBindings`).
+   */
+  withAssocTraitContext<T>(traitName: string, fn: () => T): T {
+    const prev = this.assocTraitContext;
+    this.assocTraitContext = traitName;
+    try {
+      return fn();
+    } finally {
+      this.assocTraitContext = prev;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Projections
+  // ------------------------------------------------------------------
+
+  /**
+   * Resolve `Self.Item` (or a bare `Item` under an active trait context):
+   * the trait is the active context when one is set, otherwise the one trait
+   * that both declares the member and has an impl for the current `Self`
+   * type (two candidates are ambiguous and refuse). The binding is the
+   * concrete impl's stored type, or a template's binding materialized for
+   * the current instance under the active `typeBindings`.
+   */
+  resolveSelfAssocProjection(member: string, span: Span): RhoType | undefined {
+    if (this.currentSelfType === undefined) return undefined;
+    const selfName = typeName(this.currentSelfType);
+    const context = this.assocTraitContext;
+    let traitName: string | undefined = context;
+    if (traitName === undefined) {
+      const candidates: string[] = [];
+      for (const [trait, byType] of this.assocTypeBindings) {
+        if (byType.has(selfName) && this.assocMemberOf(this.traits.get(trait)!, member) === "type") {
+          candidates.push(trait);
+        }
+      }
+      // Template impls register in genericTraitImpls, not the concrete
+      // tables; a `Self.Item` inside a generic template impl's own body
+      // answers through its base's template.
+      if (
+        candidates.length === 0 &&
+        (this.currentSelfType.kind === "struct" || this.currentSelfType.kind === "enum")
+      ) {
+        const base = (this.currentSelfType as StructType | EnumType).def.genericBase;
+        if (base !== undefined) {
+          for (const [trait, impl] of this.genericTraitImpls.get(base) ?? []) {
+            if (this.assocMemberOf(this.traits.get(trait)!, member) === "type") candidates.push(trait);
+          }
+        }
+      }
+      if (candidates.length === 0) {
+        this.error(
+          `'Self.${member}' names no associated type of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      if (candidates.length > 1) {
+        this.error(
+          `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${member}' and '${selfName}' implements them all — spell the trait's own signature's member through its context instead`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      traitName = candidates[0]!;
+    }
+    const answered = this.materializeAssocType(traitName, member, this.currentSelfType, span);
+    if (answered !== undefined) this.recordAssocUse(traitName, member, span);
+    return answered;
+  }
+
+  /**
+   * Resolve the projection `Head.Member` written in a type position. The
+   * head is a type parameter of the generic declaration being resolved (its
+   * bounds come from `activeBounds`), or `Self` inside an impl; the member
+   * names an associated type one of those bounds' traits declares. Answers
+   * undefined (with the diagnostic reported) when the spelling names
+   * nothing, so the caller falls through to the ordinary named-type paths.
+   */
+  tryResolveAssocProjection(te: { name: string; span: Span }): RhoType | undefined {
+    const dot = te.name.indexOf(".");
+    if (dot < 0) return undefined;
+    const head = te.name.slice(0, dot);
+    const member = te.name.slice(dot + 1);
+    if (head === "Self") {
+      // Only inside an impl (or under an active trait context); otherwise
+      // leave `Self.*` to the ordinary paths, whose diagnostics name the
+      // misplaced Self.
+      if (this.currentSelfType !== undefined || this.assocTraitContext !== undefined) {
+        return this.resolveSelfAssocProjection(member, te.span);
+      }
+      return undefined;
+    }
+    // A type-parameter head: the bounds of the declaration being resolved
+    // name the traits, and the active `typeBindings` holds the head's
+    // concrete argument.
+    if (this.activeBounds === undefined || this.typeBindings === undefined) return undefined;
+    const bound = this.activeBounds.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const declaring = bound.traits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "type",
+    );
+    const known = bound.traits.filter((t) => this.traits.has(t.name));
+    if (declaring.length === 0) {
+      // Not a projection of the language — fall through to the ordinary
+      // dotted-name resolution (module-qualified types), whose diagnostics
+      // read naturally for a mistyped module path.
+      if (known.length === 0) return undefined;
+      this.error(
+        `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare their associated types on the trait body, and a projection reads one of those`,
+        te.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    if (declaring.length > 1) {
+      this.error(
+        `the projection '${te.name}' is ambiguous: bound traits ${declaring.map((t) => `'${t.name}'`).join(" and ")} each declare an associated type '${member}' — a bound may carry the member on one trait only, or constrain them apart with 'Iter[${member} = ...]'`,
+        te.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    const concrete = this.typeBindings.get(head);
+    if (concrete === undefined) {
+      // Unreachable in a healthy compile (projections resolve inside
+      // instantiations, where the bindings are set) — guarded honestly.
+      this.error(
+        `the projection '${te.name}' resolves at an instantiation of the generic declaration; no concrete type is bound to '${head}' here`,
+        te.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    const answered = this.materializeAssocType(declaring[0]!.name, member, concrete, te.span);
+    if (answered !== undefined) {
+      // The member segment of the dotted spelling: the trailing identifier's
+      // own characters (the parser's token spans are exact).
+      this.recordAssocUse(
+        declaring[0]!.name,
+        member,
+        { start: te.span.end - member.length, end: te.span.end },
+      );
+    }
+    return answered;
+  }
+
+  /**
+   * The associated type binding of `member` for `concrete` under `traitName`:
+   * the concrete impl's stored answer, or a generic template's binding
+   * resolved against the instance's type arguments (and cached under the
+   * instance's own key, so the resolution runs once per (trait, type,
+   * member)).
+   */
+  materializeAssocType(
+    traitName: string,
+    member: string,
+    concrete: RhoType,
+    span: Span,
+  ): RhoType | undefined {
+    const key = typeName(concrete);
+    const cached = this.assocTypeBindings.get(traitName)?.get(key)?.get(member);
+    if (cached !== undefined) return cached;
+    if (concrete.kind !== "struct" && concrete.kind !== "enum") {
+      this.noImplForProjection(traitName, member, concrete, span);
+      return undefined;
+    }
+    const base = concrete.def.genericBase;
+    const template =
+      base !== undefined ? this.genericTraitImpls.get(base)?.get(traitName) : undefined;
+    if (template === undefined) {
+      this.noImplForProjection(traitName, member, concrete, span);
+      return undefined;
+    }
+    const binding = (template.assocTypes ?? []).find((b) => b.name === member);
+    if (binding === undefined) {
+      // The impl exists but omits the binding: E0236 already refused the
+      // omission at the impl, so the projection site stays silent (one
+      // report per root cause, the poison law).
+      return undefined;
+    }
+    const genericDecl =
+      this.genericStructs.get(base!) ?? this.genericEnums.get(base!) ?? undefined;
+    if (genericDecl?.typeParams === undefined || concrete.def.typeArgs === undefined) {
+      this.noImplForProjection(traitName, member, concrete, span);
+      return undefined;
+    }
+    // The template binding may name the type's own parameters (`type Item =
+    // U;`): resolve it under the instance's bindings and cache the answer.
+    const prevBindings = this.typeBindings;
+    const bindings = new Map<string, RhoType>();
+    genericDecl.typeParams.forEach((param, i) => bindings.set(param, concrete.def.typeArgs![i]!));
+    this.typeBindings = bindings;
+    try {
+      const bound = this.resolveTypeExpr(binding.type);
+      if (bound.kind === "error") return undefined;
+      const table = this.assocTypeBindings.get(traitName) ?? new Map();
+      this.assocTypeBindings.set(traitName, table);
+      const byType = table.get(key) ?? new Map();
+      if (!byType.has(member)) byType.set(member, bound);
+      table.set(key, byType);
+      return bound;
+    } finally {
+      this.typeBindings = prevBindings;
+    }
+  }
+
+  /** The projection refusal when no impl of the trait answers for the type. */
+  noImplForProjection(traitName: string, member: string, concrete: RhoType, span: Span): void {
+    // A concrete impl that exists but omits the binding already took the
+    // unbound-associated-member refusal (E0236) at the impl; the projection
+    // site stays silent — one report per root cause.
+    if (this.traitImpls.get(traitName)?.has(typeName(concrete))) return;
+    this.error(
+      `the projection '${member}' has no answer: no impl of '${traitName}' binds it for '${typeName(concrete)}' — the projection reads the binding the impl of '${traitName}' for '${typeName(concrete)}' makes`,
+      span,
+      "E0206",
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Associated consts
+  // ------------------------------------------------------------------
+
+  /**
+   * The compile-time value of the associated const `Head.Member`: the same
+   * resolution the type projection follows, folded once per (trait, type,
+   * member) and cached in the binding. Only the integral scalar families
+   * reach a use site (the fixed-array lengths), so a non-integer value
+   * refuses at the site, naming the value's own type.
+   */
+  assocConstValue(head: string, member: string, span: Span): number | undefined {
+    let traitName: string | undefined;
+    let concrete: RhoType | undefined;
+    if (head === "Self") {
+      // Inside an impl body: the trait is the active context when one is
+      // set, otherwise the one trait declaring the const that the type
+      // implements. Outside an impl `Self` names no type, and the spelling
+      // refuses with the scope named.
+      if (this.currentSelfType === undefined && this.assocTraitContext === undefined) {
+        this.error(
+          `'Self.${member}' names nothing here — 'Self' resolves inside an impl block, and a plain function's body reads a bound trait's const through its own type parameter: write '[T: Buf]' on the declaration and 'T.${member}' at the site`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      if (this.currentSelfType === undefined) {
+        // Under an active trait context but with no Self type to answer
+        // through — unreachable in a healthy compile; guarded honestly.
+        this.error(
+          `'Self.${member}' names no implementing type here — the projection reads the binding of the impl being checked`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      concrete = this.currentSelfType;
+      traitName = this.assocTraitContext;
+      if (traitName === undefined) {
+        const selfName = typeName(concrete);
+        const candidates: string[] = [];
+        for (const [trait, byType] of this.assocConstBindings) {
+          if (byType.has(selfName) && this.assocMemberOf(this.traits.get(trait)!, member) === "const") {
+            candidates.push(trait);
+          }
+        }
+        if (candidates.length === 1) traitName = candidates[0]!;
+        else {
+          this.error(
+            candidates.length === 0
+              ? `'Self.${member}' names no associated const of '${selfName}' — the projections resolve through a trait impl of the type that declares the member`
+              : `'Self.${member}' is ambiguous: traits ${candidates.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
+            span,
+            "E0206",
+          );
+          return undefined;
+        }
+      }
+    } else {
+      // A type-parameter head. Outside a generic instantiation (no active
+      // bounds or bindings) — or under a head that is no bound parameter —
+      // the spelling names nothing the length law reads, and refuses with
+      // the shape named (the length grammar has no other reading, unlike a
+      // dotted type's module path).
+      const bound =
+        this.activeBounds !== undefined
+          ? this.activeBounds.find((b) => b.param === head)
+          : undefined;
+      if (this.typeBindings === undefined || bound === undefined) {
+        this.error(
+          `'${head}.${member}' reads no associated const here — a fixed-array length takes a plain integer literal, or a bound trait's const through a type parameter of the generic declaration ('T.${member}' with 'T: <the trait>' on the declaration)`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      const declaring = bound.traits.filter(
+        (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+      );
+      if (declaring.length !== 1) {
+        this.error(
+          declaring.length === 0
+            ? `no bound of '${head}' declares an associated const '${member}' — a fixed-array length reads a bound trait's const, and none of (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declares it`
+            : `the length '${head}.${member}' is ambiguous: bound traits ${declaring.map((t) => `'${t.name}'`).join(" and ")} each declare an associated const '${member}'`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      traitName = declaring[0]!.name;
+      concrete = this.typeBindings.get(head);
+      if (concrete === undefined) {
+        this.error(
+          `the length '${head}.${member}' resolves at an instantiation of the generic declaration; no concrete type is bound to '${head}' here`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+    }
+    const key = typeName(concrete);
+    const concreteTable = this.assocConstBindings.get(traitName!)?.get(key)?.get(member);
+    if (concreteTable !== undefined) {
+      const v = this.foldAssocConst(member, concreteTable, span);
+      if (v !== undefined) this.recordAssocUse(traitName!, member, span);
+      return v;
+    }
+    // A generic template impl: materialize the binding for the instance.
+    if (concrete.kind !== "struct" && concrete.kind !== "enum") {
+      this.noImplForProjection(traitName!, member, concrete, span);
+      return undefined;
+    }
+    const base = concrete.def.genericBase;
+    const template =
+      base !== undefined ? this.genericTraitImpls.get(base)?.get(traitName!) : undefined;
+    const binding = template?.assocConsts?.find((b) => b.name === member);
+    const genericDecl =
+      base !== undefined
+        ? this.genericStructs.get(base) ?? this.genericEnums.get(base) ?? undefined
+        : undefined;
+    if (template === undefined || binding === undefined || genericDecl?.typeParams === undefined || concrete.def.typeArgs === undefined) {
+      this.noImplForProjection(traitName!, member, concrete, span);
+      return undefined;
+    }
+    const prevBindings = this.typeBindings;
+    const bindings = new Map<string, RhoType>();
+    genericDecl.typeParams.forEach((param, i) => bindings.set(param, concrete.def.typeArgs![i]!));
+    this.typeBindings = bindings;
+    let bindingType: RhoType;
+    try {
+      bindingType = this.resolveTypeExpr(binding.type);
+    } finally {
+      this.typeBindings = prevBindings;
+    }
+    if (bindingType.kind === "error") return undefined;
+    const entry = { type: bindingType, init: binding.init };
+    const table = this.assocConstBindings.get(traitName!) ?? new Map();
+    this.assocConstBindings.set(traitName!, table);
+    const byType = table.get(key) ?? new Map();
+    if (!byType.has(member)) byType.set(member, entry);
+    table.set(key, byType);
+    const v = this.foldAssocConst(member, entry, span);
+    if (v !== undefined) this.recordAssocUse(traitName!, member, span);
+    return v;
+  }
+
+  /**
+   * Fold one associated const binding's initializer to its scalar value (the
+   * first read caches it). The initializer was expression-checked at the
+   * impl's collection; the fold reads the full constant registry, so a
+   * constant-expression initializer over top-level constants answers
+   * regardless of the collection order.
+   */
+  foldAssocConst(
+    member: string,
+    entry: { type: RhoType; init: import("../ast.js").Expr; value?: ConstScalarValue },
+    span: Span,
+  ): number | undefined {
+    if (entry.value !== undefined) return this.assocIntValue(member, entry.value, span);
+    const outcome = foldConstInit(this, entry.init, entry.type);
+    if (!outcome.ok) {
+      if (!outcome.reported) {
+        this.error(
+          `the binding of associated const '${member}' must fold to a compile-time value — a literal of the declared type, or a constant expression over constants of scalar type`,
+          entry.init.span,
+          "E0236",
+        );
+      }
+      return undefined;
+    }
+    if (outcome.value.k === "int" || outcome.value.k === "float" || outcome.value.k === "bool" || outcome.value.k === "char" || outcome.value.k === "string") {
+      entry.value = outcome.value;
+    } else {
+      this.error(
+        `the binding of associated const '${member}' must fold to a scalar — its type declares an integer, and every projection reads the value into a type position`,
+        entry.init.span,
+        "E0236",
+      );
+      return undefined;
+    }
+    return this.assocIntValue(member, entry.value, span);
+  }
+
+  /** The integer reading of a folded associated const at a length site. */
+  assocIntValue(member: string, value: ConstScalarValue, span: Span): number | undefined {
+    if (value.k !== "int") {
+      this.error(
+        `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`,
+        span,
+        "E0236",
+      );
+      return undefined;
+    }
+    const n = typeof value.value === "bigint" ? Number(value.value) : value.value;
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      this.error(
+        `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`,
+        span,
+        "E0236",
+      );
+      return undefined;
+    }
+    return n;
+  }
+
+  // ------------------------------------------------------------------
+  // Bound constraints
+  // ------------------------------------------------------------------
+
+  /**
+   * Declaration-time validation of a bound's associated-type constraints
+   * (`T: Iter[Item = i32]`): every constrained name must be an associated
+   * TYPE the trait declares, and the required binding must resolve as a type
+   * in the declaring scope.
+   */
+  validateAssocConstraints(
+    bounds: TypeParamBound[] | undefined,
+    params: string[],
+    declName: string,
+  ): void {
+    for (const bound of bounds ?? []) {
+      for (const trait of bound.traits) {
+        if (trait.assoc === undefined) continue;
+        const traitDecl = this.traits.get(trait.name);
+        if (traitDecl === undefined) continue; // reported at declaration
+        for (const constraint of trait.assoc) {
+          if (this.assocMemberOf(traitDecl, constraint.name) !== "type") {
+            this.error(
+              `'${constraint.name}' is not an associated type of trait '${trait.name}' — a bound's constraint pins a member the trait declares with 'type ${constraint.name};'`,
+              constraint.nameSpan,
+              "E0236",
+            );
+            continue;
+          }
+          this.validateTypeExprInScope(
+            constraint.type,
+            params,
+            `the constraint '${constraint.name} = ...' on '${bound.param}: ${trait.name}' of '${declName}'`,
+          );
+          this.recordAssocUse(trait.name, constraint.name, constraint.nameSpan);
+        }
+      }
+    }
+  }
+
+  /**
+   * Instantiation-time constraint checks, the bound law's projection half:
+   * every constraint on a bound's trait must match the impl's binding for
+   * the concrete argument exactly (the type equality law). A mismatching
+   * binding refuses at the instantiation, naming the trait, the member, the
+   * required type and the binding the impl actually makes.
+   */
+  checkAssocConstraintsSatisfied(
+    bounds: TypeParamBound[] | undefined,
+    bindings: Map<string, RhoType>,
+    span: Span,
+    declName: string,
+  ): void {
+    for (const bound of bounds ?? []) {
+      const concrete = bindings.get(bound.param);
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (trait.assoc === undefined) continue;
+        const traitDecl = this.traits.get(trait.name);
+        if (traitDecl === undefined) continue;
+        for (const constraint of trait.assoc) {
+          if (this.assocMemberOf(traitDecl, constraint.name) !== "type") continue;
+          const actual = this.materializeAssocType(trait.name, constraint.name, concrete, span);
+          if (actual === undefined) continue; // reported at the projection
+          this.recordAssocUse(trait.name, constraint.name, constraint.nameSpan);
+          const required = this.resolveTypeExpr(constraint.type);
+          if (required.kind === "error") continue;
+          if (!typesEqual(actual, required)) {
+            this.error(
+              `the impl of '${trait.name}' for '${typeName(concrete)}' binds '${constraint.name}' as '${typeName(actual)}', but the bound of '${bound.param}' in '${declName}' requires '${typeName(required)}' — a use site that constrains the associated type only accepts impls binding exactly that type`,
+              span,
+              "E0206",
+            );
+          }
+        }
+      }
+    }
+  }
+};
+
+}
+
+const EMPTY_TRAIT: TraitDecl = {
+  kind: "TraitDecl",
+  isPub: true,
+  name: "<error>",
+  nameSpan: { start: 0, end: 0 },
+  methods: [],
+  span: { start: 0, end: 0 },
+};
+

@@ -40,6 +40,7 @@ export type RenameTargetKind =
   | "fn"
   | "method" // an impl method named through method-call sugar (`recv.name(...)`)
   | "traitMethod" // a trait's own method signature, reached through `dyn` dispatch
+  | "assocMember" // a trait's associated type or const (`type Item;`, `const CAP: i32;`)
   | "const"
   | "struct"
   | "enum"
@@ -88,6 +89,13 @@ export interface RenameTarget {
    * trait, or of an impl, never joins.
    */
   traitDeclSpan?: Span;
+  /**
+   * An associated member's owning trait's name (`Iter` of `type Item;`): the
+   * (trait, member) pair is the symbol identity the checker's use records
+   * carry, so every projection site of the member joins by record, not by
+   * name match.
+   */
+  traitName?: string;
 }
 
 /**
@@ -443,6 +451,46 @@ export function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: strin
       // from any member renames the whole set.
       const canonical = findFnDecl(doc.module, ctx.decl.name) ?? ctx.decl;
       return { kind: "fn", name: canonical.name, nameSpan: canonical.nameSpan };
+    }
+    case "assocMemberDecl": {
+      // The member's declaration: a binding resolves to the trait's own
+      // member (the identity every projection carries), the requirement's
+      // own name is that declaration.
+      const member =
+        (ctx.trait.assocTypes ?? []).find((m) => m.name === ctx.memberName) ??
+        (ctx.trait.assocConsts ?? []).find((m) => m.name === ctx.memberName);
+      return {
+        kind: "assocMember",
+        name: ctx.memberName,
+        nameSpan: member?.nameSpan ?? ctx.memberNameSpan,
+        traitName: ctx.trait.name,
+        traitDeclSpan: ctx.trait.nameSpan,
+      };
+    }
+    case "assocProjection": {
+      // The checker's use record names the (trait, member) the site resolved
+      // to; the trait's own member declaration is the target. Every other
+      // dotted member — a module-qualified type's item (`vec.Vec3`'s tail) —
+      // keeps the qualified-type resolution the whole-name context carried
+      // before the segment contexts existed.
+      const use = doc.analysis?.assocUses.find((u) => u.span.start === ctx.memberSpan.start);
+      if (use === undefined) {
+        return targetFromContext(doc, { kind: "type", name: `${ctx.head}.${ctx.member}`, span: ctx.memberSpan }, word);
+      }
+      const trait = findTraitDecl(doc.module, use.traitName);
+      if (trait === undefined) return null;
+      const member =
+        (trait.assocTypes ?? []).find((m) => m.name === use.member) ??
+        (trait.assocConsts ?? []).find((m) => m.name === use.member);
+      if (member === undefined) return null;
+      return {
+        kind: "assocMember",
+        name: use.member,
+        nameSpan: member.nameSpan,
+        siteSpan: ctx.memberSpan,
+        traitName: use.traitName,
+        traitDeclSpan: trait.nameSpan,
+      };
     }
     case "structDecl":
       return { kind: "struct", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
@@ -1261,6 +1309,38 @@ export function collectReferences(
   target: RenameTarget,
   includeDeclaration: boolean,
 ): Span[] {
+  // An associated member's occurrences resolve through the checker's use
+  // records, not through scopes: the projections (`T.Item`, `Self.Item`,
+  // `[f32; T.CAP]`, the bound's `Iter[Item = i32]`) carry (trait, member)
+  // records keyed by the member segment's span, so a same-named member of
+  // another trait never joins. The impls' bindings of the trait rename with
+  // the member too — a renamed project must still compile.
+  if (target.kind === "assocMember" && target.traitName !== undefined) {
+    const found: Span[] = [];
+    const inDoc = (span: Span): boolean => span.start < doc.text.length && span.end <= doc.text.length;
+    const trait = findTraitDecl(doc.module, target.traitName);
+    if (trait !== undefined && sameSpan(trait.nameSpan, target.traitDeclSpan ?? trait.nameSpan)) {
+      if (includeDeclaration && inDoc(target.nameSpan)) found.push(target.nameSpan);
+      // The impls' bindings: every impl of the trait binds the member by
+      // name, and the binding's own nameSpan renames with it.
+      for (const item of doc.module.items) {
+        if (item.kind !== "ImplDecl" || item.traitName === undefined) continue;
+        if (findTraitDecl(doc.module, item.traitName) !== trait) continue;
+        for (const binding of [...(item.assocTypes ?? []), ...(item.assocConsts ?? [])]) {
+          if (binding.name === target.name && inDoc(binding.nameSpan)) found.push(binding.nameSpan);
+        }
+      }
+      // The recorded uses: every projection site the checker resolved to
+      // this (trait, member), in this file's coordinates.
+      for (const use of doc.analysis?.assocUses ?? []) {
+        if (use.traitName !== target.traitName || use.member !== target.name) continue;
+        if (sameSpan(use.span, target.nameSpan)) continue;
+        if (inDoc(use.span)) found.push(use.span);
+      }
+    }
+    found.sort((a, b) => a.start - b.start);
+    return found;
+  }
   const found: Span[] = [];
   const consider = (span: Span): void => {
     if (doc.text.slice(span.start, span.end) !== target.name) return;

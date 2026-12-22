@@ -225,6 +225,20 @@ export const FN_RHO_PANIC_HOOK_SET = 96;
 export const FN_RHO_PANIC_DISPATCH = 97;
 
 /**
+ * The table doors (appended so the existing ordinals never move): the
+ * boundary map/set parameter builders. `rho_abi_table_new(tag)` hands the
+ * module's own `rho_map_new` through the 4..9 tag guard — the fresh empty
+ * table a JS `Map`/`Set` parameter builds into; `rho_abi_table_insert(obj,
+ * kLo, kHi, vLo, vHi, kStr)` dispatches on the receiver's tag and slot-byte
+ * size to the borrowed insert family (the `_b` twins — the door does not
+ * consume the receiver, the caller's export call does that per the ownership
+ * law). Included and exported exactly when a boundary signature carries a
+ * `Map` or a `Set` (see the table scan in emitWasm).
+ */
+export const FN_RHO_ABI_TABLE_NEW = 98;
+export const FN_RHO_ABI_TABLE_INSERT = 99;
+
+/**
  * Imported functions come first in the function index space: up to the four
  * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
  * when it writes output, `fd_read` when it reads input, `proc_exit` when it

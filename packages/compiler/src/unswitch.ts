@@ -248,6 +248,9 @@ function deepCloneInstr(instr: IrInstr): IrInstr {
   } else if (out.k === "if") {
     out.then = out.then.map(deepCloneInstr);
     out.else = out.else.map(deepCloneInstr);
+  } else if (out.k === "switch") {
+    out.cases = out.cases.map((c) => ({ body: c.body.map(deepCloneInstr) }));
+    out.fallback = out.fallback.map(deepCloneInstr);
   } else if (out.k === "while") {
     out.condInstrs = out.condInstrs.map(deepCloneInstr);
     out.body = out.body.map(deepCloneInstr);
@@ -457,7 +460,7 @@ function rewriteFunc(fn: IrFunc): void {
     let start: number | undefined;
     for (let p = loopPos - 1; p >= 0; p--) {
       const ins = list[p]!;
-      if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") {
+      if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") {
         const nested = new Set<number>();
         collectWrites([ins], nested);
         if (nested.has(k)) return;
@@ -566,6 +569,13 @@ function rewriteFunc(fn: IrFunc): void {
         { instrs: instr.else, i: 0, depth: fr.depth + 1 },
         { instrs: instr.then, i: 0, depth: fr.depth + 1 },
       );
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (LIFO pops case 0 first).
+      path.push({ list: fr.instrs, containerIndex: pos });
+      walkStack.push({ restore: path.length - 1 }, { instrs: instr.fallback, i: 0, depth: fr.depth + 1 });
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) {
+        walkStack.push({ instrs: instr.cases[ci]!.body, i: 0, depth: fr.depth + 1 });
+      }
     } else if (instr.k === "blockScope") {
       path.push({ list: fr.instrs, containerIndex: pos });
       walkStack.push({ restore: path.length - 1 }, { instrs: instr.body, i: 0, depth: fr.depth + 1 });

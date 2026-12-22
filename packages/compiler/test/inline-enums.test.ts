@@ -234,7 +234,11 @@ describe("inline enums: the two-layout law", () => {
     // string branch (the side-index slot's raw buffer release) rides the
     // disposal walk, and this module's charAt Option body consults the
     // slot beside it.
-    assert.equal(result.wasm!.length, 5987);
+    // −4 on item 96's temp-IR diet (5874 → 5870): find's compare/return
+    // and main's eq/br_if pairs each lose their `local.set T; local.get T`
+    // to the adjacent stack ride (the while fold's straight-line twin) —
+    // two bytes per pair on the two pairs this module spells.
+    assert.equal(result.wasm!.length, 5983);
     await runMain(src, 4);
   });
 

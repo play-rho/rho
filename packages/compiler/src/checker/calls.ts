@@ -233,6 +233,14 @@ return class extends Base {
           if (local.type.kind === "fn") {
             return this.checkFnValueCall(expr, local.type);
           }
+          if (local.type.kind === "error") {
+            // The binding's own check already refused (an untyped closure's
+            // wall, a failed initializer): the root cause is on the tape and
+            // this call is noise, not a second refusal. The arguments still
+            // check exactly once so their own errors stand.
+            for (const arg of expr.args) this.checkExpr(arg, undefined);
+            return { kind: "error" };
+          }
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
             expr.callee.span,

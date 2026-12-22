@@ -10,7 +10,7 @@ import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInline
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
-import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
+import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody, emitRhoAbiTableInsertBody, emitRhoAbiTableNewBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
 import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
@@ -245,6 +245,16 @@ export function buildRuntimeDefs() {
     // beside the fire path itself.
     ["__rho_panic_hook_set", [I], [], false],
     ["__rho_panic_dispatch", [I, I], [], false],
+    // The table doors (ordinals 98/99, appended so the existing ordinals
+    // never move): the boundary map/set kinds' parameter builders. The new
+    // door takes the requested table tag (guarded to 4..9, the six table
+    // shapes) and the wide bit (the wide-value slot stride; sets are
+    // word-only); the insert door takes (obj, keyLo, keyHi, valueLo, valueHi,
+    // keyMode) and dispatches on the receiver's tag and slot-byte size to
+    // the borrowed insert family — the set twins carry no value halves and
+    // the wide twins assemble the one i64 the 8-byte value slot stores.
+    ["rho_abi_table_new", [I, I], [I], true],
+    ["rho_abi_table_insert", [I, I, I, I, I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -885,6 +895,14 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     // variant (the old body's bytes, unchanged).
     () => emitRhoPanicHookSetBody((name) => funcIndices.get(name)!),
     () => emitRhoPanicDispatchBody(() => types.intern([I, I], [])),
+    // The table doors (ordinals 98/99, appended so the existing ordinals
+    // never move): the boundary map/set parameter builders — the fresh-table
+    // door hands `rho_map_new` through its tag guard, the insert door
+    // dispatches to the borrowed insert family the door's own seed pulled
+    // in (see the table scan in emitWasm). The demand-family indices resolve
+    // through the same lazy map every boundary body reads.
+    () => emitRhoAbiTableNewBody((name) => funcIndices.get(name)!),
+    () => emitRhoAbiTableInsertBody((name) => funcIndices.get(name)!),
   ];
   return fixedBodyEmitters;
 }
@@ -1013,6 +1031,8 @@ export const RUNTIME_DEPS: number[][] = [
   /* 95 rho_trap */ [], // reads the fixed trap record and the caller's buffer; calls nothing
   /* 96 __rho_panic_hook_set */ [2], // the previous registration's release walks its captures
   /* 97 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
+  /* 98 rho_abi_table_new */ [20, 38], // rho_map_new (and the wide twin through its own seed) hands through; the tag guard reports through __rho_trap
+  /* 99 rho_abi_table_insert */ [38], // the tag guard reports through __rho_trap; the borrowed insert family rides its own seed's calls chains
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

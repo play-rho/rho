@@ -10,9 +10,13 @@
  * closure-inference family's own E0230).
  *
  * The honest walls stay exactly where inference genuinely cannot decide: a
- * parameter type no argument binds, a nested light closure behind an open
- * return, and every place with no fn type at all keep the pointed wall,
- * E0230.
+ * parameter type no argument binds (the identity bodies at a generic call),
+ * and every place with no fn type at all whose body pins nothing keep the
+ * pointed wall, E0230. Where no fn type is known the body now speaks: the
+ * untyped-closure inference derives each bare parameter from the body's own
+ * uses — a typed operand beside it, the parameter as a method-call receiver
+ * over the concrete builtin surfaces in the table's order, the tail's own
+ * type for the return — and its law's own pins close this file.
  *
  * The std programs run against the toolchain's real std units (parse, iter,
  * sort) through the project driver, so a run-pin is the shipped library's
@@ -505,7 +509,7 @@ describe("light closures: the honest walls stay pointed", () => {
     `);
     assert.equal(result.ok, false, "expected a compile error");
     const walls = result.diagnostics.filter(
-      (d) => d.severity === "error" && d.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
+      (d) => d.severity === "error" && d.message.includes("has nothing to pin its type"),
     );
     assert.equal(walls.length, 2, "each closure's wall fires once");
     // The typed-args landing gave the cannot-infer voice the valve: the
@@ -540,17 +544,20 @@ describe("light closures: the honest walls stay pointed", () => {
     );
   });
 
-  it("a nested light closure behind an open return keeps the wall (the inner type is not decidable)", () => {
-    expectStdError(
-      `${STD_IMPORTS}
+  it("a nested light closure behind an open return infers from the captured binding", async () => {
+    // The inner closure has no fn type to take: its bare `y` pins from the
+    // body's own use — the other operand is the outer closure's parameter,
+    // whose type the expectation (iter.map's element) already named. The
+    // body-derived answer binds map's open U, and the run proves the chain.
+    const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        let fs = iter.map([1, 2, 3], fn(x) => fn(y) => x + y);
-        0
+        let fs = iter.map([1, 2, 3], fn(x) => fn(y) => x * 10 + y);
+        let mut acc = 0;
+        for f in fs { acc = acc * 100 + f(4); }
+        acc
       }
-      `,
-      "a '=>' closure takes its parameter types from the expected fn type",
-      "E0230",
-    );
+    `);
+    assert.equal(value, 142434);
   });
 
   it("a non-fn argument at mapErr keeps the E0206 function voice, untyped expectations intact", () => {
@@ -585,5 +592,172 @@ describe("light closures: the honest walls stay pointed", () => {
       ),
       JSON.stringify(project.result.diagnostics),
     );
+  });
+});
+
+describe("untyped closures infer from the body (no expected fn type)", () => {
+  /**
+   * The law: a light closure with no expected fn type derives each bare
+   * parameter from the body's own uses — a binary or comparison operand
+   * beside a typed operand, the parameter as a method-call receiver racing
+   * the concrete builtin surfaces in the table's order (string before
+   * Bytes, so `s.len()` reads string), the tail's own type for the return.
+   * Every use must agree; a disagreement is one error naming both uses; a
+   * parameter nothing pins is one error and the body never checks, so the
+   * refused binding's call site stays silent (exactly one diagnostic).
+   */
+  it("a typed operand pins the parameter: fn(i32) -> i32, run-pinned", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x) => x * 2;
+        return f(21);
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("a method-call receiver races the builtin surfaces: s.len() pins string", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(s) => s.len();
+        return f("abcd");
+      }
+    `);
+    assert.equal(value, 4);
+  });
+
+  it("the race takes the surfaces' order: string stands ahead of Bytes for len", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(b) => b.len();
+        return f("mellow");
+      }
+    `);
+    assert.equal(value, 6);
+  });
+
+  it("a comparison operand pins the parameter, bool flows out of the tail", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x) => x == 5;
+        if f(5) { return 1; }
+        return 0;
+      }
+    `);
+    assert.equal(value, 1);
+  });
+
+  it("a typed capture pins the parameter through a binary operand", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let base = 100;
+        let f = fn(x) => base + x;
+        return f(23);
+      }
+    `);
+    assert.equal(value, 123);
+  });
+
+  it("a float operand pins f64; the tail's type is the inferred return", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x) => x * 2.5;
+        if f(2.0) == 5.0 { return 1; }
+        return 0;
+      }
+    `);
+    assert.equal(value, 1);
+  });
+
+  it("a string operand pins string", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x) => "n=" + x;
+        return f("v").len();
+      }
+    `);
+    assert.equal(value, 3);
+  });
+
+  it("a zero-parameter light closure infers its return from the tail", async () => {
+    const value = await runMain(`
+      fn main() -> i32 {
+        let f = fn() => 42;
+        return f();
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("a body the checker cannot refuse pins nothing: exactly one diagnostic", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let f = fn(x) => x;
+        return f(1);
+      }
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
+    assert.equal(errors[0]!.code, "E0230");
+    assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
+  });
+
+  it("two uses naming two types: one disagreement naming both uses", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let f = fn(x) => x * 2 + ("s" + x);
+        return f(1);
+      }
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
+    assert.equal(errors[0]!.code, "E0230");
+    assert.match(
+      errors[0]!.message,
+      /pinned to two different types by its body — 'i32' \(the left operand of '\*'\) and 'string' \(the right operand of '\+'\)/,
+    );
+    assert.ok(errors[0]!.notes !== undefined && errors[0]!.notes!.length === 2, "both uses labeled");
+  });
+
+  it("a method no builtin surface carries pins nothing: the pointed wall names it", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let f = fn(p) => p.area();
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
+    assert.match(errors[0]!.message, /no builtin type carries 'area\(\)'/);
+  });
+
+  it("a shift operand pins nothing (the count never fixes the shifted type)", () => {
+    const result = check(`
+      fn main() -> i32 {
+        let f = fn(x) => x << 2;
+        return 0;
+      }
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
+    assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
+  });
+
+  it("an inferred light closure captures and runs leak-free across a returned chain", async () => {
+    const value = await runMain(`
+      fn make(base: i32) -> (i32) -> i32 {
+        let f = fn(x) => base * 10 + x;
+        f
+      }
+
+      fn main() -> i32 {
+        make(4)(2)
+      }
+    `);
+    assert.equal(value, 42);
   });
 });

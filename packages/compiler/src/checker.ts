@@ -20,6 +20,7 @@ import { WithMono } from "./checker/mono.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
+import { WithAssoc } from "./checker/assoc.js";
 import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
@@ -36,12 +37,14 @@ import { WithBuiltinCalls } from "./checker/builtin-calls.js";
 import { WithTypeargs } from "./checker/typeargs.js";
 import { WithMethodValues } from "./checker/method-values.js";
 import { WithLiterals } from "./checker/literals.js";
+import { WithClosureInference } from "./checker/closure-infer.js";
 import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
 
 export type {
+  AssocUse,
   TryInfo,
   OptionResultMethod,
   BuiltinCallInfo,
@@ -87,6 +90,7 @@ const CheckerFull =
   WithVariadics(
   WithDefaults(
   WithImpls(
+  WithAssoc(
   WithTypes(
   WithExpressions(
   WithShow(
@@ -103,6 +107,7 @@ const CheckerFull =
   WithTypeargs(
   WithMethodValues(
   WithLiterals(
+  WithClosureInference(
   WithClosures(
   WithBlocks(
   WithPatterns(
@@ -133,7 +138,10 @@ const CheckerFull =
   )
   )
   )
-  );
+  )
+  )
+);
+
 
 /**
  * Type check a parsed module. Never throws; collects diagnostics.
@@ -252,6 +260,7 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,

@@ -146,33 +146,62 @@ describe("export restrictions (E0201)", () => {
     assert.equal(result.ok, true, `composite exports must compile: ${JSON.stringify(result.diagnostics)}`);
   });
 
+  it("accepts the element-walking collections and tuples (the boundary table's own rows)", () => {
+    // Array[string], Array over an exported struct, Map, Set and the tuples
+    // cross now (each its own section kind, the element-by-element copy law);
+    // exercised end to end by the CLI's web-values suite.
+    const result = compile(
+      [
+        "pub struct Pt { x: f64, y: f64 }",
+        "pub fn tags(xs: Array[string]) -> i32 { xs.len() }",
+        "pub fn pts(xs: Array[Pt]) -> i32 { xs.len() }",
+        "pub fn score(m: Map[string, i32]) -> i32 { m.len() }",
+        "pub fn seen(s: Set[string]) -> i32 { s.len() }",
+        "pub fn pair() -> (i32, string) { (1, \"one\") }",
+        "pub fn mixed(t: (f64, Pt, Array[string])) -> i32 { t.2.len() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, `collection exports must compile: ${JSON.stringify(result.diagnostics)}`);
+  });
+
   it("rejects a parameter outside the boundary value set, spanning the parameter name", () => {
-    // `string`, `char`, the composite kinds and the typed scalar arrays
-    // (Array of i32, i64, f32, f64, bool, char) are IN the set now; the
-    // heap-element array, the map, a struct with an unsupported field, and
+    // `string`, `char`, the composite kinds, the typed scalar arrays
+    // (Array of i32, i64, f32, f64, bool, char), Array[string],
+    // Array over an exported struct, Map, Set and the tuples are IN the set
+    // now; the shapes still outside — an array over enum or array elements,
+    // a table keyed by a composite, a struct with an unsupported field, and
     // the shapes whose JS arms would collide (a nested Result,
-    // Option[Option]) are not.
+    // Option[Option]) — refuse with their own clauses.
     expectExportError(
-      "pub fn g(xs: Array[string]) -> i32 { 0 }",
-      "exported function 'g' takes a 'Array[string]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      "pub enum E { A(string) }\npub fn g(xs: Array[E]) -> i32 { 0 }",
+      "exported function 'g' takes a 'Array[E]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
+      34,
+      36,
+    );
+    expectExportError(
+      "pub fn n(ns: Array[Array[i32]]) -> i32 { 0 }",
+      "exported function 'n' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
       9,
       11,
+    );
+    expectExportError(
+      "pub struct Pt { x: i32 }\npub fn m(m0: Map[Pt, i32]) -> i32 { 0 }",
+      "exported function 'm' takes a 'Map[Pt, i32]' whose export closure carries a member that cannot cross the host boundary: Map[Pt, i32].key → Pt — a Map/Set crosses the boundary only over the key kinds its table row serves (the integer scalars, bool, char, string, Bytes) — a composite key has no equality the boundary's insert door can carry; key the entries by a scalar or a string, or export the pairs as a plain struct",
+      34,
+      36,
+      "E0228",
     );
     // A composite parameter walks the export closure (the privacy and member
     // laws, E0227/E0228, pinned in their own suite below); the flat
     // non-composite shapes keep the boundary set's E0201.
     expectExportError(
-      "pub struct S { items: Array[string] }\npub fn h(s: S) -> i32 { s.items.len() }",
-      "exported function 'h' takes a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[string] — the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module",
-      47,
-      48,
+      "pub enum E { A(string) }\npub struct S { items: Array[E] }\npub fn h(s: S) -> i32 { s.items.len() }",
+      "exported function 'h' takes a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[E] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
+      67,
+      68,
       "E0228",
-    );
-    expectExportError(
-      "pub fn m(m0: Map[string, i32]) -> i32 { 0 }",
-      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      9,
-      11,
     );
     // A fully BOXED nested Option still refuses — the JS arms would collide —
     // and a nested Result has no throw to ride; both refuse through the
@@ -196,33 +225,36 @@ describe("export restrictions (E0201)", () => {
 
   it("rejects a result outside the boundary value set, spanning the function name", () => {
     expectExportError(
-      "pub fn g() -> Array[string] { Array.new() }",
-      "exported function 'g' returns 'Array[string]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
-      7,
-      8,
+      "pub enum E { A(string) }\npub fn g() -> Array[E] { Array.new() }",
+      "exported function 'g' returns 'Array[E]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
+      32,
+      33,
     );
     expectExportError(
-      "pub struct S { items: Array[string] }\npub fn h() -> S { S { items: Array.new() } }",
-      "exported function 'h' returns a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[string] — the boundary carries Array[byte] and the typed scalar arrays (Array of i32, i64, f32, f64, bool or char) only — an array over heap values has no section kind; flatten the elements into a plain struct's fields, or keep the member inside the module",
-      45,
-      46,
+      "pub enum E { A(string) }\npub struct S { items: Array[E] }\npub fn h() -> S { S { items: Array.new() } }",
+      "exported function 'h' returns a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[E] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
+      65,
+      66,
       "E0228",
     );
   });
 
   it("keeps extern signatures inside the SAME boundary set the exports use (E0202)", () => {
-    // The rich kinds cross now (the borrow/alloc law in wasm/abiwrappers.ts);
+    // The rich kinds and the element-walking collections cross as borrowed
+    // parameters now (the decode law in the runtime's composite walk);
     // anything past the shared boundary set still names the offending
     // parameter with the extern's own wording.
-    const ok = check('extern "env" fn send(s: string) -> i32;\nfn main() -> i32 { 0 }');
+    const ok = check(
+      'pub struct Pt { x: f64 }\nextern "env" fn send(s: string, m: Map[string, i32], xs: Array[string], t: (i32, string), p: Pt) -> i32;\nfn main() -> i32 { 0 }',
+    );
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
-    const source = "extern \"env\" fn send(m: Map[string, i32]);\nfn main() -> i32 { 0 }";
+    const source = "pub struct Pt { x: i32 }\nextern \"env\" fn send(m: Map[Pt, i32]);\nfn main() -> i32 { 0 }";
     const result = check(source);
-    const hit = result.diagnostics.find((d) => d.code === "E0202");
-    assert.ok(hit !== undefined, "a Map extern parameter must still be E0202");
+    const hit = result.diagnostics.find((d) => d.code === "E0228");
+    assert.ok(hit !== undefined, "a composite-keyed Map extern parameter refuses through the closure walk");
     assert.equal(
       hit.message,
-      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
+      "extern 'send' takes a 'Map[Pt, i32]' parameter whose boundary closure carries a member that cannot cross the host boundary: Map[Pt, i32].key → Pt — a Map/Set crosses the boundary only over the key kinds its table row serves (the integer scalars, bool, char, string, Bytes) — a composite key has no equality the boundary's insert door can carry; key the entries by a scalar or a string, or export the pairs as a plain struct",
     );
   });
 
