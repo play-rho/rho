@@ -65,7 +65,7 @@ column is the memory of the alternative, for the implementer only.
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
-| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (item 93) | checked-by-default — every kernel pays for the protocol code's safety |
+| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
 | Deprecations | none before the freeze: the deprecated bare constructors and W0202 are removed (item 77); the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
@@ -257,23 +257,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 `Some("")` for an empty line; every `IoError` refusal is pinned with its
 position; `rho test` runs the file tests in a temporary directory it
 removes.
-
-### 93. Overflow traps in release, opt-in
-
-**Why.** `2147483647 + 1` prints `-2147483648` under `rho run` and traps
-only under `--debug`. Protocol and money code wants the trap in production
-too, and today has no way to ask for it short of a debug build.
-
-**Change.** `[build] overflow = "trap"` turns the debug builds' i32/i64
-`+`/`-`/`*` overflow checks on in a release build; the default stays
-`"wrap"` (the wasm law, documented); the setting is recorded in
-`rho_abi`'s feature list so the capability page and the bench records see
-it.
-
-**Acceptance.** The same program wraps under the default and traps with a
-located record under `"trap"`; the build bytes differ only inside the
-functions that carry the checks; the bench of a kernel under `"trap"` is
-recorded once so the cost is a number, not a guess.
 
 ### 94. The SPSC ring buffer and memory statistics
 

@@ -144,11 +144,14 @@ export interface EmitOptions {
    * span; `isOverflowCheckedBinop`) runs a per-op overflow test on the
    * wrapped result and traps through `__rho_trap` with kind 9, the operands'
    * low 32 bits and the operator's site — `integer overflow at
-   * file:line:col`, the division fault's shape. Release keeps the wasm
-   * wrapping contract: no test, no record, byte-identical to the unchecked
-   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
-   * strength-reduced address registers) never carries the stamp and is never
-   * checked in either build. With debug off a `debug_assert` call compiles
+   * file:line:col`, the division fault's shape. The overflow checks alone
+   * have a release spelling (`overflow: "trap"`, the opt-in that carries no
+   * other instrument); everything else here stays debug-only. A plain
+   * release build keeps the wasm wrapping contract: no test, no record,
+   * byte-identical to the unchecked shape. Arithmetic the lowering
+   * introduced itself (loop cursor steps, strength-reduced address
+   * registers) never carries the stamp and is never checked in either
+   * build. With debug off a `debug_assert` call compiles
    * to nothing: its condition was type-checked but is not evaluated, so a
    * debug_assert condition must be side-effect-free to stay meaningful in
    * release builds. Plain `assert` and `unreachable` are unaffected.
@@ -196,6 +199,23 @@ export interface EmitOptions {
    * law `debug` keeps for its overflow checks.
    */
   allocLog?: boolean;
+  /**
+   * The release build's overflow-check opt-in (default `"wrap"`): `"trap"`
+   * turns the debug builds' i32/i64 `+`/`-`/`*` overflow checks on in a
+   * build that carries no other debug instrument — `debug_assert` stays
+   * dropped, the shadow call stack stays off, and the module is the release
+   * shape everywhere except the functions that carry a source-level
+   * arithmetic site, whose bodies grow the per-op test and the kind-9 trap
+   * record (`integer overflow at file:line:col`, the debug build's record —
+   * see `isOverflowCheckedBinop`). The default keeps the wasm wrapping
+   * contract: no test, no record, byte-identical to the unchecked shape.
+   * The setting is recorded in the `rho_abi` section's capability list (the
+   * `overflow-trap` build-policy name) so the capability page and the bench
+   * records see it. Arithmetic the lowering introduced itself (loop cursor
+   * steps, strength-reduced address registers) never carries the stamp and
+   * is never checked in either spelling.
+   */
+  overflow?: "wrap" | "trap";
   /**
    * Library build: the module's API is its `pub fn` exports alone. `main`
    * is NOT a reachability root and is not exported even when the source

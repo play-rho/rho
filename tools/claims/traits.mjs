@@ -437,6 +437,11 @@ fn main() -> i32 {
   // walk is lexicographic in member order — the first member decides, the
   // second breaks a tie — and a false comparison takes no branch.
   ["op/tuple-ordering-runs", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  let c = (1, 9);\n  let d = (2, 0);\n  let mut acc = 0;\n  if a < b {\n    acc += 1;\n  }\n  if c < d {\n    acc += 10;\n  }\n  if b < a {\n    acc = 99;\n  }\n  return acc;\n}\n', "", 11],
+  // Tuples order lexicographically (the synthesized walk: members in
+  // declaration order), equality included — the old equality-only law
+  // flipped when the Eq/Cmp synthesis landed.
+  ["op/tuple-ordering", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  if a < b && b > a && a <= b && !(b < a) {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["op/tuple-equality", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (1, 2);\n  let c = (1, 3);\n  if a == b && a != c && c >= a {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // Primitives keep their built-in comparisons: impl Cmp for i32 is rejected.
   ["op/cmp-primitive-reject", 'impl Cmp for i32 {\n  fn cmp(self, other: i32) -> i32 {\n    return self - other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // The Cmp contract is cmp(self, other: T) -> i32; another return type is

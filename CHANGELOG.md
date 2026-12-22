@@ -285,6 +285,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capability row rides `rho doc --capabilities` and the capability page's
   `env` column.
 
+- **overflow traps on a release build, opt-in** — `[build] overflow = "trap"`
+  turns the debug builds' `i32`/`i64` `+`/`-`/`*` overflow checks on in a
+  build that carries no other debug instrument: the same per-op test on the
+  wrapped result, the same located record (`integer overflow at
+  <file>:<line>:<col>`, the operands' low words riding the record), no
+  `debug_assert`, no shadow call stack — for the protocol and money code
+  that wants the trap in production too, the build shape a plain debug
+  build could not give it. The default stays `"wrap"` (the wasm wrapping
+  law, `2147483647 + 1` is `-2147483648`, silent and documented); the
+  compiler option is `EmitOptions.overflow`, the key rides the same
+  manifest plumbing debug does — `[build]` alone or layered through
+  `[profiles.dev]`/`[profiles.release]` in every host (the CLI's commands,
+  the vite/esbuild/webpack plugins and the register loader through the
+  shared per-file context), profiles overriding `[build]` key by key — and
+  a release build that opts in records the `overflow-trap` build-policy
+  name in the module's `rho_abi` capability list, so the capability page
+  and the bench records see it. The build bytes differ from the plain
+  release module only inside the functions that carry a source-level
+  arithmetic site (the report's per-function weights pin it), the
+  constant-folding pass keeps refusing the stamped sites, and the scaffold
+  template, `rho help build`'s key list, the site guide (both languages)
+  and the spec page's integer law all name the key. The cost is a number,
+  not a guess: the bench kernels under the opt-in, measured as an A/B
+  against the plain release build through wasmtime (min-of-7 per side,
+  machine loaded far past the quiet-window bar — load 65-113 — so the
+  absolute walls carry the load, the ratio is the record), run the
+  two-checked-adds-per-iteration `sumLoop` shape about 2.4-2.5x its plain
+  time (50M iterations, two i64 checks each) and the call-dominated
+  one-check-per-call `fib` shape 17-34% over plain (fib(35), one i32 check
+  per call) — the checks cost where the source-level adds sit: a tight
+  arithmetic loop pays per iteration, a call-dominated kernel pays per
+  call.
+
 - **the LSP's production floor** — every parse and type check of the
   language server runs in a worker thread: the server thread does only
   I/O and protocol, a job's file universe travels with it (the import

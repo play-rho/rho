@@ -347,6 +347,50 @@ describe("cli: generateGlueDeclarations", () => {
     }
   });
 
+  it("rhoHostContextForFile: the manifest's overflow opt-in rides the shared build options", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-embed-overflow-"));
+    try {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "rho.toml"),
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", 'overflow = "trap"', ""].join("\n"),
+      );
+      writeFileSync(join(dir, "src", "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const file = join(dir, "src", "main.rho");
+      const decision = { host: "test", modeDecision: { mode: "release", signal: "test" } };
+      // The manifest's key rides every host's shared mapping, whatever the
+      // mode: the option is a build shape, never a mode-varying gate.
+      const release = rhoHostContextForFile(file, decision);
+      assert.equal(release.projectOptions.build?.overflow, "trap");
+      const dev = rhoHostContextForFile(file, {
+        host: "test",
+        modeDecision: { mode: "dev", signal: "test" },
+      });
+      assert.equal(dev.projectOptions.build?.overflow, "trap");
+      // A profile layer overrides [build] key by key, the debug chain's law.
+      writeFileSync(join(dir, "rho.toml"), [
+        "[package]",
+        'name = "app"',
+        'version = "0.1.0"',
+        "",
+        "[build]",
+        'overflow = "trap"',
+        "",
+        "[profiles.release]",
+        'overflow = "wrap"',
+        "",
+      ].join("\n"));
+      const overridden = rhoHostContextForFile(file, decision);
+      assert.equal(overridden.projectOptions.build?.overflow, "wrap");
+      // Without the key the compiler default stands (no key in the options).
+      writeFileSync(join(dir, "rho.toml"), ['[package]', 'name = "app"', 'version = "0.1.0"', ""].join("\n"));
+      const plain = rhoHostContextForFile(file, decision);
+      assert.equal(plain.projectOptions.build?.overflow, undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("rhoHostContextForFile: a pinned manifest shapes the scopes without the walk", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-embed-manifest-"));
     try {
