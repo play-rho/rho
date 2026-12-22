@@ -130,8 +130,8 @@
 /// }
 /// ```
 
-import "bytesio.rho";
-import "text.rho";
+import "bytesio";
+import "text";
 
 // ---------------------------------------------------------------- values --
 

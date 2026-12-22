@@ -339,7 +339,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       run.stdout,
       [
         "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial, toml",
-        "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
+        "✔ std docs: collections — arrays, bitset, deque, iter, pqueue, sort — and std/omap",
         "✔ std docs: crypto — crypto, securerandom",
         "✔ std docs: graphics — color, font, geom, pdf, tex, webgl, webgpu",
         "✔ std docs: harnesses — props, test",

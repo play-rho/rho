@@ -11,7 +11,9 @@
 ///
 /// SECTIONS. `[name]` alone on its line; the name is trimmed and must be
 /// non-empty; nothing may follow the `]`. Reopening a section merges into
-/// it, keeping its first position.
+/// it, keeping its first position — the law the plan's section index
+/// carries as an insert-if-absent `Map[Bytes, i32]` built while parsing
+/// (see THE PLAN).
 ///
 /// KEYS. Text up to the first `=`, trimmed, non-empty. A line with no `=`
 /// is an error. Duplicate keys within a section: the LAST value wins and
@@ -45,6 +47,18 @@
 /// segs, unreferenced). Every range boundary is an ASCII byte (space,
 /// tab, `=`, quote, line end), so byte ranges never cut a multi-byte
 /// UTF-8 character.
+///
+/// THE SECTION INDEX. `secIndex` is the section-name → position map the
+/// parser fills as it goes: a section header hashes its name once — the
+/// trimmed name bytes, copied — and the map answers the name's first
+/// position in O(1), so the per-header cost no longer grows with the
+/// section count (it was a linear walk over every section collected so
+/// far, O(S²) per file). The key is the name's BYTES, not a string: a
+/// section name is arbitrary source bytes, `Bytes` keys hash and compare
+/// by content exactly like strings, and no UTF-8 materialization can
+/// collapse two distinct names. The value is the section's first
+/// position; a reopen is exactly insert-if-absent — a present name
+/// answers the stored index, a new one inserts.
 ///
 /// WRITERS. `writeJson` emits the document the initool tool prints:
 /// section name to object of key to value, sections in first-seen order,
@@ -101,7 +115,10 @@ pub struct IniErr {
   col: i32,
 }
 
-/// The parse result. See the module header for the segment layout.
+/// The parse result. See the module header for the segment layout —
+/// `secIndex` is the name → first-position map the parser fills as it
+/// goes (the module header's THE SECTION INDEX carries the law; treat it
+/// as private otherwise).
 pub struct IniPlan {
   segs: Array[i32],
   valStart: Array[i32],
@@ -111,6 +128,7 @@ pub struct IniPlan {
   secNameStart: Array[i32],
   secNameEnd: Array[i32],
   secItems: Array[Array[i32]],
+  secIndex: Map[Bytes, i32],
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
@@ -162,16 +180,13 @@ fn rangeEq(src: Bytes, a1: i32, b1: i32, a2: i32, b2: i32) -> bool {
   true
 }
 
-// Find the section whose name equals the range, or -1.
-fn findSection(p: IniPlan, src: Bytes, a: i32, b: i32) -> i32 {
-  let mut s = 0;
-  while s < p.secNameStart.len() {
-    if rangeEq(src, p.secNameStart[s], p.secNameEnd[s], a, b) {
-      return s;
-    }
-    s += 1;
-  }
-  -1
+// The bytes [a, b) as a fresh buffer — the section-name key the plan's
+// index map holds (a `Bytes` key hashes and compares by content, the
+// module header's THE SECTION INDEX explains why not a string).
+fn rangeBytes(src: Bytes, a: i32, b: i32) -> Bytes {
+  let mut out = Bytes.new();
+  pushRange(src, a, b, out);
+  out
 }
 
 // Find the item in section `sec` whose key equals the range, or -1.
@@ -222,6 +237,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
     secNameStart: Array.new(),
     secNameEnd: Array.new(),
     secItems: Array.new(),
+    secIndex: Map.new(),
   };
 
   let mut pos = bytesio.bomSkip(src);
@@ -283,7 +299,9 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                 errLine = line;
                 errCol = rest - lineStart + 1;
               } else {
-                let existing = findSection(plan, src, na, nb);
+                // The index answers the name's first position in O(1);
+                // a miss (-1) creates the section and files the name.
+                let existing = plan.secIndex.getOr(rangeBytes(src, na, nb), -1);
                 if existing >= 0 {
                   // Reopening merges: items file into the first
                   // position this name had.
@@ -294,6 +312,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                   let items: Array[i32] = Array.new();
                   plan.secItems.push(items);
                   curSection = plan.secNameStart.len() - 1;
+                  plan.secIndex.set(rangeBytes(src, na, nb), curSection);
                 }
               }
             }
@@ -468,6 +487,10 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                   let items: Array[i32] = Array.new();
                   plan.secItems.push(items);
                   curSection = 0;
+                  // The "" section's key: only this path can create it
+                  // (a header's empty name is refused), and it can only
+                  // precede every other section, so the position is 0.
+                  plan.secIndex.set(Bytes.new(), 0);
                 }
                 let cur = curSection;
                 let items = plan.secItems[cur];

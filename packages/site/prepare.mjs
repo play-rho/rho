@@ -96,7 +96,7 @@ const STD = join(REPO, "std");
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
   "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "hash",
-  "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+  "hex", "io", "iter", "json", "log", "math", "memory", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
   "sort", "test", "text", "time", "toml", "unicode", "wasm",
 ];
 
@@ -110,7 +110,7 @@ const STD_UNITS = [
  * capability page carries the per-unit answer).
  */
 const LIB_PKG = new Map([
-  ["collections", ["omap", "deque", "pqueue", "bitset", "lru"]],
+  ["collections", ["deque", "pqueue", "bitset", "lru"]],
   ["binary", ["io", "codec", "inflate"]],
   ["crypto", ["crypto"]],
   ["decimal", ["decimal"]],
@@ -1207,7 +1207,7 @@ const STD_UNIT_GROUPS = [
   ["std.group.numbers", ["bigint", "checked", "math", "parse", "random", "simd"]],
   ["std.group.text", ["case", "fmt", "json", "text"]],
   ["std.group.codecs", ["base64", "hash", "hex", "toml"]],
-  ["std.group.data", ["arrays", "bits", "bytesio", "iter", "sort"]],
+  ["std.group.data", ["arrays", "bits", "bytesio", "iter", "omap", "sort"]],
   ["std.group.host", ["clock", "log", "process", "securerandom"]],
   ["std.group.time", ["time"]],
   ["std.group.tools", ["bench", "props", "test"]],

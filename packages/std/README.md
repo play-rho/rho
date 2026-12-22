@@ -48,7 +48,7 @@ pnpm pack        # or: npm pack
 ```
 
 produces a tarball whose only payload is the `.rho` units at the package
-root — 35 units (the npm law: `node_modules/@play-rho/std/<unit>.rho`) —
+root — 37 units (the npm law: `node_modules/@play-rho/std/<unit>.rho`) —
 beside the
 manifest, README and license. Pinned recipe, proven by running from a
 release checkout:
