@@ -391,7 +391,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define, comptime`,
         ],
         ["[build]\ncoverage = 1\n", `'coverage' must be true or false, found integer`],
         [

@@ -529,6 +529,7 @@ export interface EmitOptions {
    * steps, 256 frames) — the std range tables build well inside them.
    */
   comptime?: { maxSteps?: number; maxDepth?: number };
+  /**
    * The source map (`build.sourcemap`): `"external"` writes the module's
    * `sourceMappingURL` custom section pointing at the map file the caller
    * writes beside the artifact (`<name>.wasm.map`), `"embedded"` points the
