@@ -1705,7 +1705,7 @@ a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses �
 **Example message.**
 
 ```text
-comptime evaluation of 'T' called 'boom', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0239); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0239); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
