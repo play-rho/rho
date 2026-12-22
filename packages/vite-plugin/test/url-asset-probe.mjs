@@ -47,6 +47,21 @@ try {
     wasmMagic = bytes.length > 4 && bytes.readUInt32LE(0) === 0x6d736100;
   }
   const ssr = await server.transformRequest("/app.rho", { ssr: true });
+  // The map beside the wasm: the section's relative URL resolves against
+  // the wasm's own URL — the middleware answers it as JSON.
+  const mapResponse = await fetch(`http://127.0.0.1:${port}/@rho/asset/app.wasm.map`);
+  const mapText = await mapResponse.text();
+  let mapVersion = 0;
+  let mapSourceNamed = false;
+  let mapContentEmbedded = false;
+  try {
+    const map = JSON.parse(mapText);
+    mapVersion = map.version;
+    mapSourceNamed = Array.isArray(map.sources) && map.sources.some((s) => s.endsWith("app.rho"));
+    mapContentEmbedded = Array.isArray(map.sourcesContent) && map.sourcesContent.some((c) => c.includes("pub fn twice"));
+  } catch {
+    // A non-JSON body reports as version 0.
+  }
   process.stdout.write(
     `${JSON.stringify({
       atob: client.code.includes("atob"),
@@ -58,6 +73,11 @@ try {
       contentType,
       wasmMagic,
       ssrAtob: ssr.code.includes("atob"),
+      mapStatus: mapResponse.status,
+      mapContentType: mapResponse.headers.get("content-type") ?? "",
+      mapVersion,
+      mapSourceNamed,
+      mapContentEmbedded,
     })}\n`,
   );
 } finally {

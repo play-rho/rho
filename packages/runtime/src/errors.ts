@@ -150,3 +150,28 @@ export class RhoRuntimeError extends Error {
     this.name = "RhoRuntimeError";
   }
 }
+
+/**
+ * The source map's runtime error (`build.sourcemap`): a release build's trap
+ * carries no shadow call stack to render, so the glue rethrows the engine's
+ * `WebAssembly.RuntimeError` as this class with the trap record's words as
+ * the message and — the whole point — `stack` rewritten: every wasm frame
+ * that maps through the build's source map names its `.rho` line and column
+ * (`at boom (/proj/src/main.rho:3:12)`), the frames that map nowhere (the
+ * runtime helpers) staying as the engine spelled them. `stack` is the
+ * TRANSLATED string (the constructor overrides the inherited property with
+ * it — a JS Error's stack is write-own), so a host, a DevTools console or an
+ * error panel reads rho locations without knowing a map exists. Built only
+ * by a source-map glue; every other error path keeps its class.
+ */
+export class RhoError extends Error {
+  constructor(message: string, stack: string) {
+    super(message);
+    this.name = "RhoError";
+    // The translated stack IS the error's stack: the engine's raw frames
+    // (`wasm-function[N]:0x…`) would undo the whole translation. Define —
+    // not assign — because Error.prototype.stack is a getter on modern
+    // engines.
+    Object.defineProperty(this, "stack", { value: stack, writable: true, configurable: true });
+  }
+}

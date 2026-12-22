@@ -164,6 +164,13 @@ export function lowerModule(
     overflow?: "wrap" | "trap";
     /** The division-by-constant strength reduction's switch (default on). */
     strengthDivRem?: boolean;
+    /**
+     * The source-map build's mode (`EmitOptions.sourcemap`): stamps every
+     * statement boundary with the emitter's zero-code `smStmt` marker, so
+     * the map carries the statement lines. No byte changes anywhere — the
+     * stamps are in-memory only.
+     */
+    sourcemap?: boolean;
     source?: string;
     path?: string;
     poolBase?: number;
@@ -193,6 +200,10 @@ export function lowerModule(
     // off value is the lab A/B harness's side of the i64-division record —
     // one compiler, both sides).
     opts?.strengthDivRem !== false,
+    // The source-map build's statement markers (`EmitOptions.sourcemap`):
+    // the zero-code boundary stamps the emitter maps. No byte changes — the
+    // lowering carries the statement spans, the emitter collects them.
+    opts?.sourcemap === true,
   );
   const funcs: IrFunc[] = [];
 

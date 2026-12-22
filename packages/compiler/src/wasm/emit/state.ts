@@ -307,6 +307,31 @@ export let poolBaseEmit: number = 4096;
  */
 export let constPoolEmit: Map<string, number> | undefined;
 
+/**
+ * Whether the module currently being emitted carries the source map
+ * (`EmitOptions.sourcemap`): the statement-boundary stamps (`smStmt`) the
+ * lowering left record one mapping each and emit no code, the span-carrying
+ * instructions and the hand-emitted trap calls record their sites, and the
+ * finished module gains the `sourceMappingURL` custom section. Off in every
+ * other build, whose bytes are exactly the plain shape's. `emitWasm` sets it
+ * before any body emits; it runs to completion before another emit starts.
+ */
+export let smEmit = false;
+
+/**
+ * The per-body mapping collector of the user body currently being emitted:
+ * `(sourceOffset)` records one mapping at the collector's own current byte
+ * offset. The hand-emitted checked-operation paths (bounds, window, division,
+ * overflow, the optional-extern guard) call it right before their
+ * `__rho_trap` call byte, with the site offset the record carries, so the
+ * map pins the trapping line at the call site. Undefined outside a user
+ * body (the runtime helpers and the `_start` wrapper carry no mappings), and
+ * on every non-source-map build. `FuncEmitter.emit` installs one for its own
+ * body and clears it on the way out; `emitWasm` runs to completion before
+ * another emit starts.
+ */
+export let smSiteMark: ((sourceOffset: number) => void) | undefined = undefined;
+
 // The state writers. Only emitWasm reassigns these variables (the state
 // cells, import indices and build flags above); ESM imports are read-only,
 // so each reassignment goes through one setter in the variable's own module.
@@ -342,3 +367,5 @@ export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
 export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }
 export function setPoolBaseEmit(v: number): void { poolBaseEmit = v; }
 export function setConstPoolEmit(v: Map<string, number> | undefined): void { constPoolEmit = v; }
+export function setSmEmit(v: boolean): void { smEmit = v; }
+export function setSmSiteMark(v: ((sourceOffset: number) => void) | undefined): void { smSiteMark = v; }

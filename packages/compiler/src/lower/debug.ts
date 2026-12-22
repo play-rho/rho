@@ -132,5 +132,20 @@ return class extends Base {
     this.coverageSites.push({ start: stmt.span.start, end: stmt.span.end });
     this.emit({ k: "call", func: DEBUG_STEP_FUNC, args: [], covSlot: slot });
   }
+
+  /**
+   * The source-map build's statement boundary (`smOn`), called from
+   * `lowerStmtList` immediately before each user statement lowers — on the
+   * escape-guard path too, where the code the guard wraps still emits and a
+   * run that takes it reports against the same lines. Emits one zero-argument
+   * call stamped `smStmt` with the statement's span start, the same
+   * synthetic `rho_debug.step` call shape the step hook and the coverage
+   * stamp ride: the emitter answers the stamp by recording one mapping at
+   * the current body offset and emitting NOTHING — no import, no bytes, the
+   * code section exactly the plain build's.
+   */
+  emitSmSite(stmt: Stmt): void {
+    this.emit({ k: "call", func: DEBUG_STEP_FUNC, args: [], smStmt: stmt.span.start });
+  }
 };
 }

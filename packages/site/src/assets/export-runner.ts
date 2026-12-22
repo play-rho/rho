@@ -23,7 +23,8 @@ export function runExportInWorker(
   call: ExportCallRequest,
   limitMs: number = DEFAULT_LIMIT_MS,
   source?: string,
+  sourceMap?: string,
 ): Promise<ExecutionResult> {
-  const message: ExportRunMessage = { source, call };
-  return viaWorker(wasm, limitMs, message, () => callRhoExport(wasm, call, call.args, source));
+  const message: ExportRunMessage = { source, call, sourceMap };
+  return viaWorker(wasm, limitMs, message, () => callRhoExport(wasm, call, call.args, source, sourceMap));
 }

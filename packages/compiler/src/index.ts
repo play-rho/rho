@@ -84,6 +84,17 @@ export interface CompileResult {
   ir?: IrModule;
   rcVerify?: RcVerifyResult;
   diagnostics: Diagnostic[];
+  /**
+   * The build's Source Map v3 JSON (`build.sourcemap`): the wasm debugging
+   * dialect — one map per module, the generated column each mapping
+   * instruction's module byte offset, the original side the site's
+   * `file:line:column` over `sources`, `sourcesContent` embedded. The module
+   * itself carries the `sourceMappingURL` custom section pointing at the
+   * map (an external file the caller writes, or the embedded `data:` URL).
+   * Present only on a build that asked for a map; the code bytes are the
+   * plain build's either way.
+   */
+  sourceMap?: string;
 }
 
 /**
@@ -345,7 +356,13 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
       diagnostics: checked.diagnostics,
     };
   }
-  return compileChecked(checked, { ...opts, source });
+  return compileChecked(checked, {
+    ...opts,
+    source,
+    // The source map's one-file table (a single-file compile's `sources`
+    // carries the root path exactly as the caller spelled it).
+    sourceFiles: [{ path: opts?.path ?? "<root>", base: 0, source }],
+  });
 }
 
 /**
@@ -395,6 +412,14 @@ function compileChecked(
     opt?: "none" | "size" | "speed";
     /** The division-by-constant strength reduction's switch (default on). */
     strengthDivRemOpt?: boolean;
+    /**
+     * The composite source's files, for a source-map build's `sources` and
+     * `sourcesContent`: the root file first (base 0), each imported file at
+     * its composite offset. `compileProject` passes its module list,
+     * `compile` the one root file; absent, a source-map build's map carries
+     * no sources.
+     */
+    sourceFiles?: { path: string; base: number; source: string }[];
     /** The root source, for the Result-main Err site suffix (see lowerModule). */
     source?: string;
   } | undefined,
@@ -421,6 +446,7 @@ function compileChecked(
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
     ...(opts?.build?.overflow !== undefined ? { overflow: opts.build.overflow } : {}),
+    ...(opts?.build?.sourcemap !== undefined ? { sourcemap: true } : {}),
     // The static data's base: the dynamic-core shape's relocated pool rides
     // the same build options the emitter reads — one value, two sides (the
     // lowering bakes every literal address with it; the emitter segments and
@@ -582,6 +608,21 @@ function compileChecked(
   if (build?.buildId === "content") {
     build = { ...build, buildId: sha256Hex(contentIdentityInput(opts?.source ?? "", build.define)) };
   }
+  // The source map's JSON: the emitter calls the sink after the module's
+  // bytes are complete; the result carries it beside the wasm, the way the
+  // CLI's `--sourcemap` writes `<out>.wasm.map` and the playground hands it
+  // to its error panel. No sink call and no field on a build that did not
+  // ask for a map.
+  let sourceMap: string | undefined;
+  if (build?.sourcemap !== undefined) {
+    build = {
+      ...build,
+      ...(opts?.sourceFiles !== undefined ? { sourceFiles: opts.sourceFiles } : {}),
+      onSourceMap: (map) => {
+        sourceMap = map;
+      },
+    };
+  }
   const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, build);
   return {
     ok: true,
@@ -589,6 +630,7 @@ function compileChecked(
     ir,
     rcVerify,
     diagnostics: checked.diagnostics,
+    ...(sourceMap !== undefined ? { sourceMap } : {}),
   };
 }
 
@@ -638,7 +680,17 @@ export function compileProject(
   const project = buildProject(source, opts);
   const checked = project.check;
   const result: CompileResult = checked.ok
-    ? compileChecked(checked, { ...opts, source })
+    ? compileChecked(checked, {
+        ...opts,
+        source,
+        // The source map's file table: every loaded file at its composite
+        // offset, root first — the same order the composite joins.
+        sourceFiles: project.modules.map((module) => ({
+          path: module.path,
+          base: module.base,
+          source: module.source,
+        })),
+      })
     : { ok: false, diagnostics: checked.diagnostics };
   return { result, composite: project.composite, modules: project.modules };
 }

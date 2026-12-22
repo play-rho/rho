@@ -26,6 +26,7 @@ import {
   TraceStackFrame,
 } from "@play-rho/compiler";
 import type { Diagnostic, EmitOptions } from "@play-rho/compiler";
+import { parseWasmSourceMap, type WasmStackFrameTable } from "@play-rho/runtime";
 import { browserCanvasSurfaceMaker } from "./canvas.js";
 import { wasiFileRootImports, type FsSeedFiles } from "./fs.js";
 export type { FsSeedFiles };
@@ -65,11 +66,13 @@ export interface ExecutionResult {
   /** A WebAssembly trap, such as an integer division by zero. */
   runtimeError?: string;
   /**
-   * The debug build's shadow call stack, one rendered `at <fn> (<line>:<col>)`
-   * frame per entry, innermost first — the same frames `runtimeError`'s text
-   * carries on its second line, structured for a panel that wants to render
-   * the call stack itself. Undefined on every non-debug run and on every run
-   * that left no frames in flight.
+   * The call stack's rendered frames, one `at <fn> (<line>:<col>)` entry per
+   * frame, innermost first — the same frames `runtimeError`'s text carries
+   * on its second line, structured for a panel that wants to render the
+   * call stack itself. A debug build's frames read the shadow stack; a
+   * release build's (when the compile carried a source map) translate the
+   * engine's wasm frames through it. Undefined on every run that left no
+   * frames to name.
    */
   stackTrace?: string[];
   /** The program did not finish in time and was stopped. */
@@ -86,7 +89,19 @@ export interface RunResult extends ExecutionResult {
 }
 
 export type CompileOutcome =
-  | { ok: true; wasm: Uint8Array; diagnostics: LocatedDiagnostic[]; compileMs: number }
+  | {
+      ok: true;
+      wasm: Uint8Array;
+      diagnostics: LocatedDiagnostic[];
+      compileMs: number;
+      /**
+       * The build's source map JSON (`build.sourcemap`), when the compile
+       * carried one: the release run path translates a trap's engine stack
+       * through it, so the error panel names the .rho lines without the
+       * debug build's shadow stack. Absent on a build that asked for none.
+       */
+      sourceMap?: string;
+    }
   | { ok: false; diagnostics: LocatedDiagnostic[]; compileMs: number };
 
 /** Give diagnostics 1-based line and column numbers for display. */
@@ -137,7 +152,13 @@ export function compileProgram(
   const compileMs = performance.now() - compileStart;
   const diagnostics = locateDiagnostics(api, source, compiled.diagnostics);
   return compiled.ok && compiled.wasm !== undefined
-    ? { ok: true, wasm: compiled.wasm, diagnostics, compileMs }
+    ? {
+        ok: true,
+        wasm: compiled.wasm,
+        diagnostics,
+        compileMs,
+        ...(compiled.sourceMap !== undefined ? { sourceMap: compiled.sourceMap } : {}),
+      }
     : { ok: false, diagnostics, compileMs };
 }
 
@@ -376,6 +397,7 @@ export async function executeProgram(
   input?: Uint8Array,
   source?: string,
   fsFiles?: FsSeedFiles,
+  sourceMap?: string,
 ): Promise<ExecutionResult> {
   const runStart = performance.now();
   let printed = "";
@@ -433,12 +455,62 @@ export async function executeProgram(
     const fallback = error instanceof Error ? error.message : String(error);
     if (instance === undefined) return { ok: false, runtimeError: fallback };
     const trap = describeTrap(instance, fallback, source);
+    if (trap.frames.length > 0) {
+      return { ok: false, runtimeError: trap.text, stackTrace: trap.frames };
+    }
+    // A release build's frames: the shadow stack a debug build reads does
+    // not exist here, so the engine's own stack translates through the
+    // build's source map — the wasm frames that map to a .rho line render
+    // exactly the debug frames' shape (`at fn (line:col)`, innermost
+    // first), the runtime helpers' frames (no mapping) staying out. No map,
+    // no frames: the panel carries the trap's own located line alone.
+    const mappedFrames = error instanceof Error && sourceMap !== undefined
+      ? releaseStackFrames(error.stack ?? "", sourceMap)
+      : [];
     return {
       ok: false,
       runtimeError: trap.text,
-      ...(trap.frames.length > 0 ? { stackTrace: trap.frames } : {}),
+      ...(mappedFrames.length > 0 ? { stackTrace: mappedFrames } : {}),
     };
   }
+}
+
+/**
+ * A release run's stack frames, read off the ENGINE stack through the
+ * build's source map: every `at fn (…:wasm-function[N]:0xOFFSET)` frame
+ * whose offset maps to a source renders in the debug frames' shape —
+ * `at fn (line:col)`, or `at fn (file:line:col)` when the map names more
+ * than one file (a multi-file program's honest location). The runtime
+ * helpers' frames carry no mapping and stay out. Innermost first, the
+ * engine's own order.
+ */
+function releaseStackFrames(stack: string, sourceMap: string): string[] {
+  let table: WasmStackFrameTable;
+  try {
+    table = parseWasmSourceMap(sourceMap);
+  } catch {
+    return [];
+  }
+  const rows = table.frames.map((row) =>
+    Array.isArray(row)
+      ? { offset: row[0]!, source: row[1]!, line: row[2]!, column: row[3]! }
+      : row,
+  );
+  const frames: string[] = [];
+  for (const match of stack.matchAll(/\s*at (.+?) \(.*wasm-function\[\d+\]:0x([0-9a-fA-F]+)\)/g)) {
+    const offset = parseInt(match[2]!, 16);
+    let found: { source: number; line: number; column: number } | undefined;
+    for (const row of rows) {
+      if (row.offset <= offset) found = row;
+      else break;
+    }
+    if (found === undefined) continue;
+    const file = table.sources[found.source];
+    if (file === undefined) continue;
+    const where = table.sources.length > 1 ? `${file}:${found.line + 1}:${found.column + 1}` : `${found.line + 1}:${found.column + 1}`;
+    frames.push(`at ${match[1]!} (${where})`);
+  }
+  return frames;
 }
 
 /**
@@ -479,6 +551,7 @@ export async function callRhoExport(
   signature: RhoExportSignature,
   args: readonly unknown[],
   source?: string,
+  sourceMap?: string,
 ): Promise<ExecutionResult> {
   const runStart = performance.now();
   let printed = "";
@@ -512,10 +585,22 @@ export async function callRhoExport(
     const fallback = error instanceof Error ? error.message : String(error);
     if (instance === undefined) return { ok: false, runtimeError: fallback };
     const trap = describeTrap(instance, fallback, source);
+    if (trap.frames.length > 0) {
+      return { ok: false, runtimeError: trap.text, stackTrace: trap.frames };
+    }
+    // A release build's frames: the shadow stack a debug build reads does
+    // not exist here, so the engine's own stack translates through the
+    // build's source map — the wasm frames that map to a .rho line render
+    // exactly the debug frames' shape (`at fn (line:col)`, innermost
+    // first), the runtime helpers' frames (no mapping) staying out. No map,
+    // no frames: the panel carries the trap's own located line alone.
+    const mappedFrames = error instanceof Error && sourceMap !== undefined
+      ? releaseStackFrames(error.stack ?? "", sourceMap)
+      : [];
     return {
       ok: false,
       runtimeError: trap.text,
-      ...(trap.frames.length > 0 ? { stackTrace: trap.frames } : {}),
+      ...(mappedFrames.length > 0 ? { stackTrace: mappedFrames } : {}),
     };
   }
 }
@@ -543,6 +628,6 @@ export async function runProgram(api: CompilerApi, source: string, input?: Uint8
   const compiled = compileProgram(api, source);
   return withExecution(
     compiled,
-    compiled.ok ? await executeProgram(compiled.wasm, input, source) : undefined,
+    compiled.ok ? await executeProgram(compiled.wasm, input, source, undefined, compiled.sourceMap) : undefined,
   );
 }
