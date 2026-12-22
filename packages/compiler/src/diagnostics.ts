@@ -557,15 +557,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
-      "an inline group of wasm locals used where it cannot travel: a `value struct` as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array` element or a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0231, boxes the group member-wise), as an enum variant payload (slots live inside a heap object's tagged layout), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers) — and the SIMD `V128` vector in the same placements, a pure value type (like f64) that never lives on the heap or behind a pointer. Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+      "an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0231, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = \"flat\"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member) — and the SIMD `V128` vector in the same placements, a pure value type (like f64) that never lives on the heap or behind a pointer. An `Array` element, a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
     cause:
-      "an inline group is placed where its wasm-local representation cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law",
-    fix: "use the workaround the diagnostic names — pass the value as a closure parameter instead of a capture, box the value in a heap struct for collections and payloads, flatten the fields into scalars at the host boundary, keep the group inside locals and fields, and keep a V128 in a local, a parameter, or a return",
+      "an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law",
+    fix: "use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0231's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = \"flat\"`, and keep a V128 in a local, a parameter, or a return",
     example:
-      "cannot capture a 'Point' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead",
+      "collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately",
     repro: {
       source:
-        "value struct P { x: i32 }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
+        "value struct P { x: i32 }\nfn main() -> i32 {\n  let m: Map[i32, P] = Map.new();\n  return 0;\n}",
     },
   },
   {
@@ -709,16 +709,16 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "inline enums",
     summary:
-      "an inline enum value (an enum whose every payload is a non-heap type and whose widest variant fits a tag word plus two payload words — `Option[i32]`, a payload-less flag enum, an enum over value structs) is placed where the inline representation cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the closure environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers)",
+      "an inline enum value (an enum whose every payload is a non-heap type and whose widest variant fits a tag word plus two payload words — `Option[i32]`, a payload-less flag enum, an enum over value structs) is placed where the inline representation cannot live: a `Map` value or a `Set` element (those slots are reference-sized words; an `Array` slot rides the inline element layout — one packed group per element, no header, no RC word), a `dyn Trait` box (the box stores one reference), or an export/extern boundary unless the build states `[abi] canonical = \"flat\"` (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI)",
     cause:
-      "an enum on the inline layout is a group of scalar wasm locals — a tag word and payload words — so every placement that would box it or embed it in an RC-managed slot is refused until the collection or environment layout stores groups inline",
+      "an enum on the inline layout is a group of scalar wasm locals — a tag word and payload words — so every placement that would box it or embed it in an RC-managed slot is refused (the array element, the closure capture and the enum payload embed the group member-wise instead)",
     fix:
-      "box the value the placement needs: hold it in a plain (heap) struct and store the struct (`Array[BoxedOpt]` over `struct BoxedOpt { v: Option[i32] }`), pass the value as a closure parameter instead of a capture, or keep the enum boxed by giving some variant a heap payload",
+      "box the value the placement needs: hold it in a plain (heap) struct and store the struct (`Map[i32, BoxedOpt]` over `struct BoxedOpt { v: Option[i32] }`), or keep the enum boxed by giving some variant a heap payload",
     example:
-      "collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')",
+      "collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }'; an Array slot rides the inline element layout)",
     repro: {
       source:
-        "fn main() -> i32 {\n  let xs: Array[Option[i32]] = Array.new();\n  return 0;\n}",
+        "fn main() -> i32 {\n  let m: Map[i32, Option[i32]] = Map.new();\n  return 0;\n}",
     },
   },
   {

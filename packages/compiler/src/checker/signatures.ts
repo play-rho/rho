@@ -3,7 +3,7 @@
 import { ARRAY_ELEMENT_KINDS, boundaryAbiValue, isArrayValue, isCollectionValue, isObjectValue } from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
-import { RhoType, isSlice, isV128, typeName } from "../types.js";
+import { RhoType, isGroupType, isSlice, isV128, typeName } from "../types.js";
 import { Checker } from "./core.js";
 import { RESERVED_EXPORT_NAMES, exportRestriction, externRestriction } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
@@ -520,6 +520,15 @@ export function externSignatureDiagnostics(
     // `boundaryAbiValue` does not cover). A value struct refuses first with
     // its own E0214 wording.
     if (!checker.refuseValueStructPlacement(returnType, returnSpan, "extern boundary")) {
+      return;
+    }
+    // The flat-boundary lift, the result side: under
+    // `[abi] canonical = "flat"` an INLINE GROUP result rides a multi-value
+    // import — the host returns the member words the group's flat
+    // expansion spells, the import row records the shape, and the call
+    // site collects member-wise. `boundaryAbiValue`'s spellable-record law
+    // is the same gate the export side runs.
+    if (checker.canonicalFlat === true && isGroupType(returnType) && boundaryAbiValue(returnType) !== undefined) {
       return;
     }
     const value =

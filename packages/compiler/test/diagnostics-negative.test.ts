@@ -898,19 +898,20 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     });
   });
 
-  // The method-value receiver law: `p.method` as a first-class value is a
-  // closure over the receiver, and a value struct cannot live in a closure
-  // environment (E0214) — distinct from the closure-body capture refusal
-  // because no closure body references p here.
-  it("E0214: a method value on a value-struct receiver is refused", () => {
+  // The capture law after the item-63 lift: an INLINE GROUP capture rides
+  // the env object member-wise (value structs and inline enums), so the
+  // group-capture refusals are gone — the slice view's capture keeps the
+  // refusal (E0216): the env object may outlive the owner's scope, and the
+  // captured view would dangle.
+  it("E0216: a slice capture is refused where the group captures ride", () => {
     expectDiag(
-      "value struct P { x: i32 }\nimpl P {\n  fn get(self) -> i32 { return self.x; }\n}\nfn main() -> i32 { let p = P { x: 5 }; let m = p.get; return m(); }",
+      'fn main() -> i32 { let a: Array[i32] = Array.new(3, 1); let s = a[0..2]; let f = fn() -> i32 { s.len() }; return f(); }',
       {
         message:
-          "cannot capture a 'P' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead",
-        code: "E0214",
-        start: 125,
-        end: 126,
+          "cannot capture a 'Slice[i32]' value in a closure: a slice is a borrowing three-i32 view that never lives on the heap and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter",
+        code: "E0216",
+        start: 95,
+        end: 96,
       },
     );
   });

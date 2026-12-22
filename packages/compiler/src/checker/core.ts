@@ -878,6 +878,16 @@ export class Checker {
   readonly libraryBuild: boolean;
 
   /**
+   * The build's `[abi] canonical = "flat"` policy: the boundary's flat wire
+   * is the module's composite wire, and the INLINE GROUPS — a value struct,
+   * or an inline enum — whose whole representation is the flat expansion
+   * cross the export and extern boundaries on it. The default ("off") keeps
+   * the pointer wire the only wire, and a group-carrying signature refuses
+   * with the wording naming the flat option.
+   */
+  readonly canonicalFlat: boolean;
+
+  /**
    * The build's constant overrides (`EmitOptions.define` — the CLI's
    * `--set`, the manifest's `[build.define]`, a bundler plugin's `define`),
    * keyed by the constant's merged name, valued by the raw override text.
@@ -1025,6 +1035,8 @@ export class Checker {
     define?: Readonly<Record<string, string>>;
     hostWasi?: WasiSetting;
     libraryBuild?: boolean;
+    /** The build's `[abi] canonical = "flat"` policy: the flat boundary wire carries the inline groups. */
+    canonicalFlat?: boolean;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -1036,6 +1048,7 @@ export class Checker {
     this.define = opts?.define;
     this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;
     this.libraryBuild = opts?.libraryBuild === true;
+    this.canonicalFlat = opts?.canonicalFlat === true;
   }
 
   /**

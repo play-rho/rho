@@ -2473,6 +2473,10 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // library flag (a library's main has no `_start` wrapper to refuse).
     ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
     ...(options.build?.library === true ? { libraryBuild: true } : {}),
+    // The flat-boundary policy: `[abi] canonical = "flat"` lifts the
+    // inline-group refusal at the export/extern signatures, and the flat
+    // thunks the compile injects carry the wire.
+    ...(options.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

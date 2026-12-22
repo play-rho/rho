@@ -152,10 +152,11 @@ describe("Array.new(count, fill): the fill constructor", () => {
   });
 
   it("immutable shared fills: string and tuple slots hold the one value", async () => {
-    // The enum row moved to the boxed-wrapper spelling (inline enums refuse
-    // collection slots — E0223): the wrapper builds per slot through the
-    // tabulate form (a heap-struct fill refuses the shared-fill spelling),
-    // and the value laws read through it unchanged.
+    // The string/tuple rows pin the shared-fill law on the heap element
+    // families (the wrapper builds per slot through the tabulate form — a
+    // heap-struct fill refuses the shared-fill spelling). The inline-enum
+    // element rides the group array directly since item 63 (its fill test
+    // is its own row below); the wrapper spelling stays legal either way.
     await runMain(
       `struct BoxedOpt { v: Option[i32] }
        fn main() -> i32 {
@@ -174,19 +175,25 @@ describe("Array.new(count, fill): the fill constructor", () => {
     );
   });
 
-  it("an inline enum fill refuses the collection slots with the boxing alternative (E0223)", () => {
-    const result = compile(
+  it("an inline enum fill paints every slot (the element law's lift)", async () => {
+    // The item-63 element law lifted the old E0223: an inline enum element
+    // rides the group array, so the fill constructor paints the packed
+    // member words into every slot — one allocation, the array's own.
+    await runMain(
       `fn main() -> i32 {
-        let o: Array[Option[i32]] = Array.new(3, Option.None);
-        return 0;
+        let o: Array[Option[i32]] = Array.new(4, Option.None);
+        let mut none = 0;
+        let mut sum = 0;
+        for v in o {
+          match v {
+            Option.Some(n) => { sum += n; }
+            Option.None => { none += 1; }
+          }
+        }
+        return none * 100 + sum;
       }`,
+      400,
     );
-    assert.equal(result.ok, false, "the compile must refuse");
-    assert.match(
-      JSON.stringify(result.diagnostics),
-      /collections cannot hold 'Option\[i32\]'/,
-    );
-    assert.match(JSON.stringify(result.diagnostics), /E0223/);
   });
 
   it("the fill form is one allocation: no push helper rides in the module", () => {

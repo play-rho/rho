@@ -164,6 +164,8 @@ export function checkModule(
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;
+    /** The build's `[abi] canonical = "flat"` policy — the flat wire carries the inline groups at the boundary. */
+    canonicalFlat?: boolean;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);

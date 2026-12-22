@@ -114,10 +114,11 @@ const SECONDARY_REPROS: Record<string, DiagnosticRepro> = {
     source: "#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }",
     features: [],
   },
-  // The capture refusal with the example's own struct name.
+  // The Map-value refusal with the example's own struct name (the capture
+  // rides the env since the item-63 group-capture lift, so the Map value
+  // side is the voice the example spells).
   E0214: {
-    source:
-      "value struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
+    source: "value struct Point { x: i32 }\nfn main() -> i32 {\n  let m: Map[i32, Point] = Map.new();\n  return 0;\n}",
   },
   // The from-method shape refusal with the example's own error types.
   E0219: {

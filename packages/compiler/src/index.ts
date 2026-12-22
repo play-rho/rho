@@ -278,6 +278,10 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       // the WASI needs at their sites. (A single file is a program build —
       // a status-returning main carries the `_start` wrapper.)
       ...(opts?.build?.host?.wasi !== undefined ? { hostWasi: opts.build.host.wasi } : {}),
+      // The flat-boundary policy rides the same way: `[abi] canonical =
+      // "flat"` lifts the inline-group refusal at the export/extern
+      // signatures, and the flat thunks below carry the wire.
+      ...(opts?.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),

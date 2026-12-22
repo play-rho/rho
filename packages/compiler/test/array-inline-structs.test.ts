@@ -381,17 +381,27 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
     assert.ok(hit!.message.includes("use a plain struct, or store the fields separately"));
   });
 
-  it("an inline enum cannot ride the array slot (E0223's carrier wording)", () => {
-    const errs = errorsOf(`
+  it("a payload-less inline enum rides the array slot (the element law's lift)", async () => {
+    // The item-63 element law: an inline enum rides the group array under
+    // the same packed-element layout a value struct does (the tag word is
+    // member 0 of the same flat list), so the old E0223
+    // collection-element refusal turned into acceptance.
+    const src = `
       enum E { A, B }
       fn main() -> i32 {
-        let es: Array[E] = [];
+        let mut es: Array[E] = [E.A, E.B, E.A];
+        es.set(1, E.A);
+        let mut b = 0;
+        for v in es {
+          match v { E.A => { b += 1; } E.B => { b += 10; } }
+        }
+        if b != 3 { return 1; }
         return 0;
       }
-    `);
-    const hit = errs.find((e) => e.code === "E0223" && e.message.includes("collections cannot hold 'E'"));
-    assert.ok(hit !== undefined, `expected the inline-enum collection-element refusal, got: ${JSON.stringify(errs)}`);
-    assert.ok(hit!.message.includes("collection slots are reference-sized words"));
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0, "the element reads retire; the array dies at scope end");
   });
 
   it("a slice element still refuses (a view cannot ride a slot it would outlive)", () => {

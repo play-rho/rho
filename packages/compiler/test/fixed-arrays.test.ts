@@ -598,10 +598,22 @@ describe("fixed arrays: the E0215 index law", () => {
 });
 
 describe("fixed arrays: the E0214 refusal set", () => {
-  it("refuses a closure capture, naming the parameter workaround", () => {
-    expectE0214(
-      "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  c()\n}",
-      "cannot capture a '[i32; 2]' value in a closure",
+  it("a closure capture moves the group into the env (the capture law's lift)", async () => {
+    // The item-63 capture law: a fixed array is an anonymous value struct
+    // whose member words pack into the env object's capture span, so the
+    // old E0214 capture refusal turned into acceptance — the capture moves
+    // (the aggregate law), and the original binding is invalidated.
+    const { ret, liveObjects } = await run(
+      "fn main() -> i32 {\n  let a: [i32; 2] = [7, 9];\n  let c = fn() -> i32 { a[0] * 10 + a[1] };\n  let v = c();\n  v\n}",
+    );
+    assert.equal(ret, 79);
+    assert.equal(liveObjects, 0);
+    const errs = errorsOf(
+      "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  if a[0] == 1 { return 1; }\n  return c()\n}",
+    );
+    assert.ok(
+      errs.some((e) => e.code === "E0208" && e.message.includes("moved into a closure")),
+      `the capture moves: a later use is the moved error, got: ${JSON.stringify(errs)}`,
     );
   });
 
@@ -657,15 +669,27 @@ describe("fixed arrays: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses the export and extern boundaries, naming the element flattening", () => {
+  it("the default wire refuses the boundaries naming the flat cure; the flat wire carries it", async () => {
+    // The default (pointer) wire keeps the refusal, its wording naming the
+    // `[abi] canonical = "flat"` cure; the flat build carries the fixed
+    // array both directions — the two member words ARE the flat expansion.
     expectE0214(
       "pub fn exported(a: [i32; 2]) -> i32 { a[0] }\nfn main() -> i32 { 0 }",
       "exported functions cannot take or return '[i32; 2]'",
     );
-    expectE0214(
-      'extern "env" fn host(a: [i32; 2]) -> i32;\nfn main() -> i32 { 0 }',
-      "externs cannot take or return '[i32; 2]'",
+    const flat = compile(
+      "pub fn exported(a: [i32; 2]) -> i32 { a[0] * 10 + a[1] }\nfn main() -> i32 { 0 }",
+      { build: { canonical: "flat" } },
     );
+    assert.equal(flat.ok, true, JSON.stringify(flat.diagnostics));
+    const flatExtern = compile(
+      'extern "env" fn host(a: [i32; 2]) -> i32;\nfn main() -> i32 { 0 }',
+      { build: { canonical: "flat" } },
+    );
+    assert.equal(flatExtern.ok, true, JSON.stringify(flatExtern.diagnostics));
+    const instance = await instantiateRho(flat.wasm!.slice(), () => {});
+    const exported = instance.exports["exported"] as (a: number, b: number) => number;
+    assert.equal(exported(3, 4), 34);
   });
 
   it("refuses [T; 0] — an inline group with no element to copy", () => {
