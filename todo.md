@@ -825,34 +825,6 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 100. The numeric and optimization-level levers
-
-**Why.** No fused multiply-add (DSP's FIR/IIR and `nn` multiply-add per
-tap), no rounding-mode family outside `decimal`'s, no `--opt` levels with
-defined semantics, no time-to-first-result column in `rho bench` (the
-start-up record under `lab/results/` measured it once, by hand), vtables
-duplicated across same-layout instantiations, and the i64 constant
-division lowering has not been measured against the native `i64.div_s`.
-
-**Change.** `std/math.fma(a, b, c)` — software, correctly rounded
-(Veltkamp/Dekker split), portable; the rounding-mode family lifted from
-`decimal` into `std/math` (`div`, `sqrt` and the conversions under a
-`RoundMode`); `--opt none|size|speed` with results bit-identical across
-levels (`none` for debugging the compiler, `size` favoring the unroll and
-inline budgets down, `speed` today's release), orthogonal to the
-debug/release profile; `rho bench` records instantiate and first-call
-time per engine (time-to-first-result); vtables shared between
-instantiations with identical layout, through the type-id registry's
-deduplication (item 52(5)); the i64 strength reduction measured against
-the native division and kept only where it wins.
-
-**Acceptance.** `fma` is bit-exact against the reference on the recorded
-corners (the kernel suite's triple-implementation law); the rounding
-family's pins; the three levels' outputs are bit-identical on the corpus
-and the size report states the bytes; the bench record carries the new
-columns; the shared-vtable A/B on the instance-heavy fixture; the i64
-division record with its verdict.
-
 ### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
 
 **Why.** Two tiers are reserved in `features.ts` with a probe and no
@@ -950,7 +922,8 @@ below a configurable size.
 it can: string-pool reachability (a data-segment walk from the live
 functions); `[unit.features]`-style switches (a unit's optional surface
 compiled in or out by feature); shared code for same-layout
-instantiations (with item 100's shared vtables); string-pool dedup; the
+instantiations (the registry's content-keyed layout interning, landed);
+string-pool dedup; the
 size analyzer — per
 function, per unit, per data block, with the chain of reasons an item
 was kept (`rho build --report=why:<symbol>`); the bundler-shakeable
@@ -1727,7 +1700,7 @@ Wave 3 — the language
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
-  100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
+  101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

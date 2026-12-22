@@ -101,6 +101,6 @@ The method surfaces above lower to the emitted runtime today; the rho
 source that states what they compute — and the census classifying every
 spelling as rho-expressible or intrinsic-requiring — lives at
 `packages/core/builtins/mod.rho` and `spec/internals/core-builtins.md`.
-The module rides the compiler embedded and loads into every compile
-(item 52 phase 3); a project whose manifest says `std = false` keeps the
+The module rides the compiler embedded and loads into every compile; a
+project whose manifest says `std = false` keeps the
 whole surface, because this layer is core, not std.

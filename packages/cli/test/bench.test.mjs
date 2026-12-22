@@ -351,6 +351,21 @@ describe("rho bench — the record and the baseline", () => {
       assert.equal(typeof record.kernels.fib.median_ms, "number");
       assert.equal(record.kernels.fib.rounds, 5);
       assert.equal(record.kernels.fib.file, "fib.bench.rho");
+      // The time-to-first-result columns: per file, the warm-up run's
+      // instantiation and first main() call, with the engine named. The
+      // numbers are the machine's; the pin is the columns' presence and
+      // shape, never a wall-clock value.
+      assert.equal(record.startup["fib.bench.rho"].engine, "builtin");
+      assert.equal(typeof record.startup["fib.bench.rho"].instantiate_ms, "number");
+      assert.equal(typeof record.startup["fib.bench.rho"].first_call_ms, "number");
+    }));
+
+  it("the start-up columns print under the file's line, per engine", () =>
+    inScratch((dir) => {
+      writeBenchFile(dir);
+      const result = rhoIn(dir, mockGate(...LOADED), "bench", "--force");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /start-up: instantiate [0-9.]+ms first call [0-9.]+ms — time to first result \(builtin engine, the warm-up run\)/);
     }));
 
   it("--json - puts the record on stdout, ahead of the compare's lines", () =>

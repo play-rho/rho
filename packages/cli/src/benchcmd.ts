@@ -432,6 +432,8 @@ export function buildBenchRecord(args: {
   kernels: BenchKernelStats[];
   rhoVersion: string;
   takenAt: string;
+  /** One start-up row per bench file: the time-to-first-result columns. */
+  startup?: Array<{ file: string; engine: string; instantiate_ms: number; first_call_ms: number }>;
 }): Record<string, unknown> {
   const machine = machineBlock();
   const kernels: Record<string, unknown> = {};
@@ -446,6 +448,16 @@ export function buildBenchRecord(args: {
       spread: Number.isFinite(k.spread) ? k.spread : null,
     };
   }
+  const startup: Record<string, unknown> = {};
+  if (args.startup !== undefined) {
+    for (const row of args.startup) {
+      startup[row.file] = {
+        engine: row.engine,
+        instantiate_ms: Number.isFinite(row.instantiate_ms) ? row.instantiate_ms : null,
+        first_call_ms: Number.isFinite(row.first_call_ms) ? row.first_call_ms : null,
+      };
+    }
+  }
   return {
     date: args.takenAt,
     harness: "rho bench",
@@ -455,7 +467,9 @@ export function buildBenchRecord(args: {
       `one warm-up run then ${BENCH_ROUNDS} timed rounds per .bench.rho file; the program speaks std/bench's ` +
       `summarize line per kernel (name: batches=N iters=M min=Xms median=Yms) and the runner holds, per kernel, ` +
       `best_ms (the rounds' minimum of the line's min), median_ms (the rounds' median of the line's median) and ` +
-      `spread (max/min of the rounds' mins); every reported number names the run's calibration and load ` +
+      `spread (max/min of the rounds' mins); per file the startup table holds the time-to-first-result columns ` +
+      `(instantiate_ms: the warm-up run's instantiation from nothing; first_call_ms: that run's first main() call, ` +
+      `the first result) with the engine named; every reported number names the run's calibration and load ` +
       `(notes/wall-measurement-recipe.md)`,
     gate: {
       calibration: {
@@ -480,6 +494,7 @@ export function buildBenchRecord(args: {
       args.gate.calibration.verdict === "healthy" &&
       args.gate.loadavg1m < QUIET_LOADAVG_1M,
     files: args.files,
+    startup,
     kernels,
   };
 }

@@ -379,18 +379,35 @@ function compileChecked(
      * stored enters `borrowedRecv` and every dup-shaped call site names the
      * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
      * a mut body costs no retain/release pair. Test code and the lab A/B
-     * harness pass false to keep the owned pairs, so both sides of the
-     * record ride one compiler.
+     * harness pass false to keep the owned pairs, so both sides of the record
+     * ride one compiler.
      */
     readOnlyCallOpt?: boolean;
     path?: string;
     modulePath?: string;
     build?: EmitOptions;
+    /** The optimization level (see ProjectOptions.opt); the default is "speed". */
+    opt?: "none" | "size" | "speed";
+    /** The division-by-constant strength reduction's switch (default on). */
+    strengthDivRemOpt?: boolean;
     /** The root source, for the Result-main Err site suffix (see lowerModule). */
     source?: string;
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
+  // The level law: "speed" (absent) runs every pass — today's release bytes;
+  // "size" keeps the shrink passes and drops the growth passes (the unrolls,
+  // the unswitch, the vectorizer) with the inline budgets at half;
+  // "none" keeps only the semantically required shape — the lowering, the
+  // tail-call rewrite (the language's constant-stack recursion law: deep
+  // tail recursion is guaranteed to run, and at none the loop is the only
+  // shape that holds it), the deterministic RC insertion and the balance
+  // verifier — because the RC discipline is the memory model, not an
+  // optimization. Every level runs the verifier over whatever shape its
+  // passes left.
+  const opt = opts?.opt ?? "speed";
+  const skipOpts = opt === "none";
+  const sizeMode = opt === "size";
   // The build's debug flag decides whether debug_assert checks lower at all
   // (off: the call compiles to nothing, its condition never evaluated). The
   // instrumented `"full"` spelling implies the plain debug instruments and
@@ -404,6 +421,7 @@ function compileChecked(
     // lowering bakes every literal address with it; the emitter segments and
     // lays out the heap with the same number).
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
+    ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -421,55 +439,71 @@ function compileChecked(
     eliminateTailRecursion(ir);
   }
   // User-function inlining: see inline.ts for the pipeline-position argument
-  // and the eligibility/budget laws.
-  inlineFunctions(ir);
+  // and the eligibility/budget laws. The size level runs the same pass with
+  // the budgets at half (the item's "inline budgets down" — the per-caller
+  // growth cap floors to 1, the global budget to half).
+  if (!skipOpts) {
+    inlineFunctions(ir, sizeMode ? 0.5 : 1);
+  }
   // Closure devirtualization: see devirt.ts for the position argument (the
   // inliner's argument transfers expose caller-created closure objects as the
   // inlined bodies' plain locals, whose indirect calls are then statically
   // dispatchable) and the loop-stability/slot-shape laws.
-  devirtualizeCalls(ir);
+  if (!skipOpts) {
+    devirtualizeCalls(ir);
+  }
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts
   // for the position argument (after inlining exposed the constants, before
   // the range analysis that reads folded producers) and the safety laws
   // (trap shapes never fold; only non-heap scalars are rewritten; the
   // balance verifier re-checks the module after it, like after every IR pass).
-  propagateConstants(ir);
+  if (!skipOpts) {
+    propagateConstants(ir);
+  }
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants. The bulk-fill rewrite
   // also matches lowerer shapes and produces an ordinary heap-producing call
   // for rc-insert to see, so it sits between the two for the same reason.
-  elideBoundsChecks(ir);
-  rewriteBulkFills(ir);
-  // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
-  // names ARE its bounds proof) and emits an ordinary borrowed runtime call
-  // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
-  rewriteBulkCopies(ir);
-  // Computed-fill pre-sizing trades a counting push loop's doubling sequence
-  // for one exact-capacity constructor plus bounds-proven element stores
-  // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
-  // fill keeps its one-instruction memory.fill; the computed shapes this pass
-  // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
-  // borrowed-call fold treats the rewritten stores like any elided set.
-  presizeComputedFills(ir);
-  unrollLcgRecurrences(ir);
-  // Loop unswitching sits before rc-insert (like the loop rewrites it
-  // neighbors): the two specialized copies it emits are ordinary code to
-  // rc-insert, and the hoist, strength-reduction and coalescing passes
-  // annotate and fold each copy independently afterwards.
-  unswitchInvariantLoops(ir);
-  // Element-wise loop vectorization rides the SIMD tier's own emitter
-  // machinery (the std/simd window calls and v128 lane ops are ordinary IR
-  // to everything downstream), so it runs only where the tier is on — an
-  // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
-  // loop plus the original scalar body as the tail) is ordinary code to
-  // rc-insert like the rewrites above; see vec.ts for the firing law.
-  vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
-  // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
-  // the two body copies are ordinary code to rc-insert, and the hoist,
-  // strength-reduction and coalescing passes annotate and fold each copy
-  // independently afterwards.
-  unrollCountingLoops(ir);
+  if (!skipOpts) {
+    elideBoundsChecks(ir);
+    rewriteBulkFills(ir);
+    // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
+    // names ARE its bounds proof) and emits an ordinary borrowed runtime call
+    // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
+    rewriteBulkCopies(ir);
+    // Computed-fill pre-sizing trades a counting push loop's doubling sequence
+    // for one exact-capacity constructor plus bounds-proven element stores
+    // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
+    // fill keeps its one-instruction memory.fill; the computed shapes this pass
+    // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
+    // borrowed-call fold treats the rewritten stores like any elided set.
+    presizeComputedFills(ir);
+  }
+  // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
+  // counting-loop unroll) are the size level's casualties: each duplicates
+  // code for speed, so a size build runs without them and a none build with
+  // none of the passes above.
+  if (!skipOpts && !sizeMode) {
+    unrollLcgRecurrences(ir);
+    // Loop unswitching sits before rc-insert (like the loop rewrites it
+    // neighbors): the two specialized copies it emits are ordinary code to
+    // rc-insert, and the hoist, strength-reduction and coalescing passes
+    // annotate and fold each copy independently afterwards.
+    unswitchInvariantLoops(ir);
+    // Element-wise loop vectorization rides the SIMD tier's own emitter
+    // machinery (the std/simd window calls and v128 lane ops are ordinary IR
+    // to everything downstream), so it runs only where the tier is on — an
+    // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
+    // loop plus the original scalar body as the tail) is ordinary code to
+    // rc-insert like the rewrites above; see vec.ts for the firing law.
+    vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
+    // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
+    // the two body copies are ordinary code to rc-insert, and the hoist,
+    // strength-reduction and coalescing passes annotate and fold each copy
+    // independently afterwards.
+    unrollCountingLoops(ir);
+  }
   // Escape promotion dissolves every non-escaping struct constructor into
   // plain frame slots before rc-insert runs: the allocation and the
   // whole-object drop disappear, the fields become ordinary locals whose
@@ -478,26 +512,30 @@ function compileChecked(
   // against the lowerer's pre-insert shapes (see escape.ts for the
   // qualification law), so it sits in the pre-insert window like the loop
   // rewrites above it.
-  promoteNonEscapingStructs(ir);
+  if (!skipOpts) {
+    promoteNonEscapingStructs(ir);
+  }
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'
   // two plain non-heap field loads per receiver. Strength reduction reads the
   // hoist's annotations as its loop qualification and adds only plain non-heap
   // i32 computation, so the same verifier re-check covers it.
-  hoistInvariantAccess(ir);
-  reduceInductionAddresses(ir);
-  // Temp-local coalescing folds the lowerer's write-once copy chains at the
-  // IR level (non-heap operands only, so no RC interaction); the balance
-  // verifier re-checks the module after it, like after every IR pass.
-  coalesceTempLocals(ir);
+  if (!skipOpts) {
+    hoistInvariantAccess(ir);
+    reduceInductionAddresses(ir);
+    // Temp-local coalescing folds the lowerer's write-once copy chains at the
+    // IR level (non-heap operands only, so no RC interaction); the balance
+    // verifier re-checks the module after it, like after every IR pass.
+    coalesceTempLocals(ir);
+  }
   // Borrow-sandwich elision deletes the paired dup/drop around borrow-only
   // reads of heap locals (field/tag reads, storeField bases, borrowed call
   // arguments) — pure RC traffic the read never needed. The balance
   // verifier re-checks the module after it, like after every IR pass.
   // Default on; the off switch exists for the lab A/B harness and the
   // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (opts?.borrowSandwichOpt !== false) {
+  if (!skipOpts && opts?.borrowSandwichOpt !== false) {
     elideBorrowSandwiches(ir);
   }
   // The indexed-element read's retained window (the sandwich's shape over
@@ -506,7 +544,7 @@ function compileChecked(
   // pins the array slot. Default on; the off switch exists for the lab A/B
   // harness and the byte-identity pins (element-read-elision.test.ts), not
   // as a user feature.
-  if (opts?.elementGetBorrowOpt !== false) {
+  if (!skipOpts && opts?.elementGetBorrowOpt !== false) {
     elideIndexedElementRetains(ir);
   }
   // The read-only user call's borrowed rewrite rides the same position: the
@@ -516,7 +554,7 @@ function compileChecked(
   // after it — a borrowed parameter is its existing borrowed-receiver law.
   // Default on; the off switch exists for the lab A/B harness and the
   // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (opts?.readOnlyCallOpt !== false) {
+  if (!skipOpts && opts?.readOnlyCallOpt !== false) {
     elideReadOnlyCallRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);

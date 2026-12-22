@@ -1813,3 +1813,916 @@ pub fn round(x: f64) -> f64 {
     }
   }
 }
+
+// ------------------------------------------------ the exact-op family --
+//
+// The rounding-mode family and the correctly rounded composite ops, built
+// on one exact integer core. `decimal`'s `Round` enum is the digit-domain
+// half of this family (its two tie laws are the binary cuts' `NearAway`
+// and `NearEven`); this unit is the language-wide home: every op below
+// takes a `RoundMode`, and every answer is the EXACT value of the
+// operation rounded ONCE, under the mode — the correctly rounded law the
+// language's own `/` carries in nearest mode, generalized to all five.
+// The core rebuilds the IEEE bits from arithmetic alone (the module's
+// rule): a double decodes to (sign, exponent, 53-bit significand), the
+// exact value lives in i64 limbs, and one final rounding walks the guard
+// bit and the sticky remainder. Every step is exact, so the ops are
+// deterministic on every engine.
+
+/// The rounding modes the exact-op family takes — the IEEE 754 rounding
+/// directions plus the commercial tie law:
+/// - `NearEven`: nearest, ties to EVEN — the language's own default
+///   (`/`, the casts, `nearest`), decimal's `Banker` tie law;
+/// - `NearAway`: nearest, ties AWAY from zero — decimal's `HalfAway`;
+/// - `Zero`: toward zero (the plain trunc cast's law);
+/// - `Floor`: toward -inf; `Ceil`: toward +inf.
+///
+/// Away from a tie `NearEven` and `NearAway` answer the same nearest
+/// value, exactly as decimal's two modes do at a decimal cut.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // One exact quotient, two modes: 1/8 is exact in binary, so both
+///   // answer it; 1/3 is not, and Zero stops at the lower neighbor.
+///   println("${math.divRound(1.0, 8.0, math.RoundMode.NearEven)} ${math.divRound(1.0, 3.0, math.RoundMode.Zero)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0.125 0.33333333333333326` — the exact division rounded once.
+pub enum RoundMode {
+  NearEven,
+  NearAway,
+  Zero,
+  Floor,
+  Ceil,
+}
+
+// The low k bits, k in 1..=63 (callers guard k == 0 and k >= 64).
+fn lowMask(k: i32) -> i64 {
+  (1i64 << k) - 1i64
+}
+
+// The unsigned order of two i64 words: a word the family stores with the
+// high bit set (an unsigned magnitude past 2^63) reads negative in the
+// signed comparison, so the sign bit is flipped on both sides first.
+fn ltU(a: i64, b: i64) -> bool {
+  let flip = 0 - 1i64 - 9223372036854775807i64;
+  a ^ flip < b ^ flip
+}
+
+// The highest set bit of an unsigned magnitude held in an i64 word (a
+// word past 2^63 reads negative; its top bit is the answer directly).
+fn msbOfU(v: i64) -> i32 {
+  if v < 0 {
+    return 63;
+  }
+  msbOf(v)
+}
+
+// Decode a finite nonzero double's magnitude into (e, sig): the value is
+// `sig * 2^(e - 52)` with sig a 53-bit integer (below 2^52 for a
+// subnormal, whose e is -1074). Exact — the same decode fmod uses.
+fn decodeAbs(x: f64) -> (i32, i64) {
+  let ax = absF(x);
+  if ax < 2.2250738585072014e-308 {
+    // Subnormal: the value is k * 2^-1074, k an exact integer; dividing
+    // by the exact power gives a representable quotient, so the hardware
+    // division is exact.
+    return (-1074, (ax / pow2(-1074)) as i64);
+  }
+  let hx = hiBits(x);
+  let lx = loBits(x);
+  let e = (hx >> 20 & 0x7FF) - 1023;
+  let sig = (hx & 0xFFFFF) as i64 << 32 | lx as i64 & 0xFFFFFFFF | 4503599627370496;
+  (e, sig)
+}
+
+// Compare two unsigned i64 pairs as 128-bit magnitudes: 1, 0, -1.
+fn cmpPair(ah: i64, al: i64, bh: i64, bl: i64) -> i32 {
+  if ah != bh {
+    if ltU(bh, ah) {
+      return 1;
+    }
+    return 0 - 1;
+  }
+  if al == bl {
+    return 0;
+  }
+  if ltU(bl, al) {
+    return 1;
+  }
+  0 - 1
+}
+
+// Subtract pair b from pair a (a >= b), unsigned magnitudes.
+fn subPair(ah: i64, al: i64, bh: i64, bl: i64) -> (i64, i64) {
+  let lo = al - bl;
+  let borrow = if ltU(al, bl) { 1 } else { 0 };
+  (ah - bh - borrow, lo)
+}
+
+// Decrement a nonzero pair by one.
+fn decPair(hi: i64, lo: i64) -> (i64, i64) {
+  if lo == 0 {
+    return (hi - 1, 0 - 1i64);
+  }
+  (hi, lo - 1)
+}
+
+// The 128-bit two's complement of a nonzero pair: 2^128 - (hi*2^64 + lo).
+fn complementPair(hi: i64, lo: i64) -> (i64, i64) {
+  let lo2 = 0 - lo;
+  let borrow = if lo == 0 { 0 } else { 1 };
+  (0 - hi - borrow, lo2)
+}
+
+// Shift an unsigned pair right by d (1..=255): (inHi, inLo) are the
+// pair's bits at positions >= d rebased to 0; (tHi, tLo) the pair's bits
+// below d, normalized to the 128-bit fraction scale (the tail value is
+// tail * 2^(S - d), so its fraction-of-a-frame-unit bits sit at
+// positions 127..128-d — the weight every consumer below assumes); the
+// fifth word is 1 when d pushed operand bits past the fraction's reach
+// (the dropped tail folds into the rounding's sticky).
+fn alignPair(ahi: i64, alo: i64, d: i32) -> (i64, i64, i64, i64, i32) {
+  if d >= 128 {
+    // The whole pair lands below the frame: the fraction keeps the
+    // pair's bits at positions >= d - 128 (k), everything lower folds
+    // into the sticky. Every shift count stays in 1..=63 — the k = 0
+    // and k = 64 rows are spelled out (a 64-bit shift would wrap).
+    let k = d - 128;
+    if k >= 128 {
+      return (0, 0, 0, 0, if ahi != 0 || alo != 0 { 1 } else { 0 });
+    }
+    let lost = if k >= 64 {
+      alo != 0 || (k > 64 && (ahi & lowMask(k - 64)) != 0)
+    } else {
+      if k >= 1 {
+        (alo & lowMask(k)) != 0
+      } else {
+        false
+      }
+    };
+    if k >= 64 {
+      let tHi = if k == 64 { ahi } else { shRU(ahi, k - 64) };
+      return (0, 0, tHi, 0, if lost { 1 } else { 0 });
+    }
+    if k == 0 {
+      return (0, 0, ahi, alo, 0);
+    }
+    let up = shrPair(ahi, alo, k);
+    return (0, 0, up.0, up.1, if lost { 1 } else { 0 });
+  }
+  if d >= 64 {
+    if d == 64 {
+      // The pair >> 64: the high word is the in-frame value, the low
+      // word the whole tail (sitting at fraction positions 127..64).
+      return (0, ahi, alo, 0, 0);
+    }
+    // The low word falls wholly below d; the high word splits (the
+    // shifts read unsigned, so the sign fill is masked off).
+    let k = d - 64;
+    let tailHi = ahi & lowMask(k);
+    let inLo = shRU(ahi, k);
+    let tHi = tailHi << 64 - k | shRU(alo, k);
+    let tLo = (alo & lowMask(k)) << 64 - k;
+    return (0, inLo, tHi, tLo, 0);
+  }
+  let up = shrPair(ahi, alo, d);
+  (up.0, up.1, shl(alo & lowMask(d), 64 - d), 0, 0)
+}
+
+// Right-shift a pair by k (1..=63), folding the high word's low bits in.
+// The shifts read the words as unsigned magnitudes, so the arithmetic
+// shift's sign fill is masked off at both words.
+fn shrPair(hi: i64, lo: i64, k: i32) -> (i64, i64) {
+  ((hi >> k) & lowMask(64 - k), ((lo >> k) & lowMask(64 - k)) | (hi & lowMask(k)) << 64 - k)
+}
+
+// One unsigned right shift of a single word (the arithmetic shift's sign
+// fill masked off).
+fn shRU(v: i64, k: i32) -> i64 {
+  v >> k & lowMask(64 - k)
+}
+
+// One left shift by k (1..=63; the callers' counts are bounded).
+fn shl(v: i64, k: i32) -> i64 {
+  v << k
+}
+
+// The IEEE max finite double.
+fn encMaxFinite(neg: bool) -> f64 {
+  withSign(0x7FEFFFFF, 0 - 1, neg)
+}
+
+// The overflow answer under a mode: the nearest modes answer the
+// infinity; the directed and truncating modes stop at the format's
+// boundary double (toward -inf keeps going for Floor, Ceil stops there).
+fn encOverflow(neg: bool, m: RoundMode) -> f64 {
+  if m == RoundMode.Zero || m == RoundMode.Floor && !neg || m == RoundMode.Ceil && neg {
+    return encMaxFinite(neg);
+  }
+  if neg {
+    return -1.0 / 0.0;
+  }
+  1.0 / 0.0
+}
+
+// The bump decision: the exact value is Q + guard/2 + sticky-lower, the
+// cut at Q's last bit. `neg` is the result's sign (Floor grows a negative
+// magnitude, Ceil a positive one); `odd` is Q's parity for the
+// nearest-even tie.
+fn shouldBump(guard: i32, sticky: i32, odd: bool, neg: bool, m: RoundMode) -> bool {
+  if m == RoundMode.NearEven {
+    return guard == 1 && (sticky == 1 || odd);
+  }
+  if m == RoundMode.NearAway {
+    return guard == 1;
+  }
+  if m == RoundMode.Zero {
+    return false;
+  }
+  if m == RoundMode.Floor {
+    return neg && (guard == 1 || sticky == 1);
+  }
+  !neg && (guard == 1 || sticky == 1)
+}
+
+// Encode a rounded normal significand: Q in [2^52, 2^53), the unbiased
+// exponent E in [-1022, 1023], one sign.
+fn encNormal(neg: bool, e: i32, q: i64) -> f64 {
+  let frac = q & 4503599627370495;
+  let hi = e + 1023 << 20 | (frac >> 32) as i32;
+  withSign(hi, (frac & 0xFFFFFFFF) as i32, neg)
+}
+
+// THE SHARED TAIL: round (Q + guard/2 + sticky) * 2^(E-52) under the mode
+// and encode. Q is normalized first (a small significand rides its
+// exponent down); Q == 0 (fma's fully cancelled frame) must arrive with
+// an E below -1022 so the grid path takes it. The subnormal grid re-cuts
+// at the 2^-1074 quantum — a tie there lands on J's parity, and a zero
+// answer keeps the exact sign (the IEEE underflow-to-zero law).
+fn roundEncode(neg: bool, qIn: i64, guard: i32, sticky: i32, eIn: i32, m: RoundMode) -> f64 {
+  let mut q = qIn;
+  let mut e = eIn;
+  if q > 0 {
+    let t = msbOf(q);
+    if t < 52 {
+      q = q << 52 - t;
+      e = e - (52 - t);
+    }
+  }
+  if e > 1023 {
+    return encOverflow(neg, m);
+  }
+  if e >= -1022 {
+    let odd = q & 1 == 1;
+    let mut bump = 0;
+    if q > 0 && shouldBump(guard, sticky, odd, neg, m) {
+      bump = 1;
+    }
+    let q2 = q + bump;
+    if q2 == 9007199254740992 {
+      // The bump carried out of the significand: one renormalization.
+      if e + 1 > 1023 {
+        return encOverflow(neg, m);
+      }
+      return encNormal(neg, e + 1, 4503599627370496);
+    }
+    return encNormal(neg, e, q2);
+  }
+  // Subnormal grid: the answer is J * 2^-1074; k is the right shift from
+  // Q's frame to the grid, and the shifted-out bits join the sticky.
+  let k = 0 - 1022 - e;
+  let mut j = 0i64;
+  let mut g = 0;
+  let mut s = sticky;
+  if q > 0 && k >= 1 {
+    if k >= 64 {
+      s = 1;
+    } else {
+      if k >= 2 && q & lowMask(k - 1) != 0 {
+        s = 1;
+      }
+      g = ((q >> k - 1) & 1) as i32;
+      j = q >> k;
+    }
+  }
+  let odd = j & 1 == 1;
+  let mut bump = 0;
+  if shouldBump(g, s, odd, neg, m) {
+    bump = 1;
+  }
+  let j2 = j + bump;
+  if j2 == 0 {
+    if neg {
+      return -0.0;
+    }
+    return 0.0;
+  }
+  if j2 >= 4503599627370496 {
+    // The bump reached the least normal.
+    return encNormal(neg, -1022, j2);
+  }
+  withSign((j2 >> 32) as i32, (j2 & 0xFFFFFFFF) as i32, neg)
+}
+
+/// fma(a, b, c) — a*b + c with ONE rounding, correctly rounded to
+/// nearest-even in software, portable (no wasm fma, no host libm). The
+/// product's exact 106-bit value is built from 27-bit limb multiplies
+/// (the integer-limb form of the exact Veltkamp/Dekker split this unit's
+/// twoProduct performs in floats), c joins it in a 256-bit exact frame —
+/// in-frame pair plus a 128-bit exact tail — and the sum is rounded once
+/// at the IEEE grid. Specials follow IEEE 754: any NaN answers the quiet
+/// NaN; an infinite product meets c like an addition (opposite
+/// infinities answer NaN); inf*0 is invalid; an exact zero answer is +0
+/// unless the product and c are zeros of the same sign, which keeps it.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The product's low bits survive into one final rounding: the
+///   // composed form fl(fl(a*b) + c) answers 0 here, fma keeps the tail.
+///   println(math.fma(1.0000000000000002, 1.0e16, -1.0e16));
+///   println(math.fma(0.5, 3.0, 1.0));
+///   0
+/// }
+/// ```
+///
+/// Prints the recovered product tail, then the exact `2.5`.
+pub fn fma(a: f64, b: f64, c: f64) -> f64 {
+  if a.isNaN() || b.isNaN() || c.isNaN() {
+    return 0.0 / 0.0;
+  }
+  let negA = a < 0.0 || isNegZero(a);
+  let negB = b < 0.0 || isNegZero(b);
+  let negC = c < 0.0 || isNegZero(c);
+  let aInf = a.isInfinite();
+  let bInf = b.isInfinite();
+  let cInf = c.isInfinite();
+  if aInf || bInf {
+    if a == 0.0 || b == 0.0 {
+      return 0.0 / 0.0;
+    }
+    let negP = negA != negB;
+    if cInf && negC != negP {
+      return 0.0 / 0.0;
+    }
+    if negP {
+      return -1.0 / 0.0;
+    }
+    return 1.0 / 0.0;
+  }
+  if cInf {
+    return c;
+  }
+  let negP = negA != negB;
+  if a == 0.0 || b == 0.0 {
+    if c == 0.0 {
+      if negP == negC && negP {
+        return -0.0;
+      }
+      return 0.0;
+    }
+    return c;
+  }
+  if c == 0.0 {
+    return a * b;
+  }
+  // Three finite non-zero operands: the exact integer frame.
+  let da = decodeAbs(a);
+  let db = decodeAbs(b);
+  let dc = decodeAbs(c);
+  let ea = da.0;
+  let pa = da.1;
+  let eb = db.0;
+  let pb = db.1;
+  let ec = dc.0;
+  let pc = dc.1;
+  // The exact 106-bit product from 27-bit limbs (each partial fits i64).
+  let ah = pa >> 27;
+  let al = pa & 0x7FFFFFFi64;
+  let bh = pb >> 27;
+  let bl = pb & 0x7FFFFFFi64;
+  let m1 = al * bl;
+  let m2 = ah * bl + al * bh;
+  let m3 = ah * bh;
+  let m1l = m1 & 0x7FFFFFFi64;
+  let m1h = m1 >> 27;
+  let mid = m2 + m1h;
+  let midl = mid & 0x7FFFFFFi64;
+  let midh = mid >> 27;
+  // The partial columns end at bit 54: the pair is (phi, plo) with plo =
+  // bits 0..63 and phi = bits 64.. — the column sum's low 10 bits fold
+  // into the low word's top, the rest rides the high word.
+  let hi54 = m3 + midh;
+  let plo = m1l | midl << 27 | (hi54 & 1023) << 54;
+  let phi = hi54 >> 10;
+  let pe = ea + eb - 104;
+  let ce = ec - 52;
+  // The frame: the larger-scale operand owns (fhi, flo) unshifted; the
+  // other lands in-frame at (ohi, olo) with its exact tail (thi, tlo)
+  // below (alignPair never drops a bit — the family's operands are at
+  // most 106 bits wide and the tail pair holds 128).
+  let mut fhi = 0i64;
+  let mut flo = 0i64;
+  let mut ohi = 0i64;
+  let mut olo = 0i64;
+  let mut thi = 0i64;
+  let mut tlo = 0i64;
+  let mut lost = 0;
+  let mut frameNeg = negP;
+  let mut otherNeg = negC;
+  if pe >= ce {
+    fhi = phi;
+    flo = plo;
+    olo = pc;
+    let d = pe - ce;
+    if d > 0 {
+      let aligned = alignPair(0, pc, d);
+      ohi = aligned.0;
+      olo = aligned.1;
+      thi = aligned.2;
+      tlo = aligned.3;
+      lost = aligned.4;
+    }
+  } else {
+    frameNeg = negC;
+    otherNeg = negP;
+    flo = pc;
+    ohi = phi;
+    olo = plo;
+    let d = ce - pe;
+    let aligned = alignPair(ohi, olo, d);
+    ohi = aligned.0;
+    olo = aligned.1;
+    thi = aligned.2;
+    tlo = aligned.3;
+    lost = aligned.4;
+  }
+  // Combine the two magnitudes with their signs. The string (hi, lo,
+  // thi, tlo) holds the exact sum: value = string * 2^(S - 128), S the
+  // frame scale, computed below from the top bit.
+  let mut hi = 0i64;
+  let mut lo = 0i64;
+  let mut neg = false;
+  if frameNeg == otherNeg {
+    let s = flo + olo;
+    let carry = if ltU(s, flo) { 1 } else { 0 };
+    hi = fhi + ohi + carry;
+    lo = s;
+    neg = frameNeg;
+  } else {
+    let cmp = cmpPair(fhi, flo, ohi, olo);
+    let tailLive = thi != 0 || tlo != 0 || lost != 0;
+    if cmp > 0 {
+      let dp = subPair(fhi, flo, ohi, olo);
+      if tailLive {
+        // (F - G) - T = (F - G - 1) + (1 - T): the tail's two's
+        // complement is the exact fraction carried below the frame. A
+        // zero kept tail with lost bits below is the 1 - tiny corner:
+        // the fraction is all ones (the lost bits only dent the string's
+        // bottom, where the sticky already reads them).
+        let dp2 = decPair(dp.0, dp.1);
+        hi = dp2.0;
+        lo = dp2.1;
+        if thi == 0 && tlo == 0 {
+          thi = 0 - 1i64;
+          tlo = 0 - 1i64;
+        } else {
+          let comp = complementPair(thi, tlo);
+          thi = comp.0;
+          tlo = comp.1;
+        }
+      } else {
+        hi = dp.0;
+        lo = dp.1;
+      }
+      neg = frameNeg;
+    } else {
+      if cmp < 0 {
+        // The fraction rides on the larger side: the difference keeps it
+        // as-is (exact = (O - F) + frac), no borrow into the frame.
+        let dp = subPair(ohi, olo, fhi, flo);
+        hi = dp.0;
+        lo = dp.1;
+        neg = otherNeg;
+      } else {
+        // The in-frame parts cancel exactly; the exact answer is the
+        // tail alone, with its own sign (or an exact zero).
+        hi = 0;
+        lo = 0;
+        neg = otherNeg;
+      }
+    }
+  }
+  // Top bit of the 256-bit string.
+  let mut top = 0 - 1;
+  if hi != 0 {
+    top = msbOfU(hi) + 192;
+  } else {
+    if lo != 0 {
+      top = msbOfU(lo) + 128;
+    } else {
+      if thi != 0 {
+        top = msbOfU(thi) + 64;
+      } else {
+        if tlo != 0 {
+          top = msbOfU(tlo);
+        }
+      }
+    }
+  }
+  if top < 0 {
+    // Exact cancellation: the IEEE addition law answers +0 in
+    // round-to-nearest (the both-zeros-same-sign case returned above).
+    return 0.0;
+  }
+  let e = peMaxOf(pe, ce) + top - 128;
+  // Q = the string's bits [top-52, top], guard bit top-53, sticky the
+  // bits below — read straight off the string, no shift gymnastics.
+  let mut q = 0i64;
+  let mut i = 0;
+  while i <= 52 {
+    let p = top - 52 + i;
+    if p >= 0 {
+      let b = strBit(hi, lo, thi, tlo, p);
+      if b == 1 {
+        q = q | 1i64 << i;
+      }
+    }
+    i += 1;
+  }
+  let mut guard = 0;
+  if top >= 53 {
+    guard = strBit(hi, lo, thi, tlo, top - 53);
+  }
+  let mut sticky = lost;
+  let mut p = top - 54;
+  while p >= 0 {
+    if strBit(hi, lo, thi, tlo, p) == 1 {
+      sticky = 1;
+      p = 0;
+    }
+    p -= 1;
+  }
+  roundEncode(neg, q, guard, sticky, e, RoundMode.NearEven)
+}
+
+// One bit of the 256-bit string (hi, lo, thi, tlo): position 0 is tlo's
+// low bit, 255 hi's top bit.
+fn strBit(hi: i64, lo: i64, thi: i64, tlo: i64, p: i32) -> i32 {
+  if p >= 192 {
+    return ((hi >> p - 192) & 1) as i32;
+  }
+  if p >= 128 {
+    return ((lo >> p - 128) & 1) as i32;
+  }
+  if p >= 64 {
+    return ((thi >> p - 64) & 1) as i32;
+  }
+  (tlo >> p & 1) as i32
+}
+
+// The fma frame scale: the larger of the product's and c's scales.
+fn peMaxOf(pe: i32, ce: i32) -> i32 {
+  if pe >= ce {
+    pe
+  } else {
+    ce
+  }
+}
+
+/// The exact quotient a / b rounded ONCE, under `m` — the language's `/`
+/// is this family's `NearEven` row. The quotient's exact bits are walked
+/// by long division on the decoded significands (55 bits plus an exact
+/// sticky remainder), so every mode decides on the true value: overflow
+/// stops at the format's boundary under the directed modes and answers
+/// the infinity under the nearest modes, underflow rounds on the
+/// 2^-1074 grid with ties by parity, and a zero answer keeps the
+/// operation's sign (xor of the operands').
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // 1/3's three neighbors and the trunc direction: the nearest-even
+///   // row is the language's own `/`; Zero stops at the lower neighbor.
+///   println(math.divRound(1.0, 3.0, math.RoundMode.NearEven));
+///   println(math.divRound(1.0, 3.0, math.RoundMode.Zero));
+///   println(math.divRound(-1.0, 3.0, math.RoundMode.Floor));
+///   0
+/// }
+/// ```
+///
+/// Prints the nearest-even row (the language's `/`), the toward-zero
+/// stop, and the floor's answer past the bound — one exact quotient,
+/// three directions.
+pub fn divRound(a: f64, b: f64, m: RoundMode) -> f64 {
+  if a.isNaN() || b.isNaN() {
+    return 0.0 / 0.0;
+  }
+  let neg = (a < 0.0 || isNegZero(a)) != (b < 0.0 || isNegZero(b));
+  let aInf = a.isInfinite();
+  let bInf = b.isInfinite();
+  if aInf && bInf {
+    return 0.0 / 0.0;
+  }
+  if aInf {
+    if neg {
+      return -1.0 / 0.0;
+    }
+    return 1.0 / 0.0;
+  }
+  if bInf || a == 0.0 {
+    if neg {
+      return -0.0;
+    }
+    return 0.0;
+  }
+  if b == 0.0 {
+    if neg {
+      return -1.0 / 0.0;
+    }
+    return 1.0 / 0.0;
+  }
+  let da = decodeAbs(a);
+  let db = decodeAbs(b);
+  let sa = da.1;
+  let ea = da.0;
+  let mut sb = db.1;
+  let mut eb = db.0;
+  // The division loop needs sa < sb (the quotient's significand then
+  // lands below 2). Both significands sit in [2^52, 2^53), so one
+  // doubling of sb suffices; b's value is unchanged (the exponent pays).
+  if sa >= sb {
+    sb = sb + sb;
+    eb = eb - 1;
+  }
+  // 55 exact quotient bits by long division (r stays below 2^54), the
+  // final remainder the exact sticky.
+  let mut r = sa;
+  let mut q = 0i64;
+  let mut i = 0;
+  while i < 55 {
+    r = r + r;
+    if r >= sb {
+      r = r - sb;
+      q = q << 1 | 1;
+    } else {
+      q = q << 1;
+    }
+    i += 1;
+  }
+  let t0 = msbOf(q);
+  let e = ea - eb - 55 + t0;
+  let shift = t0 - 52;
+  let mut q53 = 0i64;
+  let mut guard = 0;
+  let mut sticky = 0;
+  if shift > 0 {
+    q53 = q >> shift;
+    guard = ((q >> shift - 1) & 1) as i32;
+    if shift >= 2 && q & lowMask(shift - 1) != 0 {
+      sticky = 1;
+    }
+  } else {
+    q53 = q << 52 - t0;
+  }
+  if r != 0 {
+    sticky = 1;
+  }
+  roundEncode(neg, q53, guard, sticky, e, m)
+}
+
+/// The exact square root of `x` rounded ONCE, under `m` — the unit's
+/// `sqrt` is this family's `NearEven` row (Newton + Markstein there, the
+/// same integer-limb walk here). The significand is framed at an even
+/// binary scale so the exact root is sqrt(sig) * 2^h with the integer
+/// sqrt exact by construction; the remainder decides the guard and
+/// sticky (a tie at this frame is impossible — (y+0.5)^2 is never an
+/// integer), and the subnormal grid decides the rest like divRound.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The exact root rounded once per mode; NearEven is the unit's own
+///   // sqrt's row.
+///   println(math.sqrtRound(2.0, math.RoundMode.NearEven));
+///   println(math.sqrtRound(2.0, math.RoundMode.Zero));
+///   println(math.sqrtRound(2.0, math.RoundMode.NearAway));
+///   0
+/// }
+/// ```
+///
+/// Prints `1.4142135623730951`, then `1.4142135623730949` — the
+/// toward-zero neighbor — and `1.4142135623730951` again: sqrt(2) sits
+/// off any tie, so the ties-away row answers the same nearest value.
+pub fn sqrtRound(x: f64, m: RoundMode) -> f64 {
+  if x.isNaN() || x < 0.0 {
+    return 0.0 / 0.0;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.isInfinite() {
+    return 1.0 / 0.0;
+  }
+  let d = decodeAbs(x);
+  let mut sig = d.1;
+  let mut e = d.0;
+  // Frame at an even binary scale: the exact root is sqrt(sig) * 2^h.
+  if e - 52 & 1 == 1 {
+    sig = sig << 1;
+    e -= 1;
+  }
+  let h = e - 52 >> 1;
+  // The exact root at the significand's full precision: the chunked
+  // binary square root walks sig * 2^54 (a 108-bit two-word value) two
+  // bits at a time — 54 steps, a single-word root, a two-word remainder —
+  // and lands floor(sqrt(sig) * 2^27), a 54-bit integer carrying the 26
+  // fractional bits the double grid below the integer point needs.
+  let xHi = sig >> 10;
+  let xLo = (sig & 1023) << 54;
+  let mut remHi = 0i64;
+  let mut remLo = 0i64;
+  let mut y = 0i64;
+  let mut i = 53;
+  while i >= 0 {
+    let p = i + i;
+    // The chunk: bits (p, p+1) of sig * 2^54 — a pair never straddles.
+    let mut c = 0i64;
+    if p >= 64 {
+      c = (xHi >> p - 64) & 3;
+    } else {
+      c = (xLo >> p) & 3;
+    }
+    // rem = rem * 4 + c, the carry walked by the unsigned order.
+    let mut nlo = remLo << 2 | remHi >> 62;
+    let mut nhi = remHi << 2;
+    let before = nlo;
+    nlo = nlo + c;
+    if ltU(nlo, before) {
+      nhi = nhi + 1;
+    }
+    remLo = nlo;
+    remHi = nhi;
+    // trial = 4 * root + 1: rem >= trial subtracts and sets the bit.
+    let trial = y << 2 | 1;
+    if remHi > 0 || !ltU(remLo, trial) {
+      let l2 = remLo - trial;
+      let borrow = if ltU(remLo, trial) { 1 } else { 0 };
+      remLo = l2;
+      remHi = remHi - borrow;
+      y = y << 1 | 1;
+    } else {
+      y = y << 1;
+    }
+    i -= 1;
+  }
+  // value = y' * 2^(h - 27): the significand cut at 53 bits drops one
+  // bit (the guard) and the exact remainder decides the sticky. A tie at
+  // this cut is impossible (sqrt of a non-square is irrational; a
+  // perfect square lands exactly on the grid).
+  let guard = (y & 1) as i32;
+  y = y >> 1;
+  let sticky = if remHi != 0 || remLo != 0 { 1 } else { 0 };
+  let eOut = h + 26;
+  roundEncode(false, y, guard, sticky, eOut, m)
+}
+
+/// `x` converted to i64 under `m`: the exact value of x rounded once by
+/// the mode's law, then saturated exactly like the `as` cast's
+/// trunc_sat (NaN answers 0, past either bound the bound). `Zero` is the
+/// `as` cast itself for every in-range x; `NearEven` is the
+/// `x.nearest()`-then-cast shape the language spells by hand today.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // One value, four laws: the trunc cast, nearest-even's tie, the
+///   // floor, the ceil.
+///   println("${math.toI64Round(2.5, math.RoundMode.Zero)} ${math.toI64Round(2.5, math.RoundMode.NearEven)} ${math.toI64Round(2.5, math.RoundMode.Floor)} ${math.toI64Round(2.5, math.RoundMode.Ceil)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 2 2 3` — 2.5's nearest-even tie lands on the even 2.
+pub fn toI64Round(x: f64, m: RoundMode) -> i64 {
+  if x.isNaN() {
+    return 0;
+  }
+  if x >= 9223372036854775808.0 {
+    return 9223372036854775807i64;
+  }
+  if x <= -9223372036854775808.0 {
+    return -9223372036854775807i64 - 1;
+  }
+  let t0 = x as i64;
+  let frac = x - t0 as f64;
+  let bump = convBump(t0, frac, m);
+  t0 + bump
+}
+
+/// `x` converted to i32 under `m` — `toI64Round`'s law one width down,
+/// with the post-bump saturation the narrow bound needs (Ceil of the
+/// largest double below 2^31 rounds to 2^31 and stops at i32's max).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The narrow-bound corner: Ceil of 2147483647.999 rounds past the
+///   // bound and saturates to i32's max.
+///   println(math.toI32Round(2147483647.9999999, math.RoundMode.Ceil));
+///   println(math.toI32Round(-0.5, math.RoundMode.NearAway));
+///   0
+/// }
+/// ```
+///
+/// Prints `2147483647`, then `-1` — the tie away from zero.
+pub fn toI32Round(x: f64, m: RoundMode) -> i32 {
+  if x.isNaN() {
+    return 0;
+  }
+  if x >= 2147483648.0 {
+    return 2147483647;
+  }
+  if x <= -2147483648.0 {
+    return -2147483648;
+  }
+  let t0 = x as i32;
+  let frac = x - t0 as f64;
+  let bump = convBump(t0 as i64, frac, m);
+  let out = t0 as i64 + bump;
+  if out > 2147483647 {
+    return 2147483647;
+  }
+  if out < -2147483648 {
+    return -2147483648;
+  }
+  out as i32
+}
+
+// The conversion bump: the exact fractional part decides once, under the
+// mode (in-range only — the callers saturate before and after).
+fn convBump(t0: i64, frac: f64, m: RoundMode) -> i64 {
+  if m == RoundMode.Zero {
+    return 0;
+  }
+  if m == RoundMode.Floor {
+    if frac < 0.0 {
+      return 0 - 1;
+    }
+    return 0;
+  }
+  if m == RoundMode.Ceil {
+    if frac > 0.0 {
+      return 1;
+    }
+    return 0;
+  }
+  if m == RoundMode.NearAway {
+    if frac >= 0.5 {
+      return 1;
+    }
+    if frac <= 0.0 - 0.5 {
+      return 0 - 1;
+    }
+    return 0;
+  }
+  // NearEven: the tie lands on t0's parity.
+  if frac > 0.5 {
+    return 1;
+  }
+  if frac < 0.0 - 0.5 {
+    return 0 - 1;
+  }
+  if frac == 0.5 || frac == 0.0 - 0.5 {
+    if t0 & 1 == 0 {
+      return 0;
+    }
+    if frac > 0.0 {
+      return 1;
+    }
+    return 0 - 1;
+  }
+  0
+}

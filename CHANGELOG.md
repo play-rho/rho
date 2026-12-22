@@ -6,7 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **the numeric and optimization-level levers** (item 100) — `std/math`
+  grows the exact-op family: `fma(a, b, c)` (software, correctly rounded,
+  portable — a 106-bit limb product and the addend aligned onto one exact
+  frame, every corner from signed zeros through overflow to full
+  cancellation decided on the true value), `divRound` and `sqrtRound` and
+  the `toI64Round`/`toI32Round` conversions under the new
+  `RoundMode` enum (`NearEven`, `NearAway`, `Zero`, `Floor`, `Ceil` — the
+  rounding-mode family lifted out of `decimal`; `NearEven` on the quotient
+  is the language's own `/`). The family is pinned bit-for-bit against
+  exact BigInt references (523 fma points, 213 division pairs x 5 modes
+  plus the hardware row, 169 sqrt points x 5 modes, the conversions with
+  `Zero` on the cast's bits). `--opt none|size|speed` gives the pipeline
+  defined semantics (`spec/internals/pipeline.md`): `speed` is today's
+  release byte for byte, `size` stands the growth passes down and halves
+  the inline budgets, `none` keeps only the semantically required shape
+  for debugging the compiler — a program's result is identical at every
+  level, held on a fourteen-program corpus leg. `rho bench` records
+  time-to-first-result: a per-file `startup` table (engine named,
+  `instantiate_ms` and `first_call_ms`) in the `--json` record and a
+  start-up line under each file's kernel lines.
+
 ### Changed
+
+- **the i64 constant-division strength reduction is kept only where it
+  wins** (item 100's measured verdict) — the shift-plus-bias rewrite keeps
+  the power-of-two window (it ties the native division and compiles
+  smaller); the multiply-high magic path measured 1.1-2.0x SLOWER than the
+  native `div_s` on the built-in engine and a wash on wasmtime, so every
+  non-power-of-two constant divisor now rides the plain native division
+  and the magic construction leaves the tree
+  (`lab/results/i64-div-strength.json` holds the A/B; the two const-use
+  size pins re-record with the mover named). Constant division results are
+  unchanged — the differential suite drives both paths against exact
+  references.
+- **the anonymous heap layouts intern by content** (item 100's shared
+  vtables) — the shared `let mut` cells and the closure/`dyn` capture
+  layouts key their registered type ids on the layout content (alignment,
+  size, heap-ness, weakness) instead of the value types' nominal names, so
+  a generic's same-layout instantiations share one registry row and one
+  drop-dispatch branch (the 600-instantiation fixture compiles 5.0%
+  smaller — `lab/results/vtable-share.json`). Invisible to dispatch by
+  construction: user structs and enums stay nominal, and a closure object's
+  behavior lives in the funcref slot it stores, never in the layout.
 
 - **the emitter's instruction coverage grows its first families** (item 96's
   emitter half — the SIMD-library remainder stays in the item) — every
@@ -7276,6 +7320,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the index slot. Both read +24 now (Bytes paths keep +20 — the pointer
   word is that layout's own), red on master's own tip verified before
   the edit.
+
+- **the std package's tarball never carries a compile cache** — the
+  `files` list shipped the directory modules (`json`, `iter`, `toml`,
+  `regex`, `text`) whole, so a local compile of any of them wrote
+  `.rho-cache/` beside its `mod.rho` and `npm pack` carried the cache
+  into every tarball built on such a tree (the packaging-recipe test
+  red on master's own tip once a test run had compiled a std module).
+  The list gains `!**/.rho-cache` (npm's files negation), the versions
+  pin carries the entry, and the tarball's payload is the units, the
+  manifest, the README and the license — nothing else — again.
 
 - **A temp an allocation reads keeps its store: the emit plan's read-count
   scan missed the operand reads of `allocStruct` fields, `allocEnum`
