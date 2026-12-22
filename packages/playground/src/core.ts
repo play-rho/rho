@@ -255,7 +255,11 @@ function describeTrap(
  * home, and the playground package's core test pins the run behavior both
  * ways (a bound group's unit runs, an unbound group's unit refuses).
  */
-export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio"];
+export const BOUND_HOST_GROUPS: readonly string[] = [
+  "rho_clock",
+  "rho_canvas",
+  "rho_webaudio",
+];
 
 /**
  * The instantiate options a page-side run carries: the built-in host clock,

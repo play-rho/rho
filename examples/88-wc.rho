@@ -1,0 +1,59 @@
+// title: wc — count lines, words and bytes of a file
+
+// The wc tool over the same seam: the file reads through std/io's
+// `countingReader` (the pass-through meter), the lines through the
+// byte-at-a-time `readLine` — a reader with no pushback never loses the
+// bytes past its newline, so the word accounting walks the same bytes the
+// count carries. Words split on ASCII whitespace; a `\r` before the `\n`
+// is not part of any word.
+import "std/fs";
+import "std/io";
+
+fn main() -> i32 {
+  let mut f = match fs.openRead("input.txt") {
+    Result.Ok(f) => f,
+    Result.Err(e) => {
+      eprintln("wc: ${io.errMsg(e)}");
+      return 1;
+    },
+  };
+  let meter = io.countingReader(f);
+  let mut lines = 0;
+  let mut words = 0;
+  let mut inWord = false;
+  let mut done = false;
+  while done == false {
+    let line = match io.readLine(meter) {
+      Result.Ok(Option.Some(l)) => l,
+      Result.Ok(Option.None) => {
+        done = true;
+        ""
+      },
+      Result.Err(e) => {
+        eprintln("wc: ${io.errMsg(e)}");
+        f.close();
+        return 1;
+      },
+    };
+    if done == false {
+      lines += 1;
+      let bytes = line.intoBytes();
+      let mut i = 0;
+      while i < bytes.len() {
+        let b = bytes[i];
+        let ws = b == 32 || b == 9 || b == 13;
+        if ws {
+          inWord = false;
+        } else if inWord == false {
+          inWord = true;
+          words += 1;
+        }
+        i += 1;
+      }
+    }
+  }
+  let total = meter.count();
+  println("${lines} ${words} ${total} input.txt");
+  f.close();
+  0
+}

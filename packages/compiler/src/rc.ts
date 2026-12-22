@@ -35,6 +35,12 @@ import { walkInstrs } from "./irwalk.js";
  * width suffixes (`8`, `8f`, `_v8`) staying in their usual places.
  */
 const BORROW_RECEIVER: ReadonlySet<string> = new Set([
+  // The WASI seam's address primitive: the buffer's pointer word is read
+  // (the load of the data pointer at +20), never owned — the caller keeps
+  // its reference and drops the buffer on its own schedule. Without the
+  // entry the raw call would look like an owning move and strand the
+  // buffer at the first fold site.
+  "rho_raw_bytes_ptr",
   // Word-slot collection helpers.
   "rho_array_push",
   "rho_array_pop",

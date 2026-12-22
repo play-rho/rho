@@ -100,7 +100,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
-    "std.unit.io": "the host-facing system service: the `rho_stream` adapter.",
+    "std.unit.io": "the IO traits every source and sink programs against: Reader, Writer, Closer and Seek, the positioned IoError, the free functions and the in-memory adapters.",
+    "std.unit.stream": "the fd 0/1/2 host seam: stdin a buffered Reader, stdout and stderr Writers, over preview1's fd_read and fd_write.",
+    "std.unit.fs": "the file-system host seam: File (a Reader, Writer, Closer and Seek), open and the one-call helpers, over preview1's path functions.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -225,7 +227,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "面向宿主的系统服务：`rho_stream` 适配器。",
+    "std.unit.io": "一切源与汇所面向的 IO 特性：Reader、Writer、Closer、Seek，定位的 IoError，自由函数与内存适配器。",
+    "std.unit.stream": "fd 0/1/2 的宿主接缝：stdin 是带缓冲的 Reader，stdout 与 stderr 是 Writer，立在 preview1 的 fd_read 与 fd_write 之上。",
+    "std.unit.fs": "文件系统的宿主接缝：File（Reader、Writer、Closer、Seek 四合一）、open 与一次性辅助函数，立在 preview1 的 path 函数之上。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":

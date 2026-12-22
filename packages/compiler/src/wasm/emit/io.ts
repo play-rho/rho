@@ -2,8 +2,9 @@
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_DIV_U, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_REM_U, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_DIV_U, OP_I64_EQZ, OP_I64_LT_S, OP_I64_REM_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN, OP_UNREACHABLE } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
-import { FN_RHO_ALLOC_STRING, FN_RHO_DROP } from "./ordinals.js";
+import { FN_RHO_ALLOC, FN_RHO_ALLOC_STRING, FN_RHO_DROP } from "./ordinals.js";
 import { GLOBAL_LIVE_OBJECTS, INPUT_BUF, INPUT_BUF_CAP, INPUT_EOF, INPUT_LEN, SCRATCH_BYTE, SCRATCH_IOV, SCRATCH_NWRITTEN, SCRATCH_PRINT, STR_DATA, STR_LEN } from "./layout.js";
+import { emitAllocSiteArg } from "./alloc.js";
 import { WasmVal } from "../../types.js";
 import { encodeLocals } from "./typetable.js";
 import { fnFdRead, fnFdWrite, fnProcExit, rt } from "./state.js";
@@ -380,131 +381,163 @@ export function emitRhoPrintCharBody(): Uint8Array {
 }
 
 /**
- * Emit `rho_read_line() -> i32`: one line of standard input as a string, its
- * trailing newline (and a `\r` of a CRLF pair) stripped; an empty string once
- * the input is exhausted.
+ * Emit `rho_read_line(optTypeId, optSize) -> i32`: one line of standard
+ * input as Some of a string — its trailing newline (and a `\r` of a CRLF
+ * pair) stripped — or None exactly at end-of-file. The two were one empty
+ * string before; the Option is what tells them apart (item 90's law).
  *
  * The line is served from the stdin queue, which earlier calls and the host's
  * `fd_read` refills have filled. Bytes are appended until a `\n` appears or
  * the input ends; a line longer than the queue is spilled into a heap string
- * and continued, so any length reads back whole. The result is built with
- * `rho_alloc_string` (and `rho_str_concat` across spills) and is an ordinary
- * owned string the caller releases.
+ * and continued, so any length reads back whole. The string is built with
+ * `rho_alloc_string` (and `rho_str_concat` across spills); the Option object
+ * is a plain alloc over the call site's own Option[string] (the pair the
+ * checker instantiates and the lowerer passes), the string pointer riding
+ * +12 on Some — the same build rho_str_from_bytes's strict arm keeps.
  */
 export function emitRhoReadLineBody(concatIdx: number): Uint8Array {
-  // locals: 0 = result (string or 0), 1 = len, 2 = newline index (-1 none),
-  //         3 = piece, 4 = lineLen, 5 = scratch (index, space, count),
-  //         6/7 = shift source/destination while consuming a line
+  // params: 0 = optTypeId, 1 = optSize (the call site's Option[string])
+  // locals: 2 = result (string or 0), 3 = len, 4 = newline index (-1 none),
+  //         5 = piece, 6 = lineLen, 7 = scratch (index, space, count),
+  //         8/9 = shift source/destination while consuming a line,
+  //         10 = the Option object the call answers
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  // Wrap the fresh line in Some: the option object is a plain alloc whose
+  // tag word already carries variant 0, the string pointer rides +12 —
+  // exactly the build rho_str_from_bytes's strict arm keeps.
+  const someOf = (): void => {
+    w.byte(OP_LOCAL_GET).u32(1);
+    w.byte(OP_LOCAL_GET).u32(0);
+    emitAllocSiteArg(w, 0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(10);
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_STORE).u32(2).u32(12);
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_RETURN);
+  };
+  // The end-of-input answer: None — the tag word carries variant 1 over the
+  // call site's own type id (typeId | 1 << 16; a type id fills 16 bits).
+  const noneOf = (): void => {
+    w.byte(OP_LOCAL_GET).u32(1);
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(1 << 16);
+    w.byte(OP_I32_OR);
+    emitAllocSiteArg(w, 0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(10);
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_RETURN);
+  };
 
   // result = 0
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
 
   w.byte(OP_LOOP).byte(BLOCK_VOID); // $again
   // len = *(INPUT_LEN)
-  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(3);
 
-  // Scan the queue for a newline; local 2 keeps its index, or -1.
-  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5); // i
+  // Scan the queue for a newline; local 4 keeps its index, or -1.
+  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7); // i
   w.byte(OP_BLOCK).byte(BLOCK_VOID); // $done
   w.byte(OP_LOOP).byte(BLOCK_VOID); // $scan
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
   w.byte(OP_I32_CONST).s32(10).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_SET).u32(2); // nl = i
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_SET).u32(4); // nl = i
   w.byte(OP_BR).u32(2); // out through $done
   w.byte(OP_END);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
   w.byte(OP_BR).u32(0);
   w.byte(OP_END); // end $scan
   w.byte(OP_END); // end $done
 
   // A newline is in the queue: serve the line and return.
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
   // lineLen = nl; a '\r' directly before the newline goes too
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_SET).u32(4);
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
   w.byte(OP_I32_CONST).s32(13).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_END);
   w.byte(OP_END);
   // A newline that lands on the queue's first byte cuts a spilled line in two:
   // drop the '\r' that the previous spill left at the end of `result`.
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID);
   // rl = *(result + STR_LEN)
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
   w.byte(OP_I32_CONST).s32(13).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
   w.byte(OP_END);
   w.byte(OP_END);
   w.byte(OP_END);
   w.byte(OP_END);
   // result = alloc(INPUT_BUF, lineLen), or concat(result, that) across a spill
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(4).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(6).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_ELSE);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(4).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(6).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_END);
   // Consume the line and its newline: [nl+1, len) moves to the front.
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(9);
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
   w.byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(9).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
   w.byte(OP_I32_STORE8).u32(0).u32(0);
-  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
-  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(8);
   w.byte(OP_BR).u32(0);
   w.byte(OP_END).byte(OP_END);
   // len -= nl + 1; *(INPUT_LEN) = len
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
+  someOf();
   w.byte(OP_END); // end if newline found
 
   // No newline queued: at end of input the rest is the last line.
   w.byte(OP_I32_CONST).s32(INPUT_EOF).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_ELSE);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_END);
-  // No bytes at all: still a valid, empty string object.
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_I32_CONST).s32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(0);
+  // No bytes at all: None — the end, never an empty line.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  noneOf();
   w.byte(OP_END);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_RETURN);
+  someOf();
   w.byte(OP_END); // end if EOF
 
   // Refill: ask fd 0 for as much as the queue can take.
-  w.byte(OP_I32_CONST).s32(INPUT_BUF_CAP).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(5); // space
+  w.byte(OP_I32_CONST).s32(INPUT_BUF_CAP).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(7); // space
   // A full queue without a newline: spill it into `result` and keep reading.
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(rt(FN_RHO_ALLOC_STRING)).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_ELSE);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(concatIdx).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_BR).u32(1); // back to $again
   w.byte(OP_END);
   // iovec { INPUT_BUF + len, space }, then fd_read(0, iov, 1, &count)
-  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(0);
-  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_I32_CONST).s32(INPUT_BUF).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(SCRATCH_IOV).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(4);
   w.byte(OP_I32_CONST).s32(0);
   w.byte(OP_I32_CONST).s32(SCRATCH_IOV);
   w.byte(OP_I32_CONST).s32(1);
@@ -513,13 +546,13 @@ export function emitRhoReadLineBody(concatIdx: number): Uint8Array {
   // A read that fails makes the module trap, like a write that fails.
   w.byte(OP_I32_EQZ).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_UNREACHABLE).byte(OP_END);
   // n = count; nothing read is the end of the input.
-  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(5);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(SCRATCH_NWRITTEN).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(INPUT_EOF).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_END);
   // Append: len += n; *(INPUT_LEN) = len
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(INPUT_LEN).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_BR).u32(0); // back to $again
   w.byte(OP_END); // end $again
   // The loop never falls through; this keeps the Wasm stack valid.

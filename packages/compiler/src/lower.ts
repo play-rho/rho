@@ -104,7 +104,7 @@ function externStub(sig: FnSignature): IrFunc {
     body: [],
     declSpan: sig.nameSpan,
     ...(stated.length > 0 ? { requires: stated } : {}),
-    extern: { module: sig.extern!.module, name: sig.extern!.name },
+    extern: { module: sig.extern!.module, name: sig.extern!.name, ...(sig.extern!.wasmName !== undefined ? { wasmName: sig.extern!.wasmName } : {}) },
   };
 }
 

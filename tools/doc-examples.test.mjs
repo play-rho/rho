@@ -23,7 +23,8 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -51,6 +52,7 @@ import {
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 import { unitComposite, unitNames } from "./package-catalog.mjs";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
@@ -178,6 +180,19 @@ async function runDocBlock(file, block) {
         },
       }
     : null;
+  // The WASI seam (item 90): a doc block whose unit names the preview1
+  // functions runs against the CLI's own fs host over a fresh temp dir —
+  // the same shim `rho run` binds, rooted where the block's writes land,
+  // removed when the block ends.
+  const wasiNeeded = WebAssembly.Module.imports(
+    await WebAssembly.compile(compiled.wasm),
+  ).some((imp) => imp.module === "wasi_snapshot_preview1");
+  let wasiDir = null;
+  let wasiBinding = null;
+  if (wasiNeeded) {
+    wasiDir = mkdtempSync(join(tmpdir(), "rho-doc-fs-"));
+    wasiBinding = wasiByteImports(() => {}, undefined, { root: wasiDir });
+  }
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
@@ -187,6 +202,7 @@ async function runDocBlock(file, block) {
     ...(webglBinding?.imports ?? {}),
     ...(webgpuBinding?.imports ?? {}),
     ...(streamBinding?.imports ?? {}),
+    ...(wasiBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
@@ -202,6 +218,7 @@ async function runDocBlock(file, block) {
   webglBinding?.attach(instance);
   webgpuBinding?.attach(instance);
   streamBinding?.attach(instance);
+  wasiBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();
@@ -219,6 +236,7 @@ async function runDocBlock(file, block) {
     0,
     `a doc block's driver must end leak-free (${file.label}, section ${block.section ?? "(summary)"})`,
   );
+  if (wasiDir !== null) rmSync(wasiDir, { recursive: true, force: true });
   return compiled;
 }
 

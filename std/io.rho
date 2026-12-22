@@ -1,111 +1,692 @@
-/// io — the host-facing system service: the `rho_stream` adapter. Every
-/// supported host supplies a `rho_stream` group (Node, the browser, the
-/// playground; `rho run` binds none by default — `--extern
-/// rho_stream=<module>` does). The byte-cursor objects the adapter feeds
-/// live in the `binary` package's `io` module (`import "binary/io";`) —
-/// the pure `Reader`/`Writer` whose pulled source reads through any pull
-/// function — because the cursor must stay host-free for the wire-format
-/// decoders; this unit stays the one place `rho_stream` is named, so a
-/// program whose readers are all buffered drags no host group in.
+/// io — the traits every source and sink is programmed against: `Reader`,
+/// `Writer`, `Closer` and `Seek`, the positioned `IoError` they answer, the
+/// free functions generic over them, and the in-memory adapters. The module
+/// is PURE: no `extern` declaration, no host group — the host-facing
+/// surfaces live one layer down, in std/stream (the fd 0/1/2 seam) and
+/// std/fs (the file system), whose sources and sinks implement these traits
+/// over preview1's functions (item 90's four layers). A virtual or in-memory
+/// file system is a host shim of those functions, never a language change.
 ///
-/// THE ADAPTER. `hostFill(id)` answers the pull function of the HOST
-/// STREAM named by the opaque handle `id`: the host answers
-/// `streamRead(id, max)` with the next chunk (`Bytes`, possibly short) or
-/// the empty buffer at end-of-stream. Compose it with binary's cursor:
+/// THE TRAITS. `read(buf)` fills the caller's buffer and answers the byte
+/// count — `0` is the end of the source, never an error; `write(buf)`
+/// answers how many bytes the sink TOOK, which may be short; `close()`
+/// releases the underlying handle; `seek(pos)` moves a file's position from
+/// its start and answers the new absolute position. Every failure is a
+/// positioned `IoError` (`errMsg`/`errPos` read one without a `match`), a
+/// failed call moves nothing, and no function on any of these types traps.
 ///
-///   import "std/io" as hostIo;
-///   import "binary/io";
+/// THE READER'S CONTRACT IS ONE CALL, NOT A STREAM. A `read` that answers
+/// fewer bytes than the buffer asked is a short read, not the end — only
+/// `0` after the caller asked again is the end. The free functions encode
+/// that law so callers never re-derive it: `readAll` and `copy` loop over
+/// short reads, `writeAll` loops over short writes, `readLine` reads ONE
+/// byte at a time so it never consumes past the newline it stops at — a
+/// reader with no pushback (a `File`, a `bytesReader`) is safe, and a
+/// buffered one (`stream.stdin()`, `bufReader(r)`) makes the loop cheap.
 ///
-///   let mut r = io.overFill(hostIo.hostFill(1));
-///
-/// (the two modules share the name `io` — one import alias distinguishes
-/// them, exactly the clash the module law settles). A reader built over
-/// `hostFill` pulls lazily — only when a read would otherwise fail — and
-/// keeps what it pulled, so a short chunk is never lost; the end-of-stream
-/// laws (the clean end as `Ok(None)`, a mid-chunk shortfall as a
-/// positioned `Truncated`) are the cursor's own, stated on the binary
-/// module.
-///
-/// THE EXTERN'S REACH: `streamRead` is named only inside `hostFill`'s
-/// returned closure, so dead-code elimination drops the `rho_stream` import
-/// entirely from a program that never calls `hostFill` — the same
-/// reachability law every host-facing std unit rides.
+/// DISPATCH. The bounds are static (`readAll[R: Reader]` specializes per
+/// call site); a value boxed `as dyn Reader` dispatches through the vtable,
+/// and `stream.stdin()` hands out a trait object — one program composes
+/// either spelling with the same adapters.
 ///
 /// # Example
 ///
 /// ```rho
-/// import "std/io" as hostIo;
-/// import "binary/io" as cursor;
+/// import "std/io";
 ///
 /// fn main() -> i32 {
-///   // A program whose readers are all buffered names both modules and
-///   // drags no host group: the composition
-///   // `cursor.overFill(hostIo.hostFill(id))` is the one call site the
-///   // rho_stream import reaches — a program that never spells it never
-///   // declares the extern, and instantiates from the empty import object.
-///   // On a host that binds no rho_stream group, a program whose closure
-///   // RUNS refuses at instantiate naming the import — the
-///   // system-service contract.
-///   let mut r = cursor.overBytes("".intoBytes());
-///   if r.remaining() == 0 {
-///     0
-///   } else {
-///     1
+///   // A reader over bytes the program owns; every adapter composes with it.
+///   let mut r = io.bytesReader("line one\nline two\n".intoBytes());
+///   match io.readLine(r) {
+///     Result.Ok(Option.Some(line)) => println("${line} (${line.len()} bytes)"),
+///     _ => println("end or error"),
 ///   }
-/// }
-/// ```
-///
-/// Compiles everywhere, instantiates from the empty import object when no
-/// call site reaches the extern; the closure runs only where a stream
-/// exists.
-///
-/// Deterministic behavior: the adapter is as deterministic as the host's
-/// stream; no input traps.
-///
-// The host stream's next chunk: up to `max` bytes of the stream named by
-// the opaque handle `id`, the empty buffer at end-of-stream. Supplied by
-// the host (`rho run` binds no `rho_stream` group by default —
-// `--extern rho_stream=<module>` does). Named ONLY inside hostFill's
-// returned closure, so dead-code elimination drops the import entirely
-// from programs that never call hostFill.
-extern "rho_stream" fn streamRead(id: i32, max: i32) -> Bytes;
-
-/// The pull function of the host stream named by the opaque handle `id`:
-/// each call asks the host for the next chunk of the stream (`streamRead`,
-/// the empty `Bytes` at end-of-stream). Feed it to binary's cursor —
-/// `binary/io`'s `overFill(hostIo.hostFill(id))` — and read it with the
-/// positioned-error laws the cursor states.
-///
-/// # Params
-///
-/// - id: the host's stream handle, opaque to this unit
-///
-/// # Returns
-///
-/// - the stream's pull: asked with how many bytes the caller still needs,
-///   answering the next chunk (possibly short) or the empty buffer
-///
-/// # Example
-///
-/// ```rho
-/// import "std/io" as hostIo;
-/// import "binary/io";
-///
-/// fn main() -> i32 {
-///   let mut r = io.overFill(hostIo.hostFill(1));
-///   match r.read(4) {
-///     Result.Ok(Option.Some(bytes)) => println("got ${bytes.len()}"),
-///     Result.Ok(Option.None) => println("end"),
-///     Result.Err(e) => println("err ${io.errMsg(e)}"),
-///   }
+///   let rest = match io.readAll(r, 1000000) {
+///     Result.Ok(b) => b,
+///     Result.Err(e) => {
+///       println("err ${io.errMsg(e)}");
+///       return 1;
+///     },
+///   };
+///   println("rest ${rest.len()}");
 ///   0
 /// }
 /// ```
 ///
-/// Reads the stream through the cursor — the pull is the adapter's whole
-/// answer, the reads are the cursor's laws.
-pub fn hostFill(id: i32) -> (i32) -> Bytes {
-  fn(m: i32) -> Bytes {
-    streamRead(id, m)
+/// Prints `line one (8 bytes)`, then `rest 9` — `line two\n` without its
+/// newline, the clean end never confused with the empty line.
+///
+/// Deterministic behavior: every adapter is a pure function of its bytes
+/// and the calls made on it; no input traps.
+///
+import "bytesio";
+
+// ------------------------------------------------------------- errors --
+
+/// One failed I/O call, positioned the way the serial binding keeps its
+/// shape: the tag names the host's refusal, the payload the failing
+/// position (a file offset, or the limit a call was asked under). A refused
+/// call moves nothing: a read fills no bytes, a write takes none, a seek
+/// lands nowhere, a close closes nothing.
+pub enum IoError {
+  /// The path named does not exist (the host's ENOENT).
+  NotFound,
+  /// The host refused the permission the call needs (EACCES, EPERM).
+  Access,
+  /// A create-new call found the path already there; the payload is the
+  /// position the call was asked at (0 for a path-level refusal).
+  Exists(i32),
+  /// A path component the call needed as a directory is not one (ENOTDIR).
+  NotDir,
+  /// The call named a directory where it needed a file (EISDIR); the
+  /// payload is the position the call was asked at.
+  IsDir(i32),
+  /// A read, write or seek the host failed for no more specific reason;
+  /// the payload is the position (or the limit, for `readAll` past `max`).
+  Io(i32),
+  /// The source has nothing ready now (EAGAIN) — a non-blocking read that
+  /// would have blocked.
+  WouldBlock,
+  /// The handle the call named is not open (EBADF) — closed twice, or a
+  /// host that opened nothing.
+  BadFd,
+  /// Any other host refusal, the raw errno carried.
+  Other(i32),
+}
+
+/// The failure's short text — display, not an API; match the variants.
+pub fn errMsg(e: IoError) -> string {
+  match e {
+    IoError.NotFound => "not found",
+    IoError.Access => "access denied",
+    IoError.Exists(_) => "already exists",
+    IoError.NotDir => "not a directory",
+    IoError.IsDir(_) => "is a directory",
+    IoError.Io(_) => "io error",
+    IoError.WouldBlock => "would block",
+    IoError.BadFd => "bad file descriptor",
+    IoError.Other(_) => "io error",
+  }
+}
+
+/// The failure's position: the file offset (or the limit) the payload
+/// variants carry, the errno for `Other`; `0` for the payload-less tags.
+pub fn errPos(e: IoError) -> i32 {
+  match e {
+    IoError.Exists(p) => p,
+    IoError.IsDir(p) => p,
+    IoError.Io(p) => p,
+    IoError.Other(n) => n,
+    _ => 0,
+  }
+}
+
+/// The host errno's IoError, the mapping the seam units share. The numbers
+/// are WASI preview1's (EACCES 2, EAGAIN 6, EBADF 8, EIO 24, EISDIR 26,
+/// ENOENT 38, ENOTDIR 48); every other errno — the file-exists refusal
+/// among them, which preview1 spells only through its create-new oflags —
+/// lands as `Other`.
+pub fn ofErrno(e: i32) -> IoError {
+  if e == 2 {
+    return IoError.Access;
+  }
+  if e == 6 {
+    return IoError.WouldBlock;
+  }
+  if e == 8 {
+    return IoError.BadFd;
+  }
+  if e == 26 {
+    return IoError.IsDir(0);
+  }
+  if e == 38 {
+    return IoError.NotFound;
+  }
+  if e == 48 {
+    return IoError.NotDir;
+  }
+  IoError.Other(e)
+}
+
+// ------------------------------------------------------------ traits --
+
+/// A source of bytes. `read` fills `buf` — whose own length IS the
+/// request — answering the count it put there (`count <= buf.len()`), `0`
+/// only at the end, and `Err` when the host refused — nothing filled, the
+/// position unchanged. Build the request with `buffer(n)`: a read
+/// overwrites the prefix `[0, count)` and leaves the rest alone.
+pub trait Reader {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, IoError];
+}
+
+/// The read request of `n` bytes: `n` zero bytes the next `read` call
+/// overwrites with what the source had (rho's `Bytes.new(n)` spells a
+/// capacity, not a request — the length is the contract, so the request
+/// is built by pushing `n` zeros).
+pub fn buffer(n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(0);
+    i += 1;
+  }
+  out
+}
+
+/// A sink of bytes. `write` takes as many of `buf`'s bytes as the sink
+/// accepts now and answers the count — a short count is a partial write,
+/// not an error; `0` means the sink took nothing (a caller that must move
+/// every byte writes through `writeAll`, which loops).
+pub trait Writer {
+  fn write(mut self, buf: Bytes) -> Result[i32, IoError];
+}
+
+/// A handle the program gives back: files close, buffered writers flush
+/// through close. Closing twice is `BadFd` — the first close moved the
+/// handle, and a failed close closes nothing.
+pub trait Closer {
+  fn close(mut self) -> Result[unit, IoError];
+}
+
+/// A positioned source or sink: `seek` moves the position `pos` bytes from
+/// the START of the underlying file and answers the new absolute position.
+pub trait Seek {
+  fn seek(mut self, pos: i64) -> Result[i64, IoError];
+}
+
+// ---------------------------------------------------- free functions --
+
+// The one internal slice: a fresh copy of `b[at, at+n)`. The bounds are the
+// caller's discipline here — every call site holds a count a read or write
+// just answered — so the checked reader stays out of the hot loops.
+fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(b[at + i]);
+    i += 1;
+  }
+  out
+}
+
+/// One line from `r`, its trailing `\n` (and a `\r` of a CRLF pair)
+/// stripped. The clean end is `Ok(None)` — never confused with an empty
+/// line, which is `Ok(Some(""))`. Reads one byte at a time, so a reader
+/// with no pushback never loses the bytes past the newline; feed it
+/// `stream.stdin()` or `bufReader(r)` when the loop is hot.
+pub fn readLine[R: Reader](mut r: R) -> Result[Option[string], IoError] {
+  readLn(r)
+}
+
+// The body of the free `readLine`, spelled over a private name so the
+// other free functions' recursive calls never compete with the builtin
+// `readLine()` for the name (the eight builtins shadow nothing, but the
+// generic-vs-builtin arity overlap is not worth the resolver's time).
+fn readLn[R: Reader](mut r: R) -> Result[Option[string], IoError] {
+  let mut out = Bytes.new();
+  let mut one = buffer(1);
+  let mut sawAny = false;
+  while true {
+    let n = match r.read(one) {
+      Result.Ok(n) => n,
+      Result.Err(e) => return Result.Err(e),
+    };
+    if n == 0 {
+      break;
+    }
+    sawAny = true;
+    let b = one[0];
+    if b == 10 {
+      // The lossy decode, the builtin readLine's own law: every invalid
+      // byte renders U+FFFD. (The strict `fromBytes` overload fires in an
+      // Option context — the generic body re-checks under the return type,
+      // so the strict arm would hijack this line's decode.)
+      let line = string.fromBytesLossy(out);
+      return Result.Ok(Option.Some(line));
+    }
+    if b == 13 {
+      // A carriage return: the line ends here only if a newline follows —
+      // read the next byte before deciding what the '\r' was.
+      let n2 = match r.read(one) {
+        Result.Ok(n2) => n2,
+        Result.Err(e) => return Result.Err(e),
+      };
+      if n2 == 0 {
+        out.push(13);
+        break;
+      }
+      if one[0] == 10 {
+        let line = string.fromBytesLossy(out);
+        return Result.Ok(Option.Some(line));
+      }
+      out.push(13);
+    }
+    out.push(one[0]);
+  }
+  if sawAny {
+    let line = string.fromBytesLossy(out);
+    return Result.Ok(Option.Some(line));
+  }
+  Result.Ok(Option.None)
+}
+
+// The typed tail the infinite loop leaves unreachable: the instantiation
+// re-check walks the whole body, and a tail expression of the declared
+// return type keeps every path's answer the signature's own.
+fn readLnTail() -> Result[Option[string], IoError] {
+  Result.Ok(Option.None)
+}
+
+// The fresh line list, built in a concrete-typed helper: a generic body
+// re-checked at a cross-module instantiation spells its collections through
+// helpers like this one, whose element type is the return type itself.
+fn strLines() -> Array[string] {
+  Array.new()
+}
+
+/// Every line of `r`, newlines stripped, in order. The clean end ends the
+/// list; a host refusal stops it with the error.
+pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
+  let mut lines = strLines();
+  while true {
+    match readLn(r) {
+      Result.Ok(Option.Some(line)) => {
+        lines.push(line);
+      },
+      Result.Ok(Option.None) => {
+        return Result.Ok(lines);
+      },
+      Result.Err(e) => return Result.Err(e),
+    }
+  }
+  // Unreachable: the loop above only exits by returning. The typed answer
+  // keeps the instantiation re-check's walk of the whole body on the
+  // signature's own type (a generic whose tail expression is the loop
+  // itself re-checks against the wrong type — the workaround until the
+  // re-walk heals; see the lane's landing notes).
+  Result.Err(IoError.NotFound)
+}
+
+/// The whole of `r`, up to `max` bytes. Reading past `max` is `Io(max)` —
+/// the limit named as the position — and nothing read is lost, the answer
+/// simply refuses; a stream at `max` exactly reads whole. Assembles into
+/// `Bytes`, never into a string by `+`.
+pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
+  let mut out = Bytes.new();
+  let mut chunk = buffer(8192);
+  while true {
+    let n = match r.read(chunk) {
+      Result.Ok(n) => n,
+      Result.Err(e) => return Result.Err(e),
+    };
+    if n == 0 {
+      return Result.Ok(out);
+    }
+    if out.len() + n > max {
+      return Result.Err(IoError.Io(max));
+    }
+    bytesio.extendFrom(out, sliceOf(chunk, 0, n));
+  }
+  // Unreachable (see readLines' tail note).
+  Result.Err(IoError.Io(max))
+}
+
+/// Move up to `max` bytes from `src` into `dst`, answering the count; a
+/// negative `max` copies without a limit. Short reads and short writes
+/// both loop; the copy ends at the source's end (`0` from `read`). A sink
+/// that takes nothing refuses with `Io` at the count the stall began at.
+pub fn copy[Dst: Writer, Src: Reader](mut dst: Dst, mut src: Src, max: i64) -> Result[i64, IoError] {
+  let mut total: i64 = 0;
+  let mut chunk = buffer(8192);
+  while true {
+    if max >= 0 && total >= max {
+      return Result.Ok(total);
+    }
+    let want = if max >= 0 && max - total < 8192 {
+      (max - total) as i32
+    } else {
+      8192
+    };
+    if want <= 0 {
+      return Result.Ok(total);
+    }
+    let n = match src.read(chunk) {
+      Result.Ok(n) => n,
+      Result.Err(e) => return Result.Err(e),
+    };
+    if n == 0 {
+      return Result.Ok(total);
+    }
+    let mut piece = sliceOf(chunk, 0, n);
+    while piece.len() > 0 {
+      let took = match dst.write(piece) {
+        Result.Ok(t) => t,
+        Result.Err(e) => return Result.Err(e),
+      };
+      if took == 0 {
+        return Result.Err(IoError.Io(total as i32));
+      }
+      piece = sliceOf(piece, took, piece.len() - took);
+    }
+    total += n as i64;
+  }
+  // Unreachable (see readLines' tail note).
+  Result.Err(IoError.Io(0))
+}
+
+/// Every byte of `buf` into `w`, looping over short writes. A sink that
+/// takes nothing refuses with `Io` at the position the stall began at.
+pub fn writeAll[W: Writer](mut w: W, buf: Bytes) -> Result[unit, IoError] {
+  let mut at = 0;
+  while at < buf.len() {
+    let piece = sliceOf(buf, at, buf.len() - at);
+    let took = match w.write(piece) {
+      Result.Ok(t) => t,
+      Result.Err(e) => return Result.Err(e),
+    };
+    if took == 0 {
+      return Result.Err(IoError.Io(at));
+    }
+    at += took;
+  }
+  Result.Ok(())
+}
+
+/// A fresh copy of `b[at, at+n)` — the caller holds the bounds (a count a
+/// read just answered, a span a walk just measured).
+pub fn slice(b: Bytes, at: i32, n: i32) -> Bytes {
+  sliceOf(b, at, n)
+}
+
+// ---------------------------------------------------------- adapters --
+
+/// A `Reader` over the bytes the program owns: `read` serves the buffer's
+/// remaining prefix, `0` at its end. The cursor is the reader's own — a
+/// copy of the value is another view of the SAME position.
+pub struct BytesCursor {
+  src: Bytes,
+  pos: i32,
+}
+
+/// A reader over `b` (the caller's buffer by reference — writes to it show
+/// through): the in-memory source the tests, decoders and examples run on.
+pub fn bytesReader(b: Bytes) -> dyn Reader {
+  bytesCursor(b) as dyn Reader
+}
+
+/// The concrete cursor `bytesReader` boxes: the same reader without the
+/// trait object, for callers that want the concrete type (and for the
+/// same-module generic instantiations while the cross-module re-check
+/// heals).
+pub fn bytesCursor(b: Bytes) -> BytesCursor {
+  BytesCursor { src: b, pos: 0 }
+}
+
+/// The `Reader` over a caller-owned `Bytes` window: reads advance the
+/// cursor in place, and what it answers is the slice's own bytes.
+impl Reader for BytesCursor {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
+    let left = self.src.len() - self.pos;
+    if left <= 0 {
+      return Result.Ok(0);
+    }
+    let take = if buf.len() < left { buf.len() } else { left };
+    let mut i = 0;
+    while i < take {
+      buf.set(i, self.src[self.pos + i]);
+      i += 1;
+    }
+    self.pos += take;
+    Result.Ok(take)
+  }
+}
+
+/// A `Writer` over a growable `Bytes`: every write appends whole (a
+/// growable buffer has no short write), `intoBytes` hands the buffer
+/// itself out — rho objects are references, so later writes show through
+/// what you hold.
+pub struct ByteSink {
+  out: Bytes,
+}
+
+/// An in-memory sink: the buffer the collected bytes land in.
+pub fn bytesWriter() -> ByteSink {
+  ByteSink { out: Bytes.new() }
+}
+
+/// The sink's own surface: `intoBytes` hands out the grown buffer (a
+/// reference — later writes through the sink show in what you hold).
+impl ByteSink {
+  /// The buffer itself (not a copy) — the sink keeps writing into it.
+  pub fn intoBytes(self) -> Bytes {
+    self.out
+  }
+}
+
+/// Every write appends the whole buffer; the sink cannot fail.
+impl Writer for ByteSink {
+  fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
+    bytesio.extendFrom(self.out, buf);
+    Result.Ok(buf.len())
+  }
+}
+
+/// A `Reader` over another reader, host reads chunked into one buffer:
+/// `read` serves from the buffer while it can and refills only when it
+/// would otherwise answer `0` — a short host chunk is never lost, and the
+/// byte-at-a-time `readLine` drains the buffer instead of the host.
+struct BufReader {
+  inner: dyn Reader,
+  buf: Bytes,
+  fill: i32,
+  pos: i32,
+}
+
+/// Buffer `r` (4 KiB reads underneath): the speed adapter for hot line
+/// loops over an unbuffered source.
+pub fn bufReader(r: dyn Reader) -> dyn Reader {
+  BufReader { inner: r, buf: buffer(4096), fill: 0, pos: 0 } as dyn Reader
+}
+
+/// Reads served from the staged block: one underlying read fills up to
+/// 4 KiB, the cursor serves slices out of it, and end of input is the
+/// clean `0` the underlying reader answered.
+impl Reader for BufReader {
+  fn read(mut self, mut out: Bytes) -> Result[i32, IoError] {
+    if self.pos >= self.fill {
+      let n = match self.inner.read(self.buf) {
+        Result.Ok(n) => n,
+        Result.Err(e) => return Result.Err(e),
+      };
+      if n == 0 {
+        return Result.Ok(0);
+      }
+      self.fill = n;
+      self.pos = 0;
+    }
+    let left = self.fill - self.pos;
+    let take = if out.len() < left { out.len() } else { left };
+    let mut i = 0;
+    while i < take {
+      out.set(i, self.buf[self.pos + i]);
+      i += 1;
+    }
+    self.pos += take;
+    Result.Ok(take)
+  }
+}
+
+/// A `Writer` over another writer, writes staged in one buffer and flushed
+/// in whole chunks: `write` appends (nothing reaches the inner sink until
+/// the 4 KiB cap or a `flush`), `flush` pushes what is staged. Closing
+/// the inner sink is the caller's call — the buffer owns no handle.
+pub struct BufWriter {
+  inner: dyn Writer,
+  buf: Bytes,
+}
+
+/// Buffer `w` (4 KiB flushes underneath): the speed adapter for many small
+/// writes into an expensive sink.
+pub fn bufWriter(w: dyn Writer) -> BufWriter {
+  BufWriter { inner: w, buf: Bytes.new(4096) }
+}
+
+/// The buffer's own control: `flush` pushes the staged bytes down and
+/// `intoBytes` hands back what was written (flushed or not).
+impl BufWriter {
+  /// Push every staged byte into the inner sink now. The buffer owns no
+  /// handle: closing the inner sink afterwards is the caller's call.
+  pub fn flush(mut self) -> Result[unit, IoError] {
+    self.drain()
+  }
+
+  // The one internal path: the staged buffer into the inner sink, looping
+  // over short writes; a sink that takes nothing refuses.
+  fn drain(mut self) -> Result[unit, IoError] {
+    let mut at = 0;
+    while at < self.buf.len() {
+      let piece = sliceOf(self.buf, at, self.buf.len() - at);
+      let took = match self.inner.write(piece) {
+        Result.Ok(t) => t,
+        Result.Err(e) => return Result.Err(e),
+      };
+      if took == 0 {
+        return Result.Err(IoError.Io(at));
+      }
+      at += took;
+    }
+    self.buf = Bytes.new(4096);
+    Result.Ok(())
+  }
+}
+
+/// Writes stage in the buffer; a full buffer flushes first, so a small
+/// write never becomes a small host call.
+impl Writer for BufWriter {
+  fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
+    bytesio.extendFrom(self.buf, buf);
+    let staged = self.buf.len();
+    if staged >= 4096 {
+      match self.drain() {
+        Result.Ok(_) => {},
+        Result.Err(e) => return Result.Err(e),
+      }
+    }
+    Result.Ok(buf.len())
+  }
+}
+
+/// A `Reader` that answers `0` — the end — once `max` bytes have passed,
+/// serving only the prefix of the last read that stays under the limit.
+struct LimitReader {
+  inner: dyn Reader,
+  left: i64,
+}
+
+/// Cap `r` at `max` bytes: everything past the cap reads as the end.
+pub fn limitReader(r: dyn Reader, max: i64) -> dyn Reader {
+  LimitReader { inner: r, left: max } as dyn Reader
+}
+
+/// Reads answered out of the first `limit` bytes of the underlying
+/// reader; past it the answer is the clean end `0`.
+impl Reader for LimitReader {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
+    if self.left <= 0 {
+      return Result.Ok(0);
+    }
+    let n = match self.inner.read(buf) {
+      Result.Ok(n) => n,
+      Result.Err(e) => return Result.Err(e),
+    };
+    if n as i64 > self.left {
+      let take = self.left as i32;
+      self.left = 0;
+      Result.Ok(take)
+    } else {
+      self.left -= n as i64;
+      Result.Ok(n)
+    }
+  }
+}
+
+/// A `Reader` that counts the bytes it hands out (the pass-through meter
+/// the wc-style tools read after the loop).
+pub struct CountingReader {
+  inner: dyn Reader,
+  n: i64,
+}
+
+/// Meter `r`: the reads pass through untouched, `count` answers the total.
+pub fn countingReader(r: dyn Reader) -> CountingReader {
+  CountingReader { inner: r, n: 0 }
+}
+
+/// The meter's own surface: `count` is the total the reads moved.
+impl CountingReader {
+  /// The bytes read so far.
+  pub fn count(self) -> i64 {
+    self.n
+  }
+}
+
+/// The pass-through: every answered read adds its count to the meter.
+impl Reader for CountingReader {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, IoError] {
+    let n = match self.inner.read(buf) {
+      Result.Ok(n) => n,
+      Result.Err(e) => return Result.Err(e),
+    };
+    self.n += n as i64;
+    Result.Ok(n)
+  }
+}
+
+/// A `Writer` that writes into every sink it carries, in order; the first
+/// refusal (or a sink that takes nothing) is the write's answer.
+pub struct MultiWriter {
+  sinks: Array[dyn Writer],
+}
+
+/// Fan one write stream out over `sinks`.
+pub fn multiWriter(sinks: Array[dyn Writer]) -> MultiWriter {
+  MultiWriter { sinks }
+}
+
+/// One write fans out to every sink in order; the first refusal stops
+/// the fan-out and is the answer.
+impl Writer for MultiWriter {
+  fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
+    let mut i = 0;
+    while i < self.sinks.len() {
+      let mut w = self.sinks[i];
+      let took = match w.write(buf) {
+        Result.Ok(t) => t,
+        Result.Err(e) => return Result.Err(e),
+      };
+      if took < buf.len() {
+        return Result.Ok(took);
+      }
+      i += 1;
+    }
+    Result.Ok(buf.len())
+  }
+}
+
+/// A `Writer` that takes every byte and drops it: the answer for output a
+/// run wants to discard, not keep.
+pub struct Discard {
+  pad: i32,
+}
+
+/// The sink that swallows everything.
+pub fn discard() -> Discard {
+  Discard { pad: 0 }
+}
+
+/// Every write is counted and dropped; the sink cannot fail.
+impl Writer for Discard {
+  fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
+    Result.Ok(buf.len())
   }
 }

@@ -21,6 +21,7 @@
 
 import { typedExternImports } from "./typedexterns.js";
 import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./features.js";
+import { wasiTierForFunction } from "./capabilities.js";
 
 /**
  * The `rho_abi` custom section's format version — the constant an ABI
@@ -410,9 +411,16 @@ export function wasiImports(
     },
     imports: {
       // Extern imports first, so a name the compiler also provides keeps the
-      // built-in shim below (see HostImports).
+      // built-in shim below (see HostImports). preview1 is the one namespace
+      // merged per FUNCTION instead: the caller's binding wins (a host's own
+      // fs shim must survive — the fs tier's whole contract is that the host
+      // supplies it), and the built-in fills the run's floor (proc_exit,
+      // fd_write, the stdin fd_read) so a partial shim still prints.
       ...opts?.imports,
-      wasi_snapshot_preview1: wasi,
+      wasi_snapshot_preview1: {
+        ...wasi,
+        ...opts?.imports?.wasi_snapshot_preview1,
+      },
       // `rho.oom` only when asked: default-built modules import nothing in
       // the `rho` namespace, so an empty import object works everywhere.
       ...(opts?.oomHook === true
@@ -500,6 +508,21 @@ export class RhoSimdUnsupported extends Error {
  * the message lists them, so the refusal says exactly which tier the engine
  * lacks instead of surfacing the engine's bare compile error.
  */
+export class RhoFsUnavailable extends Error {
+  /** The fs-tier preview1 functions the module imports, in import order. */
+  readonly wanted: string[];
+
+  constructor(wanted: string[]) {
+    super(
+      `the module reads the file system (preview1 ${wanted.map((f) => `'${f}'`).join(", ")}) and this host binds no fs shim — ` +
+        "pass one through the `imports` option (`wasi_snapshot_preview1`, the item-90 fs tier: node:fs on Node, the Origin-Private File System or an in-memory map on a page); " +
+        "a host binding neither refuses by name, the way every host group does",
+    );
+    this.name = "RhoFsUnavailable";
+    this.wanted = wanted;
+  }
+}
+
 export class RhoFeatureUnsupported extends Error {
   /** The recorded feature names this engine cannot prove, in the section's order. */
   readonly missing: string[];
@@ -735,6 +758,23 @@ export async function instantiateRho(
     if (missing.length > 0) throw new RhoFeatureUnsupported(missing);
   } else if (!WebAssembly.validate(bytes) && !simdSupported()) {
     throw new RhoSimdUnsupported();
+  }
+  // The fs tier's named refusal: the module's import section names preview1
+  // fs-tier functions (`path_*`, the file `fd_*`) and the caller supplied no
+  // binding for them — the refusal names the tier and the cure, the same
+  // law the rho_* host groups keep. The streams tier needs no scan: every
+  // rho host binds print's `fd_write` (this file's own shim below).
+  {
+    const mod = new WebAssembly.Module(bytes);
+    const wanted: string[] = [];
+    const bound = opts?.imports?.wasi_snapshot_preview1 as Record<string, unknown> | undefined;
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      if (imp.kind !== "function" || imp.module !== "wasi_snapshot_preview1") continue;
+      const tier = wasiTierForFunction(imp.name);
+      if (tier !== "wasi-fs") continue;
+      if (bound === undefined || !Object.hasOwn(bound, imp.name)) wanted.push(imp.name);
+    }
+    if (wanted.length > 0) throw new RhoFsUnavailable(wanted);
   }
   // The typed extern wrappers ride the same import object: each declared
   // extern the table covers binds through typedExternImports (which reads the

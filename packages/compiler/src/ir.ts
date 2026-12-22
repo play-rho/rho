@@ -792,7 +792,7 @@ export interface IrFunc {
    * extern's (module-qualified) name, so two declarations never share one
    * import pair.
    */
-  extern?: { module: string; name: string };
+  extern?: { module: string; name: string; wasmName?: string };
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance

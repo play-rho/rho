@@ -1073,7 +1073,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     const ext = fn.extern!;
     imports.push({
       module: ext.module,
-      name: ext.name,
+      name: ext.wasmName ?? ext.name,
       typeIndex: types.intern(
         fn.params.filter((p) => p.wasm !== "none").map((p) => valTypeByte(p.wasm as WasmVal)),
         fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)],

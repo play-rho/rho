@@ -24,9 +24,9 @@
 // wrong shape still refuses positioned through its own reader — the
 // detection only picks the law, it never bends one.
 //
-// THE READ. readin's blank-run law reads stdin to end of input (rho's
-// readLine spells "" for a blank line and for end of input alike; the
-// reader's look-ahead tells them apart). An empty input is a valid run:
+// THE READ. readin's line loop reads stdin to end of input (readLine's
+// Option protocol: Some("") a blank line, None the end). An empty input
+// is a valid run:
 // the report says so and the run exits 0 — nothing failed, there is
 // nothing to fail.
 

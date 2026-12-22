@@ -703,111 +703,120 @@ describe("std/io", () => {
     assert.equal(lines[27], "");
   });
 
-  it("serves a host stream through the rho_stream extern: chunked reads, the clean end, and the retention law", async () => {
-    // The host: two streams. Stream 1 serves nine bytes in short
-    // 3-and-1-byte chunks; stream 2 serves three bytes then ends.
-    const streams = new Map([
-      [1, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9)],
-      [2, Uint8Array.of(9, 8, 7)],
-    ]);
-    const served = new Map([
-      [1, 0],
-      [2, 0],
-    ]);
-    const makeBytes = (instance, chunk) => {
-      const { rho_abi_alloc, memory } = instance.exports;
-      const view = new DataView(memory.buffer);
-      const p = rho_abi_alloc(chunk.length, 2);
-      const at = new DataView(memory.buffer).getUint32(p + 20, true);
-      new Uint8Array(memory.buffer).set(chunk, at);
-      return p;
-    };
-    const src = `import "std/io" as hostIo;
-import "binary/io";
+  it("serves the trait seam: the adapters' chunk laws over bytesReader, and the standard doors through the host's own preview1 shim", async () => {
+    // The pure half: a bytesReader read chunk-by-chunk — a short read is
+    // not the end, only 0 after asking again is — and readLines over the
+    // buffered cursor keep the retention and clean-end laws.
+    const pure = `import "std/io";
 
 fn main() -> i32 {
-  let mut r = io.overFill(hostIo.hostFill(1));
-  match r.read(4) {
-    Result.Ok(Option.Some(b)) => println("a=\${b.len()}:\${b[0]},\${b[3]}"),
-    _ => println("a=BAD"),
+  let mut r = io.bytesReader("alpha\\nbeta\\n".intoBytes());
+  let mut one = io.buffer(4);
+  let n1 = match r.read(one) {
+    Result.Ok(n) => n,
+    Result.Err(_) => -1,
+  };
+  let got1 = io.slice(one, 0, n1);
+  let mut rest = match io.readAll(r, 1000) {
+    Result.Ok(b) => b,
+    Result.Err(_) => Bytes.new(),
+  };
+  println("a=\${n1}:\${got1[0]},\${got1[n1 - 1]} rest=\${rest.len()}:\${rest[0]}");
+  let mut lines = io.bytesCursor("x\\ny\\n".intoBytes());
+  match io.readLines(lines) {
+    Result.Ok(ls) => println("ls=\${ls.len()}:\${ls[0]}:\${ls[1]}"),
+    Result.Err(e) => println("ls err \${io.errMsg(e)}"),
   }
-  match r.read(4) {
-    Result.Ok(Option.Some(b)) => println("b=\${b.len()}:\${b[0]}"),
-    _ => println("b=BAD"),
+  let mut empty = io.bytesCursor("".intoBytes());
+  match io.readLine(empty) {
+    Result.Ok(Option.None) => println("end=None"),
+    _ => println("end=BAD"),
   }
-  match r.read(1) {
-    Result.Ok(Option.Some(b)) => println("c=\${b.len()}:\${b[0]}"),
-    _ => println("c=BAD"),
+  let mut cw = io.bytesWriter();
+  match io.writeAll(cw, "hello".intoBytes()) {
+    Result.Ok(_) => println("w=\${cw.intoBytes().len()}"),
+    Result.Err(_) => println("w=BAD"),
   }
-  match r.read(1) {
-    Result.Ok(Option.None) => println("d=none"),
-    _ => println("d=BAD"),
-  }
-  let mut r2 = io.overFill(hostIo.hostFill(2));
-  match r2.read(10) {
-    Result.Err(e) => println("e=\${io.errMsg(e)}@\${io.errPos(e)}"),
-    _ => println("e=BAD"),
-  }
-  match r2.read(3) {
-    Result.Ok(Option.Some(b)) => println("f=\${b.len()}:\${b[0]},\${b[1]},\${b[2]}"),
-    _ => println("f=BAD"),
-  }
-  match r2.read(1) {
-    Result.Ok(Option.None) => println("g=none"),
-    _ => println("g=BAD"),
+  let mut sink = io.discard();
+  match sink.write("ignored".intoBytes()) {
+    Result.Ok(n) => println("d=\${n}"),
+    Result.Err(_) => println("d=BAD"),
   }
   0
 }
 `;
-    const project = compileProject(src, {
-      path: join(testsDir, "io_host_gen.rho"),
+    const project = compileProject(pure, {
+      path: join(testsDir, "io_traits_gen.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: diskResolver(),
     });
     assert.equal(project.result.ok, true, "compile failed");
     assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
     const out = { text: "" };
-    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
-      if (fd === 1) out.text += chunk;
-    }, undefined, {
-      imports: {
-        rho_stream: {
-          "io.streamRead": (id, max) => {
-            const bytes = streams.get(id);
-            let at = served.get(id);
-            const take = Math.min(max, 3, bytes.length - at);
-            const chunk = bytes.slice(at, at + take);
-            served.set(id, at + take);
-            return makeBytes(instance, chunk);
-          },
-        },
-      },
-    });
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk) => {
+      out.text += chunk;
+    }, () => null);
     const ret = instance.exports.main();
     assert.equal(ret, 0, "main() must answer 0");
-    assert.equal(instance.exports.__rho_live_objects(), 0, "the host-stream walk must end leak-free");
-    // a: the first read(4) reassembled the 3-byte and 1-byte chunks; b:
-    // the second reassembled 5,6,7 and 8; c: the last byte arrived as
-    // its own chunk; d: the next pull answered empty, so the end is
-    // Ok(None); e: stream 2's read(10) refused at the asking position
-    // with the three bytes RETAINED — f reads them, g reports the end.
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the adapters must end leak-free");
     assert.equal(
       out.text,
-      ["a=4:1,4", "b=4:5", "c=1:9", "d=none", "e=truncated@0", "f=3:9,8,7", "g=none", ""].join("\n"),
+      ["a=4:97,104 rest=7:97", "ls=2:x:y", "end=None", "w=5", "d=7", ""].join("\n"),
     );
-    // The buffered law's other half: a program whose readers are all
-    // buffered carries no rho_stream import at all (the extern is named
-    // only inside std/io's hostFill closure, and this driver never
-    // imports the adapter).
-    const plain = compileProject(readFileSync(join(testsDir, "io_api.rho"), "utf8"), {
-      path: join(testsDir, "io_api.rho"),
+
+    // The host half: stdin() reads fd 0 through the shim's read source
+    // (served in short chunks — the buffer keeps what it pulled), stdout()
+    // writes fd 1, stderr() fd 2. The same preview1 imports wasmtime binds
+    // natively, here over the compiler's own shim.
+    const host = `import "std/io";
+import "std/stream";
+
+fn main() -> i32 {
+  let mut r = stream.stdin();
+  let mut total = 0;
+  let mut done = false;
+  while done == false {
+    let line = match io.readLine(r) {
+      Result.Ok(Option.Some(l)) => {
+        total += l.len();
+        l
+      },
+      Result.Ok(Option.None) => {
+        done = true;
+        ""
+      },
+      Result.Err(e) => {
+        eprintln("err \${io.errMsg(e)}");
+        return 1;
+      },
+    };
+    if done == false {
+      println("got \${line}");
+    }
+  }
+  println("total \${total}");
+  0
+}
+`;
+    const hostProject = compileProject(host, {
+      path: join(testsDir, "io_stream_gen.rho"),
       scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
       resolve: diskResolver(),
     });
-    const imports = WebAssembly.Module.imports(await WebAssembly.compile(plain.result.wasm))
-      .map((imp) => `${imp.module}.${imp.name}`)
-      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
-    assert.deepEqual(imports, [], "the buffered driver must carry no rho_stream import");
+    assert.equal(hostProject.result.ok, true, "host compile failed");
+    const seen = { out: "", err: "" };
+    const hostInstance = await instantiateRho(hostProject.result.wasm.slice(), (chunk, fd) => {
+      if (fd === 2) seen.err += chunk;
+      else seen.out += chunk;
+    }, (() => {
+      const enc = new TextEncoder();
+      let served = false;
+      return () => (served ? null : (served = true, enc.encode("first\nsecond")));
+    })());
+    assert.equal(hostInstance.exports.main(), 0, "the host run must answer 0");
+    assert.equal(hostInstance.exports.__rho_live_objects(), 0, "the stream walk must end leak-free");
+    assert.equal(seen.out, ["got first", "got second", "total 11", ""].join("\n"));
+    assert.equal(seen.err, "");
   });
 });
 

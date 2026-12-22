@@ -745,6 +745,18 @@ export class Checker {
   readonly coreRanges: readonly { start: number; end: number }[] | undefined;
 
   /**
+   * The composite-source ranges of the WASI seam units — std/stream and
+   * std/fs, the two files whose sources declare preview1's `fd_*` and
+   * `path_*` functions (the item-90 host surface). The core-only law's
+   * guard extends here: the raw load/store vocabulary and the seam's
+   * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
+   * two units can compose iovecs and result cells over the scratch buffers
+   * they own. No third file, no user file: everywhere else the raw names
+   * stay unknown. Undefined or empty: no std dependency named a seam file.
+   */
+  readonly seamRanges: readonly { start: number; end: number }[] | undefined;
+
+  /**
    * The open-expectation carrier: the frame of the call currently checking
    * its arguments, recording the diagnostics list position and the error
    * count at the call's entry. A light closure argument reads the frame to
@@ -813,6 +825,7 @@ export class Checker {
     moduleHints?: ReadonlyMap<string, string>;
     stdRanges?: readonly { start: number; end: number }[];
     coreRanges?: readonly { start: number; end: number }[];
+    seamRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
   }) {
@@ -820,6 +833,7 @@ export class Checker {
     this.moduleHints = opts?.moduleHints;
     this.stdRanges = opts?.stdRanges;
     this.coreRanges = opts?.coreRanges;
+    this.seamRanges = opts?.seamRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
   }
@@ -848,6 +862,20 @@ export class Checker {
    */
   isCoreSite(span: Span): boolean {
     const ranges = this.coreRanges;
+    if (ranges === undefined) return false;
+    for (const r of ranges) {
+      if (span.start >= r.start && span.start < r.end) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a call site sits inside a WASI seam unit — std/stream or
+   * std/fs (see the field's note). The raw bootstrap vocabulary's second
+   * home, by the same cheap linear walk the other two site queries keep.
+   */
+  isSeamSite(span: Span): boolean {
+    const ranges = this.seamRanges;
     if (ranges === undefined) return false;
     for (const r of ranges) {
       if (span.start >= r.start && span.start < r.end) return true;

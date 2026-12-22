@@ -292,6 +292,17 @@ export interface ExternDecl {
   /** The wasm import module, as written between the quotes. */
   module: string;
   name: string;
+  /**
+   * The wasm import's FIELD name when it differs from the merged function
+   * name: preview1's namespace is a fixed vocabulary every host binds by
+   * the plain names (wasmtime natively), so an `extern
+   * "wasi_snapshot_preview1"` import binds `fd_read`, never the
+   * module-qualified spelling the rho_* groups keep (there the field is
+   * the unit-qualified name — two units declaring one group's name bind
+   * two distinct imports). Set at the merge, read by the checker's
+   * signature and the emitter's import section.
+   */
+  wasmName?: string;
   nameSpan: Span;
   /**
    * Type parameters, when the declaration wrongly carries them. They are

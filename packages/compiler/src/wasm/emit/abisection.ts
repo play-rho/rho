@@ -205,7 +205,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
   abiPayload.u32(keptExterns.length);
   for (const fn of keptExterns) {
     const ext = fn.extern!;
-    abiPayload.name(ext.module).name(ext.name);
+    abiPayload.name(ext.module).name(ext.wasmName ?? ext.name);
     abiPayload.u32(fn.params.length);
     for (const p of fn.params) {
       abiValue(boundaryAbiValue(p.type)!);

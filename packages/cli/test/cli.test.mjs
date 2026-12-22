@@ -285,7 +285,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
+        'fn main() -> i32 {\n  let line = match readLine() { Option.Some(l) => l, Option.None => "" };\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
       );
       const result = rhoWithStdin("hello rho\n", "run", file);
       assert.equal(result.status, 9, `stdout: ${JSON.stringify(result.stdout)} stderr: ${result.stderr}`);
@@ -309,7 +309,7 @@ describe("rho CLI", () => {
   it("run: stdin laws — one 200KB line, binary garbage, and empty stdin", () =>
     inScratch((dir) => {
       const file = join(dir, "echolen.rho");
-      writeFileSync(file, "fn main() -> i32 {\n  let line = readLine();\n  println(line.len());\n  0\n}\n");
+      writeFileSync(file, "fn main() -> i32 {\n  let line = match readLine() { Option.Some(l) => l, Option.None => \"\" };\n  println(line.len());\n  0\n}\n");
 
       // A single 200,000-byte line is served across four 64 KiB stdin chunk
       // refills before the newline; readLine must hand back the whole line.
@@ -340,7 +340,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  0\n}\n',
+        'fn main() -> i32 {\n  let line = match readLine() { Option.Some(l) => l, Option.None => "" };\n  print(line);\n  print("\\n");\n  0\n}\n',
       );
       const result = rhoWithStdin("wasmtime was fed this line\n", "run", file, "--wasmtime");
       assert.equal(result.status, 0);
@@ -1405,7 +1405,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
+        'fn main() -> i32 {\n  let line = match readLine() { Option.Some(l) => l, Option.None => "" };\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
       );
       const child = spawn(process.execPath, [CLI, "run", file], {
         stdio: ["pipe", "pipe", "pipe"],

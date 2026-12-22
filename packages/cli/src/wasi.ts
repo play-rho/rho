@@ -13,6 +13,18 @@
  * the boundary raw in both directions, and a read source is only consulted
  * when the module asks for input (so a producer may keep the pipe open).
  *
+ * THE FS TIER (item 90's host surface): with a `root` directory, this shim
+ * also binds preview1's `path_*` and remaining `fd_*` functions over
+ * `node:fs` — fd 3 is the preopen root (the prestat dance answers it), fd
+ * 4+ are the files `path_open` creates, and stat/rename/remove/mkdir/
+ * readdir map onto their `node:fs` twins. `rho run` passes the process's
+ * working directory, `rho test` a temporary directory it removes; under
+ * wasmtime the same tier binds natively (`--dir` preopens the same root).
+ * Without a root the fs functions are simply absent (a module that imports
+ * them cannot instantiate) and a bound call path answers EBADF, the way
+ * every host without a file system does. The sync `node:fs` API keeps the
+ * host functions synchronous, the contract every preview1 function has.
+ *
  * Like the compiler shim, a module with a `main` imports `proc_exit`; the
  * errors those shims raise are the compiler's own `RhoExit` and `RhoOOM`, so
  * callers handle one error shape. `rho.oom` is opt-in (`oomHook`), matching
@@ -20,6 +32,20 @@
  * trap record and import nothing in the `rho` namespace.
  */
 
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { RhoExit, RhoOOM } from "@play-rho/compiler";
 import type { WasiRead } from "@play-rho/compiler";
 
@@ -34,6 +60,68 @@ const STDIN_FD = 0;
 const STDIO = new Set([1, 2]);
 /** WASI errno: bad file descriptor. */
 const EBADF = 8;
+/** WASI errno: no such file or directory. */
+const ENOENT = 38;
+/** WASI errno: is a directory. */
+const EISDIR = 26;
+/** WASI errno: not a directory. */
+const ENOTDIR = 48;
+/** WASI errno: directory not empty. */
+const ENOTEMPTY = 49;
+/** WASI errno: invalid argument. */
+const EINVAL = 23;
+/**
+ * WASI errno this shim answers for node's EEXIST. preview1's errno set has
+ * no EEXIST (creation exclusivity is the open oflags' own business), so the
+ * shim answers the number wasi-libc's ENXIO slot carries for it — the
+ * number `std/fs` maps onto `IoError.Exists`. A wasmtime parity pin for
+ * create-new refusals is the follow-up that would re-derive this number
+ * from the reference engine.
+ */
+const EEXIST_SHIM = 54;
+
+/** One entry of the shim's descriptor table: a file, or the preopen root. */
+interface FsEntry {
+  /** The node file descriptor (`root` entries carry the directory path). */
+  fd?: number;
+  /** The absolute path (`root` entries only; every entry keeps its own). */
+  dir?: string;
+  /** The file's position, maintained by the shim's reads and writes. */
+  pos?: number;
+  /** The directory's entries, read on the first readdir and reused. */
+  entries?: { name: string; type: number }[];
+}
+
+/** The WASI filestat record's shape: 64 bytes, little-endian fields. */
+function writeStat(view: DataView, buf: number, st: { size: number; mtimeMs: number; atimeMs: number; ctimeMs: number; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }): void {
+  const u64 = (at: number, v: number): void => {
+    view.setUint32(buf + at, v >>> 0, true);
+    view.setUint32(buf + at + 4, Math.floor(v / 4294967296) >>> 0, true);
+  };
+  u64(0, 0); // dev
+  u64(8, 0); // ino
+  view.setUint8(buf + 16, st.isDirectory() ? 2 : st.isFile() ? 1 : st.isSymbolicLink() ? 3 : 0);
+  view.setUint32(buf + 20, 1, true); // nlink
+  u64(24, st.size);
+  u64(32, Math.floor(st.atimeMs * 1e6));
+  u64(40, Math.floor(st.mtimeMs * 1e6));
+  u64(48, Math.floor(st.ctimeMs * 1e6));
+}
+
+/** The node error's WASI errno, the mapping the fs-tier functions share. */
+function errnoOf(e: NodeJS.ErrnoException): number {
+  switch (e.code) {
+    case "ENOENT": return ENOENT;
+    case "EEXIST": return EEXIST_SHIM;
+    case "EISDIR": return EISDIR;
+    case "ENOTDIR": return ENOTDIR;
+    case "ENOTEMPTY": return ENOTEMPTY;
+    case "EINVAL": return EINVAL;
+    case "EACCES":
+    case "EPERM": return 2; // EACCES
+    default: return 24; // EIO
+  }
+}
 
 /**
  * The byte-mode import object for a rho module, plus the hook that tells it
@@ -47,7 +135,7 @@ const EBADF = 8;
 export function wasiByteImports(
   writeBytes: ByteWrite,
   read?: WasiRead,
-  opts?: { oomHook?: boolean },
+  opts?: { oomHook?: boolean; root?: string },
 ): {
   imports: WebAssembly.Imports;
   attach: (instance: WebAssembly.Instance) => void;
@@ -186,6 +274,323 @@ export function wasiByteImports(
       return 0;
     };
   }
+
+  // ------------------------------------------------------ the fs tier --
+  //
+  // With a root directory the shim binds preview1's path and file
+  // functions over node:fs. fd 3 is the preopen root; fd 4+ are files.
+  const root = opts?.root;
+  const table = new Map<number, FsEntry>();
+  let nextFd = 4;
+  if (root !== undefined && existsSync(root)) {
+    table.set(3, { dir: root });
+  }
+
+  /** The table entry for a file-range descriptor, or undefined. */
+  const fileEntry = (fd: number): FsEntry | undefined => {
+    const e = table.get(fd);
+    return e !== undefined && e.fd !== undefined ? e : undefined;
+  };
+
+  /** A caller-named path under the root: decoded, unescaped, joined. */
+  const pathUnder = (ptr: number, len: number): string | undefined => {
+    if (memory === undefined || root === undefined) return undefined;
+    const { view, bytes } = refreshViews();
+    if (ptr < 0 || len < 0 || ptr + len > bytes.length) return undefined;
+    const name = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(ptr, ptr + len));
+    // Preview1 paths are relative to the preopen; a leading slash names
+    // the same place, and a `..` that would climb past the root refuses.
+    const parts = name.split("/").filter((p) => p !== "" && p !== ".");
+    const out: string[] = [];
+    for (const part of parts) {
+      if (part === "..") {
+        if (out.length === 0) return undefined;
+        out.pop();
+      } else {
+        out.push(part);
+      }
+    }
+    return [root, ...out].join("/");
+  };
+
+  if (root !== undefined) {
+    wasi.fd_prestat_get = (fd: number, buf: number): number => {
+      if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
+      const { view } = refreshViews();
+      view.setUint8(buf, 0);
+      view.setUint32(buf + 4, 1, true); // the root's name: "."
+      return 0;
+    };
+    wasi.fd_prestat_dir_name = (fd: number, path: number, pathLen: number): number => {
+      if (fd !== 3 || memory === undefined || table.get(3) === undefined) return EBADF;
+      const { view, bytes } = refreshViews();
+      if (pathLen < 1) return EINVAL;
+      bytes[path] = 0x2e; // "."
+      view.setUint8(path, 0x2e);
+      return 0;
+    };
+    wasi.fd_seek = (fd: number, offset: bigint, whence: number, newoffset: number): number => {
+      const e = fileEntry(fd);
+      if (e === undefined || e.fd === undefined || memory === undefined) return EBADF;
+      const { view } = refreshViews();
+      let pos: number;
+      if (whence === 0) {
+        pos = Number(offset);
+      } else if (whence === 1) {
+        pos = (e.pos ?? 0) + Number(offset);
+      } else if (whence === 2) {
+        pos = fstatSync(e.fd).size + Number(offset);
+      } else {
+        return EINVAL;
+      }
+      if (pos < 0) return EINVAL;
+      e.pos = pos;
+      view.setUint32(newoffset, pos >>> 0, true);
+      view.setUint32(newoffset + 4, Math.floor(pos / 4294967296) >>> 0, true);
+      return 0;
+    };
+    wasi.fd_filestat_get = (fd: number, buf: number): number => {
+      const e = table.get(fd);
+      if (e === undefined || memory === undefined) return EBADF;
+      const { view } = refreshViews();
+      try {
+        const st = e.dir !== undefined ? statSync(e.dir) : fstatSync(e.fd!);
+        writeStat(view, buf, st);
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.fd_close = (fd: number): number => {
+      const e = fileEntry(fd);
+      if (e === undefined) {
+        // Closing a stdio descriptor or the root is a no-op (the run owns
+        // them); a descriptor that was never opened is EBADF.
+        return table.has(fd) ? 0 : EBADF;
+      }
+      try {
+        closeSync(e.fd!);
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+      table.delete(fd);
+      return 0;
+    };
+    wasi.path_open = (
+      rootFd: number,
+      _dirflags: number,
+      path: number,
+      pathLen: number,
+      oflags: number,
+      _rightsBase: bigint,
+      _rightsInheriting: bigint,
+      fdflags: number,
+      openedFd: number,
+    ): number => {
+      if (rootFd !== 3 || memory === undefined) return EBADF;
+      const target = pathUnder(path, pathLen);
+      if (target === undefined) return ENOENT;
+      const CREAT = 1, EXCL = 4, TRUNC = 8;
+      const APPEND = 1;
+      let flags: string;
+      if ((oflags & EXCL) !== 0 && (oflags & CREAT) !== 0) {
+        flags = "wx";
+      } else if ((fdflags & APPEND) !== 0) {
+        flags = "a";
+      } else if ((oflags & CREAT) !== 0 && (oflags & TRUNC) !== 0) {
+        flags = "w";
+      } else if ((oflags & CREAT) !== 0) {
+        // Create-if-missing without truncate: node spells that read-write
+        // only through an open that fails on a missing file — the shim
+        // answers with a plain create-or-truncate, the closest sync API
+        // shape (documented shim law; wasmtime keeps the distinction).
+        flags = "w";
+      } else if ((_rightsBase & (1n << 6n)) !== 0n) {
+        flags = "r+";
+      } else {
+        flags = "r";
+      }
+      let nfd: number;
+      try {
+        nfd = openSync(target, flags, 0o666);
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+      const { view } = refreshViews();
+      view.setUint32(openedFd, nextFd, true);
+      table.set(nextFd, { fd: nfd, dir: target });
+      nextFd += 1;
+      return 0;
+    };
+    wasi.path_filestat_get = (
+      rootFd: number,
+      flags: number,
+      path: number,
+      pathLen: number,
+      buf: number,
+    ): number => {
+      if (rootFd !== 3 || memory === undefined) return EBADF;
+      const target = pathUnder(path, pathLen);
+      if (target === undefined) return ENOENT;
+      const { view } = refreshViews();
+      try {
+        writeStat(view, buf, statSync(target));
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.path_create_directory = (rootFd: number, path: number, pathLen: number): number => {
+      if (rootFd !== 3) return EBADF;
+      const target = pathUnder(path, pathLen);
+      if (target === undefined) return ENOENT;
+      try {
+        mkdirSync(target);
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.path_remove_directory = (rootFd: number, path: number, pathLen: number): number => {
+      if (rootFd !== 3) return EBADF;
+      const target = pathUnder(path, pathLen);
+      if (target === undefined) return ENOENT;
+      try {
+        rmdirSync(target);
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.path_unlink_file = (rootFd: number, path: number, pathLen: number): number => {
+      if (rootFd !== 3) return EBADF;
+      const target = pathUnder(path, pathLen);
+      if (target === undefined) return ENOENT;
+      try {
+        unlinkSync(target);
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.path_rename = (
+      rootFd: number,
+      path: number,
+      pathLen: number,
+      newFd: number,
+      newPath: number,
+      newPathLen: number,
+    ): number => {
+      if (rootFd !== 3 || newFd !== 3) return EBADF;
+      const from = pathUnder(path, pathLen);
+      const to = pathUnder(newPath, newPathLen);
+      if (from === undefined || to === undefined) return ENOENT;
+      try {
+        renameSync(from, to);
+        return 0;
+      } catch (err) {
+        return errnoOf(err as NodeJS.ErrnoException);
+      }
+    };
+    wasi.fd_readdir = (
+      fd: number,
+      buf: number,
+      bufLen: number,
+      cookie: bigint,
+      bufused: number,
+    ): number => {
+      const e = table.get(fd);
+      if (e === undefined || e.dir === undefined || memory === undefined) return EBADF;
+      const { view, bytes } = refreshViews();
+      if (e.entries === undefined) {
+        e.entries = readdirSync(e.dir, { withFileTypes: true }).map((d) => ({
+          name: d.name,
+          // node's dirent type numbers land on preview1's own (1 file,
+          // 2 directory, 3 link; 0 unknown).
+          type: d.isFile() ? 1 : d.isDirectory() ? 2 : d.isSymbolicLink() ? 3 : 0,
+        }));
+      }
+      let used = 0;
+      let index = Number(cookie);
+      while (index < e.entries.length) {
+        const ent = e.entries[index]!;
+        const nameBytes = new TextEncoder().encode(ent.name);
+        const need = 17 + nameBytes.length;
+        if (used + need > bufLen) break;
+        const recordNext = BigInt(index + 1);
+        view.setUint32(buf + used, Number(recordNext & 0xffffffffn), true);
+        view.setUint32(buf + used + 4, Number(recordNext >> 32n) & 0xffffffff, true);
+        view.setUint32(buf + used + 8, nameBytes.length, true);
+        view.setUint32(buf + used + 12, 0, true);
+        view.setUint8(buf + used + 16, ent.type);
+        bytes.set(nameBytes, buf + used + 17);
+        used += need;
+        index += 1;
+      }
+      view.setUint32(bufused, used, true);
+      return 0;
+    };
+  }
+
+  // fd_read beyond stdin: a file descriptor reads at its position.
+  const existingRead = wasi.fd_read;
+  if (existingRead !== undefined) {
+    const baseRead = existingRead as (fd: number, iovs: number, iovsLen: number, nread: number) => number;
+    wasi.fd_read = (fd: number, iovs: number, iovsLen: number, nread: number): number => {
+      if (fd !== STDIN_FD) {
+        const e = fileEntry(fd);
+        if (e === undefined || e.fd === undefined || memory === undefined) return EBADF;
+        const { view, bytes } = refreshViews();
+        if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > bytes.length) return EBADF;
+        if (nread < 0 || nread + 4 > bytes.length) return EBADF;
+        let total = 0;
+        for (let i = 0; i < iovsLen; i++) {
+          const ptr = view.getUint32(iovs + i * 8, true);
+          const len = view.getUint32(iovs + i * 8 + 4, true);
+          if (ptr + len > bytes.length) return EBADF;
+          let moved = 0;
+          while (moved < len) {
+            const got = readSync(e.fd, bytes, ptr + moved, len - moved, (e.pos ?? 0) + moved);
+            if (got === 0) break;
+            moved += got;
+          }
+          e.pos = (e.pos ?? 0) + moved;
+          total += moved;
+          if (moved < len) break;
+        }
+        view.setUint32(nread, total, true);
+        return 0;
+      }
+      return baseRead(fd, iovs, iovsLen, nread);
+    };
+  }
+  // fd_write beyond stdio: a file descriptor writes at its position. The
+  // base binding always exists (the shim's own stdio path binds it).
+  const existingWrite = wasi.fd_write as (fd: number, iovs: number, iovsLen: number, nwritten: number) => number;
+  wasi.fd_write = (fd: number, iovs: number, iovsLen: number, nwritten: number): number => {
+    if (fd !== 1 && fd !== 2) {
+      const e = fileEntry(fd);
+      if (e === undefined || e.fd === undefined || memory === undefined) return EBADF;
+      const { view, bytes } = refreshViews();
+      if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > bytes.length) return EBADF;
+      if (nwritten < 0 || nwritten + 4 > bytes.length) return EBADF;
+      let total = 0;
+      for (let i = 0; i < iovsLen; i++) {
+        const ptr = view.getUint32(iovs + i * 8, true);
+        const len = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + len > bytes.length) return EBADF;
+        let moved = 0;
+        while (moved < len) {
+          moved += writeSync(e.fd, bytes, ptr + moved, len - moved, (e.pos ?? 0) + moved);
+        }
+        e.pos = (e.pos ?? 0) + moved;
+        total += moved;
+      }
+      view.setUint32(nwritten, total, true);
+      return 0;
+    }
+    return existingWrite(fd, iovs, iovsLen, nwritten);
+  };
 
   return {
     attach(instance) {

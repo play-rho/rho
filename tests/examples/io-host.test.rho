@@ -14,33 +14,55 @@ import "std/clock";
 import "std/test";
 import "std/time";
 
-// --- 18-read-line.rho: readLine answers "" at end of input ---
+// --- 18-read-line.rho: readLine answers None exactly at end of input ---
 
 // The example's exact printed line at end of input, built the same way.
 fn readLineLineEx18() -> string {
   let mut lines = 0;
   let mut bytes = 0;
-  while true {
-    let line = readLine();
-    if line == "" {
-      break;
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
+      },
+    };
+    if done == false {
+      lines += 1;
+      bytes += line.len();
     }
-    lines += 1;
-    bytes += line.len();
   }
   "${lines} lines, ${bytes} bytes"
 }
 
 fn readLineCountEx18() -> i32 {
   let mut lines = 0;
-  while true {
-    let line = readLine();
-    if line == "" {
-      break;
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
+      },
+    };
+    if done == false {
+      lines += 1;
     }
-    lines += 1;
   }
   lines
+}
+
+// The end is an Option: at end of input the first call answers None (the
+// example's own run), and a Some("") is the empty line — the two were one
+// string before item 90 split them.
+fn readLineNoneEx18() -> bool {
+  match readLine() {
+    Option.None => true,
+    Option.Some(_) => false,
+  }
 }
 
 // --- 24-stderr.rho: eprintln/eprint go to fd 2, stdout stays empty ---
@@ -91,18 +113,24 @@ fn clockBenchEx47() -> i32 {
 // The whole of stdin, decoded: the shared readAllInput both loaders use.
 fn readAllInputEx50() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
-  while true {
-    let line = readLine();
-    if line == "" {
-      break;
-    }
-    match base64.decode(line) {
-      Result.Ok(chunk) => {
-        bytesio.extendFrom(out, chunk);
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
       },
-      Result.Err(e) => {
-        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
-      },
+    };
+    if done == false {
+      match base64.decode(line) {
+        Result.Ok(chunk) => {
+          bytesio.extendFrom(out, chunk);
+        },
+        Result.Err(e) => {
+          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        },
+      }
     }
   }
   Result.Ok(out)
@@ -133,18 +161,24 @@ fn stdinEmptyLineEx50() -> string {
 // one Bytes) and, at end of input, answers through the same empty branch.
 fn readAllInputEx51() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
-  while true {
-    let line = readLine();
-    if line == "" {
-      break;
-    }
-    match base64.decode(line) {
-      Result.Ok(chunk) => {
-        bytesio.extendFrom(out, chunk);
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
       },
-      Result.Err(e) => {
-        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
-      },
+    };
+    if done == false {
+      match base64.decode(line) {
+        Result.Ok(chunk) => {
+          bytesio.extendFrom(out, chunk);
+        },
+        Result.Err(e) => {
+          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        },
+      }
     }
   }
   Result.Ok(out)
@@ -261,6 +295,7 @@ fn main() -> i32 {
 
   s.eqI32("18-read-line: end of input on the first call", 0, readLineCountEx18());
   s.eqStr("18-read-line: printed line", "0 lines, 0 bytes", readLineLineEx18());
+  s.eqBool("18-read-line: the first call is None, never an empty line", true, readLineNoneEx18());
 
   let (exit24, notes24) = stderrMainEx24();
   s.eqI32("24-stderr: main answers 3, stdout empty, notes on fd 2", 3, exit24);

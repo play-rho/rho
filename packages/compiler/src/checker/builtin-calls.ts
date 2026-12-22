@@ -484,14 +484,18 @@ return class extends Base {
       return { kind: "error" };
     }
     // The core-only law: the raw bootstrap vocabulary (address loads and
-    // stores, the trap record's writer, the RC layer's own entry points)
-    // resolves only at a site inside the core route — the runtime's own rho
-    // source. There is no user-surface twin to name: these are implementer
-    // primitives, the vocabulary the bootstrap core is spelled over, and the
-    // refusal is the plain unknown-name voice with the route named.
-    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span)) {
+    // stores, the trap record's writer, the RC layer's own entry points,
+    // and the seam's address primitive) resolves at a site inside the core
+    // route — the runtime's own rho source — or at a WASI-seam site: the
+    // two std units whose sources declare preview1's fd and path functions
+    // (std/stream and std/fs; the item-90 host surface). Everywhere else
+    // there is no user-surface twin to name: these are implementer
+    // primitives, the vocabulary the bootstrap core and the seam units are
+    // spelled over, and the refusal is the plain unknown-name voice with
+    // the route named.
+    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span) && !this.isSeamSite(expr.span)) {
       this.error(
-        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/)`,
+        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs)`,
         expr.callee.span,
         "E0205",
       );
@@ -660,6 +664,20 @@ return class extends Base {
         this.unify(at, this.ctx.i32, expr.args[0]!.span, "raw_load64 address");
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i64;
+      }
+      // The WASI seam's address primitive: the payload address of a heap
+      // byte buffer — how std/stream and std/fs aim the raw load/store
+      // group at the scratch cells their iovecs and result cells live in.
+      // Same core-or-seam resolution as the rest of the raw vocabulary.
+      case "raw_bytes_ptr": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_bytes_ptr expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const buf = this.checkExpr(expr.args[0]!, undefined);
+        this.unify(buf, this.ctx.bytes, expr.args[0]!.span, "raw_bytes_ptr buffer");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
       }
       case "raw_store32":
       case "raw_store8": {
@@ -1258,8 +1276,12 @@ return class extends Base {
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
-        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
-        return this.ctx.string;
+        // The end is an Option: None exactly at end-of-file, Some("") an
+        // empty line — the two were one string before (item 90's law), and
+        // a caller that only ever compared against "" now matches.
+        const optType = this.ctx.getOrCreateOption(this.ctx.string);
+        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false, optionType: optType });
+        return optType;
       }
       // The assertion builtins. `assert(cond, msg)` and `unreachable(msg)`
       // check unconditionally; `debug_assert` lowers to nothing unless the

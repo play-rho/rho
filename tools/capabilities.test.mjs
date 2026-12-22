@@ -24,6 +24,7 @@ import {
   readRhoAbi,
   readRhoAbiFeatures,
   run,
+  WASI_TIERS,
   WASM_FEATURES,
 } from "../packages/compiler/dist/src/index.js";
 import { BOUND_HOST_GROUPS } from "../packages/playground/dist/src/core.js";
@@ -510,7 +511,11 @@ const MARKING_ROWS = stdUnits().map((unit) => unitCapabilities(unit));
 const MARKING = playgroundMarking(MARKING_ROWS, BROWSER_ROW.probes, BOUND_HOST_GROUPS);
 
 /** The page's label vocabulary: the tier names plus the groups' short names. */
-const MARKING_LABELS = new Set([...WASM_FEATURES, ...HOST_GROUP_NAMES.map(hostGroupLabel)]);
+const MARKING_LABELS = new Set([
+  ...WASM_FEATURES,
+  ...HOST_GROUP_NAMES.map(hostGroupLabel),
+  ...WASI_TIERS,
+]);
 
 describe("capabilities: the playground marking's content law", () => {
   it("answers, per unit, the browser-refused tiers plus the unbound host groups", () => {
@@ -530,14 +535,19 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
-    // stream, console and crypto units are exactly the ones the browser
-    // playground refuses at instantiate — and the badge names the group
-    // the refusal names. The serial unit moved to @rho-libs/web (item 55's
+    // console and crypto units — and item 90's two WASI seam units, whose
+    // preview1 shims no page host answers yet — are exactly the ones the
+    // browser playground refuses at instantiate, and the badge names the
+    // group the refusal names. `std/io` itself went pure with the trait
+    // seam (item 90): its programs run here against the in-memory
+    // adapters. The serial unit moved to @rho-libs/web (item 55's
     // catalog), whose modules the playground serves none of — the
     // cannot-resolve diagnostic names the package instead. The simd rows
     // run: the committed browser row answers yes to the tier, so no unit
     // is refused by tier today.
-    assert.deepEqual(MARKING.io, ["stream"]);
+    assert.deepEqual(MARKING.io, []);
+    assert.deepEqual(MARKING.stream, ["wasi-streams"]);
+    assert.deepEqual(MARKING.fs, ["wasi-fs"]);
     assert.deepEqual(MARKING.log, ["console"]);
     assert.deepEqual(MARKING.securerandom, ["crypto"]);
     for (const unit of ["simd", "clock", "arrays", "json"]) {

@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HOST_GROUP_NAMES,
+  WASI_TIERS,
   inferSourceCapabilities,
   parse,
   SIMD_SURFACE_METHOD_NAMES,
@@ -152,10 +153,10 @@ export function libUnitRows(lib) {
  */
 function matrixSection(rows) {
   const tierColumns = [...WASM_FEATURES];
-  const groupColumns = [...HOST_GROUP_NAMES];
+  const groupColumns = [...HOST_GROUP_NAMES, ...WASI_TIERS];
   const lines = [];
   lines.push(
-    `| Unit | pure | ${tierColumns.concat(groupColumns.map(hostGroupLabel)).join(" | ")} |`,
+    `| Unit | pure | ${tierColumns.concat(groupColumns.map((g) => (g.startsWith("wasi-") ? g : hostGroupLabel(g)))).join(" | ")} |`,
   );
   lines.push(
     `| --- | --- | ${tierColumns.concat(groupColumns).map(() => ":---:").join(" | ")} |`,
@@ -230,6 +231,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   );
   lines.push(
     "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
+    "- The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the item-90 host surface. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap.",
   );
   lines.push(
     "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",

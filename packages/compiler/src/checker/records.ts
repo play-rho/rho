@@ -209,6 +209,7 @@ export interface BuiltinCallInfo {
   | "raw_store8"
   | "raw_mem_size"
   | "raw_mem_grow"
+  | "raw_bytes_ptr"
   | "raw_trap"
   | "rho_alloc"
   | "rho_raw_alloc"

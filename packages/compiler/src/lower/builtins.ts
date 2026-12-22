@@ -190,9 +190,15 @@ return class extends Base {
         return;
       }
       case "read_line": {
-        // The runtime helper returns a fresh string; at statement position the
-        // emitter drops the value the callee left behind.
-        emitCall("rho_read_line", []);
+        // The runtime helper builds the line's Option[string] — Some of a
+        // fresh string, None exactly at end-of-file — over the option type
+        // the checker instantiates for this call site (the same pair
+        // rho_weak_upgrade and the strict from_bytes carry). At statement
+        // position the emitter drops the value the callee left behind.
+        const opt = info.optionType!;
+        const typeId = this.emitConstI32(opt.def.typeId, "readLineOptTypeId");
+        const size = this.emitConstI32(opt.def.size, "readLineOptSize");
+        emitCall("rho_read_line", [typeId.index, size.index]);
         return;
       }
       case "assert":
@@ -319,7 +325,8 @@ return class extends Base {
       case "raw_store64":
       case "raw_store8":
       case "raw_mem_size":
-      case "raw_mem_grow": {
+      case "raw_mem_grow":
+      case "raw_bytes_ptr": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;
