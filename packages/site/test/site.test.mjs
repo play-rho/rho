@@ -5424,6 +5424,58 @@ describe("website in a real browser", () => {
     }
   });
 
+  it("playground: the threads toggle runs the worker pool and reads exactly 2N", { skip }, async () => {
+    // The acceptance leg for the runtime package's browser pool: the page
+    // compiles the workers-add proof under the threads build, spawns the
+    // pool (two workers over one shared memory, the --workers law), runs
+    // main in the run worker against the pool's memory, and reads the
+    // atomic total EXACTLY — counter=2000, the pool's whole mechanism on
+    // a cross-origin-isolated page (the COOP/COEP headers the local
+    // preview sends; GitHub Pages cannot, and the toggle refuses there).
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("window.crossOriginIsolated === true", 30000);
+      await page.waitFor("document.querySelector('#output .value') !== null", 60000);
+      const program = [
+        'import "std/atomic";',
+        "",
+        "#[cfg(threads)]",
+        "pub fn workerMain(workerId: i32) -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  let mut i = 0;",
+        "  while i < 1000 {",
+        "    atomic.addI32(base + 0, 1);",
+        "    i += 1;",
+        "  }",
+        "  atomic.storeI32(base + 8 + workerId * 4, 1);",
+        "  0",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let base = atomic.regionBase();",
+        "  while atomic.loadI32(base + 8) == 0 {}",
+        "  while atomic.loadI32(base + 12) == 0 {}",
+        "  let total = atomic.loadI32(base + 0);",
+        '  println("counter=${total}");',
+        "  if total != 2000 { return 1; }",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.click("#threads-toggle");
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .printed') !== null", 60000);
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /counter=2000/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
   it("playground: the debugger parks at a gutter breakpoint, shows the locals, steps, and continues", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {

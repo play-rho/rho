@@ -114,7 +114,9 @@ export function wasiFileRootImports(
     if (memory === undefined) return undefined;
     const { bytes: mem } = refreshViews();
     if (path < 0 || pathLen < 0 || path + pathLen > mem.length) return undefined;
-    const name = new TextDecoder("utf-8", { fatal: false }).decode(mem.subarray(path, path + pathLen));
+    const name = new TextDecoder("utf-8", { fatal: false }).decode(
+      mem.buffer instanceof SharedArrayBuffer ? mem.slice(path, path + pathLen) : mem.subarray(path, path + pathLen),
+    );
     const parts = name.split("/").filter((p) => p !== "" && p !== ".");
     const out: string[] = [];
     for (const part of parts) {
@@ -158,7 +160,12 @@ export function wasiFileRootImports(
           const ptr = view.getUint32(iovs + i * 8, true);
           const len = view.getUint32(iovs + i * 8 + 4, true);
           if (ptr + len > size) return EBADF;
-          text += decoder.decode(mem.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+          // A shared memory's spans (the threads build's) copy before the
+          // decode — TextDecoder refuses a shared-buffer view.
+          text += decoder.decode(
+            mem.buffer instanceof SharedArrayBuffer ? mem.slice(ptr, ptr + len) : mem.subarray(ptr, ptr + len),
+            { stream: i < iovsLen - 1 },
+          );
           total += len;
         }
         view.setUint32(nwritten, total, true);

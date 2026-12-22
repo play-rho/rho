@@ -191,7 +191,12 @@ function describeTrap(
     case TRAP_KIND_ASSERT: {
       const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
       const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
-      const message = new TextDecoder().decode(new Uint8Array(memory.buffer, msgPtr, msgLen));
+      const raw = new Uint8Array(memory.buffer, msgPtr, msgLen);
+      const message = new TextDecoder().decode(
+        // A shared memory's span (the threads build's) copies before the
+        // decode — TextDecoder refuses a shared-buffer view.
+        raw.buffer instanceof SharedArrayBuffer ? raw.slice() : raw,
+      );
       what = `assertion failed: ${message}`;
       break;
     }

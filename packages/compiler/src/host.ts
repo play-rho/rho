@@ -258,6 +258,15 @@ export function wasiImports(
 } {
   let memory: WebAssembly.Memory | undefined;
   let decoder = new TextDecoder();
+  /**
+   * One span of the module's linear memory, in a shape TextDecoder
+   * accepts: a view over a SHARED buffer — the threads build's memory,
+   * whose buffer reads back as a SharedArrayBuffer — is refused by
+   * decode's own law ("must not be shared"), so a span over one copies
+   * before the decode. A plain memory's spans stay zero-copy subarrays.
+   */
+  const decodable = (bytes: Uint8Array<ArrayBufferLike>, start: number, end: number): Uint8Array<ArrayBuffer> =>
+    bytes.buffer instanceof SharedArrayBuffer ? bytes.slice(start, end) : bytes.subarray(start, end) as Uint8Array<ArrayBuffer>;
   // Views over the module's linear memory, cached across calls and refreshed
   // only when growing the memory replaces the buffer behind `memory.buffer`.
   let cachedBuffer: ArrayBuffer | undefined;
@@ -325,7 +334,7 @@ export function wasiImports(
         const len = view.getUint32(iovs + i * 8 + 4, true);
         if (ptr + len > size) return EBADF;
         // A character cut in two by an iovec boundary is finished by the next one.
-        text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
+        text += decoder.decode(decodable(bytes, ptr, ptr + len), { stream: i < iovsLen - 1 });
         total += len;
       }
       view.setUint32(nwritten, total, true);
