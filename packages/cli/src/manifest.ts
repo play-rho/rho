@@ -356,8 +356,8 @@ export interface Manifest {
   dependencies: ManifestDependency[];
   /**
    * The `[dependencies] std = false` removal: the manifest turned the builtin
-   * std dependency OFF for this project (item 52's placement law — `std =
-   * false` removes std alone; the language's own builtins are core and stay).
+   * std dependency OFF for this project. The placement law: `std = false`
+   * removes std alone; the language's own builtins are core and stay.
    * Every host that would register the builtin std steps aside, and a std
    * import refuses with an error naming this setting. False when the table
    * carries no `std = false` — an explicit path or npm `std` entry is a
@@ -627,9 +627,9 @@ export function loadManifest(filePath: string): Manifest {
  * rather than silently read as a directory name.
  *
  * One dependency carries a third, boolean spelling: `std = false` removes
- * the builtin std dependency alone (item 52's placement law — the language's
- * own builtins are core.builtins, which every compile carries regardless;
- * only the library goes). The value must be exactly `false`: `std = true`
+ * the builtin std dependency alone (the placement law: the language's own
+ * builtins are core.builtins, which every compile carries regardless; only
+ * the library goes). The value must be exactly `false`: `std = true`
  * refuses with the three honest spellings named (remove the entry, spell a
  * path to replace, spell false to remove). The removal is returned apart
  * from the table — it names no dependency root, so it never rides

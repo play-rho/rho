@@ -7314,6 +7314,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the runtime package's `rho.abi` marker tracks the ABI pair again** —
+  the collection-kinds minor (abi 1.2) left the field at `1.1`, so the
+  plugins' build-time gate (`checkAbiWithinRuntime`, reading the field
+  through `runtimeAbiPair`) refused every fresh `rho build --lib`
+  package: the skeleton's own marker carries the compiler's `1.2`, a
+  minor "newer than the runtime's", and a vite build over an installed
+  package failed naming both pairs. The field wears `1.2` (the same pair
+  the runtime's own gate exports), the runtime suite pins the field to
+  that pair so the next minor bump cannot skip it, the vite-plugin gate
+  tests read both sides from the compiler's exported constants (the
+  newer-minor fixture rises to `1.3`), the README's example marker
+  spells `1.2`, and the installed-package vite build and the
+  package-readmes marker pin run again.
+
+- **the shared compile cache's key carries its own version** — the key
+  named the toolchain version and the ABI pair, but an output change
+  that moves neither (the object-layout moves do exactly that) served
+  stale bytes: a `.rho-cache` entry written before the string header's
+  +24 move answered a +20-layout module to the post-move glue, and the
+  plugin fixture builds decoded garbage (verified: the union's
+  `.rho-cache` entries poisoned the vite/esbuild/webpack fixture builds
+  red until the caches were cleared). The key hashes a `v` field of its
+  own — `v: 2` invalidates every pre-move entry once — and the law
+  stands in the key's comment: bump `v` whenever an output-dialect
+  change rides without a toolchain or ABI bump.
+
+- **the std package's tarball never carries a compile cache** — the
+  `files` list shipped the directory modules (`json`, `iter`, `toml`,
+  `regex`, `text`) whole, so a local compile of any of them wrote
+  `.rho-cache/` beside its `mod.rho` and `npm pack` carried the cache
+  into every tarball built on such a tree (the packaging-recipe test
+  red on master's own tip once a test run had compiled a std module).
+  The list gains `!**/.rho-cache` (npm's files negation), the versions
+  pin carries the entry, and the tarball's payload is the units, the
+  manifest, the README and the license — nothing else — again.
+
 - **A temp an allocation reads keeps its store: the emit plan's read-count
   scan missed the operand reads of `allocStruct` fields, `allocEnum`
   payloads and `allocClosure` captures** — the plan's fold laws judge a

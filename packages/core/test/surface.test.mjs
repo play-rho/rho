@@ -1,6 +1,6 @@
 /**
- * The core surface record's freshness pin (item 52 phase 2): the committed
- * `SURFACE.md` must equal the render `tools/gen-core-surface.mjs` produces
+ * The core surface record's freshness pin: the committed `SURFACE.md` must
+ * equal the render `tools/gen-core-surface.mjs` produces
  * from the emitter's own tables today. A drift means the runtime registry,
  * the boundary membership or the fixed low-memory constants moved without
  * regenerating the record — regenerate (`node tools/gen-core-surface.mjs`)

@@ -12,8 +12,8 @@ const SUITE_PATH = join(ROOT, "tests", "core-builtins", "core-builtins.test.rho"
 const GENERATED_PATH = join(ROOT, "packages", "compiler", "src", "core-builtins-src.ts");
 
 /**
- * core.builtins (todo item 52, phase 3): the builtin method surface's rho
- * source, embedded in the compiler and loaded into every compile. This leg
+ * core.builtins: the builtin method surface's rho source, embedded in the
+ * compiler and loaded into every compile. This leg
  * holds the landing to four laws:
  *
  * 1. THE DRIFT PIN — `packages/compiler/src/core-builtins-src.ts` is

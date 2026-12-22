@@ -11,6 +11,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { compile } from "@play-rho/compiler";
 import {
   RhoExit,
@@ -79,6 +80,21 @@ describe("the rho_abi load gate", () => {
   it("a compiled module's section reads as this runtime's version", () => {
     const { wasm } = instantiate(PRINT_SOURCE);
     assert.deepEqual(readRhoAbiVersion(wasm), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+  });
+
+  it("the package's rho.abi marker names this runtime's own ABI pair", () => {
+    // The marker the plugins' build-time gate reads (`runtimeAbiPair` in
+    // @play-rho/cli/embed): an installed `rho build --lib` package whose
+    // marker minor exceeds this field fails every bundler build naming
+    // both pairs — so a compiler minor bump that skips this field refuses
+    // every fresh artifact set. The pin reads the package's own
+    // package.json and holds it to the exported pair.
+    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    assert.equal(
+      manifest.rho?.abi,
+      `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
+      "the package marker must track the ABI pair this runtime implements (bump it with the compiler's minor)",
+    );
   });
 
   it("a higher abiMinor reads, a differing abiMajor is the module's own pair", () => {

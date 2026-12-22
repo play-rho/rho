@@ -32,10 +32,10 @@ import sections read verbatim:
 
 | Fixture | Exports | Imports |
 | --- | --- | --- |
-| a library (no main) | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `add` | none |
-| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
-| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
-| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
+| a library (no main) | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `rho_trap`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `add` | none |
+| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `rho_trap`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
+| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `rho_trap`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
+| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `rho_trap`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
 
 The membership law the rows show: `memory` and `__rho_live_objects` are
 in every module; `main` and `_start` (the WASI-command wrapper) only in
@@ -169,6 +169,11 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 92 | `__rho_stats_high_water` | () -> i64 | — |
 | 93 | `__rho_stats_pages` | () -> i32 | — |
 | 94 | `__rho_stats_hist` | (i32) -> i32 | — |
+| 95 | `rho_trap` | (i32, i32) -> i32 | — |
+| 96 | `__rho_panic_hook_set` | (i32) -> () | `rho_drop` |
+| 97 | `__rho_panic_dispatch` | (i32, i32) -> () | — |
+| 98 | `rho_abi_table_new` | (i32, i32) -> i32 | `rho_map_new`, `__rho_trap` |
+| 99 | `rho_abi_table_insert` | (i32, i32, i32, i32, i32, i32) -> () | `__rho_trap` |
 
 ### The demand-included families
 
@@ -178,7 +183,7 @@ no wide-slot body; a program whose every call site keeps the receiver owned
 carries no borrowed twin; the text helpers arrive one formatter at a time.
 The `calls` columns are the declared edges that close each family's set.
 
-#### Text, formatting and printing (55 helpers)
+#### Text, formatting and printing (59 helpers)
 
 | Function | Signature | Calls |
 | --- | --- | --- |
@@ -232,8 +237,12 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_read_line` | (i32, i32) -> i32 | `rho_str_concat`, `rho_alloc_string`, `rho_alloc` |
 | `rho_str_chars` | (i32, i32) -> i32 | `rho_array_new`, `rho_array_push`, `rho_dup`, `rho_drop` |
 | `rho_str_decode_at` | (i32, i32) -> i32 | `rho_drop` |
-| `rho_str_char_at` | (i32, i32, i32, i32) -> i32 | `rho_alloc`, `rho_drop` |
+| `rho_str_char_at` | (i32, i32, i32, i32) -> i32 | `rho_alloc`, `rho_drop`, `rho_str_index_build` |
 | `rho_str_chars_count` | (i32) -> i32 | `rho_drop` |
+| `rho_str_index_build` | (i32) -> i32 | `rho_raw_alloc` |
+| `rho_str_byte_at` | (i32, i32) -> i32 | `rho_drop`, `__rho_trap` |
+| `rho_str_slice_bytes` | (i32, i32, i32) -> i32 | `rho_alloc`, `rho_drop`, `__rho_trap` |
+| `rho_str_char_index_at` | (i32, i32) -> i32 | `rho_drop`, `__rho_trap`, `rho_str_index_build` |
 | `rho_str_from_bytes` | (i32, i32, i32, i32) -> i32 | `rho_alloc`, `rho_dup`, `rho_drop`, `rho_bytes_new`, `rho_bytes_push` |
 | `rho_str_into_bytes` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc`, `rho_drop` |
 | `__rho_assert_template` | (i32, i32) -> () | `__rho_trap` |
@@ -342,7 +351,7 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_map_get_o` | (i32, i32, i32, i32, i32) -> (i32, i32) | `rho_drop`, `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
 | `rho_map_get8_o` | (i32, i32, i32, i32, i32) -> (i32, i64) | `rho_drop`, `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
 | `rho_map_get8f_o` | (i32, i32, i32, i32, i32) -> (i32, f64) | `rho_drop`, `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
-| `rho_str_char_at_o` | (i32, i32) -> (i32, i32) | `rho_drop` |
+| `rho_str_char_at_o` | (i32, i32) -> (i32, i32) | `rho_drop`, `rho_str_index_build` |
 | `rho_map_get_o_b` | (i32, i32, i32, i32, i32) -> (i32, i32) | `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
 | `rho_map_get8_o_b` | (i32, i32, i32, i32, i32) -> (i32, i64) | `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
 | `rho_map_get8f_o_b` | (i32, i32, i32, i32, i32) -> (i32, f64) | `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |

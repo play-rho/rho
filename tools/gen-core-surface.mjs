@@ -7,9 +7,8 @@
  * low-memory constants in wasm/emit/layout.ts and ir.ts) and from four
  * fixture compiles that ground the boundary section in real artifacts.
  *
- * item 52 phase 2 made the embedded runtime a documented interface: it is
- * @play-rho/core's surface, and this page is the record that keeps the
- * package honest. It is generated, never hand-edited:
+ * The embedded runtime is a documented interface: it is @play-rho/core's
+ * surface, and this page is the record that keeps the package honest. It is generated, never hand-edited:
  * `packages/core/test/surface.test.mjs` re-renders it and fails the suite
  * the moment the file drifts from the tables. Regenerate by hand after a
  * registry change:
