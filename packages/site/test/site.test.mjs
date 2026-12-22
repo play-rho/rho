@@ -2576,8 +2576,10 @@ describe("built website", () => {
     // here) and every guide card's body, source and playground link — the
     // honest cost of the affordances, not a byte goal. The args/env
     // landing's host-group copy entries (EN+zh) moved it past the 82
-    // recording (measures 82.29).
-    assert.ok(gzipKb("guide") < 86, "guide grew past its budget");
+    // recording (measures 82.29); the smaps115 debugging guide (EN+zh)
+    // moved it past the 86 recording (measures 86.42 on this lane's
+    // union — a master-side move this lane re-records).
+    assert.ok(gzipKb("guide") < 88, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
@@ -2839,9 +2841,12 @@ describe("built website", () => {
     // union over the same base), and the generic-methods surface joins
     // beside them (checker/genmethods.ts, the probe-first method dispatch,
     // the partial-impl and ext collectors, the generic-fn-value
-    // materialization — 343.00 on the generic-methods union); 348 records
-    // the composite with all four movers.
-    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
+    // materialization — 343.00 on the generic-methods union; 348 recorded
+    // the composite with all four movers); the comptime landing's
+    // evaluator joins on top (checker/comptime.ts: the queue drain, the
+    // tree-walking evaluator, the carried builtin surface — 358.00 on
+    // this lane's union); 360 records the composite.
+    assert.ok(gzipKb("compiler") < 360, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
