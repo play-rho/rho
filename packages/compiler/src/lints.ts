@@ -654,7 +654,7 @@ function manualIndexLoopLints(input: LintModuleInput): Diagnostic[] {
 function scanModuleBlocks(items: Item[], visit: (block: BlockExpr) => void): void {
   for (const item of items) {
     if (item.kind === "FnDecl") walkBlockBlocks(item.body, visit);
-    else if (item.kind === "ImplDecl") {
+    else if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
       for (const method of item.methods) walkBlockBlocks(method.body, visit);
     } else if (item.kind === "ConstDecl") {
       walkExprBlocks(item.init, visit);

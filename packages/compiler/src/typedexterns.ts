@@ -152,7 +152,7 @@ export function typedExternImports(
     const { view, bytes } = views();
     if (value.kind === "string") {
       const len = view.getUint32(ptr + 12, true);
-      return decoder.decode(bytes.subarray(ptr + 20, ptr + 20 + len));
+      return decoder.decode(bytes.subarray(ptr + 24, ptr + 24 + len));
     }
     if (value.kind === "bytes" || value.kind === "array-byte") {
       // A COPY, per the module header: the host may retain what it receives.
@@ -237,7 +237,7 @@ export function typedExternImports(
       if (encoded.length > MAX_ALLOC) throw resultTypeError(key, `a string of at most ${MAX_ALLOC} bytes`);
       const ptr = alloc(encoded.length, KIND_STRING);
       const { bytes } = views();
-      bytes.set(encoded, ptr + 20);
+      bytes.set(encoded, ptr + 24);
       return ptr;
     }
     if (!(ret instanceof Uint8Array)) throw resultTypeError(key, "a Uint8Array");

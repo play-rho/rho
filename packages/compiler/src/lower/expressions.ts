@@ -345,6 +345,14 @@ return class extends Base {
       }
 
       case "IndexExpr":
+        // A generic function named with its type arguments (`id[i32]`) is a
+        // fn value: the zero-capture closure over the instantiation, exactly
+        // a bare function name's value form. The checker records it in
+        // fnValues keyed by this node; the index walk never sees it.
+        if (this.check.fnValues.get(expr) !== undefined) {
+          this.emitFnRefAlloc(this.check.fnValues.get(expr)!, dst, expr.span.start);
+          return;
+        }
         this.lowerIndexExpr(expr, dst);
         return;
 

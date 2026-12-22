@@ -67,11 +67,11 @@ function compiler(): Promise<CompilerApi> {
 }
 
 /** Compile here, execute in a worker: a program that never returns cannot freeze the page. */
-async function run(source: string): Promise<RunResult> {
+async function run(source: string, fsFiles?: Record<string, string>): Promise<RunResult> {
   const compiled = compileProgram(await compiler(), source);
   return withExecution(
     compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source) : undefined,
+    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, source, fsFiles) : undefined,
   );
 }
 
@@ -80,9 +80,11 @@ async function run(source: string): Promise<RunResult> {
  * units' sources load through the shared std-unit mapping (std-units.ts):
  * `data-needs` is authored in the first-class `std/<name>` spelling, the
  * shown source may carry any spelling the repo does, and the in-memory
- * keys stay the paths as written.
+ * keys stay the paths as written. `fsFiles` seeds the in-memory file root
+ * (the card's `data-fs-input`), so a file-reading card runs against the
+ * same bytes here that `rho run` answers over its own root.
  */
-async function runWithStd(source: string, needs: string[]): Promise<RunResult> {
+async function runWithStd(source: string, needs: string[], fsFiles?: Record<string, string>): Promise<RunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
     await fetchStdUnit(unit, files);
@@ -91,7 +93,7 @@ async function runWithStd(source: string, needs: string[]): Promise<RunResult> {
   const compiled = project.outcome;
   return withExecution(
     compiled,
-    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite) : undefined,
+    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite, fsFiles) : undefined,
   );
 }
 
@@ -224,6 +226,12 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
   try {
     const projectFiles =
       card.dataset["project"] !== undefined ? cardProjectFiles(card) : undefined;
+    // The card's seeded file root (`data-fs-input` names the bytes of
+    // input.txt, the one file the file-seam examples open): the run binds
+    // the in-memory preview1 root over it, so the card answers here exactly
+    // what the same program answers under `rho run` over the same file.
+    const fsInput = card.dataset["fsInput"];
+    const fsFiles = fsInput === undefined ? undefined : { "input.txt": fsInput };
     let result: RunResult;
     if (projectFiles !== undefined) {
       result = await runProject(projectFiles);
@@ -231,7 +239,7 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
       const program = cardProgram(card);
       if (program === undefined) return undefined;
       const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
-      result = needs.length > 0 ? await runWithStd(program, needs) : await run(program);
+      result = needs.length > 0 ? await runWithStd(program, needs, fsFiles) : await run(program, fsFiles);
     }
     cardResults.set(card, result);
     showRun(output, result);

@@ -157,6 +157,127 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **generic methods, partial impls, ext blocks and generic fns as values**
+  (item 58) — the four surfaces that close the lazy-view note's walls: a
+  method of a generic impl (inherent or ext) may declare type parameters of
+  its own — the instance binds the impl's parameters, the call's arguments
+  bind the method's own (an explicit list `xs.project[string](...)` pins a
+  prefix), and each call site materializes its own instance under the
+  monomorphizer's depth budget, the mangled name carrying the method's
+  bindings (`Lazy[i32,string]__map__f64`); an inherent impl may fix some of
+  the type's parameters (`impl Box[T]` beside `impl Box[i32]`) and a call
+  resolves to the most specific matching impl — a fixed position must
+  dominate every rival, two incomparable winners are the coherence error
+  E0200 naming both; the `ext` block adds methods to a type from any module
+  (`ext[T] List[T] { fn sum() -> T {...} }` — the header's parameters bind
+  the target's positionally, `ext List[i32]` is refused because
+  specialization belongs to the inherent impls, which only the type's own
+  module writes; impl ownership is now law: an inherent impl only in its
+  type's module, a user trait's impl only in the trait's or the type's
+  module (builtin traits exempt), E0237 naming the offender); and a generic
+  function spelled with its type arguments is a fn value (`idOf[i32]` passes
+  as `(i32) -> i32`), with an expected fn type inferring the instantiation
+  where it binds every parameter. std/iter's lazy view spells the fluent
+  cross-type `.map[V]` and `.andThen[W]` again — `iter.lazyMap` is retired
+  (the composed stage's dormant identity call rides along, the unit's block
+  comment owns the cost) — and the syntax-index gains the two composite
+  rows (generic methods, ext blocks). The editor surfaces move with the
+  language: hovers spell a method's own parameter list, dot completions
+  list ext methods beside the type's own and spell `[V]`, the tree-sitter
+  grammar and both highlighters know `ext`, `rho doc` lists impl and ext
+  blocks under Implementations.
+- **associated types and consts** — a trait names its own members and the
+  impls bind them. `trait Iter { type Item; fn next(mut self) ->
+  Option[Item]; }` declares an associated type (an associated const,
+  `const CAP: i32;`, works the same with an integer type), the impl binds
+  each member exactly once (`type Item = i32;`, `const CAP: i32 = 64;` — a
+  generic impl's binding may name its own parameters, and an impl that
+  omits, invents or duplicates a binding refuses with E0236, the errors
+  page's unbound-associated-member law), and a generic body bounded by the
+  trait reads the binding through the projection — `T.Item`, `Self.Item`
+  inside an impl — in every type position, with a fixed-array length or a
+  repeat-literal count reading an associated const per instantiation
+  (`[f32; T.CAP]`, `[0.0; T.CAP]`; the resolved value rides the ordinary
+  literal fields, so the lowering sees the fixed array it always did). A
+  bound may constrain the member (`fn drive[T: Iter[Item = i32]](it: T)`
+  accepts only impls binding `Item` exactly as `i32`), and a trait with
+  associated members has no `dyn` form (a flat vtable needs every
+  signature concrete; a member is a per-impl name). The LSP renames,
+  references, highlights and go-to-definition through the projection off
+  the checker's own use records. std/iter's lazy view is rewritten over
+  the new `View` trait — the pipeline's element types are the trait's
+  associated members (`type Item = U; type Raw = T;` bound once, the
+  requirement signatures spelling `Self.Item`), the method bodies, mangled
+  names, fused-loop cost shape and every driver output byte-identical.
+  The formatter prints the members in written order and round-trips the
+  constraints and projected lengths (fmt∘fmt fixed point); the syntax
+  index registers the construct (tests/syntax/associated-types.rho), the
+  tree-sitter grammar, its highlights, the VS Code tmLanguage and the
+  playground highlighter keep step, and spec/reference/generics.md carries
+  the law.
+- **slice follow-ups — bulk fill and copy over slice windows, slice SIMD
+  windows, and the scope-end un-move** (item 66) — the four named
+  slice follow-ups land together. The bulk fill/copy recognitions key on
+  slice windows: a fill loop whose bound is the view's own length and
+  whose value traces to a producer outside the loop rewrites to ONE
+  `memory.fill` through the view's owner word, a copy loop over two
+  windows to ONE `memory.copy` (the loop-invariant view words
+  materialized where the rewrite's splice needs them; the counting law's
+  deleted check groups or the `*Unchecked` names are the proof, exactly
+  as for collections; a rebind of the view inside the loop keeps the
+  scalar spelling). The pre-sizing pass accepts a view's length as the
+  bound: a fresh-array push loop whose condition reads the view's len
+  word (inline snapshot or hoisted `let n = s.len()`) pre-allocates that
+  capacity, refusing when the view or its root is written between the
+  hoisted read and the loop. The SIMD windows join the slice surface:
+  `loadF32x4(i)`/`storeF32x4(i, v)` and the `i32x4` twins plus their
+  `*Unchecked` hatches — an element view indexes 4-element windows, a
+  `Slice[byte]` view indexes 16-byte windows and carries both lane
+  families (an element view wants its own, E0206), each checked against
+  the view's own length with the element check's record, riding the
+  array/bytes helpers over the view's owner word — no new runtime
+  functions; stores refuse through a `let` view (E0218) and through a
+  view whose root is moved (E0200), and a pinned emit test holds the
+  slice twin's window bytes identical to the array twin's. And the move
+  learned to end: the scope-end un-move — the scope that created a view
+  ends with the root's restore, so after the block the owner is an
+  ordinary mutable binding again (writes, `push`, reassignment, a fresh
+  root view) while a use inside the view's scope still refuses (E0200,
+  the moved-into-a-view voice); a view bound further out holds the
+  silence to the shallowest live view's scope, a caller-side freeze
+  lifting the same way at the statement's scope. The pass also caught a
+  real wrong-code bug on the way: the slice `*Unchecked` hatch's helper
+  calls rode an unmarked receiver, so rc-insert dropped the owner per
+  call and a rolled loop freed the owner mid-flight — the freed block's
+  link byte landed in slot 0 (any fill/copy loop past the unroller's
+  bound computed garbage, on master since the hatch landed); the calls
+  now spell `borrowRecv` exactly as the indexed access does, and three
+  value pins hold the hatch's rolled-loop values exact. Real numbers: a
+  4 KB window fill saves 1.67 µs per operation against its element-loop
+  twin (a 1.6x median ratio) and a window copy 1.72 µs (1.22x), both
+  legs sharing the same buffer-setup shape so the delta is the
+  operation's own saving (lab/results/slice-window-ab.json, interleaved
+  same-process rounds, load averages recorded in the record);
+  tools/examples.test.mjs compiles and runs every example on the union,
+  the compiler package's suite is 5178 pass / 0 fail with the new pins
+  (presize 4, bulkcopy 5, simd 10, slices 6 + 3 hatch pins, the
+  tests/syntax/slices.rho tour section extended), and the `slices/*`
+  claimcheck probes stay green.
+
+- **the file seam's examples run in the browser** — the examples gallery
+  gains the file tools' own group: `87-cat.rho`, `88-wc.rho` and
+  `89-grep.rho`, the three programs std/fs's header names as the seam's
+  copy-me shapes, each with a Run button that works. A card's run binds an
+  in-memory preview1 file root (the playground package's fs shim, the
+  page-host answer to `rho run`'s `node:fs` shim and wasmtime's preopen)
+  seeded with the `input.txt` the card carries in its own markup, so the
+  browser answers the same bytes the command line answers over the same
+  file — the site test holds the two hosts to that equality, byte for
+  byte, through the CLI's real shim. The playground itself stays without
+  a file system (the std picker's marking still gates std/fs and
+  std/stream by name — a visitor-typed program there refuses exactly as
+  before, now with the fs tier's own refusal spelling it); the curated
+  cards are the fs-capable surface.
 - **tuples and heap-element collections cross the host boundary** —
   the boundary value table grows five kinds, riding `RHO_ABI_MINOR = 2`
   and the section grammar's addition range: the **tuple** (edge code 15 —
@@ -334,6 +455,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tests/syntax/raw-strings.rho` fixture embeds a JSON document and a regex and reads
   them back byte-exact.
 
+
+- **constant-time character access — every string carries an optional side
+  index, and the byte surface joins the method table** (item 64) — a
+  string object's layout gains one pointer word (STR_IDX at +20, data
+  moved to +24): a side index mapping scalar positions to byte offsets,
+  `null` while never built. `charAt`, `charsCount`-relative reads and the
+  new `s.charIndexAt(b)` consult it, so indexed reads over a non-ASCII
+  string are constant-time after the first. Non-ASCII literals (and every
+  constant-pool twin) get their index AT BUILD TIME — an extra data
+  segment the section loader patches into the slot before main runs — so
+  a literal never builds an index at run time; heap strings build theirs
+  lazily on the first non-ASCII indexed read (one decode walk to count,
+  one to place — at most once per string, freed with the string by the
+  drop walk, cleared by the in-place `+=` growths that move the bytes,
+  and shared with the string's refcount so a retain carries it);
+  ASCII strings never build one (the flag answers every read), and
+  concatenation answers an unbuilt slot. The cost law: 4 bytes per
+  scalar, built once, recorded in lab/results/strchar.json with the
+  acceptance kernel beside it — the 10k-scalar CJK string indexed 10k
+  times reads in ~34 ns/read median (~15 best) against the ASCII twin's
+  unchanged ~0.4 (master's pre-item charAt walked the same loop at
+  ~9.6 µs/read; the 10k×40 warm loop moves 5258.71 ms → 2.45 ms median,
+  ~2100x, and charIndexAt's binary search holds 8.6 → 29.5 ns/read
+  across n=1000 → n=30000 where a linear walk would grow 30x). The byte
+  surface: `s.byteLen()`
+  (today's `len()` under the byte spelling), `s.byteAt(i) -> byte` (the
+  string's own UTF-8 byte, a located out-of-range trap past the end),
+  and `s.sliceBytes(a, b) -> string` (the byte window copied verbatim,
+  both bounds validated at creation, free to cut through a multi-byte
+  scalar — bytes are bytes). The encoding library stays std/text's; the
+  pins live in tests/syntax/strings.rho (the "héllo" byte values, the
+  slice laws, charIndexAt's boundary/floor/end answers, and the
+  both-surfaces-agree walk over a mixed string) and
+  packages/compiler/test/str-char-access.test.ts (the literal pool's
+  build-time index, the build-at-most-once page pin, the free-and-clear
+  on in-place growth, the recycle round).
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever

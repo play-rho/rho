@@ -231,7 +231,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         if (name !== undefined) cfgDropped.set(name, note);
       }
     } else {
-      // The target-arm coverage law (E0236), the single-file twin of the
+      // The target-arm coverage law (E0238), the single-file twin of the
       // project driver's pass: one file is one module, so the same groups
       // answer — a name armed with `cfg(target(…))` declarations keeps at
       // least one surviving arm or an unconditional fallback, or the build
@@ -239,7 +239,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       const armed = new Map<string, { span: Span; targets: string[] }>();
       const keptNames = new Set<string>();
       for (const item of parsed.module.items) {
-        if (item.kind === "ImplDecl") {
+        if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
           // The impl's own run decides first: a cfg'd-out impl is the
           // dropped variant of the whole block, and every method it carries
@@ -301,7 +301,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           makeError(
             `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${target}' — add an unconditional fallback declaration, or an arm for target '${target}' (the manifest's [host].target names the build's target)`,
             entry.span,
-            "E0236",
+            "E0238",
           ),
         );
       }
@@ -920,8 +920,8 @@ function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): strin
   const mem = runMemory(instance);
   if (mem === undefined) return undefined;
   const len = mem.view.getUint32(ptr + 12, true);
-  if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
-  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+  if (len <= 0 || ptr + 24 + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 24, ptr + 24 + len));
 }
 
 /** One shadow-stack frame a debug build left behind: the calling function's name and the call site's source offset. */
@@ -1337,7 +1337,7 @@ export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
+export type { AssocUse, CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
 export { reviveCheckResult } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";

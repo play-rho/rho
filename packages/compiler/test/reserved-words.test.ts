@@ -4,16 +4,17 @@ import { check, compile } from "../src/index.js";
 
 /**
  * The reserved words (with `derive` from the Eq/Cmp landing): the lexer
- * carries `derive`, `ext`, `async` and `await` as keywords for the roadmap's
+ * carries `derive`, `async` and `await` as keywords for the roadmap's
  * unwired constructs, so the words cannot drift into use as identifiers
  * before their constructs land. Every position that expects an identifier —
  * a binding, a parameter, a field, a function name, a type name, an
  * expression start — refuses with the pin the word is saved for: one pointed
  * diagnostic (E0100) naming the future spelling, never the generic
- * found-word wording. `defer` and `use` are no longer among them: their
- * forms landed (the deferred statement, the dotted module binding), the
- * words are wired, and the pins below keep the still-unwired spellings (a
- * pin row leaves with the wiring).
+ * found-word wording. `defer`, `ext` and `use` are no longer among them:
+ * their forms landed (the deferred statements, the extension blocks, the
+ * dotted module binding), the words are wired, and the pins below keep the
+ * still-unwired spellings (a pin row leaves with the wiring, like `defer`'s
+ * did).
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [
@@ -22,11 +23,7 @@ const PINS: readonly { word: string; message: string; example: string }[] = [
     message: "'derive' is a reserved word — reserved for a future '#[derive]' pin",
     example: "derived",
   },
-  {
-    word: "ext",
-    message: "'ext' is a reserved word — reserved for a future 'ext' extension impl",
-    example: "extras",
-  },
+
   {
     word: "async",
     message: "'async' is a reserved word — reserved for a future 'async fn' declaration",
@@ -82,6 +79,16 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     });
   }
 
+  it("the wired construct: `ext` parses as the extension block and its methods dispatch", () => {
+    // `ext` left the reserved set when the extension blocks landed: the
+    // block header carries the methods added to a type from any module, and
+    // the plain spelling compiles.
+    const result = check(
+      "struct Pt { x: i32 }\next Pt {\n  fn x3(self) -> i32 { self.x * 3 }\n}\nfn main() -> i32 {\n  let p = Pt { x: 4 };\n  return p.x3();\n}",
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
   it("the wired statement: `defer` parses and checks as the deferred action", () => {
     // `defer` left the reserved set when its statement landed: the word
     // carries the block-scoped action now, and the plain spelling compiles.
@@ -110,7 +117,7 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   });
 
   it("the refusal names the fix: rename, with the example spelling legal", () => {
-    const result = check("fn main() -> i32 { let ext = 1; return 0; }");
+    const result = check("fn main() -> i32 { let async = 1; return 0; }");
     const hit = result.diagnostics.find((d) => d.code === "E0100");
     assert.ok(hit !== undefined);
     assert.ok(
@@ -118,7 +125,7 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
       `the fix clause names the rename: ${hit.help}`,
     );
     assert.ok(
-      (hit.help ?? "").includes("no spelling with 'ext' compiles today"),
+      (hit.help ?? "").includes("no spelling with 'async' compiles today"),
       `the fix clause states the wall: ${hit.help}`,
     );
     // The example spelling is an ordinary name that compiles and runs.
@@ -137,13 +144,13 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
   it("a parameter spelled with a reserved word refuses once; each body mention is its own site, no cascade", () => {
     // The name refuses once; nothing derives from it (no type-error trail
     // behind the failed declaration).
-    const once = check("fn probe(ext: i32) -> i32 { return 0; }\nfn main() -> i32 { 0 }");
+    const once = check("fn probe(async: i32) -> i32 { return 0; }\nfn main() -> i32 { 0 }");
     assert.equal(once.ok, false);
     const onceHits = once.diagnostics.filter((d) => d.code === "E0100");
     assert.equal(onceHits.length, 1, JSON.stringify(once.diagnostics));
     assert.equal(once.diagnostics.length, 1, JSON.stringify(once.diagnostics));
     // A body mention is a second written position with its own refusal.
-    const twice = check("fn probe(ext: i32) -> i32 { return ext; }\nfn main() -> i32 { 0 }");
+    const twice = check("fn probe(async: i32) -> i32 { return async; }\nfn main() -> i32 { 0 }");
     assert.equal(
       twice.diagnostics.filter((d) => d.code === "E0100").length,
       2,

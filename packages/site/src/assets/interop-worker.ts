@@ -169,7 +169,7 @@ async function performCall(wasm: Uint8Array, call: BoundaryCall, source?: string
       const kind = param.kind === "string" ? ALLOC_STRING : param.kind === "bytes" ? ALLOC_BYTES : ALLOC_ARRAY_BYTE;
       const ptr = alloc!(encoded.length, kind);
       if (param.kind === "string") {
-        bytes().set(encoded, ptr + 20);
+        bytes().set(encoded, ptr + 24);
       } else {
         const data = view().getUint32(ptr + 20, true);
         if (param.kind === "bytes") {
@@ -193,7 +193,7 @@ async function performCall(wasm: Uint8Array, call: BoundaryCall, source?: string
       const ptr = raw as number;
       const len = view().getUint32(ptr + 12, true);
       if (call.result.kind === "string") {
-        value = new TextDecoder().decode(bytes().subarray(ptr + 20, ptr + 20 + len));
+        value = new TextDecoder().decode(bytes().subarray(ptr + 24, ptr + 24 + len));
       } else {
         const data = view().getUint32(ptr + 20, true);
         const out = new Uint8Array(len);

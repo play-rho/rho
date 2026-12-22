@@ -15,7 +15,7 @@ import { compile, instantiateRho } from "../src/index.js";
  * string block sits on its class's LIFO free list (FREE_HEADS at 3712, see
  * wasm/emit.ts), and a block's capacity word at +16 must (a) equal the law's
  * predicted capacity, (b) carry the ASCII flag in bit 31 alone, and (c)
- * recover through the drop walk's `align8(20 + cap)` to EXACTLY its listed
+ * recover through the drop walk's `align8(24 + cap)` to EXACTLY its listed
  * class — the capacity law the reentry/TWICE guards depend on. The oracle
  * below re-derives every capacity and every free-list chain from the class
  * ladder, not from the implementation's locals. The growth programs allocate
@@ -62,7 +62,7 @@ interface BlockLaw {
  * takes `cap = total` exactly; every later append is owned, reallocates only
  * when `total > cap` (the old block is pushed at the realloc, the final one
  * at exit, LIFO), and above the fine band (classes 14..31, the table's
- * powers of two 256 B..32 MiB) fills the class the `20 + total` request
+ * powers of two 256 B..32 MiB) fills the class the `24 + total` request
  * lands in.
  */
 function growBlockLaw(seedBytes: number, totalLen: number): BlockLaw {
@@ -70,7 +70,26 @@ function growBlockLaw(seedBytes: number, totalLen: number): BlockLaw {
   let cls = 0;
   let len = seedBytes;
   let firstAppend = true;
-  const pushes: Array<{ cls: number; cap: number }> = [];
+  // The allocator's own law, simulated: an allocation of class C pops class
+  // C's LIFO head when one is listed (the popped block IS the new block —
+  // its cap word is rewritten by the growth store), a death pushes back.
+  // The side-index slot's arrival moved every string block's class one word
+  // up (24 + cap, was 20 + cap), and in the fine band that shift makes
+  // neighboring growth blocks collide on one class — cap 2 and cap 4 both
+  // land in the 32 B class — where the pop law now visibly recycles. The
+  // simulation is the oracle exactly because of that: the chains are a
+  // run's full allocator history, not a push log.
+  const lists = new Map<number, number[]>(); // per class: cap words, head first
+  const pop = (c: number): number | undefined => {
+    const chain = lists.get(c);
+    if (chain === undefined || chain.length === 0) return undefined;
+    return chain.shift()!;
+  };
+  const push = (c: number, capWord: number): void => {
+    const chain = lists.get(c) ?? [];
+    chain.unshift(capWord);
+    lists.set(c, chain);
+  };
   while (len < totalLen) {
     const total = len + 1;
     if (total > cap) {
@@ -78,26 +97,22 @@ function growBlockLaw(seedBytes: number, totalLen: number): BlockLaw {
       if (firstAppend) {
         newCap = total; // the literal accumulator is shared: exact capacity
       } else if (2 * cap > total) {
-        const idx = classIdx(20 + total);
-        newCap = idx >= 14 && idx < 32 ? classSize(idx) - 20 : 2 * cap;
+        const idx = classIdx(24 + total);
+        newCap = idx >= 14 && idx < 32 ? classSize(idx) - 24 : 2 * cap;
       } else {
         newCap = total;
       }
-      if (!firstAppend) pushes.push({ cls, cap });
+      const newCls = classIdx(24 + newCap);
+      pop(newCls); // the fresh block's allocation: exact-class LIFO
+      if (!firstAppend) push(cls, cap); // the old block dies at the realloc
       cap = newCap;
-      cls = classIdx(20 + cap);
+      cls = newCls;
       firstAppend = false;
     }
     len = total;
   }
-  pushes.push({ cls, cap }); // the final block: dropped when main returns
-  const chains = new Map<number, number[]>();
-  for (const b of pushes) {
-    const chain = chains.get(b.cls) ?? [];
-    chain.unshift(b.cap); // LIFO: the latest push is the head
-    chains.set(b.cls, chain);
-  }
-  return { final: { cap, cls }, chains };
+  push(cls, cap); // the final block: dropped when main returns
+  return { final: { cap, cls }, chains: new Map(lists) };
 }
 
 /** A program that grows one string to `totalLen` by 1-byte appends. */
@@ -169,7 +184,7 @@ function assertChainsEqualLaw(run: Grown, law: BlockLaw, label: string): void {
     for (const cap of got) {
       // The capacity law the TWICE guards walk: a block's own cap word
       // recovers to a class at or under the class it is listed at.
-      assert.ok(classIdx(align8(20 + cap)) <= cl, `${label}: class ${cl} cap ${cap} recovers into its class`);
+      assert.ok(classIdx(align8(24 + cap)) <= cl, `${label}: class ${cl} cap ${cap} recovers into its class`);
     }
   }
 }
@@ -194,9 +209,11 @@ describe("str grow-to-class: owned += growth fills the pow2 class above the fine
 
   it("fills the class from the first pow2-band growth (L=257, 300, 493)", async () => {
     // L=257: the old law doubled 256 -> 512 and the 532-byte request jumped
-    // to the 1024 class; the new law fills the 512 class (cap 492), and the
-    // retired 256-cap block sits behind it on the same class list. L=493
-    // climbs one more class (cap 1004), retiring the 492 block.
+    // to the 1024 class; the new law fills the 512 class (cap 488 — the
+    // class fill minus the 24-byte string header, which the side-index slot
+    // grew by one word), and the retired 256-cap block sits behind it on the
+    // same class list. L=493 climbs one more class (cap 1000), retiring the
+    // 488 block.
     for (const totalLen of [257, 300, 493]) {
       const law = growBlockLaw(1, totalLen);
       const run = await growOnce(totalLen, "a", "b");
@@ -209,7 +226,7 @@ describe("str grow-to-class: owned += growth fills the pow2 class above the fine
     // word's bit 31 must read 1 — the rounding may not disturb the flag.
     const run300 = await growOnce(300, "a", "b");
     const law300 = growBlockLaw(1, 300);
-    assert.equal(law300.final.cap, 492);
+    assert.equal(law300.final.cap, 488);
     assert.deepEqual(run300.flags.get(15), [1, 1], "L=300: bit 31 set on the final and retired blocks");
   });
 
@@ -223,9 +240,9 @@ describe("str grow-to-class: owned += growth fills the pow2 class above the fine
       assert.ok(law.final.cap >= totalLen, `L=${totalLen}: cap word stays >= the byte length`);
     }
     // L=65537 is the audit's probe-16 shape: the old law's final block rode
-    // the 262144 class (align8(20 + 131072)); the new law's final block is
+    // the 262144 class (align8(24 + 131072)); the new law's final block is
     // the 131072 class filled exactly.
-    assert.deepEqual(growBlockLaw(1, 65537).final, { cap: 131052, cls: 23 });
+    assert.deepEqual(growBlockLaw(1, 65537).final, { cap: 131048, cls: 23 });
     assert.deepEqual(growBlockLaw(1, 65537).chains.get(24) ?? [], [], "no block ever rides the 262144 class");
   });
 });
@@ -253,7 +270,7 @@ describe("str grow-to-class: flags, re-entry, and the scalar-append twin", () =>
     // still states the class-filled capacity.
     const dv = new DataView(memory.buffer);
     const head = dv.getUint32(FREE_HEADS + 23 * 4, true);
-    assert.equal(dv.getUint32(head + STR_CAP, true) & STR_CAP_MASK, 131052);
+    assert.equal(dv.getUint32(head + STR_CAP, true) & STR_CAP_MASK, 131048);
   });
 
   it("the scalar-append twin (rho_str_concat_char) fills the class too", async () => {
@@ -277,7 +294,7 @@ describe("str grow-to-class: flags, re-entry, and the scalar-append twin", () =>
     assert.equal(main(), 300);
     assert.equal(live(), 0);
     const law = growBlockLaw(1, 300);
-    assert.equal(law.final.cap, 492);
+    assert.equal(law.final.cap, 488);
     const dv = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
     const head = dv.getUint32(FREE_HEADS + law.final.cls * 4, true);
     const capWord = dv.getUint32(head + STR_CAP, true);
@@ -293,7 +310,7 @@ describe("str grow-to-class: flags, re-entry, and the scalar-append twin", () =>
     assert.equal(run.value, 600);
     assert.equal(run.liveAfter, 0);
     const law = growBlockLaw(2, 600);
-    assert.equal(law.final.cap, 1004, "law: the é seed's chain fills the 1024 class");
+    assert.equal(law.final.cap, 1000, "law: the é seed's chain fills the 1024 class");
     assertChainsEqualLaw(run, law, "é L=600");
     for (const [cl, bits] of run.flags) {
       assert.deepEqual(bits, bits.map(() => 0), `é L=600: class ${cl} keeps bit 31 clear on every block`);

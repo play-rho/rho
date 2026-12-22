@@ -2452,6 +2452,29 @@ export class LspServer {
         }
         return null;
       }
+      case "assocMemberDecl": {
+        // The member's own declaration: go-to-definition from a binding or
+        // from the trait's requirement lands on the trait's requirement —
+        // the one declaration every projection resolves to.
+        return { uri: doc.uri, range: spanToRange(doc.text, ctx.memberNameSpan) };
+      }
+      case "assocProjection": {
+        // The checker's use record names the (trait, member) this site
+        // resolved to; the trait's own member declaration is the definition.
+        // A member segment that resolved to nothing keeps the
+        // qualified-type definition the whole-name context carried.
+        const use = doc.analysis?.assocUses.find((u) => u.span.start === ctx.memberSpan.start);
+        if (use === undefined) {
+          return this.definitionFromContext(doc, { kind: "type", name: `${ctx.head}.${ctx.member}`, span: ctx.memberSpan }, word);
+        }
+        const traitDecl = findTraitDecl(doc.module, use.traitName);
+        if (traitDecl === undefined) return null;
+        const member =
+          (traitDecl.assocTypes ?? []).find((m) => m.name === use.member) ??
+          (traitDecl.assocConsts ?? []).find((m) => m.name === use.member);
+        if (member === undefined) return null;
+        return { uri: doc.uri, range: spanToRange(doc.text, member.nameSpan) };
+      }
       case "fnDecl":
         return { uri: doc.uri, range: spanToRange(doc.text, ctx.decl.nameSpan) };
       case "structDecl":

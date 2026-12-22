@@ -728,14 +728,17 @@ describe("rho check's file-argument shapes", () => {
       const lone = join(dir, "lone.rho");
       writeFileSync(
         lone,
-        "pub struct Item {\n  n: i32,\n}\n\npub fn shout(lines: Array[string]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
+        "pub struct Item {\n  n: i32,\n}\n\npub fn index(m: Map[Item, i32]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
       );
       // `pub` on a type is the module-surface notation everywhere now; the
       // root law's other half — the export ABI shapes on `pub fn` — holds.
+      // The refusing shape is a Map keyed by a composite (Array[string]
+      // itself crossed into the export set when the collection boundary
+      // kinds landed), so the closure walk still refuses the signature.
       const result = rho("check", lone);
       assert.equal(result.status, 1);
       assert.doesNotMatch(result.stderr, /'pub' on a/);
-      assert.match(result.stderr, /error\[E0201\]: exported function 'shout' takes a 'Array\[string\]' parameter/);
+      assert.match(result.stderr, /error\[E0228\]: exported function 'index' takes a 'Map\[Item, i32\]'/);
     }));
 
   it("a compiled module refuses as before — in a project too, before any manifest is read", () =>

@@ -1,6 +1,6 @@
-// The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers — Checker members moved verbatim from checker.ts.
+// The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks — Checker members moved verbatim from checker.ts.
 
-import { ImplDecl, TraitDecl } from "../ast.js";
+import { ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
   FnSignature,
@@ -12,6 +12,8 @@ import {
 } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { walkBodyTypeExprs } from "./mono-helpers.js";
+import { moduleOfName } from "./records.js";
 import { tailNameIs } from "./records.js";
 import { OPERATOR_TRAIT_NAMES } from "./trait-decls.js";
 
@@ -43,15 +45,33 @@ return class extends Base {
   /**
    * Record an impl block whose target is a user-generic type.
    *
-   * Inherent impls are parameterized by the type's own parameters
-   * (`impl Pair[T] { ... }`). Trait impls over the bare parameters
-   * (`impl Shape for Box[T]`) are generic trait impl templates: they make
-   * every instantiation of the type satisfy the trait (so `T: Shape` accepts
-   * a `Box[...]` argument) and materialize their methods per instantiation
-   * like generic inherent methods.
+   * Inherent impls are spelled over the type's parameter form with any of
+   * the parameters fixed: `impl Pair[T, U]` leaves both free, `impl
+   * Pair[i32, U]` fixes the first, `impl Pair[i32, i32]` fixes both. The
+   * pattern rides the registered entry, and a call on an instance resolves
+   * to the most specific matching impl; two equally specific ones are
+   * refused (identical patterns here, incomparable shapes at the call),
+   * naming both. Trait impls over the bare parameters (`impl Shape for
+   * Box[T]`) stay the generic trait impl templates: they make every
+   * instantiation of the type satisfy the trait and materialize their
+   * methods per instantiation like generic inherent methods.
    */
   collectGenericImplDecl(decl: ImplDecl): void {
     const baseName = decl.targetType.kind === "NamedType" ? decl.targetType.name : "<error>";
+    // The impl-ownership law, module half: an inherent impl is written only
+    // in the type's own module. A third module spells the same merged target
+    // (`impl pair.Pair[T]` in `app`) and refuses by name, with the two legal
+    // carriers named — the owner's impl, or an ext block anywhere.
+    const originModule = moduleTail(decl.originModule);
+    const ownerModule = moduleOfName(baseName);
+    if (decl.traitName === undefined && originModule !== ownerModule) {
+      this.error(
+        `an inherent impl of '${baseName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
+        decl.targetType.span,
+        "E0237",
+      );
+      return;
+    }
     // A From impl always names one concrete conversion pair: the source type
     // is spelled on the header (`From[ParseErr]`), so a generic target would
     // have to bind two independent parameter families at one `?` site, which
@@ -89,6 +109,12 @@ return class extends Base {
     }
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
+
+    // Associated bindings live in trait impls: an inherent impl declares no
+    // trait, so there is no requirement set for a binding to answer.
+    if (decl.traitName === undefined && ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0)) {
+      this.refuseAssocOnInherentImpl(decl);
+    }
 
     // Every method must take `self` (same law as concrete impls): the
     // receiver is params[0] at every call path, and a method without it can
@@ -128,6 +154,11 @@ return class extends Base {
         this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
         return;
       }
+      // The associated bindings validate symbolically against the template's
+      // own parameters (`type Item = U;`): completeness and name laws here,
+      // the binding types materialized per instantiation like the method
+      // signatures.
+      this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, params);
       // Completeness against the trait is checked on the template: method
       // names and parameter counts. Return-type agreement is re-checked with
       // concrete bindings when a method materializes.
@@ -177,54 +208,179 @@ return class extends Base {
             "E0222",
           );
         }
+        // A trait impl method conforms to one concrete requirement signature
+        // (traits take no type parameters of their own), so the method
+        // declares none of its own — the own-parameter form stays the
+        // inherent impl's and the ext blocks' (E0229).
+        if (this.isGenericDecl(method.typeParams)) {
+          this.error(
+            `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${baseName}[...]' method or an 'ext' block`,
+            method.nameSpan,
+            "E0229",
+          );
+        }
       }
-      const byTrait = this.genericTraitImpls.get(baseName) ?? new Map<string, ImplDecl>();
-      byTrait.set(traitDecl.name, decl);
-      this.genericTraitImpls.set(baseName, byTrait);
+      // Coherence, template half: a second template of the same trait over
+      // the same base never registers — two blanket impls would make every
+      // instantiation satisfy the trait twice (E0200, naming both).
+      const byTrait = this.genericTraitImpls.get(baseName);
+      if (byTrait !== undefined && byTrait.has(traitDecl.name)) {
+        const prior = byTrait.get(traitDecl.name)!;
+        this.error(
+          `two impls of trait '${traitDecl.name}' for '${baseName}[${params.join(", ")}]' overlap — coherence: one trait has one impl per type; the template already registered at this impl makes every instantiation of '${baseName}' satisfy the trait`,
+          decl.span,
+          "E0200",
+          { data: { fix: "remove-impl" } },
+        );
+        this.noteOn(this.diagnostics[this.diagnostics.length - 1], prior.span, "the earlier template impl sits here");
+        return;
+      }
+      const traitMap = byTrait ?? new Map<string, ImplDecl>();
+      traitMap.set(traitDecl.name, decl);
+      this.genericTraitImpls.set(baseName, traitMap);
       return;
     }
 
     const targetTe = decl.targetType;
     if (targetTe.kind !== "NamedType") return; // caller guarantees a named target
-    let ok = targetTe.typeArgs.length === params.length;
-    if (ok) {
-      targetTe.typeArgs.forEach((arg, i) => {
-        if (!(arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i])) {
-          this.error(
-            `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
-            arg.span,
-            "E0206",
-          );
-          ok = false;
-        }
-      });
-    } else {
+    if (targetTe.typeArgs.length !== params.length) {
       this.error(
-        `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
+        `impl blocks for generic type '${baseName}' spell every parameter position: write 'impl ${baseName}[${params.join(", ")}]', fixing any subset of the parameters with concrete types ('impl ${baseName}[i32, U]')`,
         targetTe.span,
         "E0206",
       );
+      return;
     }
-    if (!ok) return;
+    // The pattern: each argument either leaves its position's own parameter
+    // free (the bare parameter name, `impl Pair[T, U]`) or fixes a concrete
+    // type (`impl Pair[i32, U]`). Swapped parameter names refuse — the
+    // positions spell which method code sees which parameter, so a header
+    // that permutes them reads as a different impl than it writes.
+    const free: boolean[] = [];
+    const fixed: (RhoType | undefined)[] = [];
+    let patternOk = true;
+    targetTe.typeArgs.forEach((arg, i) => {
+      if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i]) {
+        free.push(true);
+        fixed.push(undefined);
+        return;
+      }
+      free.push(false);
+      const resolved = this.resolveTypeExpr(arg);
+      if (resolved.kind === "error") {
+        patternOk = false;
+        fixed.push(undefined);
+        return;
+      }
+      if (arg.kind === "NamedType" && arg.typeArgs.length === 0 && params.includes(arg.name)) {
+        this.error(
+          `impl blocks for generic type '${baseName}' spell its parameters positionally: parameter '${arg.name}' stands at position ${params.indexOf(arg.name)}, so write it there ('impl ${baseName}[${params.join(", ")}]') or fix this position with a concrete type`,
+          arg.span,
+          "E0206",
+        );
+        patternOk = false;
+      }
+      fixed.push(resolved);
+    });
+    if (!patternOk) return;
+
+    // A duplicate pattern is the ambiguity the resolution law refuses:
+    // identical fixed sets are equally specific at every instance they
+    // match, so the second block never dispatches (E0200, naming both).
+    const entries = this.genericImpls.get(baseName) ?? [];
+    for (const entry of entries) {
+      const sameShape =
+        entry.free.length === free.length &&
+        entry.free.every((f: boolean, i: number) => f === free[i]);
+      if (!sameShape) continue;
+      const sameTypes = entry.fixed.every((t: RhoType | undefined, i: number) => {
+        const other = fixed[i];
+        return t === undefined ? other === undefined : other !== undefined && typesEqual(t, other);
+      });
+      if (sameTypes) {
+        this.error(
+          `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
+          decl.span,
+          "E0200",
+          { data: { fix: "remove-impl" } },
+        );
+        this.noteOn(this.diagnostics[this.diagnostics.length - 1], entry.decl.span, "the earlier impl of the same pattern sits here");
+        return;
+      }
+    }
 
     const seen = new Set<string>();
     for (const method of decl.methods) {
-      if (this.isGenericDecl(method.typeParams)) {
-        this.error(
-          `methods of a generic impl cannot declare their own type parameters`,
-          method.nameSpan,
-          "E0229",
-        );
-      }
+      // A method of an inherent impl may declare type parameters of its own
+      // (`impl Lazy[T, U] { fn map[V](...) }`): the own parameters join the
+      // impl's at every resolution, validated here so a never-called method
+      // still reports its annotations, and instantiated per call site under
+      // the monomorphizer's budget (the instance key gains the method's own
+      // bindings: `Lazy[i32, string]__map__f64`).
+      this.validateOwnTypeParams(method, params, "impl");
       if (seen.has(method.name)) {
         this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan, "E0206");
       }
       seen.add(method.name);
     }
 
-    const list = this.genericImpls.get(baseName) ?? [];
-    list.push(decl);
-    this.genericImpls.set(baseName, list);
+    entries.push({ decl, free, fixed });
+    this.genericImpls.set(baseName, entries);
+  }
+
+  /**
+   * The header spelling of an inherent impl's pattern, for the diagnostics:
+   * free positions print the type's parameter, fixed ones the concrete type.
+   */
+  implHeaderSpelling(baseName: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string {
+    const args = free.map((f, i) => (f ? params[i]! : typeName(fixed[i]!)));
+    return `impl ${baseName}[${args.join(", ")}]`;
+  }
+
+  /**
+   * The declaration-time validation of a method's own type parameters: no
+   * duplicates, none shadowing the owner's parameters, and every type
+   * annotation in the signature and the body (checked per instantiation
+   * otherwise — a never-called method never resolves them) resolves against
+   * the owner's and the method's parameters jointly. Bounds validate like a
+   * generic function's. `ownerParams` is the owning declaration's parameter
+   * list (the impl's, or an ext block's); `ownerBounds` its bounds.
+   */
+  validateOwnTypeParams(
+    method: FnDecl,
+    ownerParams: string[],
+    ownerLabel: string,
+  ): void {
+    if (method.typeParams === undefined || method.typeParams.length === 0) return;
+    const scope = [...ownerParams, ...method.typeParams];
+    const seenOwn = new Set<string>();
+    for (const tp of method.typeParams) {
+      if (seenOwn.has(tp)) {
+        this.error(`duplicate type parameter '${tp}' on method '${method.name}'`, method.nameSpan, "E0229");
+      }
+      seenOwn.add(tp);
+      if (ownerParams.includes(tp)) {
+        this.error(
+          `method '${method.name}' declares type parameter '${tp}', shadowing ${ownerLabel === "ext block" ? "the ext block's" : "the impl's"} own parameter of the same name — the two families must stay nameable apart; rename the method's parameter`,
+          method.nameSpan,
+          "E0229",
+        );
+      }
+    }
+    this.validateTypeParamBounds(method.typeParamBounds, `${ownerLabel} method '${method.name}'`);
+    for (const param of method.params) {
+      // The receiver's parsed type is the `Self` placeholder; the
+      // materializers resolve it against the instance. Its type expression
+      // carries no user-written name to validate.
+      if (param.isSelf) continue;
+      this.validateTypeExprInScope(param.type, scope, `parameter '${param.name}' of method '${method.name}'`);
+    }
+    if (method.returnType !== undefined) {
+      this.validateTypeExprInScope(method.returnType, scope, `return type of method '${method.name}'`);
+    }
+    walkBodyTypeExprs(method.body, (te) => {
+      this.validateTypeExprInScope(te, scope, `body of method '${method.name}'`);
+    });
   }
 
   collectImplDecl(decl: ImplDecl): void {
@@ -270,12 +426,77 @@ return class extends Base {
     }
     const tName = typeName(targetType);
 
+    // The impl-ownership laws, at the resolved header:
+    // - an inherent impl only in the type's own module (the same voice the
+    //   generic collector reports, at the concrete header);
+    // - a trait impl of a user trait only in the trait's module or the
+    //   type's (the orphan rule) — the compiler-provided traits (the
+    //   operator set, Show, Drop, Clone, the conversion pair) have no module
+    //   and keep today's freedom;
+    // - coherence: a second impl of one trait for one type never registers.
+    //   Two concrete impls of the pair refuse here, naming both blocks, and
+    //   a concrete-instantiation impl under an existing template
+    //   (`impl Shape for Box[i32]` beside `impl Shape for Box[T]`) refuses
+    //   the same way — the template already makes every instantiation
+    //   satisfy the trait.
+    const originModule = moduleTail(decl.originModule);
+    if (decl.traitName === undefined) {
+      const ownerModule = moduleOfName(tName);
+      if (originModule !== ownerModule) {
+        this.error(
+          `an inherent impl of '${tName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
+          decl.targetType.span,
+          "E0237",
+        );
+        return;
+      }
+    } else {
+      const traitModule = this.userTraitModules.get(decl.traitName);
+      if (traitModule !== undefined && originModule !== traitModule && originModule !== moduleOfName(tName)) {
+        this.error(
+          `the impl of trait '${decl.traitName}' for '${tName}' must be written in the trait's module ('${traitModule}') or the type's ('${moduleOfName(tName) || "the root module"}') — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}, a third module: move it, or add the method as an 'ext' block, which any module may write`,
+          decl.span,
+          "E0237",
+        );
+        return;
+      }
+      const priorSpan = this.traitImpls.get(decl.traitName)?.get(tName);
+      if (priorSpan !== undefined) {
+        const diag = this.error(
+          `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice`,
+          decl.span,
+          "E0200",
+          { data: { fix: "remove-impl" } },
+        );
+        this.noteOn(diag, priorSpan, "the earlier impl of the same pair sits here");
+        return;
+      }
+      const base = targetType.kind === "struct" || targetType.kind === "enum" ? targetType.def.genericBase : undefined;
+      if (base !== undefined) {
+        const template = this.genericTraitImpls.get(base)?.get(decl.traitName);
+        if (template !== undefined) {
+          const diag = this.error(
+            `two impls of trait '${decl.traitName}' for '${tName}' overlap — coherence: the template 'impl ${decl.traitName} for ${base}[T]' already makes every instantiation of '${base}' satisfy the trait, and this concrete impl names one of them twice`,
+            decl.span,
+            "E0200",
+            { data: { fix: "remove-impl" } },
+          );
+          this.noteOn(diag, template.span, "the template impl sits here");
+          return;
+        }
+      }
+    }
+
     let traitDecl: TraitDecl | undefined;
     if (decl.traitName !== undefined) {
       traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
         this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
       }
+    } else if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      // Associated bindings live in trait impls: an inherent impl declares
+      // no trait, so there is no requirement set for a binding to answer.
+      this.refuseAssocOnInherentImpl(decl);
     }
 
     // Operator traits cannot be implemented for primitives: they keep their
@@ -302,6 +523,13 @@ return class extends Base {
     const prevSelf = this.currentSelfType;
     this.currentSelfType = targetType;
 
+    // The associated bindings collect before the methods, so the
+    // requirement-resolution half of the completeness loop reads them
+    // (`Self.Item`, and the trait's bare `Item`) from the tables.
+    if (traitDecl !== undefined) {
+      this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, undefined);
+    }
+
     const implementedNames = new Set<string>();
     const requiredNames = traitDecl !== undefined ? traitDecl.methods.map((req) => req.name) : [];
     for (const method of decl.methods) {
@@ -320,6 +548,37 @@ return class extends Base {
           method.nameSpan,
           "E0222",
         );
+        continue;
+      }
+      // A trait impl method conforms to one concrete requirement signature;
+      // the own-parameter form stays the inherent impl's and the ext blocks'
+      // (E0229). An inherent method may declare its own: the declaration
+      // validates against the empty owner scope here (a concrete impl has no
+      // parameters of its own), and the method joins the per-call-site
+      // template table instead of the eager surface.
+      if (this.isGenericDecl(method.typeParams)) {
+        if (traitDecl !== undefined) {
+          this.error(
+            `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
+            method.nameSpan,
+            "E0229",
+          );
+          continue;
+        }
+        this.validateOwnTypeParams(method, [], "impl");
+        const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+        this.methods.set(tName, typeMethods);
+        const byName = this.concreteGenericMethods.get(tName) ?? new Map<string, FnDecl>();
+        if (byName.has(method.name) || typeMethods.has(method.name)) {
+          this.error(
+            `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+            method.nameSpan,
+            "E0206",
+          );
+          continue;
+        }
+        byName.set(method.name, method);
+        this.concreteGenericMethods.set(tName, byName);
         continue;
       }
       // The dispatch model passes the receiver as params[0]; a method without
@@ -353,7 +612,7 @@ return class extends Base {
         // field-wise in and out.
       }
       const mangled = `${tName}__${method.name}`;
-      if (this.functions.has(mangled)) {
+      if (this.functions.has(mangled) || this.concreteGenericMethods.get(tName)?.has(method.name)) {
         this.error(
           `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           method.nameSpan,
@@ -452,7 +711,12 @@ return class extends Base {
               "E0218",
             );
           }
-          const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+          // The requirement's signature resolves under the trait's
+          // associated-member context: a bare `Item` and `Self.Item` in the
+          // trait's own spelling answer through this impl's bindings.
+          const reqRet = this.withAssocTraitContext(traitDecl.name, () =>
+            req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+          );
           this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan, traitDecl.name);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
@@ -466,6 +730,270 @@ return class extends Base {
     }
 
     this.currentSelfType = prevSelf;
+  }
+
+  /**
+   * The ext blocks: `ext[T] List[T] { pub fn sum() -> T { ... } }` — methods
+   * added to a type from a module that does not own it. The header law: the
+   * target names a user struct or enum, and its argument list is exactly the
+   * block's own parameters in order (`ext[T] List[T]`, `ext[K, V] Map2[K,
+   * V]`) — a parameterized instance (`ext List[i32]`) refuses, because a
+   * fixed-argument ext is a specialization and specialization belongs to the
+   * inherent impls, which only the type's own module writes. A non-generic
+   * target takes no block parameters (`ext Circle { ... }`). The methods
+   * dispatch statically through the ordinary method lookup (found after the
+   * type's own surface misses), carry exactly the impl methods' laws
+   * (`self` first, no variadic rest, the mut spellings, no `#[export]`), and
+   * a method name is unique per type across the inherent impls and every
+   * ext block: an ext that names a method the type already declares refuses
+   * (E0236), and two ext blocks adding the same name refuse as the
+   * equally-specific ambiguity they are (E0200, naming both).
+   */
+  collectExtDecls(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "ExtDecl") continue;
+      const decl = item;
+      const target = decl.targetType;
+      if (target.kind !== "NamedType") {
+        this.error(
+          `an ext block's target must name a struct or an enum — the block adds methods to one type, spelled like an impl header's target`,
+          decl.targetType.span,
+          "E0237",
+        );
+        continue;
+      }
+      const baseName = target.name;
+      if (!this.typeDecls.has(baseName)) {
+        this.error(
+          `an ext block extends a user struct or enum — '${baseName}' names no user type in this program, and the language's own types (the primitives, the collections, Option/Result) take no ext blocks`,
+          decl.targetType.span,
+          "E0237",
+        );
+        continue;
+      }
+      const isGenericTarget = this.genericStructs.has(baseName) || this.genericEnums.has(baseName);
+      const blockParams = decl.typeParams ?? [];
+      if (this.validateTypeParamList(decl, blockParams, baseName)) continue;
+      // The header law: the target's arguments are the block's parameters,
+      // positionally. `ext List[i32]` fixes a parameter — a specialization
+      // — and refuses by name with the two legal carriers spelled.
+      const args = target.typeArgs;
+      if (!isGenericTarget) {
+        if (blockParams.length > 0 || args.length > 0) {
+          this.error(
+            `'${baseName}' takes no type parameters, so the ext block spells none: write 'ext ${baseName} { ... }' — a bracketed list here would name type arguments, and an ext never specializes`,
+            decl.targetType.span,
+            "E0237",
+          );
+          continue;
+        }
+      } else {
+        const paramsCount = (this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.length;
+        const headerOk =
+          blockParams.length === paramsCount &&
+          args.length === paramsCount &&
+          args.every((arg, i) => arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === blockParams[i]);
+        if (!headerOk) {
+          const fixesItems = args.some((arg) => !(arg.kind === "NamedType" && arg.typeArgs.length === 0 && paramsHere(blockParams, arg)));
+          const fixedNote = fixesItems
+            ? `this header fixes a parameter with a concrete type — a specialization, and specialization belongs to the inherent impls only the type's own module writes`
+            : `the block's parameters must bind the target's positionally, one per parameter ('ext[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.map((_, i) => `P${i + 1}`).join(", ")}] ${baseName}[...]')`;
+          this.error(
+            `an ext block over '${baseName}' takes the type's parameter form whole: ${fixedNote}; to add a method for every instantiation, write 'ext[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}] ${baseName}[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}]'`,
+            decl.targetType.span,
+            "E0237",
+          );
+          continue;
+        }
+      }
+
+      // The block's parameters are the owner scope its methods resolve
+      // against; duplicates and type-name shadows refuse like a generic fn's.
+      const paramSpans = args.map((a) => a.span);
+      void paramSpans;
+      const seenParams = new Set<string>();
+      for (const tp of blockParams) {
+        if (seenParams.has(tp)) {
+          this.error(`duplicate type parameter '${tp}' on the ext block of '${baseName}'`, decl.targetType.span, "E0229");
+        }
+        seenParams.add(tp);
+      }
+      this.validateTypeParamBounds(decl.typeParamBounds, `ext block of '${baseName}'`);
+
+      const methodNames = new Map<string, FnDecl>();
+      for (const method of decl.methods) {
+        this.lintName(method.name, method.nameSpan, "function");
+        if (method.params[0]?.isSelf !== true) {
+          this.error(
+            `method '${method.name}' must take 'self' as its first parameter`,
+            method.nameSpan,
+            "E0206",
+          );
+          continue;
+        }
+        this.refuseVariadicCarrier(method.params, "an ext method", method.nameSpan, "E0206");
+        if (methodAttributesIncludeExport(method)) {
+          this.error(
+            `'${method.name}' carries #[export] — ext methods are call targets dispatched through the ordinary method lookup, never host exports; the attribute belongs on a top-level pub fn — drop it here`,
+            method.nameSpan,
+            "E0225",
+          );
+        }
+        if (methodNames.has(method.name)) {
+          this.error(
+            `duplicate method '${method.name}' in the ext block of '${baseName}'`,
+            method.nameSpan,
+            "E0206",
+          );
+          continue;
+        }
+        methodNames.set(method.name, method);
+      }
+
+      // The uniqueness law across the type's whole surface: an inherent
+      // method (eager or template, concrete or generic) of the same name
+      // refuses the ext method outright (E0236), and a name another ext
+      // block already added refuses as the equally-specific ambiguity it is
+      // (E0200, naming both blocks).
+      for (const [methodName, method] of methodNames) {
+        const inherentSpan =
+          this.methods.get(baseName)?.get(methodName)?.declSpan ??
+          this.concreteGenericMethods.get(baseName)?.get(methodName)?.nameSpan ??
+          this.inherentGenericMethodSpan(baseName, methodName);
+        const extOwner = this.extMethodOwners.get(baseName)?.get(methodName);
+        if (inherentSpan !== undefined) {
+          const diag = this.error(
+            `method '${methodName}' of this ext block is already defined on '${baseName}' by the type's own impl — a method name is unique per type across its impls and exts, and the inherent method wins the lookup; rename the ext method`,
+            method.nameSpan,
+            "E0237",
+          );
+          this.noteOn(diag, inherentSpan, "the type's own method sits here");
+          methodNames.delete(methodName); // refused: never registers, never dispatches
+          continue;
+        }
+        if (extOwner !== undefined) {
+          const diag = this.error(
+            `two ext blocks add '${methodName}' to '${baseName}' — the call would not resolve (both sit equally close), so the second never dispatches; merge the blocks or rename one method`,
+            method.nameSpan,
+            "E0200",
+            { data: { fix: "remove-impl" } },
+          );
+          this.noteOn(diag, extOwner.declSpan, "the other ext method sits here");
+          methodNames.delete(methodName);
+          continue;
+        }
+        const owners = this.extMethodOwners.get(baseName) ?? new Map<string, { declSpan: Span; module: string }>();
+        owners.set(methodName, { declSpan: method.nameSpan, module: decl.originModule ?? "" });
+        this.extMethodOwners.set(baseName, owners);
+      }
+      if (methodNames.size === 0) continue;
+
+      if (isGenericTarget) {
+        const list = this.extImpls.get(baseName) ?? [];
+        list.push(decl);
+        this.extImpls.set(baseName, list);
+      } else {
+        // A concrete target's ext methods register eagerly, exactly like an
+        // inherent concrete impl's: the mangled surface, the methods table,
+        // the eager body pass. A method with type parameters of its own
+        // joins the per-call-site template table instead.
+        for (const [methodName, method] of methodNames) {
+          if (this.isGenericDecl(method.typeParams)) {
+            this.validateOwnTypeParams(method, blockParams, "ext block");
+            const byName = this.concreteGenericMethods.get(baseName) ?? new Map<string, FnDecl>();
+            byName.set(methodName, method);
+            this.concreteGenericMethods.set(baseName, byName);
+            continue;
+          }
+          this.registerConcreteExtMethod(baseName, method, blockParams);
+        }
+      }
+    }
+  }
+
+  /**
+   * Whether the ext block's type-parameter list is clean: no name taken by a
+   * type of the program (the target's own parameters included — the block's
+   * list is the owner scope, and a shadow would make the target's argument
+   * positions unreadable). Reports and answers true when a duplicate or
+   * shadow refuses.
+   */
+  validateTypeParamList(decl: ExtDecl, blockParams: string[], baseName: string): boolean {
+    let refused = false;
+    for (const tp of blockParams) {
+      if (this.typeNameTaken(tp)) {
+        this.error(
+          `type parameter '${tp}' of the ext block shadows the type '${tp}' — rename the block's parameter, or the header's binding ('ext[${tp}] ${baseName}[${tp}]') reads as two types`,
+          decl.targetType.span,
+          "E0229",
+        );
+        refused = true;
+      }
+    }
+    return refused;
+  }
+
+  /** The name span of an inherent generic impl method of `baseName`, when any registered template declares it. */
+  inherentGenericMethodSpan(baseName: string, methodName: string): Span | undefined {
+    for (const entry of this.genericImpls.get(baseName) ?? []) {
+      const found: FnDecl | undefined = entry.decl.methods.find((m: FnDecl) => m.name === methodName);
+      if (found !== undefined) return found.nameSpan;
+    }
+    return undefined;
+  }
+
+  /**
+   * Eager registration of one non-generic ext method on a concrete target:
+   * the same surface an inherent concrete impl method takes (the mangled
+   * function, the methods table, the declaration maps), with the ext's own
+   * uniqueness voice on a collision. The block's parameters are already
+   * bound 1:1 to a non-generic target's — there are none — so the
+   * signature resolves like an inherent method's.
+   */
+  registerConcreteExtMethod(baseName: string, method: FnDecl, blockParams: string[]): void {
+    void blockParams;
+    const targetType = this.ctx.lookup(baseName);
+    if (targetType === undefined || (targetType.kind !== "struct" && targetType.kind !== "enum")) return;
+    const tName = typeName(targetType);
+    const mangled = `${tName}__${method.name}`;
+    if (this.functions.has(mangled)) {
+      this.error(
+        `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+        method.nameSpan,
+        "E0206",
+      );
+      return;
+    }
+    const paramNames = new Set<string>();
+    const params: FnSignature["params"] = [];
+    for (const param of method.params) {
+      if (paramNames.has(param.name)) {
+        this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+        continue;
+      }
+      paramNames.add(param.name);
+      params.push({
+        name: param.name,
+        type: param.isSelf ? targetType : this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      });
+    }
+    const returnType = method.returnType ? this.resolveTypeExpr(method.returnType) : this.ctx.unit;
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: method.nameSpan,
+      params,
+      returnType,
+      declSpan: method.span,
+      isImplMethod: true,
+    };
+    if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, method);
+    this.fnOrder.push(mangled);
+    const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+    typeMethods.set(method.name, sig);
+    this.methods.set(tName, typeMethods);
   }
 
   /**
@@ -489,6 +1017,12 @@ return class extends Base {
     const traitSpan = decl.traitNameSpan ?? decl.span;
     const targetType = this.resolveTypeExpr(decl.targetType);
     if (targetType.kind === "error") return;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     if (targetType.kind !== "struct") {
       this.error(
         `cannot impl 'Drop' for '${typeName(targetType)}': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and '${typeName(targetType)}' has no such death to hook`,
@@ -592,6 +1126,12 @@ return class extends Base {
    */
   collectFromImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     if ((decl.traitTypeArgs?.length ?? 0) !== 1) {
       this.error(
         `a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'`,
@@ -710,6 +1250,12 @@ return class extends Base {
    */
   collectFromJsonImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     const prop = this.fromJsonTraitInfo();
     if (prop === undefined) {
       this.error(
@@ -804,5 +1350,26 @@ return class extends Base {
     this.traitImpls.set(prop.name, byType);
   }
 
+
 };
+}
+
+/**
+ * The module name an origin prefix spells: the merge prefixes item names
+ * with `module.`, so the origin carries the trailing dot — strip it for the
+ * diagnostics' display (the root's empty prefix stays empty).
+ */
+function moduleTail(prefix: string | undefined): string {
+  if (prefix === undefined || prefix === "") return "";
+  return prefix.endsWith(".") ? prefix.slice(0, -1) : prefix;
+}
+
+/** Whether one of the method's attributes is the `#[export]` mark. */
+function methodAttributesIncludeExport(method: FnDecl): boolean {
+  return (method.attributes ?? []).some((a) => a.attr === "export");
+}
+
+/** Whether `arg` is a bare name equal to one of `names`. */
+function paramsHere(names: string[], arg: { kind: string; typeArgs: unknown[]; name?: string }): boolean {
+  return arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name !== undefined && names.includes(arg.name);
 }

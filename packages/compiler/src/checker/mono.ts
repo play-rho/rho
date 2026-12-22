@@ -8,8 +8,10 @@ import {
   ClosureExpr,
   DynTypeExpr,
   EnumDecl,
+  ExtDecl,
   Expr,
   ExternDecl,
+  FieldExpr,
   FloatLitExpr,
   FnDecl,
   ImplDecl,
@@ -55,6 +57,8 @@ import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
   FnSignature,
+  isInlineEnum,
+  isValueStruct,
   PrimType,
   RhoType,
   StructType,
@@ -79,7 +83,7 @@ import {
   pubOverloadMessage,
 } from "./names.js";
 import { OverloadMember, overloadMangledName } from "./overload-types.js";
-import { ConstValue, moduleOfName } from "./records.js";
+import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName } from "./records.js";
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
 import { exportSignatureDiagnostics, externSignatureDiagnostics } from "./signatures.js";
@@ -189,7 +193,9 @@ return class extends Base {
   /** Resolve and lay out the fields of a fresh struct instantiation. */
   fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void {
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.activeBounds = decl.typeParamBounds;
     try {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
       const seen = new Set<string>();
@@ -220,13 +226,16 @@ return class extends Base {
       target.def.size = updated.size;
     } finally {
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
   }
 
   /** Resolve and lay out the variants of a fresh enum instantiation. */
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void {
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.typeBindings = bindings;
+    this.activeBounds = decl.typeParamBounds;
     try {
       const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
       const seen = new Set<string>();
@@ -259,61 +268,62 @@ return class extends Base {
       this.indexEnumVariants(target.def);
     } finally {
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
   }
 
   /**
    * Instantiate the generic impl method `methodName` for the concrete
-   * `instance`, when an inherent impl of the instance's base declares it.
-   * Methods materialize lazily per call site (C++-style): only the methods
-   * actually called are checked for a given instantiation, so one invalid
-   * for some argument set never blocks the others. The name mangles per
-   * instantiation, extending the existing `Type__method` scheme:
+   * `instance`, when the most specific matching inherent impl declares a
+   * NON-generic form of it. Methods with type parameters of their own are
+   * the call site's job (`findMethodTemplate` + `materializeGenericMethodCall`):
+   * their parameters infer from the call's arguments, which this eager path
+   * does not see. Methods materialize lazily per call site (C++-style):
+   * only the methods actually called are checked for a given instantiation,
+   * so one invalid for some argument set never blocks the others. The name
+   * mangles per instantiation, extending the existing `Type__method` scheme:
    * `Pair[i32, i32]__first`.
    */
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined {
     const base = instance.def.genericBase;
     if (base === undefined) return undefined;
-    const impls = this.genericImpls.get(base);
-    if (impls === undefined) return undefined;
-    const impl = impls.find((candidate) => candidate.methods.some((m) => m.name === methodName));
+    if (instance.def.typeArgs === undefined) return undefined;
+    const args = instance.def.typeArgs;
+    const entries = this.matchingGenericImpls(base, args);
+    const resolved = this.declaringEntries(entries, methodName, span, base);
+    const impl = resolved.length === 1 ? resolved[0]!.decl : undefined;
     if (impl === undefined) return undefined;
-    const method = impl.methods.find((m) => m.name === methodName)!;
+    const method: FnDecl | undefined = impl.methods.find((m: FnDecl) => m.name === methodName);
+    if (method === undefined) return undefined;
+    if (this.isGenericDecl(method.typeParams)) return undefined; // the template path's
     const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
     // An inherent template is recorded only over a collected generic base,
     // so these misses are unreachable in a healthy compile — guarded anyway:
     // the checker never throws on user code.
     if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
-    if (instance.def.typeArgs === undefined) return undefined;
     const bindings = new Map<string, RhoType>();
     const templateParams = genericDecl.typeParams;
-    templateParams.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
+    templateParams.forEach((param: string, i: number) => bindings.set(param, args[i]!));
 
     // The methods table keys on the display spelling (its readers answer
     // through typeName, which spells module-qualified names with dots); the
     // mangled method name stays on the raw internal name.
     const key = displayTypeName(instance.def.name);
     const mangled = `${instance.def.name}__${methodName}`;
-    if (this.functions.has(mangled)) {
-      const existing = this.functions.get(mangled)!;
-      if (existing.traitName !== undefined) {
-        // The name was taken by a trait impl method of the same instantiation.
-        this.error(
-        `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
-        method.nameSpan,
-        "E0206",
-      );
-      }
-      return existing; // already materialized for this instance
-    }
+    const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
+    if (existing !== undefined) return existing;
 
     const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
     this.methods.set(key, typeMethods);
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    // The method signature resolves against the type's own bounds (a
+    // projection on a bounded parameter reads them).
+    this.activeBounds = genericDecl.typeParamBounds;
     let clone: FnDecl;
     let sig: FnSignature;
     try {
@@ -347,6 +357,7 @@ return class extends Base {
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
 
     this.functions.set(mangled, sig);
@@ -444,8 +455,14 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
+    const prevBounds = this.activeBounds;
     this.currentSelfType = instance;
     this.typeBindings = bindings;
+    // The impl materializes against the TYPE's own bounds (a projection on a
+    // bounded parameter of the signature reads them) under the trait's
+    // associated-member context (the requirement's bare `Item` and
+    // `Self.Item` answer through this impl's bindings).
+    this.activeBounds = genericDecl.typeParamBounds;
     let clone: FnDecl;
     let sig: FnSignature;
     let reqRet: RhoType;
@@ -471,13 +488,17 @@ return class extends Base {
       sig.traitName = traitName;
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
-      // must agree with the impl's concrete signature.
-      reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+      // must agree with the impl's concrete signature. Associated members in
+      // the requirement's spelling resolve through this impl's bindings.
+      reqRet = this.withAssocTraitContext(traitName, () =>
+        req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+      );
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;
+      this.activeBounds = prevBounds;
     }
     if (!typesEqual(sig.returnType, reqRet)) {
       this.error(
@@ -612,9 +633,13 @@ return class extends Base {
       const prevBindings = this.typeBindings;
       const prevSelf = this.currentSelfType;
       const prevParamBounds = this.instanceParamBounds;
+      const prevBounds = this.activeBounds;
       this.typeBindings = instance.bindings;
       this.currentSelfType = instance.selfType;
       this.instanceParamBounds = instance.paramBounds;
+      // The body's type positions resolve against the declaration's own
+      // bounds (a projection `T.Item` reads the traits bounding `T`).
+      this.activeBounds = instance.decl.typeParamBounds;
       this.instanceDepth = instance.depth;
       try {
         this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);
@@ -623,6 +648,7 @@ return class extends Base {
         this.typeBindings = prevBindings;
         this.currentSelfType = prevSelf;
         this.instanceParamBounds = prevParamBounds;
+        this.activeBounds = prevBounds;
       }
     }
     this.pendingInstances = []; // fully drained; release the consumed entries
@@ -636,6 +662,19 @@ return class extends Base {
    * as they are met.
    */
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
+    // The call's signature resolution (argument expectations, the partial
+    // slot resolutions) reads the declaration's own bounds — a projection
+    // `T.Item` on a bounded parameter answers through them.
+    const prevBounds = this.activeBounds;
+    this.activeBounds = decl.typeParamBounds;
+    try {
+      return this.checkGenericFnCallInner(expr, decl, _expected);
+    } finally {
+      this.activeBounds = prevBounds;
+    }
+  }
+
+  checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
     const paramNames = decl.typeParams!;
     const bindings = new Map<string, RhoType | undefined>(paramNames.map((p) => [p, undefined]));
 
@@ -1314,10 +1353,12 @@ return class extends Base {
       }
       // FnDecl / StructDecl / EnumDecl: the mark is meaningful only on the
       // root module's items; an imported module's #[export] is that module's
-      // own surface, inert in a program build. (ImportDecls and UseDecls
-      // never reach the checker — the merge consumes them — so the narrowing
-      // below is safe.)
+      // own surface, inert in a program build. (ImportDecls, UseDecls and
+      // ext blocks never reach the checker's name surface — the merge
+      // consumes the bindings and an ext carries no name of its own — so the
+      // narrowing below is safe.)
       if (item.kind === "ImportDecl" || item.kind === "UseDecl") continue;
+      if (item.kind === "ExtDecl") continue; // an ext carries no name of its own
       if (moduleOfName(item.name) !== "") continue;
       this.exportMode = "explicit";
       if (item.kind === "FnDecl") {
@@ -1403,7 +1444,7 @@ return class extends Base {
           this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
           continue;
         }
-        this.validateTypeParamBounds(decl.typeParamBounds, decl.name);
+        this.validateTypeParamBounds(decl.typeParamBounds, decl.name, decl.typeParams ?? []);
         const paramNames = new Set<string>();
         for (const param of decl.params) {
           if (paramNames.has(param.name)) {
@@ -1411,15 +1452,15 @@ return class extends Base {
             continue;
           }
           paramNames.add(param.name);
-          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`);
+          this.validateTypeExprInScope(param.type, decl.typeParams!, `parameter '${param.name}' of function '${decl.name}'`, decl.typeParamBounds);
         }
         if (decl.returnType !== undefined) {
-          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`);
+          this.validateTypeExprInScope(decl.returnType, decl.typeParams!, `return type of function '${decl.name}'`, decl.typeParamBounds);
         }
         // A never-called generic function is never instantiated, so its body's
         // own type annotations are validated up front.
         walkBodyTypeExprs(decl.body, (te) => {
-          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`);
+          this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`, decl.typeParamBounds);
         });
         // A type parameter that appears in no parameter type is legal since
         // explicit type arguments exist: no argument can infer it, so every
@@ -1698,14 +1739,30 @@ return class extends Base {
       if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
       this.collectImplDecl(item);
     }
+    // The ext blocks collect last: their uniqueness law reads the type's
+    // whole registered surface (the eager methods table, the concrete
+    // generic templates, the generic impl templates).
+    this.collectExtDecls(module);
 
-    // A method name may not be declared twice for the same generic base, in
-    // whichever combination of inherent and trait impl blocks: materializing
-    // both would map one mangled name to two bodies.
+    // A method name may not be declared twice for the same generic base IN
+    // ONE IMPL PATTERN: materializing both would map one mangled name to two
+    // bodies. Different patterns (`impl List[T]` and `impl List[i32]`) own
+    // disjoint instances — the pattern law refuses their identical shapes,
+    // and a call resolves to the most specific matching impl — so the
+    // duplicate check runs per pattern.
     const bases = new Set<string>([...this.genericImpls.keys(), ...this.genericTraitImpls.keys()]);
     for (const base of bases) {
-      const seen = new Map<string, string>();
-      const report = (methodName: string, implName: string, nameSpan: Span): void => {
+      const traitNames = new Map<string, string>();
+      for (const impl of this.genericTraitImpls.get(base)?.values() ?? []) {
+        for (const method of impl.methods) traitNames.set(method.name, impl.traitName ?? "trait");
+      }
+      // A trait impl template covers every instance of the base, so its
+      // method names collide with every inherent pattern's same-named
+      // method (one mangled body per name per instance). Two inherent
+      // PATTERNS own disjoint instances — the pattern law refuses identical
+      // shapes and the call resolves most-specific — so each pattern checks
+      // only against the trait names and its own.
+      const report = (seen: Map<string, string>, methodName: string, implName: string, nameSpan: Span): void => {
         const first = seen.get(methodName);
         if (first !== undefined) {
           this.error(
@@ -1717,11 +1774,11 @@ return class extends Base {
         }
         seen.set(methodName, implName);
       };
-      for (const impl of this.genericImpls.get(base) ?? []) {
-        for (const method of impl.methods) report(method.name, "inherent", method.nameSpan);
-      }
-      for (const impl of this.genericTraitImpls.get(base)?.values() ?? []) {
-        for (const method of impl.methods) report(method.name, impl.traitName ?? "trait", method.nameSpan);
+      for (const entry of this.genericImpls.get(base) ?? []) {
+        const seen = new Map<string, string>(traitNames);
+        for (const method of entry.decl.methods) {
+          report(seen, method.name, "inherent", method.nameSpan);
+        }
       }
     }
   }

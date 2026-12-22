@@ -151,14 +151,14 @@ function sigOf(wasm: Uint8Array, name: string): { params: RhoAbiValueType[]; res
 function allocString(ex: CompositeExports, view: () => DataView, bytes: () => Uint8Array, text: string): number {
   const payload = new TextEncoder().encode(text);
   const ptr = ex.rho_abi_alloc(payload.length, 1);
-  bytes().set(payload, ptr + 20);
+  bytes().set(payload, ptr + 24);
   void view;
   return ptr;
 }
 
 function readStringAt(ex: CompositeExports, view: () => DataView, bytes: () => Uint8Array, ptr: number): string {
   const len = view().getUint32(ptr + 12, true);
-  return new TextDecoder().decode(bytes().subarray(ptr + 20, ptr + 20 + len));
+  return new TextDecoder().decode(bytes().subarray(ptr + 24, ptr + 24 + len));
 }
 
 /** Build a Point parameter from its section record and the field values. */
@@ -343,7 +343,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
       // UTF-8 bytes at +20 — the same shape a rich boundary value has.
       const inner = view().getUint32(ptr + option.offset, true);
       const len = view().getUint32(inner + 12, true);
-      const text = new TextDecoder().decode(bytes().subarray(inner + 20, inner + 20 + len));
+      const text = new TextDecoder().decode(bytes().subarray(inner + 24, inner + 24 + len));
       assert.equal(text, "hit", "the payload string rides its own object");
       assert.equal(option.inner.kind, "string");
       ex.rho_abi_free(ptr);

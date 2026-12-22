@@ -248,10 +248,12 @@ describe("build report: pool, imports and multi-file units", () => {
   it("the string pool's literal count and bytes answer the source", () => {
     const { report } = compileReported(`fn main() -> i32 { "alpha".len() + "beta!".len() }`);
     assert.equal(report.stringPoolEntries, 2);
-    // Each literal is one complete immortal object in the pool: a 20-byte
-    // header (strong/weak rc, tag, len, capacity) plus the UTF-8 bytes,
-    // 4-padded — "alpha" and "beta!" are five bytes each, so 28 per object.
-    assert.equal(report.stringPoolBytes, 56);
+    // Each literal is one complete immortal object in the pool: a 24-byte
+    // header (strong/weak rc, tag, len, capacity, the side-index slot the
+    // constant-time character access carries) plus the UTF-8 bytes,
+    // 4-padded — "alpha" and "beta!" are five bytes each, so 32 per object
+    // (both literals are ASCII, so no side index rides behind either).
+    assert.equal(report.stringPoolBytes, 64);
   });
 
   it("the imports line names exactly what the module reaches", () => {

@@ -960,3 +960,285 @@ describe("std/simd wrappers", () => {
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
+
+describe("window loads and stores over slice views", () => {
+  it("move whole windows through a Slice[f32]/Slice[i32] window at element width", async () => {
+    const { stdout, ok } = await runMain(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 16 { xs.push(0.0); i += 1; }
+        let mut s = xs[4..16];
+        let v = (1.5f32).f32x4Splat().f32x4ReplaceLane(2, -2.5f32);
+        s.storeF32x4(0, v);
+        s.storeF32x4(8, (4.0f32).f32x4Splat());
+        println(s.loadF32x4(0).f32x4ExtractLane(2));
+        println(s.loadF32x4(8).f32x4ExtractLane(0));
+        println(xs.loadF32x4(4).f32x4ExtractLane(1));
+        println(xs.get(5));
+        let mut is: Array[i32] = Array.new();
+        i = 0;
+        while i < 12 { is.push(i); i += 1; }
+        let mut w = is[4..12];
+        w.storeI32x4(0, (99).i32x4Splat());
+        println(w.loadI32x4(4).i32x4ExtractLane(0));
+        println(is.get(4));
+        println(is.get(7));
+        println(is.get(8));
+        return 0;
+      }
+    `);
+    assert.equal(ok, true);
+    assert.deepEqual(stdout.split("\n"), ["-2.5", "4.0", "1.5", "1.5", "8", "99", "99", "8", ""]);
+  });
+
+  it("a Slice[byte] window indexes BYTES at the Bytes twin's 16-byte width", async () => {
+    const { ok } = await runMain(`
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut i = 0;
+        while i < 32 { bs.push(0); i += 1; }
+        let mut s = bs[16..32];
+        s.storeF32x4(0, (2.0f32).f32x4Splat());
+        let v = s.loadI32x4(0);
+        if v.i32x4ExtractLane(0) == 0 { return 1; }
+        if bs.get(16) as i32 != 0 { return 2; }
+        if bs.get(19) as i32 != 64 { return 3; }
+        if bs.get(31) as i32 != 64 { return 4; }
+        if bs.get(15) as i32 != 0 { return 5; }
+        return 0;
+      }
+    `);
+    assert.equal(ok, true);
+  });
+
+  it("traps with the view's own record when the window does not fit the view", async () => {
+    // len(view) = 6; a window at 3 would cover 3..7 — 4 fits, 3 does not.
+    const record = await trapRecord(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 { xs.push(1.0); i += 1; }
+        let s = xs[2..8];
+        let v = s.loadF32x4(3);
+        return v.f32x4ExtractLane(0) as i32;
+      }
+    `);
+    assert.equal(record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(record.indexSigned, 3);
+    assert.equal(record.length, 6, "the record carries the VIEW's length, not the owner's");
+  });
+
+  it("a negative index traps (the view's check is signed at both ends)", async () => {
+    const record = await trapRecord(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 { xs.push(1.0); i += 1; }
+        let s = xs[0..8];
+        let mut n = 0 - 1;
+        let v = s.loadF32x4(n);
+        return v.f32x4ExtractLane(0) as i32;
+      }
+    `);
+    assert.equal(record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(record.indexSigned, -1);
+  });
+
+  it("the Unchecked hatch skips the view's check and nothing else", async () => {
+    const { ok } = await runMain(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 { xs.push(2.0); i += 1; }
+        let s = xs[4..8];
+        let v = s.loadF32x4Unchecked(0);
+        return v.f32x4ExtractLane(0) as i32;
+      }
+    `);
+    assert.equal(ok, true);
+  });
+
+  it("the carrier law: an element view answers its own lane family, a byte view carries both", () => {
+    const wrong = check(`fn main() -> i32 {
+      let mut xs: Array[i64] = Array.new();
+      xs.push(0);
+      let s = xs[0..1];
+      let v = s.loadF32x4(0);
+      return v.f32x4ExtractLane(0) as i32;
+    }`);
+    assert.equal(wrong.ok, false);
+    assert.ok(
+      wrong.diagnostics.some((d) => d.code === "E0206" && d.message.includes("only defined on Slice[f32]")),
+      JSON.stringify(wrong.diagnostics.map((d) => d.message)),
+    );
+    // The byte view's twin names the Bytes family's carrier.
+    const byteWrong = check(`fn main() -> i32 {
+      let mut bs = Bytes.new();
+      bs.push(0);
+      let s = bs[0..1];
+      let v = s.loadF64x4(0);
+      return 0;
+    }`);
+    assert.equal(byteWrong.ok, false);
+    assert.ok(byteWrong.diagnostics.some((d) => d.code === "E0206"), JSON.stringify(byteWrong.diagnostics.map((d) => d.message)));
+  });
+
+  it("the store windows obey the one mutability law: a let view refuses, a mut view writes", () => {
+    const imm = check(`fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      xs.push(0.0);
+      let s = xs[0..1];
+      let w = (1.0f32).f32x4Splat();
+      s.storeF32x4(0, w);
+      return 0;
+    }`);
+    assert.equal(imm.ok, false);
+    assert.ok(imm.diagnostics.some((d) => d.code === "E0218" && d.message.includes("'s' is immutable")));
+    const mut = compile(`fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      let mut i = 0;
+      while i < 8 { xs.push(0.0); i += 1; }
+      let mut s = xs[0..8];
+      s.storeF32x4(4, (9.0f32).f32x4Splat());
+      let r = xs.get(5);
+      if r == 9.0 { return 0; }
+      return 1;
+    }`);
+    assert.equal(mut.ok, true, JSON.stringify(mut.diagnostics.map((d) => d.message)));
+  });
+
+  it("the window loads are observing reads of a moved root; the stores still refuse", () => {
+    const read = compile(`fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      let mut i = 0;
+      while i < 8 { xs.push(1.0); i += 1; }
+      let s = xs[0..4];
+      let v = xs.loadF32x4(4);
+      return v.f32x4ExtractLane(0) as i32;
+    }`);
+    assert.equal(read.ok, true, JSON.stringify(read.diagnostics.map((d) => d.message)));
+    const store = check(`fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      xs.push(0.0);
+      let s = xs[0..1];
+      let w = (1.0f32).f32x4Splat();
+      xs.storeF32x4(0, w);
+      return 0;
+    }`);
+    assert.equal(store.ok, false);
+    assert.ok(store.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(store.diagnostics.map((d) => d.message)));
+  });
+
+  it("a build with the simd tier off refuses the slice windows at their call site (E0213)", () => {
+    const result = check(`fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      xs.push(0.0);
+      let s = xs[0..1];
+      let v = s.loadF32x4(0);
+      return v.f32x4ExtractLane(0) as i32;
+    }`, { build: { features: [] } });
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some((d) => d.code === "E0213" && d.message.includes("slice") === false), JSON.stringify(result.diagnostics.map((d) => d.message)));
+  });
+
+  it("the slice window's emitted expansion is the array twin's, byte for byte past the view words", async () => {
+    // The window machinery is the ARRAY twin's own inline expansion: from
+    // the data-pointer load through the v128.load and its result slot, the
+    // two spellings emit the identical instruction bytes (the result slot's
+    // index masked — the view's words live in different slots by
+    // construction; the WINDOW's bytes do not).
+    // A RUNTIME index (a constant one folds into the memarg offset on the
+    // array twin and the twins would differ in the ADDRESS setup, not the
+    // window): the length-derived count survives constprop, so both sites
+    // scale and add at full width.
+    const arrayTwin = compile(`fn twin(xs: Array[f32], p: i32) -> V128 {
+      return xs.loadF32x4Unchecked(p);
+    }
+    fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      let mut i = 0;
+      while i < 8 { xs.push(1.0); i += 1; }
+      let at = xs.len() - 7;
+      return twin(xs, at).f32x4ExtractLane(0) as i32;
+    }`);
+    const sliceTwin = compile(`fn twin(s: Slice[f32], p: i32) -> V128 {
+      return s.loadF32x4Unchecked(p);
+    }
+    fn main() -> i32 {
+      let mut xs: Array[f32] = Array.new();
+      let mut i = 0;
+      while i < 8 { xs.push(1.0); i += 1; }
+      let at = xs.len() - 7;
+      return twin(xs[2..8], at).f32x4ExtractLane(0) as i32;
+    }`);
+    assert.equal(arrayTwin.ok, true, JSON.stringify(arrayTwin.diagnostics.map((d) => d.message)));
+    assert.equal(sliceTwin.ok, true, JSON.stringify(sliceTwin.diagnostics.map((d) => d.message)));
+    const readU32 = (b: Uint8Array, p: number): [number, number] => {
+      let r = 0, s = 0;
+      for (;;) {
+        const x = b[p++]!;
+        r |= (x & 0x7f) << s;
+        if ((x & 0x80) === 0) break;
+        s += 7;
+      }
+      return [r >>> 0, p];
+    };
+    const leb = (b: Uint8Array, p: number): [number[], number] => {
+      const start = p;
+      for (;;) {
+        const x = b[p++]!;
+        if ((x & 0x80) === 0) break;
+      }
+      return [Array.from(b.slice(start, p)), p];
+    };
+    /** The window core of `twin`: [data load][add][v128.load][local.set],
+     * with the result slot's index masked to 0. */
+    const windowCore = (wasm: Uint8Array): number[] => {
+      let p = 8;
+      while (p < wasm.length) {
+        const id = wasm[p++]!;
+        const [size, after] = readU32(wasm, p);
+        p = after;
+        if (id !== 10) continue;
+        const [count, afterCount] = readU32(wasm, p);
+        let q = afterCount;
+        for (let i = 0; i < count; i++) {
+          const [bodySize, afterSize] = readU32(wasm, q);
+          q = afterSize;
+          const body = wasm.subarray(q, q + bodySize);
+          q += bodySize;
+          for (let at = body.indexOf(0x28); at >= 0 && at + 3 <= body.length; at = body.indexOf(0x28, at + 1)) {
+            // i32.load with memarg (align 2, offset 20) — the data pointer.
+            if (body[at + 1] !== 2 || body[at + 2] !== 20) continue;
+            const [addTok, p1] = leb(body, at + 3);
+            const next = body[p1]!;
+            if (addTok.length === 1 && addTok[0] === 0x6a && next === 0xfd) {
+              const [sub, p2] = readU32(body, p1 + 1);
+              if (sub !== 0) continue;
+              const [a1, p3] = readU32(body, p2);
+              const [a2, p4] = readU32(body, p3);
+              if (a1 !== 2 || a2 !== 0 || body[p4] !== 0x21) continue;
+              const [, p5] = leb(body, p4 + 1);
+              return Array.from(body.slice(at, p5)).map((v, k) =>
+                k === p5 - at - 1 ? 0 : v,
+              );
+            }
+          }
+        }
+      }
+      throw new Error("no window core found");
+    };
+    const a = windowCore(arrayTwin.wasm!);
+    const b = windowCore(sliceTwin.wasm!);
+    assert.deepEqual(b, a, "the window's bytes past the view words are the array twin's");
+    // The core is the documented shape: data load, add, v128.load (align 2,
+    // offset 0), local.set — nine bytes with the masked slot.
+    assert.equal(a.length, 10);
+    assert.deepEqual(a.slice(0, 3), [0x28, 2, 20]);
+    assert.equal(a[3], 0x6a);
+    assert.deepEqual(a.slice(4, 8), [0xfd, 0, 2, 0]);
+    assert.equal(a[8], 0x21);
+    assert.equal(a[9], 0, "the result slot's index is the masked byte");
+  });
+});

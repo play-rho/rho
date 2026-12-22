@@ -1,6 +1,7 @@
 // The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
 
 import {
+  ImplDecl,
   AssignStmt,
   BinaryExpr,
   BoolLitExpr,
@@ -176,6 +177,9 @@ export interface BuiltinCallInfo {
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
+    | "str_byte_at"
+    | "str_slice_bytes"
+    | "str_char_index_at"
     | "str_from_bytes"
     | "str_into_bytes"
   | "float_math"
@@ -297,7 +301,7 @@ export interface BuiltinCallInfo {
    */
   simdLane?: number;
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
-  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked";
+  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */
@@ -358,6 +362,48 @@ export interface ClosureInfo {
 }
 
 /** A top-level function referenced as a first-class value (without calling it). */
+/**
+ * One inherent impl of a generic type with the argument pattern its header
+ * spells: `freeParam[i]` is the type's own parameter index the argument
+ * leaves open (`impl List[T]`'s `[T]`), `fixed[i]` the concrete type a
+ * fixed argument resolves to (`impl List[i32]`'s `i32`). A call on an
+ * instance matches an entry when every free position matches by being free
+ * and every fixed position typesEqual's the instance's argument; the
+ * most-specific matching entry (the one whose fixed positions are a
+ * superset of every other match's) owns the method materialization.
+ */
+export interface GenericImplEntry {
+  decl: ImplDecl;
+  /** True at position i when the argument leaves the type's own parameter i free (`impl List[T]`). */
+  free: boolean[];
+  /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
+  fixed: (RhoType | undefined)[];
+}
+
+/**
+ * A generic method found at a call site with its own type parameters still
+ * open: the call infers them from its arguments (explicit type arguments
+ * pinning the head), then materializes the instance. `ownerBindings` are
+ * the receiver-derived bindings (the type's own parameters at the
+ * instance's arguments); `ownParams` the method's own parameters; the
+ * mangled instance appends the own bindings' spellings
+ * (`Lazy[i32, string]__map__f64`).
+ */
+export interface MethodTemplate {
+  method: FnDecl;
+  ownerParams: string[];
+  ownerBindings: Map<string, RhoType>;
+  ownParams: string[];
+  /** The concrete receiver type (`self`'s type at this call). */
+  instanceType: RhoType;
+  /** The mangled prefix (`Lazy[i32, string]__map`) before the own bindings. */
+  mangleBase: string;
+  /** The methods-table key the materialized signature registers under. */
+  displayKey: string;
+  /** Where the template was found, spelled for the diagnostics. */
+  originLabel: string;
+}
+
 export interface FnValueInfo {
   /** Mangled name of the referenced function. */
   fnName: string;
@@ -567,6 +613,22 @@ export class AssignmentFlow {
   }
 }
 
+/**
+ * One associated-member use the checker resolved: a projection read
+ * (`T.Item`, `Self.Item`, the trait's own bare `Item`), a bound constraint's
+ * member name (`Iter[Item = i32]`), or an associated-const length read
+ * (`[f32; T.CAP]`, `[0.0; T.CAP]`). `span` is the member segment as written —
+ * the name an editor query addresses — and `(traitName, member)` is the
+ * symbol identity, checker-resolved, so a same-named member of another trait
+ * never joins. Recorded once per site: the per-instantiation re-resolutions
+ * dedupe on the span.
+ */
+export interface AssocUse {
+  traitName: string;
+  member: string;
+  span: Span;
+}
+
 export interface CheckResult {
   ok: boolean;
   diagnostics: Diagnostic[];
@@ -606,6 +668,13 @@ export interface CheckResult {
   patternInfo: Map<Pattern, PatternInfo>;
   /** Resolved method call -> mangled function name. */
   methodCalls: Map<CallExpr, string>;
+  /**
+   * Associated-member uses the checker resolved, one entry per written site
+   * (see `AssocUse`). The editor queries read it: rename, references and
+   * highlight over a projection are the checker's exact answers, keyed by
+   * the member segment's own span.
+   */
+  assocUses: readonly AssocUse[];
   /** The mut call sites whose receiver passed the place law (see the set). */
   mutMethodCalls: Set<CallExpr>;
   /** Resolved builtin call info. */
@@ -627,8 +696,9 @@ export interface CheckResult {
   variadicCalls: Map<CallExpr, VariadicCallInfo>;
   /** Closure expression sites with their captures (in env layout order). */
   closureSites: Map<ClosureExpr, ClosureInfo>;
-  /** Identifiers used as first-class function values. */
-  fnValues: Map<IdentExpr, FnValueInfo>;
+  /** Expressions used as first-class function values: a bare non-generic
+   * function name, or a generic function named with its type arguments. */
+  fnValues: Map<Expr, FnValueInfo>;
   /** Calls dispatched through a function-typed value. */
   fnCalls: Map<CallExpr, FnCallInfo>;
   /** Method accesses used as values (`h.op` without calling it). */

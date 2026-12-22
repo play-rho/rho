@@ -28,9 +28,11 @@ const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set([
   "Enum",
   "Trait",
   "Impl",
+  "Ext",
   "Pub",
   "Import",
   "Use",
+  "Const",
   "Derive",
 ]);
 
@@ -69,6 +71,10 @@ function classOf(kind: string, text: string, nextKind: string | undefined): stri
   if (kind === "Ident") {
     if (BUILTIN_TYPES.has(text)) return "t";
     if (text === "self") return "k";
+    // The contextual `type` of an associated member (`type Item;` in a trait
+    // body, `type Item = ...;` in an impl): the lexer's identifier, the
+    // parser's keyword — the Ident that follows is the member's name.
+    if (text === "type" && nextKind === "Ident") return "k";
     if (/^[A-Z]/.test(text)) return "t";
     if (nextKind !== undefined && CALL_FOLLOWS.has(nextKind)) return "f";
     return undefined;

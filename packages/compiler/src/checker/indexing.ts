@@ -9,6 +9,7 @@ import {
   IntLitExpr,
   PathExpr,
   SliceExpr,
+  TypeExpr,
 } from "../ast.js";
 import { RhoType, isFixArray, isSlice, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -38,6 +39,15 @@ return class extends Base {
    * accessor to write instead.
    */
   checkIndexExpr(expr: IndexExpr): RhoType {
+    // `id[i32]` with no call after the brackets: the brackets may be the
+    // generic function's explicit type arguments naming the instantiation
+    // to take as a value. The parser cannot tell this from an index (both
+    // spell `[expr]`), so the checker decides by resolution: the object
+    // names a generic function, the single bracket entry names no binding
+    // but resolves as a type — the typed fn reference. Anything else falls
+    // through to the ordinary index laws below.
+    const typedRef = this.tryTypedFnReference(expr);
+    if (typedRef !== undefined) return typedRef;
     // The index read is one of the observing reads a slice view's root still
     // allows (`b[i]` on the moved-from binding): the guard wraps only the
     // object's use check, and only here — index WRITES flow through
@@ -118,12 +128,60 @@ return class extends Base {
         : objectType.kind === "set"
           ? "sets have no positions; use s.has(v)"
           : objectType.kind === "prim" && objectType.name === "string"
-            ? "use for..in to walk characters or s.charAt(i) for one"
+            ? "use for..in to walk characters, s.charAt(i) for one character, or s.byteAt(i) for one byte"
             : "only Array[T] and Bytes values can be indexed";
     this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
     this.checkExpr(expr.index, undefined);
     this.maybeTypeArgsHint(expr);
     return { kind: "error" };
+  }
+
+  /**
+   * The typed fn reference: `id[i32]` (or `mod.id[i32]`) where the object
+   * names a generic function and the single bracket entry resolves as a
+   * type. The instantiation materializes like a call's (bounds re-checked),
+   * and the site records the fn value — the instance's zero-capture closure
+   * object. `undefined` answers "not this shape"; the caller's index laws
+   * take over unchanged.
+   */
+  tryTypedFnReference(expr: IndexExpr): RhoType | undefined {
+    const obj = expr.object;
+    let name: string | undefined;
+    if (obj.kind === "IdentExpr") {
+      name = obj.name;
+      if (this.lookupLocal(name) !== undefined) return undefined;
+    } else if (obj.kind === "PathExpr") {
+      name = obj.segments.join(".");
+      if (this.lookupLocal(obj.segments[0]!) !== undefined) return undefined;
+    } else {
+      return undefined;
+    }
+    if (name === undefined || !this.genericFns.has(name)) return undefined;
+    const decl = this.genericFns.get(name)!;
+    if (decl.typeParams === undefined || decl.typeParams.length !== 1) return undefined;
+    const index = expr.index;
+    if (index.kind !== "IdentExpr" && index.kind !== "PathExpr") return undefined;
+    const te: TypeExpr =
+      index.kind === "IdentExpr"
+        ? { kind: "NamedType", name: index.name, typeArgs: [], span: index.span }
+        : { kind: "NamedType", name: index.segments.join("."), typeArgs: [], span: index.span };
+    // The entry must be a real type and name no binding: probe with the
+    // diagnostics rolled back, so a wrong spelling keeps the ordinary index
+    // error as the one report.
+    const before = this.diagnostics.length;
+    const resolved = this.resolveTypeExpr(te);
+    if (resolved.kind === "error" || this.diagnostics.length > before) {
+      this.diagnostics.length = before;
+      return undefined;
+    }
+    const bindings = new Map<string, RhoType>([[decl.typeParams[0]!, resolved]]);
+    const beforeBounds = this.diagnostics.length;
+    this.checkBoundsSatisfied(decl.typeParamBounds, bindings, expr.span, name);
+    if (this.diagnostics.length > beforeBounds) return { kind: "error" };
+    const sig = this.instantiateGenericFn(decl, bindings, this.instanceDepth + 1);
+    const fnType = this.ctx.internFn(sig.params.map((p) => p.type), sig.returnType);
+    this.fnValues.set(expr, { fnName: sig.name, fnType });
+    return fnType;
   }
 
   /**
@@ -335,9 +393,33 @@ return class extends Base {
 
     // The move: the binding keeps its owned reference (rc-insert still sees
     // an ordinary owned slot dropped once at scope end), but every later use
-    // of the NAME is refused.
+    // of the NAME is refused — until the view's scope ends. The restore joins
+    // the CURRENT scope's undo log (the field-path freeze's own mechanism):
+    // the creating scope is where the last view of the chain dies by
+    // construction, unless a later binding of the chain lands in an outer
+    // frame — the assignment site then moves the hold shallower
+    // (`holdSliceMoveUntil`), so the silence always covers every live view
+    // and ends at the first scope pop no view survives. After it, the root
+    // is usable again: a new root view, a push, a reassignment — the ordinary
+    // binding it always was.
     binding.moved = true;
     binding.movedKind = "slice";
+    // A slice resolved outside any scope frame (signature validation, error
+    // recovery) keeps the old permanent silence — no frame exists whose pop
+    // could end it.
+    const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
+    if (undoFrame !== undefined) {
+      const undo = (): void => {
+        if (!binding.moved || binding.movedKind !== "slice") return;
+        binding.moved = false;
+        delete binding.movedKind;
+        delete binding.movedBy;
+        this.sliceMoveHolds.delete(binding.id);
+      };
+      const createdScope = this.scope.length - 1;
+      undoFrame.push(undo);
+      this.sliceMoveHolds.set(binding.id, { scope: createdScope, undo });
+    }
     this.sliceOwnerScopes.set(expr, binding.scopeIndex);
     // The root owner is the moved binding itself — the phase-2 return law
     // reads it (a view rooted at a parameter is returnable; a local is not).
@@ -464,6 +546,35 @@ return class extends Base {
         else frozen.set(key, n - 1);
       });
     }
+  }
+
+  /**
+   * Move a root's pending slice-move hold (`sliceMoveHolds`) to a SHALLOWER
+   * scope frame: a view chain just bound into an outer binding (`t =
+   * xs[a..b]` where `t` outlives the creating block, legal whenever the
+   * root's own scope contains `t`'s — the outlives law) keeps the root
+   * silenced until THAT binding's scope ends, not the creating block's. The
+   * undo closure leaves the deeper frame for the shallower one, so it runs
+   * exactly when no view over the root can remain. A hold already at or
+   * below the given scope (a slice-typed root with no hold, an equal frame)
+   * stays where it is: views only ever ADD silences, and the shallowest
+   * live view's scope is the one that decides. Scope index 0 is the
+   * module-level frame, which keeps no undo log (`frozenUndo` starts
+   * empty beside the pre-seeded scope) — a hold cannot move there, and no
+   * local view can root at one anyway.
+   */
+  holdSliceMoveUntil(root: LocalVar, scopeIndex: number): void {
+    const hold = this.sliceMoveHolds.get(root.id);
+    if (hold === undefined || scopeIndex >= hold.scope) return;
+    const to = this.frozenUndo[scopeIndex - 1];
+    if (to === undefined) return;
+    const from = this.frozenUndo[hold.scope - 1];
+    if (from !== undefined) {
+      const at = from.indexOf(hold.undo);
+      if (at >= 0) from.splice(at, 1);
+    }
+    to.push(hold.undo);
+    hold.scope = scopeIndex;
   }
 
   /**

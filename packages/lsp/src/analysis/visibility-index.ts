@@ -8,6 +8,7 @@ import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, CheckResult, EnumDecl
 import { spanContainsInclusive, type AnalysisDoc } from "./doc.js";
 import {
   closureParamBinding,
+  findTraitDecl,
   collectVisibleLocalsWalk,
   fnParamBindings,
   forDestructureBindings,
@@ -545,17 +546,51 @@ function buildModuleIndex(module: Module): ModuleIndex {
   const walkTypeExpr = (typeExpr: TypeExpr): void => {
     if (typeExpr.kind === "NamedType") {
       for (const arg of typeExpr.typeArgs) walkTypeExpr(arg);
-      const holes = typeExpr.typeArgs
-        .filter((arg) => arg.kind === "NamedType" || arg.kind === "DynTypeExpr")
-        .map((arg) => arg.span);
+      // A dotted name's member segment is its own answer when the projection
+      // resolves: the region below records the head, and the member segment
+      // rides as its own piece (the index keeps both answerable).
+      let memberPiece: { start: number; end: number } | undefined;
+      if (typeExpr.name.includes(".")) {
+        const member = typeExpr.name.slice(typeExpr.name.lastIndexOf(".") + 1);
+        memberPiece = { start: typeExpr.span.end - member.length, end: typeExpr.span.end };
+      }
+      const holes = [
+        ...typeExpr.typeArgs
+          .filter((arg) => arg.kind === "NamedType" || arg.kind === "DynTypeExpr")
+          .map((arg) => arg.span),
+        ...(memberPiece !== undefined ? [memberPiece] : []),
+      ];
       record(
         regionMinusHoles(typeExpr.span.start, typeExpr.span.end, holes),
         { kind: "type", name: typeExpr.name, span: typeExpr.span },
       );
+      if (memberPiece !== undefined) {
+        const member = typeExpr.name.slice(typeExpr.name.lastIndexOf(".") + 1);
+        record([memberPiece], {
+          kind: "assocProjection",
+          head: typeExpr.name.slice(0, typeExpr.name.lastIndexOf(".")),
+          member,
+          memberSpan: { start: memberPiece.start, end: memberPiece.end },
+        });
+      }
       return;
     }
     if (typeExpr.kind === "DynTypeExpr") {
       record([typeExpr.span], { kind: "type", name: typeExpr.name, span: typeExpr.span });
+      return;
+    }
+    // A fixed-array type's associated-const length (`[f32; T.CAP]`), and the
+    // element type's own positions.
+    if (typeExpr.kind === "ArrayTypeExpr") {
+      if (typeExpr.lengthProj !== undefined) {
+        record([typeExpr.lengthProj.memberSpan], {
+          kind: "assocProjection",
+          head: typeExpr.lengthProj.head,
+          member: typeExpr.lengthProj.member,
+          memberSpan: typeExpr.lengthProj.memberSpan,
+        });
+      }
+      walkTypeExpr(typeExpr.elem);
     }
   };
 
@@ -564,6 +599,15 @@ function buildModuleIndex(module: Module): ModuleIndex {
     for (const bound of bounds) {
       for (const trait of bound.traits) {
         record([trait.nameSpan], { kind: "type", name: trait.name, span: trait.nameSpan });
+        // A bound's associated-type constraints (`Iter[Item = i32]`).
+        for (const constraint of trait.assoc ?? []) {
+          record([constraint.nameSpan], {
+            kind: "assocProjection",
+            head: bound.param,
+            member: constraint.name,
+            memberSpan: constraint.nameSpan,
+          });
+        }
       }
     }
   };
@@ -583,6 +627,19 @@ function buildModuleIndex(module: Module): ModuleIndex {
 
   const walkExpr = (expr: Expr): void => {
     switch (expr.kind) {
+      case "ArrayLitExpr":
+        // The repeat spelling's associated-const count (`[0.0; T.CAP]`): the
+        // count's member segment answers like a projection. The elements
+        // keep today's answers (the walk never descended into literals).
+        if (expr.repeat?.countProj !== undefined) {
+          record([expr.repeat.countProj.memberSpan], {
+            kind: "assocProjection",
+            head: expr.repeat.countProj.head,
+            member: expr.repeat.countProj.member,
+            memberSpan: expr.repeat.countProj.memberSpan,
+          });
+        }
+        return;
       case "PathExpr":
         record([expr.span], { kind: "path", expr });
         return;
@@ -782,6 +839,41 @@ function buildModuleIndex(module: Module): ModuleIndex {
           });
         }
         walkTypeExpr(item.targetType);
+        // The associated bindings answer like their trait's member: the
+        // binding's name resolves to the trait's own declaration (through
+        // the impl's trait), and the bound type is a type position. An
+        // unknown trait keeps the binding's own span as the anchor (the
+        // checker refuses the impl; the editor still answers coherently).
+        const bindingTrait =
+          item.traitName !== undefined ? findTraitDecl(module, item.traitName) : undefined;
+        const traitAnchor: TraitDecl = bindingTrait ?? {
+          kind: "TraitDecl",
+          isPub: true,
+          name: item.traitName ?? "<error>",
+          nameSpan: item.traitNameSpan ?? binding0Span(item),
+          methods: [],
+          span: item.traitNameSpan ?? binding0Span(item),
+        };
+        for (const binding of item.assocTypes ?? []) {
+          record([binding.nameSpan], {
+            kind: "assocMemberDecl",
+            trait: traitAnchor,
+            memberName: binding.name,
+            memberNameSpan: binding.nameSpan,
+            family: "type",
+          });
+          walkTypeExpr(binding.type);
+        }
+        for (const binding of item.assocConsts ?? []) {
+          record([binding.nameSpan], {
+            kind: "assocMemberDecl",
+            trait: traitAnchor,
+            memberName: binding.name,
+            memberNameSpan: binding.nameSpan,
+            family: "const",
+          });
+          walkTypeExpr(binding.type);
+        }
         // The methods are function bodies like a free function's.
         for (const method of item.methods) {
           walkFnLike(method);
@@ -791,6 +883,29 @@ function buildModuleIndex(module: Module): ModuleIndex {
         break;
       }
       case "TraitDecl": {
+        // The associated members are declarations the same way a method's
+        // name is: the member answers as assocMemberDecl (the identity every
+        // projection resolves to), and the const's declared type is a type
+        // position.
+        for (const member of item.assocTypes ?? []) {
+          record([member.nameSpan], {
+            kind: "assocMemberDecl",
+            trait: item,
+            memberName: member.name,
+            memberNameSpan: member.nameSpan,
+            family: "type",
+          });
+        }
+        for (const member of item.assocConsts ?? []) {
+          record([member.nameSpan], {
+            kind: "assocMemberDecl",
+            trait: item,
+            memberName: member.name,
+            memberNameSpan: member.nameSpan,
+            family: "const",
+          });
+          walkTypeExpr(member.type);
+        }
         // A trait method's signature mirrors the impl case's fnDecl record,
         // bodyless: the name is the declaration a `dyn` dispatch site
         // resolves to, the parameter and return types are type positions,
@@ -822,6 +937,11 @@ function buildModuleIndex(module: Module): ModuleIndex {
     enclosingFns,
     enclosingStarts: enclosingFns.map((entry) => entry.start),
   };
+}
+
+/** A binding-less impl's anchor fallback: the impl header's own span. */
+function binding0Span(item: ImplDecl): Span {
+  return item.targetType.span;
 }
 
 /** The per-analysis index cache: a module object is fresh per analysis. */

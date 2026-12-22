@@ -977,6 +977,21 @@ export function collectVisibleLocalsWalk(
 
 export type AstContext =
   | { kind: "type"; name: string; span: Span }
+  | {
+      /** A trait's associated member declaration (`type Item;`, `const CAP: i32;`). */
+      kind: "assocMemberDecl";
+      trait: TraitDecl;
+      memberName: string;
+      memberNameSpan: Span;
+      family: "type" | "const";
+    }
+  | {
+      /** A projection's member segment (`T.Item`, `Self.Item`, `T.CAP`, a bound's constraint). */
+      kind: "assocProjection";
+      head: string;
+      member: string;
+      memberSpan: Span;
+    }
   | { kind: "fnDecl"; decl: FnDecl }
   | { kind: "structDecl"; decl: StructDecl }
   | { kind: "structFieldDecl"; structDecl: StructDecl; field: StructField }
@@ -998,12 +1013,35 @@ function findContextInTypeExpr(
       const inner = findContextInTypeExpr(arg, offset);
       if (inner !== undefined) return inner;
     }
+    // A dotted name's member segment (`T.Item`, `mod.Shape`): the trailing
+    // identifier's own characters. A projection names an associated member
+    // the checker resolves; the segment answers as its own context, and the
+    // resolution decides whether it is one (every other dotted name keeps
+    // the whole-name type context on the head).
+    if (typeExpr.name.includes(".")) {
+      const member = typeExpr.name.slice(typeExpr.name.lastIndexOf(".") + 1);
+      const memberSpan: Span = { start: typeExpr.span.end - member.length, end: typeExpr.span.end };
+      if (spanContainsInclusive(memberSpan, offset)) {
+        return { kind: "assocProjection", head: typeExpr.name.slice(0, typeExpr.name.lastIndexOf(".")), member, memberSpan };
+      }
+    }
     return { kind: "type", name: typeExpr.name, span: typeExpr.span };
   }
   // The trait name of a `dyn Trait` type: the name resolves through the
   // ordinary type-position machinery (hover shows the trait declaration).
   if (typeExpr.kind === "DynTypeExpr") {
     return { kind: "type", name: typeExpr.name, span: typeExpr.span };
+  }
+  // A fixed-array type's associated-const length (`[f32; T.CAP]`).
+  if (typeExpr.kind === "ArrayTypeExpr") {
+    if (
+      typeExpr.lengthProj !== undefined &&
+      spanContainsInclusive(typeExpr.lengthProj.memberSpan, offset)
+    ) {
+      const proj = typeExpr.lengthProj;
+      return { kind: "assocProjection", head: proj.head, member: proj.member, memberSpan: proj.memberSpan };
+    }
+    return findContextInTypeExpr(typeExpr.elem, offset);
   }
   return undefined;
 }
@@ -1028,6 +1066,17 @@ function findContextInPattern(
 
 function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
   if (!spanContainsInclusive(expr.span, offset)) return undefined;
+  // The repeat spelling's associated-const count (`[0.0; T.CAP]`).
+  if (expr.kind === "ArrayLitExpr") {
+    if (
+      expr.repeat?.countProj !== undefined &&
+      spanContainsInclusive(expr.repeat.countProj.memberSpan, offset)
+    ) {
+      const proj = expr.repeat.countProj;
+      return { kind: "assocProjection", head: proj.head, member: proj.member, memberSpan: proj.memberSpan };
+    }
+    return undefined;
+  }
   switch (expr.kind) {
     case "PathExpr":
       return { kind: "path", expr };
@@ -1227,6 +1276,18 @@ function findContextInBounds(
       if (spanContainsInclusive(trait.nameSpan, offset)) {
         return { kind: "type", name: trait.name, span: trait.nameSpan };
       }
+      // A bound's associated-type constraints (`Iter[Item = i32]`): each
+      // member name is a projection-like use of the trait's member.
+      for (const constraint of trait.assoc ?? []) {
+        if (spanContainsInclusive(constraint.nameSpan, offset)) {
+          return {
+            kind: "assocProjection",
+            head: bound.param,
+            member: constraint.name,
+            memberSpan: constraint.nameSpan,
+          };
+        }
+      }
     }
   }
   return undefined;
@@ -1296,12 +1357,32 @@ export function findAstContextWalk(module: Module, offset: number): AstContext |
         // The methods are function bodies like a free function's: the method
         // name hovers like a fn declaration, and the body's positions get the
         // same contexts (field access, struct literal, path) every other
-        // function body gets.
+        // function body gets. The associated bindings are declarations of
+        // their own: the binding's name answers like its trait's member.
         if (item.traitNameSpan !== undefined && spanContainsInclusive(item.traitNameSpan, offset)) {
           return { kind: "type", name: item.traitName ?? "<error>", span: item.traitNameSpan };
         }
         const inTargetType = findContextInTypeExpr(item.targetType, offset);
         if (inTargetType !== undefined) return inTargetType;
+        const bindingTrait = item.traitName !== undefined ? findTraitDecl(module, item.traitName) : undefined;
+        for (const binding of item.assocTypes ?? []) {
+          if (spanContainsInclusive(binding.nameSpan, offset)) {
+            return bindingTrait !== undefined
+              ? { kind: "assocMemberDecl", trait: bindingTrait, memberName: binding.name, memberNameSpan: binding.nameSpan, family: "type" }
+              : undefined;
+          }
+          const inBindingType = findContextInTypeExpr(binding.type, offset);
+          if (inBindingType !== undefined) return inBindingType;
+        }
+        for (const binding of item.assocConsts ?? []) {
+          if (spanContainsInclusive(binding.nameSpan, offset)) {
+            return bindingTrait !== undefined
+              ? { kind: "assocMemberDecl", trait: bindingTrait, memberName: binding.name, memberNameSpan: binding.nameSpan, family: "const" }
+              : undefined;
+          }
+          const inBindingType = findContextInTypeExpr(binding.type, offset);
+          if (inBindingType !== undefined) return inBindingType;
+        }
         for (const method of item.methods) {
           if (!spanContainsInclusive(method.span, offset)) continue;
           if (spanContainsInclusive(method.nameSpan, offset)) {
@@ -1324,7 +1405,21 @@ export function findAstContextWalk(module: Module, offset: number): AstContext |
         // A trait method's signature positions read like a fn declaration's:
         // the name gets the fnDecl context — the same identity a `dyn`
         // dispatch site resolves to — and its parameter and return types get
-        // type contexts. There is no body; the signature is everything.
+        // type contexts. The associated members are declarations the same
+        // way: the member's name is the identity every projection resolves
+        // to. There is no body; the signature is everything.
+        for (const member of item.assocTypes ?? []) {
+          if (spanContainsInclusive(member.nameSpan, offset)) {
+            return { kind: "assocMemberDecl", trait: item, memberName: member.name, memberNameSpan: member.nameSpan, family: "type" };
+          }
+        }
+        for (const member of item.assocConsts ?? []) {
+          if (spanContainsInclusive(member.nameSpan, offset)) {
+            return { kind: "assocMemberDecl", trait: item, memberName: member.name, memberNameSpan: member.nameSpan, family: "const" };
+          }
+          const inMemberType = findContextInTypeExpr(member.type, offset);
+          if (inMemberType !== undefined) return inMemberType;
+        }
         for (const method of item.methods) {
           if (!spanContainsInclusive(method.span, offset)) continue;
           if (spanContainsInclusive(method.nameSpan, offset)) {

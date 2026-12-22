@@ -482,7 +482,7 @@ export function inferSourceCapabilities(
       walkFn(item as never);
       continue;
     }
-    if (item.kind === "ImplDecl") {
+    if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
       for (const method of item.methods ?? []) walkFn(method);
       continue;
     }

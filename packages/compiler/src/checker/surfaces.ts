@@ -117,6 +117,25 @@ export const SIMD_BYTES_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: 
   ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
 ]);
 
+/**
+ * The window load/store methods over a slice view: the ELEMENT index of a
+ * `Slice[f32]`/`Slice[i32]` selects a 4-element window (the array twin's
+ * law, `i + 4 <= s.len()` against the view's own length), and the byte
+ * index of a `Slice[byte]` selects a 16-byte window (the Bytes twin's law,
+ * `b + 16 <= s.len()`). The same eight spellings, the same window width
+ * per carrier; the view's own check and nothing else.
+ */
+export const SIMD_SLICE_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+  ["loadF32x4", { lanes: "f32x4", store: false }],
+  ["storeF32x4", { lanes: "f32x4", store: true }],
+  ["loadI32x4", { lanes: "i32x4", store: false }],
+  ["storeI32x4", { lanes: "i32x4", store: true }],
+  ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
+  ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
+  ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
+  ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+]);
+
 /** Every SIMD method name, for the "not a method value" diagnostic set. */
 export const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
   ...F32X4_V128_METHODS.keys(),
@@ -129,14 +148,16 @@ export const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
  * The SIMD builtin surface's COMPLETE method-name set — everything above
  * plus the Bytes window loads/stores (`SIMD_BYTES_METHODS`, which the
  * method-value gate has no reason to name: a Bytes receiver cannot hold a
- * method value). Exported for the source-level capability inference
- * (`inferSourceCapabilities`), which reads a module's bodies without the
- * checker: a call naming one of these infers the `simd` tier exactly as the
- * emitted v128 bytes later will.
+ * method value) and the slice-view windows (`SIMD_SLICE_METHODS`, the same
+ * reason: a view cannot hold a method value). Exported for the source-level
+ * capability inference (`inferSourceCapabilities`), which reads a module's
+ * bodies without the checker: a call naming one of these infers the `simd`
+ * tier exactly as the emitted v128 bytes later will.
  */
 export const SIMD_SURFACE_METHOD_NAMES: ReadonlySet<string> = new Set([
   ...SIMD_METHOD_NAMES,
   ...SIMD_BYTES_METHODS.keys(),
+  ...SIMD_SLICE_METHODS.keys(),
 ]);
 
 /**
@@ -221,9 +242,9 @@ export const BUILTIN_METHOD_NAMES = new Set([
  * rides the map's set: it inserts on a miss, so a `let` map refuses it too. The readers of
  * the same surfaces (`get`, `len`, `keys`, `has`, `values`, snapshots) stay
  * free on `let` — iteration snapshots and copies are reads, not writes.
- * The `store*` names are the SIMD window stores over `Array[f32|i32]` and
- * `Bytes`; `setUnchecked` on a `Slice` writes through the view into the
- * owner region.
+ * The `store*` names are the SIMD window stores over `Array[f32|i32]`,
+ * `Bytes` and `Slice[f32|i32|byte]`; `setUnchecked` on a `Slice` writes
+ * through the view into the owner region.
  */
 export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [
@@ -257,7 +278,7 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
   ],
   ["map", new Set(["set", "remove", "getOrInit"])],
   ["set", new Set(["add", "remove"])],
-  ["slice", new Set(["setUnchecked"])],
+  ["slice", new Set(["setUnchecked", "storeF32x4", "storeI32x4", "storeF32x4Unchecked", "storeI32x4Unchecked"])],
 ]);
 
 /**
