@@ -105,4 +105,9 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "86-greet.rho": { en: "Greeting the command line", zh: "向命令行问好" },
   "87-eq-cmp.rho": { en: "Synthesized Eq and Cmp", zh: "合成 Eq 与 Cmp" },
   "88-cleanup.rho": { en: "Cleanup with defer — an action the block replays at every exit", zh: "用 defer 清理：块在每次退出时重放的动作" },
+  "87-cat.rho": { en: "cat — print a file's bytes to stdout", zh: "cat —— 把文件的字节打到标准输出" },
+  "88-wc.rho": { en: "wc — count lines, words and bytes of a file", zh: "wc —— 统计文件的行数、词数与字节数" },
+  "89-grep.rho": { en: "grep — print the lines of a file that carry the pattern", zh: "grep —— 打印文件里含模式的行" },
+  "90-parallel-filter.rho": { en: "Parallel filter — the pool maps the frame", zh: "并行滤波 —— 工作线程池映射整帧" },
+  "91-ring-pipeline.rho": { en: "Ring pipeline — a bounded queue between the threads", zh: "环形队列流水线 —— 线程间的有界队列" },
 };

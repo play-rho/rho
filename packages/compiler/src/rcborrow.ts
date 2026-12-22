@@ -102,6 +102,7 @@ import { IrFunc, IrInstr, IrModule } from "./ir.js";
 function subListsOf(instr: IrInstr): IrInstr[][] {
   if (instr.k === "if") return [instr.then, instr.else];
   if (instr.k === "while") return [instr.condInstrs, instr.body];
+  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
   if (instr.k === "blockScope") return [instr.body];
   return [];
 }
@@ -280,6 +281,7 @@ function isControl(instr: IrInstr): boolean {
   return (
     instr.k === "if" ||
     instr.k === "while" ||
+    instr.k === "switch" ||
     instr.k === "blockScope" ||
     instr.k === "return" ||
     instr.k === "brk" ||
@@ -411,6 +413,7 @@ function mentionsLocal(instr: IrInstr, local: number): boolean {
       return instr.src === local || instr.dst === local;
     case "if":
     case "while":
+    case "switch":
       return instr.cond === local;
     case "return":
       return instr.src === local;

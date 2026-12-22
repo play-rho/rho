@@ -335,13 +335,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "export boundary",
     summary: "a `pub fn` export violates the export contract",
     cause:
-      "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (only scalars, bool, char, string, Bytes and the boundary's arrays cross)",
-    fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string)",
+      "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (the scalars, bool, char, string, Bytes, the boundary's arrays, the tuples and the element-walking collections cross)",
+    fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string, a `Map` keyed by a boundary key kind)",
     example:
-      "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      "exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far",
     repro: {
       source:
-        "pub fn f(m: Map[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+        "pub fn f(m: Array[Array[i32]]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -351,13 +351,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "extern boundary",
     summary: "an `extern` declaration violates the host ABI boundary",
     cause:
-      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
+      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays, the element-walking collections and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
     fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
     example:
-      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
+      "extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
     repro: {
       source:
-        'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',
+        'pub enum E { A(string) }\nextern "env" fn f(xs: Array[E]);\nfn main() -> i32 { 0 }',
     },
   },
   {
@@ -791,16 +791,16 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "the export closure (the boundary)",
     summary:
-      "a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])",
+      "a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Weak reference, an array over enum or array elements, a table keyed outside the boundary key kinds, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])",
     cause:
       "the export closure walks every composite an exported signature touches, member by member, and one member has no host ABI kind: the section spells each field's and payload's shape inline, so a member outside the boundary value set (or a recursive shape with no finite record) refuses with the path named",
     fix:
       "keep the offending member inside the module's own (non-exported) types, or replace it with a boundary shape — a plain struct field over the entries, the owning array instead of a view, a strong value instead of a weak reference; the diagnostic's clause names the shape's own workaround",
     example:
-      "exported function 'decode' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.pixels → Map[i32, i32] — a Map/Set is a runtime table with no host ABI kind — export the entries as a plain struct, or flatten the pairs into scalar parameters",
+      "exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
     repro: {
       source:
-        "pub fn decode() -> Image { Image { pixels: Bytes.new() } }\npub struct Image { pixels: Map[i32, i32] }\nfn main() -> i32 { 0 }",
+        "pub fn draw() -> Image { Image { sprites: Array.new() } }\npub enum Sprite { P(string) }\npub struct Image { sprites: Array[Sprite] }\nfn main() -> i32 { 0 }",
     },
   },
   {
@@ -826,12 +826,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "closure inference",
     summary:
-      "a light `=>` closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet",
+      "a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type",
     cause:
-      "the `=>` spelling takes its parameter types from the expected fn type (a parameter annotation, a call's declared parameter), and the site carries no such expectation — a `let` with no annotation, or an expected type that is not a fn type",
-    fix: "use the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; inside a generic call the declared fn parameter supplies the types",
+      "the `=>` spelling takes its parameter types from the expected fn type where one exists (a parameter annotation, a call's declared parameter); without one, the body's own uses must agree — a binary or comparison operand beside a typed operand, the parameter as a method-call receiver racing the concrete builtin surfaces in the table's order, the tail's own type for the return — and a parameter no use pins, two uses disagreeing on one type, or a method no builtin surface carries leaves the type unnamed; the body never checks, so the refusal is the closure's one diagnostic and a call on the refused binding stays silent",
+    fix: "write the typed form `fn(x: T) -> R { ... }` where the closure is bound, or give the binding the fn-type annotation the expectation needs; make the body's uses of the parameter agree on one type",
     example:
-      "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
+      "closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected",
     repro: {
       source:
         "fn main() -> i32 {\n  let f = fn(x) => x;\n  return f(1);\n}",

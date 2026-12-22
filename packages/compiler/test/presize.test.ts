@@ -640,3 +640,121 @@ fn main() -> i32 { println("\${fill(8)} \${fill(3)} \${fill(0)}"); 0 }
     assert.equal(out.trim(), `${checksum(8)} ${checksum(3)} ${checksum(0)}`);
   });
 });
+
+describe("presize: the slice view's length as the bound", () => {
+  it("fires on `while i < s.len()` — the view's len word materializes before the allocation", async () => {
+    const src = `fn main() -> i32 {
+  let mut src: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 32 { src.push(k); k += 1; }
+  let s = src[8..24];
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < s.len() {
+    out.push(i * i);
+    i += 1;
+  }
+  let mut sum = 0;
+  for v in out { sum += v; }
+  sum
+}
+`;
+    assert.equal(fired(src), true, "the view's length pre-sizes the fill");
+    // sum of i*i for i in 0..16 = 1240
+    const { value, live } = await (async () => {
+      const result = compileOk(src);
+      const instance = await instantiateRho(result.wasm!.slice(), () => {});
+      return {
+        value: (instance.exports["main"] as () => number)(),
+        live: (instance.exports["__rho_live_objects"] as () => number)(),
+      };
+    })();
+    assert.equal(value, 1240);
+    assert.equal(live, 0);
+  });
+
+  it("the f64 twin fires through the 8f constructor and keeps the values bit-exact", async () => {
+    const src = `fn main() -> i32 {
+  let mut src: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 24 { src.push(k); k += 1; }
+  let s = src[4..20];
+  let mut out: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < s.len() {
+    out.push(0.5 * (i as f64));
+    i += 1;
+  }
+  let mut acc = 0.0;
+  for v in out { acc += v; }
+  if acc == 60.0 { return out.len(); }
+  return -1;
+}
+`;
+    assert.equal(fired(src), true);
+    const result = compileOk(src);
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 16);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("refuses when the view's words move inside the region (a rebind is a moving bound)", async () => {
+    // The rebind spells through a second root delivered by a helper: a
+    // same-root re-slice is refused by the move law itself, and a slice
+    // expression over an outer binding refuses inside a loop (the loop
+    // rule), so the moving-bound shape that presize must refuse is the
+    // helper's view of another array landing in the binding.
+    const src = `fn pick(a: Slice[i32], b: Slice[i32], t: i32) -> Slice[i32] {
+  if t == 0 { a } else { b }
+}
+fn main() -> i32 {
+  let mut src: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 32 { src.push(k); k += 1; }
+  let mut other: Array[i32] = Array.new();
+  let mut g = 0;
+  while g < 8 { other.push(g); g += 1; }
+  let v2 = other[0..8];
+  let mut s = src[8..24];
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < s.len() {
+    out.push(i);
+    if i == 4 {
+      s = pick(s, v2, 1);
+    }
+    i += 1;
+  }
+  return out.len();
+}
+`;
+    assert.equal(fired(src), false, "a view whose words move inside the body keeps its pushes");
+  });
+
+  it("refuses when a second view replaces the bound's source between the allocation and the loop", async () => {
+    // The span-write law: the bound's ROOT must be stable from the hoisted
+    // read to the loop's exit; a rebind in the span (between the allocation
+    // and the while) makes the capacity argument disagree with the
+    // condition's reads. The rebind spells through a second root — a
+    // same-root re-slice is refused by the move law itself.
+    const src = `fn main() -> i32 {
+  let mut src: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 32 { src.push(k); k += 1; }
+  let mut other: Array[i32] = Array.new();
+  let mut g = 0;
+  while g < 8 { other.push(g); g += 1; }
+  let mut s = src[8..24];
+  let mut out: Array[i32] = Array.new();
+  s = other[0..8];
+  let mut i = 0;
+  while i < s.len() {
+    out.push(i);
+    i += 1;
+  }
+  return out.len();
+}
+`;
+    assert.equal(fired(src), false, "a bound rooted at a view rebound inside the span keeps its pushes");
+  });
+});

@@ -37,6 +37,7 @@ import { WithBuiltinCalls } from "./checker/builtin-calls.js";
 import { WithTypeargs } from "./checker/typeargs.js";
 import { WithMethodValues } from "./checker/method-values.js";
 import { WithLiterals } from "./checker/literals.js";
+import { WithClosureInference } from "./checker/closure-infer.js";
 import { WithClosures } from "./checker/closures.js";
 import { WithBlocks } from "./checker/blocks.js";
 import { WithPatterns } from "./checker/patterns.js";
@@ -106,6 +107,7 @@ const CheckerFull =
   WithTypeargs(
   WithMethodValues(
   WithLiterals(
+  WithClosureInference(
   WithClosures(
   WithBlocks(
   WithPatterns(
@@ -137,7 +139,9 @@ const CheckerFull =
   )
   )
   )
-  );
+  )
+);
+
 
 /**
  * Type check a parsed module. Never throws; collects diagnostics.

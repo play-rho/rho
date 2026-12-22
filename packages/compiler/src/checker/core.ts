@@ -348,6 +348,20 @@ export class Checker {
    */
   readonly sliceCallInfos = new Map<CallExpr, { scope: number; roots: LocalVar[] }>();
   /**
+   * The pending scope-end un-move of a slice view's ROOT binding, keyed by
+   * the binding's id: the scope index whose pop restores the binding (the
+   * scope where the last view over it dies — moved shallower when a later
+   * binding of the chain lands in an outer frame), plus the undo closure
+   * sitting in that scope's `frozenUndo` frame. A direct view registers its
+   * root at its creating scope (`checkSliceExpr`), a slice-valued call
+   * registers its frozen owner argument the same way, and the assignment
+   * site moves the hold shallower when the view chain binds into an outer
+   * binding (`holdSliceMoveUntil`). When the scope pops, the closure clears
+   * the move and drops the entry, so the root is usable again exactly when
+   * no view over it remains.
+   */
+  readonly sliceMoveHolds = new Map<number, { scope: number; undo: () => void }>();
+  /**
    * Depth of the observing-read guard: while positive, a use of a binding
    * that was moved into a slice view may pass `noteLocalUse` as a READ —
    * the view's root stays owned by its binding until scope end, so reading
@@ -1576,6 +1590,7 @@ export interface Checker {
   frozenBlocks(expr: Expr): string | undefined;
   frozenBlocksForTarget(object: Expr, field: string): string | undefined;
   freezeFieldPath(root: LocalVar, key: string): void;
+  holdSliceMoveUntil(root: LocalVar, scopeIndex: number): void;
   checkFieldPathSliceExpr(
     expr: SliceExpr,
     path: { root: LocalVar; rootName: string; steps: string[]; key: string; finalType: RhoType },
@@ -1659,6 +1674,7 @@ export interface Checker {
   checkStructLitExpr(expr: StructLitExpr, expected: RhoType | undefined): RhoType;
   checkClosureExpr(expr: ClosureExpr, expected?: RhoType): RhoType;
   checkLightClosure(expr: ClosureExpr, expected: RhoType | undefined): RhoType;
+  inferLightClosureParams(expr: ClosureExpr): FnSignature["params"] | undefined;
   refusingCallCovers(closureSpan: Span): boolean;
   lightClosureFnExpected(arg: Expr, paramTypes: RhoType[]): RhoType | undefined;
   checkClosureBody(

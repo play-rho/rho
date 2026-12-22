@@ -198,9 +198,20 @@ export interface BuiltinCallInfo {
   | "atomic_store_i64"
   | "atomic_add_i32"
   | "atomic_add_i64"
+  | "atomic_sub_i32"
+  | "atomic_sub_i64"
+  | "atomic_and_i32"
+  | "atomic_and_i64"
+  | "atomic_or_i32"
+  | "atomic_or_i64"
+  | "atomic_xor_i32"
+  | "atomic_xor_i64"
+  | "atomic_xchg_i32"
+  | "atomic_xchg_i64"
   | "atomic_cas_i32"
   | "atomic_cas_i64"
   | "atomic_poll_i32"
+  | "atomic_poll_i64"
   | "atomic_notify_i32"
   // The memory statistics' std-only primitives (std/memory's vocabulary;
   // the lowering turns each into the fixed-runtime getter call — the same
@@ -286,7 +297,7 @@ export interface BuiltinCallInfo {
    */
   simdLane?: number;
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
-  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked";
+  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */

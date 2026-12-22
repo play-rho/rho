@@ -150,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 1, "abiMinor 1: the panic-hook record, the grammar's first addition");
+      assert.equal(RHO_ABI_MINOR, 2, "abiMinor 2: the tuple and element-walking collection kinds (1.1 was the panic-hook and variadic-exports records)");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });

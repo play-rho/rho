@@ -6,14 +6,19 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * Light closures: `fn(a, b) => expr` in a position whose expected fn type is
  * KNOWN (a fn-typed parameter, an annotated let, a return) takes its
  * parameter types and return type from that expectation; the body is a
- * single expression. Without a known expectation the wall is pointed —
- * "annotate the parameter's fn type (no inference for untyped closures yet)"
- * — and never a guess (E0230, the closure-inference family). The shape errors (a
- * wrong arity against the expectation, a block body after `=>`, a written
- * parameter annotation) carry their own pointed voices. The expectation's
- * further reach — generic call sites and the builtin enum methods, where
- * the parameters may be pinned while the closure's own body decides the
- * return — lives in closure-inference.test.ts.
+ * single expression. Without a known expectation the bare parameters infer
+ * from the body — every use of a parameter must agree on one type (a typed
+ * operand beside it, the parameter as a method-call receiver over the
+ * concrete builtin surfaces, the tail's own type pinning the return) — and
+ * a parameter nothing pins keeps the pointed wall (E0230, the
+ * closure-inference family), the body unchecked, one diagnostic and no
+ * cascade. The shape errors (a wrong arity against the expectation, a block
+ * body after `=>`, a written parameter annotation) carry their own pointed
+ * voices. The expectation's further reach — generic call sites and the
+ * builtin enum methods, where the parameters may be pinned while the
+ * closure's own body decides the return — lives in
+ * closure-inference.test.ts; the inference law's own pins (the body-derived
+ * types, the disagreement, the race) live there too.
  */
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
@@ -209,17 +214,32 @@ describe("light closures: the accepted forms", () => {
 });
 
 describe("light closures: the honest walls", () => {
-  it("no expected fn type: the pointed closure-inference wall fires, E0230", () => {
-    expectExactError(
-      `
+  it("a use that pins nothing keeps the pointed closure-inference wall, E0230", () => {
+    // `x + 1` pins x (the literal's own i32) — the same source compiles on
+    // the inference law's pins in closure-inference.test.ts. The identity
+    // body gives the checker nothing to read: one diagnostic, and the call
+    // on the refused binding stays silent (no cascade).
+    const result = check(`
       fn main() -> i32 {
-        let f = fn(x) => x + 1;
+        let f = fn(x) => x;
         return f(1);
       }
-    `,
-      "a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)",
-      "E0230",
-    );
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
+    assert.equal(errors[0]!.code, "E0230");
+    assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
+  });
+
+  it("no expected fn type: the body pins the parameter and the call runs", async () => {
+    const { value } = await runMain(`
+      fn main() -> i32 {
+        let f = fn(x) => x + 1;
+        return f(41);
+      }
+    `);
+    assert.equal(value, 42);
   });
 
   it("a non-fn expectation refuses with the found type spelled, E0230", () => {
@@ -233,7 +253,7 @@ describe("light closures: the honest walls", () => {
         return take(fn(x) => x);
       }
     `,
-      "expected 'i32', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)",
+      "expected 'i32', found a '=>' closure — the expected type is no fn type, so the closure has no parameter types to take; write the typed form 'fn(x: T) -> R { ... }'",
       "E0230",
     );
   });

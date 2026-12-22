@@ -350,6 +350,7 @@ function reduceFunc(fn: IrFunc): void {
           break;
         case "if":
         case "while":
+        case "switch":
           note(instr.cond);
           break;
         case "return":
@@ -519,6 +520,12 @@ function reduceFunc(fn: IrFunc): void {
             { instrs: instr.else, whileDepth: fr.whileDepth },
             { instrs: instr.then, whileDepth: fr.whileDepth },
           );
+        } else if (instr.k === "switch") {
+          // The match dispatch's arms, in arm order (LIFO pops case 0 first).
+          stepStack.push({ instrs: instr.fallback, whileDepth: fr.whileDepth });
+          for (let ci = instr.cases.length - 1; ci >= 0; ci--) {
+            stepStack.push({ instrs: instr.cases[ci]!.body, whileDepth: fr.whileDepth });
+          }
         } else if (instr.k === "while") {
           stepStack.push(
             { instrs: instr.body, whileDepth: fr.whileDepth + 1 },
@@ -626,7 +633,7 @@ function reduceFunc(fn: IrFunc): void {
         prod !== undefined && prod.list === list ? prod.list.indexOf(prod.instr) + 1 : initPos;
       for (let p = start; p < loopPos; p++) {
         const ins = list[p]!;
-        if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") return;
+        if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") return;
         if (snapAtoms.size === 0) continue;
         const w = writerOf(ins);
         if (w !== undefined && snapAtoms.has(w)) return;
@@ -883,6 +890,9 @@ function reduceFunc(fn: IrFunc): void {
       stack.push({ instrs: instr.condInstrs, i: 0 }, { instrs: instr.body, i: 0 });
     } else if (instr.k === "if") {
       stack.push({ instrs: instr.then, i: 0 }, { instrs: instr.else, i: 0 });
+    } else if (instr.k === "switch") {
+      stack.push({ instrs: instr.fallback, i: 0 });
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push({ instrs: instr.cases[ci]!.body, i: 0 });
     } else if (instr.k === "blockScope") {
       stack.push({ instrs: instr.body, i: 0 });
     }

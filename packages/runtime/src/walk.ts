@@ -1,15 +1,21 @@
 /**
  * The composite boundary walk (rho_abi v1's struct / enum / Option / Result
- * kinds): the module's own shape records ride the glue as static descriptor
- * literals, and this module's one check/build/read trio is what every
- * composite parameter and result walks. The tables below (the leaf phrases,
- * the typed scalar-array rows, the element checks) are ABI constants — the
- * same for every module — so they live here once, next to the trio that
- * reads them, instead of being re-emitted into every generated glue.
+ * kinds, plus the tuple and the element-walking collection kinds — a tuple,
+ * `Array[string]`, `Array[T]` over an exported composite, `Map[K, V]`,
+ * `Set[T]`): the module's own shape records ride the glue as static
+ * descriptor literals, and this module's one check/build/read trio is what
+ * every composite parameter and result walks. The tables below (the leaf
+ * phrases, the typed scalar-array rows, the element checks) are ABI
+ * constants — the same for every module — so they live here once, next to
+ * the trio that reads them, instead of being re-emitted into every generated
+ * glue.
  *
  * The phrases the trio raises are part of the boundary's contract: a wrong
  * object is refused with a message naming the parameter and the path it
- * failed at, before anything allocates.
+ * failed at, before anything allocates. The collection kinds name the
+ * ELEMENT: an array element by its index (`names[3]`), a table entry by its
+ * position (`entries#2`, its key and value paths both carrying the number) —
+ * the validation law's element voice.
  *
  * THE READING LAWS the reads live by (the boundary's JS-path rules, stated
  * over the section's own records):
@@ -30,12 +36,40 @@
  *   buffer), so the walk re-reads the buffer pair exactly there — once per
  *   allocation — and every write between two allocations reuses the pair it
  *   holds; a read refreshes once on entry, never per slot.
+ *
+ * THE COPY LAW the collections live by: a deep copy on the way out (every
+ * element converted element by element into fresh JS values, the root
+ * released once), a fully validated build on the way in (every element
+ * checked before anything crosses, then built element by element through the
+ * module's own allocators and table doors), and no view in either direction
+ * — a string array, a struct array and a table have no typed-array class to
+ * alias them, so `[web.views]` never applies to these kinds.
  */
 
 import type { RhoMemoryViews } from "./views.js";
 
 /** The largest buffer the boundary will ask the module to allocate, in bytes. */
 export const MAX_BYTES = 2147483647;
+
+/**
+ * The heap-element array's allocator kind — `rho_abi_alloc`'s code 14, the
+ * 24-byte array object under the heap-array tag (word-pointer slots, cap in
+ * elements, the disposal walk releasing the element objects the slots point
+ * at). An ALLOCATOR code, deliberately not a section VALUE kind: the wire
+ * spells `array-string`/`array-ref` by their own codes, and this is the
+ * object shape both build through.
+ */
+const ALLOC_KIND_ARRAY_HEAP = 14;
+
+/** The hash-table object's cells (spec/abi.md chapter 3's table layout). */
+const HT_OBJ_SIZE = 40;
+const HT_CAP = 16;
+const HT_DATA = 20;
+const HT_SLOT_SIZE_FIELD = 28;
+const HT_CTRLS = 36;
+/** One slot: ctrl word at +0, the 8-byte key at +4, the value word at +12. */
+const HT_SLOT_KEY = 4;
+const HT_SLOT_VAL = 12;
 
 /**
  * The human phrase each leaf kind expects, for the TypeError text the walk
@@ -173,6 +207,17 @@ export interface CompositeEnv {
   error: abstract new (...args: never[]) => Error;
   /** The boundary's TypeError thrower (`fn: parameter 'param' must be ...`). */
   fail: (fn: string, param: string, expected: string) => never;
+  /**
+   * The module's `rho_abi_table_new(tag, wide)` — required when a descriptor
+   * carries a map or a set (the glue wires the pair exactly then); a build
+   * without a table kind never meets one.
+   */
+  tableNew?: (tag: number, wide: number) => number;
+  /**
+   * The module's `rho_abi_table_insert(obj, keyLo, keyHi, valueLo, valueHi,
+   * keyMode)` — the insert half of the same pair.
+   */
+  tableInsert?: (obj: number, keyLo: number, keyHi: number, valueLo: number, valueHi: number, keyMode: number) => void;
 }
 
 /**
@@ -191,7 +236,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   readSlot: (d: never, base: number, off: number) => unknown;
   readObj: (d: never, ptr: number) => unknown;
 } {
-  const { views, alloc, allocObj, free, enc, error, fail } = env;
+  const { views, alloc, allocObj, free, enc, error, fail, tableNew, tableInsert } = env;
   const V = views;
 
   // The view the walk holds between allocations: every allocation event
@@ -284,6 +329,54 @@ export function makeCompositeWalk(env: CompositeEnv): {
         return;
       }
       checkV(fn, param, d.ok, v, path + " (Ok)");
+      return;
+    }
+    // The element-walking collections: a tuple is the fixed-length JS array,
+    // the string/composite arrays are plain arrays walked element by element
+    // (each element named at its index), a table a JS Map/Set walked entry by
+    // entry (each entry named at its position). Nothing here allocates: the
+    // whole tree validates before `build` touches a byte.
+    if (k === "tuple") {
+      if (!Array.isArray(v) || (v as unknown[]).length !== d.e.length) fail(fn, param + path, descPhrase(d));
+      for (let j = 0; j < d.e.length; j++) checkV(fn, param, d.e[j]![1], (v as unknown[])[j], path + "." + j);
+      return;
+    }
+    if (k === "array-string" || k === "array-ref") {
+      if (!Array.isArray(v)) fail(fn, param + path, descPhrase(d));
+      else {
+        if ((v as unknown[]).length > MAX_WORDS) fail(fn, param + path, descPhrase(d));
+        for (let j = 0; j < (v as unknown[]).length; j++) {
+          const x = (v as unknown[])[j];
+          if (k === "array-string") {
+            if (typeof x !== "string" || enc.encode(x).length > MAX_BYTES) {
+              fail(fn, param + path + "[" + j + "]", LEAF_EXPECTED["string"]!);
+            }
+          } else {
+            checkV(fn, param, d.e, x, path + "[" + j + "]");
+          }
+        }
+      }
+      return;
+    }
+    if (k === "map" || k === "set") {
+      const table = v instanceof Map;
+      const set = v instanceof Set;
+      if (k === "map" ? !table : !set) fail(fn, param + path, descPhrase(d));
+      else if ((v as Map<unknown, unknown>).size > MAX_WORDS) fail(fn, param + path, descPhrase(d));
+      else if (k === "map") {
+        let n = 0;
+        for (const [mk, mv] of v as Map<unknown, unknown>) {
+          checkV(fn, param, d.kt, mk, path + "#" + n + ".key");
+          checkV(fn, param, d.vt, mv, path + "#" + n);
+          n += 1;
+        }
+      } else {
+        let n = 0;
+        for (const el of v as Set<unknown>) {
+          checkV(fn, param, d.e, el, path + "#" + n);
+          n += 1;
+        }
+      }
       return;
     }
     if (k === "array-i32" || k === "array-i64" || k === "array-f32" || k === "array-f64" || k === "array-bool" || k === "array-char") {
@@ -408,9 +501,175 @@ export function makeCompositeWalk(env: CompositeEnv): {
     cur.view.setUint32(obj + off, buildV(d, v), true);
   };
 
+  // The boundary string read, shared by every path that follows a string
+  // pointer: the header and the payload span-checked, then the non-fatal
+  // decode. `where` names the read for the span refusals.
+  const readStringAt = (p: number, where = "rho string at " + p): string => {
+    const size = cur.size;
+    checkSpan(size, p, 20, where);
+    const len = cur.view.getUint32(p + 12, true);
+    checkSpan(size, p + 20, len, where);
+    return DECODER.decode(cur.bytes.subarray(p + 20, p + 20 + len));
+  };
+
+  // The boundary buffer read (Bytes and Array[byte] share the byte-packed
+  // layout), shared by the slot reads and the table key reads.
+  const readBytesAt = (p: number, where = "the rho buffer at " + p): Uint8Array => {
+    const size = cur.size;
+    checkSpan(size, p, 24, where);
+    const len = cur.view.getUint32(p + 12, true);
+    const data = cur.view.getUint32(p + 20, true);
+    checkSpan(size, data, len, where);
+    return cur.bytes.slice(data, data + len);
+  };
+
+  // Allocate one boundary string object (the allocator's kind-1 shape) and
+  // return its pointer — the key/value objects a table insert hands over.
+  const allocString = (text: string): number => {
+    const e = enc.encode(text);
+    const p = allocate(e.length, 1);
+    cur.bytes.set(e, p + 20);
+    return p;
+  };
+
+  // Allocate one boundary Bytes object and fill it.
+  const allocBytes = (buf: Uint8Array, kind: number): number => {
+    const p = allocate(buf.length, kind);
+    cur.bytes.set(buf, cur.view.getUint32(p + 20, true));
+    return p;
+  };
+
+  // A scratch pair for the float bit patterns the wide/word value slots carry.
+  const f32Bits = new Float32Array(1);
+  const f32Words = new Uint32Array(f32Bits.buffer);
+  const f64Bits = new Float64Array(1);
+  const f64Words = new Uint32Array(f64Bits.buffer);
+
+  /**
+   * Pack one table KEY into the (lo, hi, mode) triple the insert door takes:
+   * the scalar kinds ride the raw halves (mode 0), a string key its allocated
+   * object's pointer (mode 1), a Bytes key its buffer object's pointer
+   * (mode 2). The insert takes OWNERSHIP of the allocated objects (the
+   * borrowed twins store the pointer as handed), the same law the module's
+   * own insert call sites live by.
+   */
+  const keyHalves = (dd: any, x: any): { lo: number; hi: number; mode: number } => {
+    const k = dd.k;
+    if (k === "string") return { lo: allocString(x), hi: 0, mode: 1 };
+    if (k === "bytes") return { lo: allocBytes(x, 2), hi: 0, mode: 2 };
+    if (k === "i64" || k === "u64") {
+      const word = typeof x === "bigint" ? x : BigInt(x);
+      const unsigned = BigInt.asUintN(64, word);
+      return { lo: Number(unsigned & 0xffffffffn), hi: Number(unsigned >> 32n), mode: 0 };
+    }
+    if (k === "bool") return { lo: x ? 1 : 0, hi: 0, mode: 0 };
+    return { lo: x, hi: 0, mode: 0 };
+  };
+
+  /**
+   * Pack one table VALUE into the (lo, hi) pair the insert door takes: the
+   * word scalars ride the low half (an f32 as its bit pattern), the wide
+   * scalars both halves (an f64 as its bits), every heap kind builds its
+   * object first and rides the pointer. The table takes ownership of the
+   * built objects; a JS value appearing under two keys is built twice —
+   * the deep-copy law.
+   */
+  const valueHalves = (dd: any, x: any): { lo: number; hi: number } => {
+    const k = dd.k;
+    if (k === "string") return { lo: allocString(x), hi: 0 };
+    if (k === "bytes" || k === "array-byte") return { lo: allocBytes(x, k === "bytes" ? 2 : 3), hi: 0 };
+    if (k === "i64" || k === "u64") {
+      const unsigned = BigInt.asUintN(64, typeof x === "bigint" ? x : BigInt(x));
+      return { lo: Number(unsigned & 0xffffffffn), hi: Number(unsigned >> 32n) };
+    }
+    if (k === "f64") {
+      f64Bits[0] = x;
+      return { lo: f64Words[0]!, hi: f64Words[1]! };
+    }
+    if (k === "f32") {
+      f32Bits[0] = x;
+      return { lo: f32Words[0]!, hi: 0 };
+    }
+    if (k === "bool") return { lo: x ? 1 : 0, hi: 0 };
+    if (k === "i32" || k === "byte" || k === "u32" || k === "u16" || k === "i8" || k === "i16") {
+      return { lo: x, hi: 0 };
+    }
+    if (ARRAY_INFO[k] !== undefined) {
+      const row = ARRAY_INFO[k]!;
+      const arr = allocate(x.length, row.code);
+      const dptr = cur.view.getUint32(arr + 20, true);
+      if (row.c === null) {
+        for (let j = 0; j < x.length; j++) cur.view.setUint32(dptr + 4 * j, x[j] ? 1 : 0, true);
+      } else {
+        new (row.c as any)(cur.bytes.buffer, dptr, x.length).set(x);
+      }
+      return { lo: arr, hi: 0 };
+    }
+    return { lo: buildV(dd, x), hi: 0 };
+  };
+
+  /**
+   * Build one table parameter through the doors: `rho_abi_table_new(tag,
+   * wide)` for the shell (the module's own fresh table, the wide bit picking
+   * the wide-value slot stride), then one `rho_abi_table_insert` per entry —
+   * the module's own hash, probe, growth and modification counter, never
+   * re-made in JavaScript. Insertion order is the JS table's; the table's
+   * own slot order after the inserts is the module's hash law, and rho's
+   * later iteration answers that order (documented, not the JS order).
+   */
+  const buildTable = (d: any, v: Map<unknown, unknown>): number => {
+    if (tableNew === undefined || tableInsert === undefined) {
+      throw new Error(
+        "rho boundary: the module carries no rho_abi_table_new/rho_abi_table_insert exports — a Map/Set parameter needs them",
+      );
+    }
+    const keyDesc = d.k === "map" ? d.kt : d.e;
+    const valDesc = d.k === "map" ? d.vt : undefined;
+    const wide = valDesc !== undefined && (valDesc.k === "i64" || valDesc.k === "u64" || valDesc.k === "f64") ? 1 : 0;
+    const obj = tableNew(d.t, wide);
+    if (d.k === "map") {
+      for (const [mk, mv] of v as unknown as Map<unknown, unknown>) {
+        const key = keyHalves(keyDesc, mk);
+        const val = valueHalves(valDesc!, mv);
+        tableInsert(obj, key.lo, key.hi, val.lo, val.hi, key.mode);
+      }
+    } else {
+      for (const el of v as unknown as Set<unknown>) {
+        const key = keyHalves(keyDesc, el);
+        tableInsert(obj, key.lo, key.hi, 0, 0, key.mode);
+      }
+    }
+    return obj;
+  };
+
   const buildV = (d: any, v: any): number => {
+    // The heap-element arrays (Array[string], Array[struct]): the allocator's
+    // kind-14 object (the heap-array tag, word-pointer slots), then one
+    // element object per slot — a string's own allocation, a composite's
+    // recursive build. Every allocation refreshes the view pair; the writes
+    // between two allocations reuse the pair the last one refreshed.
+    if (d.k === "array-string") {
+      const arr = allocate(v.length, ALLOC_KIND_ARRAY_HEAP);
+      const dptr = cur.view.getUint32(arr + 20, true);
+      for (let j = 0; j < v.length; j++) {
+        cur.view.setUint32(dptr + 4 * j, allocString(v[j]), true);
+      }
+      return arr;
+    }
+    if (d.k === "array-ref") {
+      const arr = allocate(v.length, ALLOC_KIND_ARRAY_HEAP);
+      const dptr = cur.view.getUint32(arr + 20, true);
+      for (let j = 0; j < v.length; j++) {
+        cur.view.setUint32(dptr + 4 * j, buildV(d.e, v[j]), true);
+      }
+      return arr;
+    }
+    if (d.k === "map" || d.k === "set") return buildTable(d, v);
     const obj = allocateObj(d.s, d.t);
-    if (d.k === "struct") {
+    if (d.k === "tuple") {
+      // Positional: element j's descriptor builds v[j] at its recorded offset.
+      for (let j = 0; j < d.e.length; j++) setSlot(obj, d.e[j]![0], d.e[j]![1], v[j]);
+    } else if (d.k === "struct") {
       for (const f of d.f) setSlot(obj, f[1], f[2], v[f[0]]);
     } else if (d.k === "enum") {
       const i = typeof v === "string" ? d.v.findIndex((w: any) => w[0] === v) : d.v.findIndex((w: any) => w[0] === v.tag);
@@ -450,23 +709,8 @@ export function makeCompositeWalk(env: CompositeEnv): {
     if (k === "byte") return cur.view.getUint8(base + off);
     if (k === "bool") return cur.view.getUint32(base + off, true) !== 0;
     if (k === "char") return cur.view.getUint32(base + off, true);
-    if (k === "string") {
-      const size = cur.size;
-      const p = cur.view.getUint32(base + off, true);
-      checkSpan(size, p, 20, "rho string at " + p);
-      const len = cur.view.getUint32(p + 12, true);
-      checkSpan(size, p + 20, len, "the rho string at " + p);
-      return DECODER.decode(cur.bytes.subarray(p + 20, p + 20 + len));
-    }
-    if (k === "bytes" || k === "array-byte") {
-      const size = cur.size;
-      const p = cur.view.getUint32(base + off, true);
-      checkSpan(size, p, 24, "rho Bytes at " + p);
-      const len = cur.view.getUint32(p + 12, true);
-      const data = cur.view.getUint32(p + 20, true);
-      checkSpan(size, data, len, "the rho buffer at " + p);
-      return cur.bytes.slice(data, data + len);
-    }
+    if (k === "string") return readStringAt(cur.view.getUint32(base + off, true));
+    if (k === "bytes" || k === "array-byte") return readBytesAt(cur.view.getUint32(base + off, true), "rho Bytes at " + cur.view.getUint32(base + off, true));
     if (k === "array-i32" || k === "array-i64" || k === "array-f32" || k === "array-f64" || k === "array-bool" || k === "array-char") {
       const size = cur.size;
       const p = cur.view.getUint32(base + off, true);
@@ -512,11 +756,121 @@ export function makeCompositeWalk(env: CompositeEnv): {
       if (tag === 1) return null;
       throw new Error("rho Option: variant tag " + tag + " is outside the declared set (0 Some, 1 None)");
     }
+    if (d.k === "tuple") {
+      // Positional: the fixed-length JS array, element j from its recorded offset.
+      checkSpan(cur.size, ptr, d.s, "the rho " + d.n + " object at " + ptr);
+      const out = new Array(d.e.length);
+      for (let j = 0; j < d.e.length; j++) out[j] = readSlotInto(d.e[j]![1], ptr, d.e[j]![0]);
+      return out;
+    }
+    if (d.k === "array-string" || d.k === "array-ref") {
+      // The heap-element array: word-pointer slots behind the data pointer,
+      // each element read through its own kind (a string decoded, a
+      // composite read recursively) — the deep copy out, element by element.
+      checkSpan(cur.size, ptr, 24, "the rho array at " + ptr);
+      const len = cur.view.getUint32(ptr + 12, true);
+      const data = cur.view.getUint32(ptr + 20, true);
+      checkSpan(cur.size, data, len * 4, "the rho array's slots at " + ptr);
+      const out = new Array(len);
+      for (let j = 0; j < len; j++) {
+        const ep = cur.view.getUint32(data + 4 * j, true);
+        out[j] = d.k === "array-string" ? readStringAt(ep) : readObjInto(d.e, ep);
+      }
+      return out;
+    }
+    if (d.k === "map" || d.k === "set") {
+      // The table walk: len live entries in slot order — hash-table order,
+      // deliberately unspecified, the same order rho's own iteration
+      // answers. The control byte classifies each slot (occupied bytes carry
+      // the top bit; 0x00 empty, 0x01 tombstone), the key rides its slot's
+      // 8-byte key field, a map's value its value word (the slot-byte size
+      // at +28 says word or wide).
+      checkSpan(cur.size, ptr, HT_OBJ_SIZE, "the rho table at " + ptr);
+      const len = cur.view.getUint32(ptr + 12, true);
+      const cap = cur.view.getUint32(ptr + HT_CAP, true);
+      const slots = cur.view.getUint32(ptr + HT_DATA, true);
+      const slotSize = cur.view.getUint32(ptr + HT_SLOT_SIZE_FIELD, true);
+      const ctrls = cur.view.getUint32(ptr + HT_CTRLS, true);
+      checkSpan(cur.size, slots, cap * slotSize, "the rho table's slots at " + ptr);
+      checkSpan(cur.size, ctrls, cap, "the rho table's control bytes at " + ptr);
+      const keyDesc = d.k === "map" ? d.kt : d.e;
+      const out = d.k === "map" ? new Map() : new Set();
+      let seen = 0;
+      for (let i = 0; i < cap && seen < len; i++) {
+        const ctrl = cur.bytes[ctrls + i]!;
+        if ((ctrl & 0x80) === 0) continue;
+        seen += 1;
+        const slot = slots + i * slotSize;
+        const k = readKeyFromSlot(keyDesc, slot);
+        if (d.k === "map") {
+          (out as Map<unknown, unknown>).set(k, readValueFromSlot(d.vt, slot));
+        } else {
+          (out as Set<unknown>).add(k);
+        }
+      }
+      return out;
+    }
     // A nested Result never crosses (the boundary rejects the shape); only a
     // hand-built section could carry one, and it is refused, not misread.
     // A RESULT at a signature's top level is read by the glue, which owns
     // the same tag law against the export's name.
     throw new Error("rho Result crosses only as an export's result or parameter");
+  };
+
+  // One table KEY, from its slot's 8-byte key field (low half at +4, high at
+  // +8; a pointer rides the low half): the scalar kinds read their own
+  // widths, a string key decodes through its pointer, a Bytes key slices its
+  // indirect buffer — content, never identity.
+  const readKeyFromSlot = (dd: any, slot: number): unknown => {
+    const k = dd.k;
+    if (k === "string") return readStringAt(cur.view.getUint32(slot + HT_SLOT_KEY, true));
+    if (k === "bytes") return readBytesAt(cur.view.getUint32(slot + HT_SLOT_KEY, true));
+    if (k === "i64") return cur.view.getBigInt64(slot + HT_SLOT_KEY, true);
+    if (k === "u64") return BigInt.asUintN(64, cur.view.getBigInt64(slot + HT_SLOT_KEY, true));
+    if (k === "u32" || k === "byte" || k === "char") return cur.view.getUint32(slot + HT_SLOT_KEY, true);
+    if (k === "u16") return cur.view.getUint16(slot + HT_SLOT_KEY, true);
+    if (k === "i16") return cur.view.getInt16(slot + HT_SLOT_KEY, true);
+    if (k === "i8") return cur.view.getInt8(slot + HT_SLOT_KEY);
+    if (k === "bool") return cur.view.getUint32(slot + HT_SLOT_KEY, true) !== 0;
+    return cur.view.getInt32(slot + HT_SLOT_KEY, true);
+  };
+
+  // One table VALUE, from its slot's value word at +12 (a wide value rides
+  // 8 bytes there; the slot-byte size said which): the scalar kinds read
+  // their own widths, every heap kind follows the pointer into its own read.
+  const readValueFromSlot = (dd: any, slot: number): unknown => {
+    const k = dd.k;
+    if (k === "i64") return cur.view.getBigInt64(slot + HT_SLOT_VAL, true);
+    if (k === "u64") return BigInt.asUintN(64, cur.view.getBigInt64(slot + HT_SLOT_VAL, true));
+    if (k === "f64") return cur.view.getFloat64(slot + HT_SLOT_VAL, true);
+    if (k === "f32") return cur.view.getFloat32(slot + HT_SLOT_VAL, true);
+    if (k === "u32" || k === "byte" || k === "char") return cur.view.getUint32(slot + HT_SLOT_VAL, true);
+    if (k === "u16") return cur.view.getUint16(slot + HT_SLOT_VAL, true);
+    if (k === "i16") return cur.view.getInt16(slot + HT_SLOT_VAL, true);
+    if (k === "i8") return cur.view.getInt8(slot + HT_SLOT_VAL);
+    if (k === "bool") return cur.view.getUint32(slot + HT_SLOT_VAL, true) !== 0;
+    if (k === "i32") return cur.view.getInt32(slot + HT_SLOT_VAL, true);
+    if (k === "string") return readStringAt(cur.view.getUint32(slot + HT_SLOT_VAL, true));
+    if (k === "bytes" || k === "array-byte") return readBytesAt(cur.view.getUint32(slot + HT_SLOT_VAL, true));
+    if (ARRAY_INFO[k] !== undefined) {
+      // A typed scalar-array value: the exact class over the data region,
+      // copied out fresh (the deep-copy law).
+      const p = cur.view.getUint32(slot + HT_SLOT_VAL, true);
+      const row = ARRAY_INFO[k]!;
+      const size = cur.size;
+      checkSpan(size, p, 24, "the rho array at " + p);
+      const len = cur.view.getUint32(p + 12, true);
+      const data = cur.view.getUint32(p + 20, true);
+      const width = row.c === null ? 4 : row.e === "i64" || row.e === "f64" ? 8 : 4;
+      checkSpan(size, data, len * width, "the rho array at " + p);
+      if (row.c === null) {
+        const out = new Array(len);
+        for (let j = 0; j < len; j++) out[j] = cur.view.getUint32(data + 4 * j, true) !== 0;
+        return out;
+      }
+      return new (row.c as any)(cur.bytes.buffer, data, len).slice();
+    }
+    return readObjInto(dd, cur.view.getUint32(slot + HT_SLOT_VAL, true));
   };
 
   // The public reads: one refresh per read call — never per slot — then the

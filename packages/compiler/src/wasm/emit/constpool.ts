@@ -18,6 +18,7 @@ function walkBody(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
     for (const instr of stack.pop()!) {
       visit(instr);
       if (instr.k === "if") stack.push(instr.else, instr.then);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
       else if (instr.k === "blockScope") stack.push(instr.body);
     }

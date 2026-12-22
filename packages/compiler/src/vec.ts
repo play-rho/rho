@@ -336,6 +336,13 @@ function collect(fn: IrFunc, plans: Plan[]): void {
       const node: PathNode = { list: fr.list, index: pos, parent: fr.path };
       stack.push({ list: instr.else, pos: 0, path: node, onRecognize: undefined });
       stack.push({ list: instr.then, pos: 0, path: node, onRecognize: undefined });
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (LIFO pops case 0 first).
+      const node: PathNode = { list: fr.list, index: pos, parent: fr.path };
+      stack.push({ list: instr.fallback, pos: 0, path: node, onRecognize: undefined });
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) {
+        stack.push({ list: instr.cases[ci]!.body, pos: 0, path: node, onRecognize: undefined });
+      }
     } else if (instr.k === "blockScope") {
       stack.push({
         list: instr.body,
@@ -484,7 +491,7 @@ function recognize(
   let start: number | undefined;
   for (let p = pos - 1; p >= 0; p--) {
     const ins = list[p]!;
-    if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") {
+    if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") {
       const nested = new Set<number>();
       collectWrites([ins], nested);
       if (nested.has(k)) return undefined;
@@ -880,6 +887,13 @@ function gapClean(
             collectWrites([ins], writes);
             for (const c of candidates) if (writes.has(c)) return false;
             stack.push(ins.condInstrs, ins.body);
+            break;
+          }
+          case "switch": {
+            const writes = new Set<number>();
+            collectWrites([ins], writes);
+            for (const c of candidates) if (writes.has(c)) return false;
+            stack.push(...ins.cases.map((arm) => arm.body), ins.fallback);
             break;
           }
           case "call": {

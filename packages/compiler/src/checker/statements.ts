@@ -830,6 +830,14 @@ return class extends Base {
               "E0216",
             );
           }
+          // The root's move-hold follows the view chain's life: a legal
+          // binding into THIS (possibly outer) frame keeps the root silenced
+          // until this binding's scope ends, even when that outlives the
+          // view's creating block — the shallowest live view decides when
+          // the root wakes (`holdSliceMoveUntil`).
+          if (info !== undefined) {
+            for (const r of info.roots) this.holdSliceMoveUntil(r, local.scopeIndex);
+          }
           // The binding now views the new value's owner chain; later
           // re-slices and copies compare against this scope, and the
           // phase-2 return law reads the same chain's root.

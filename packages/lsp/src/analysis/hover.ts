@@ -567,7 +567,7 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     ) {
       const note =
         closure.light !== undefined
-          ? "a '=>' closure takes its parameter types from the expected fn type at this site — hover spells the inference result"
+          ? "a '=>' closure takes its parameter types from the expected fn type at this site, or infers them from its body when no fn type is known — hover spells the inference result"
           : undefined;
       return {
         contents: rhoMarkdown(`(closure) ${formatRhoType(closureType)}`, note),
