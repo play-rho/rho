@@ -89,8 +89,14 @@ function labelFromCheckerSig(
     const start = label.length;
     // A trailing default rides its spelled value (`width: i32 = 0`) — the
     // checker wrote the text, the same the formatter would print — so the
-    // help names the defaulted parameter AND shows what omission fills.
-    const type = `${sig.params[i]!.name}: ${formatRhoType(sig.params[i]!.type)}`;
+    // help names the defaulted parameter AND shows what omission fills. A
+    // variadic rest spells the element it gathers (`rest: i32...`), the
+    // shape the source wrote — never the gathered array the checker builds.
+    const v = sig.variadic;
+    const type =
+      v !== undefined && i === v.paramIndex
+        ? `${sig.params[i]!.name}: ${formatRhoType(v.elem)}...`
+        : `${sig.params[i]!.name}: ${formatRhoType(sig.params[i]!.type)}`;
     label +=
       sig.params[i]!.defaultText !== undefined ? `${type} = ${sig.params[i]!.defaultText}` : type;
     params.push([start, label.length]);
@@ -102,7 +108,7 @@ function labelFromCheckerSig(
 /** The AST half of `labelFromCheckerSig`, for programs the checker could not run on. */
 function labelFromAstParams(
   spelling: string,
-  params: ReadonlyArray<{ name: string; type: TypeExpr; defaultValue?: Expr }>,
+  params: ReadonlyArray<{ name: string; type: TypeExpr; defaultValue?: Expr; variadic?: boolean }>,
   returnType: TypeExpr | undefined,
 ): LabeledSignature {
   let label = spelling;
@@ -110,7 +116,10 @@ function labelFromAstParams(
   for (let i = 0; i < params.length; i++) {
     if (i > 0) label += ", ";
     const start = label.length;
-    const type = `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+    // A variadic rest spells the element it gathers (`rest: T...`), the
+    // shape the source wrote — the AST keeps the element type.
+    const variadic = params[i]!.variadic === true ? "..." : "";
+    const type = `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}${variadic}`;
     label +=
       params[i]!.defaultValue !== undefined
         ? `${type} = ${formatConstDefaultText(params[i]!.defaultValue!)}`

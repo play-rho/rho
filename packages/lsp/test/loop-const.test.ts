@@ -314,9 +314,12 @@ describe("const: navigation like any module-level declaration", () => {
 
   it("workspace symbols find the constant", () => {
     const hits = h.workspaceSymbols("LIMIT");
-    assert.equal(hits.length, 1, JSON.stringify(hits));
-    assert.equal(hits[0]!.name, "LIMIT");
-    assert.equal(hits[0]!.kind, 14, "SymbolKind.Constant");
+    // io90's std census grew the dependency-indexed surface: std/io's
+    // `limitReader` fuzzy-matches the same query, so the constant is pinned
+    // among the hits, not alone.
+    const limit = hits.find((s) => s.name === "LIMIT");
+    assert.ok(limit !== undefined, JSON.stringify(hits));
+    assert.equal(limit!.kind, 14, "SymbolKind.Constant");
   });
 
   it("semantic tokens: the declaration and the uses ride `variable`, the keyword rides `keyword`", () => {

@@ -315,11 +315,10 @@ describe("csvjson reference law", () => {
     let checked = 0;
     for (let k = 0; k < 120; k++) {
       const { text: raw } = generateCase(random);
-      // The tool's reader drops trailing blank lines (readLine cannot
-      // distinguish them from end of input), so the reference parse
-      // sees the same normalization.
-      const text = raw.replace(/\n+$/, "");
-      const expected = parseCsvReference(text);
+      // readLine's Option protocol distinguishes blank lines from end of
+      // input, so the tool reads trailing blank lines like any other and
+      // csv's one-empty-field law covers them on both sides.
+      const expected = parseCsvReference(raw);
       const run = await runTool(wasm, Buffer.from(raw, "utf8"));
       assert.equal(run.stderr, "", `case ${k}: unexpected stderr`);
       assert.equal(run.value, 0, `case ${k}: exit status`);

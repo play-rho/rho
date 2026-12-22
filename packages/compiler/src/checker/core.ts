@@ -82,9 +82,11 @@ import {
   TypeContext,
   typeName,
   typesEqual,
+  VariadicSig,
   wideningTarget,
 } from "../types.js";
 import { OverloadMember, OverloadSet } from "./overload-types.js";
+import { VariadicCallInfo } from "./records.js";
 import {
   AssignmentFlow,
   BuiltinCallInfo,
@@ -500,6 +502,17 @@ export class Checker {
    */
   readonly overloadCalls = new Map<CallExpr, string>();
   /**
+   * Variadic call sites: the CallExpr against a variadic callee, with the
+   * resolved target function (a concrete variadic fn's name, or the generic
+   * instance's mangled name), the gathered element type, the fixed-prefix
+   * count, and the argument index of a trailing spread. The lowerer reads it
+   * FIRST at every call site: a variadic call lowers its fixed arguments
+   * like a plain call's, then builds the rest parameter's `Array[elem]` from
+   * the gathered tail (or passes the spread's borrowing view straight
+   * through when the callee's refinement applies).
+   */
+  readonly variadicCalls = new Map<CallExpr, VariadicCallInfo>();
+  /**
    * Default-argument fills, keyed by the CallExpr that omitted trailing
    * arguments: the cloned default EXPRESSIONS of the callee's trailing
    * parameters, in parameter order, one fresh clone per call site. The
@@ -796,6 +809,18 @@ export class Checker {
   readonly coreRanges: readonly { start: number; end: number }[] | undefined;
 
   /**
+   * The composite-source ranges of the WASI seam units — std/stream and
+   * std/fs, the two files whose sources declare preview1's `fd_*` and
+   * `path_*` functions (the WASI seam's host surface). The core-only law's
+   * guard extends here: the raw load/store vocabulary and the seam's
+   * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
+   * two units can compose iovecs and result cells over the scratch buffers
+   * they own. No third file, no user file: everywhere else the raw names
+   * stay unknown. Undefined or empty: no std dependency named a seam file.
+   */
+  readonly seamRanges: readonly { start: number; end: number }[] | undefined;
+
+  /**
    * The open-expectation carrier: the frame of the call currently checking
    * its arguments, recording the diagnostics list position and the error
    * count at the call's entry. A light closure argument reads the frame to
@@ -864,6 +889,7 @@ export class Checker {
     moduleHints?: ReadonlyMap<string, string>;
     stdRanges?: readonly { start: number; end: number }[];
     coreRanges?: readonly { start: number; end: number }[];
+    seamRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
     define?: Readonly<Record<string, string>>;
@@ -872,6 +898,7 @@ export class Checker {
     this.moduleHints = opts?.moduleHints;
     this.stdRanges = opts?.stdRanges;
     this.coreRanges = opts?.coreRanges;
+    this.seamRanges = opts?.seamRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
@@ -901,6 +928,20 @@ export class Checker {
    */
   isCoreSite(span: Span): boolean {
     const ranges = this.coreRanges;
+    if (ranges === undefined) return false;
+    for (const r of ranges) {
+      if (span.start >= r.start && span.start < r.end) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a call site sits inside a WASI seam unit — std/stream or
+   * std/fs (see the field's note). The raw bootstrap vocabulary's second
+   * home, by the same cheap linear walk the other two site queries keep.
+   */
+  isSeamSite(span: Span): boolean {
+    const ranges = this.seamRanges;
     if (ranges === undefined) return false;
     for (const r of ranges) {
       if (span.start >= r.start && span.start < r.end) return true;
@@ -1172,6 +1213,18 @@ export interface Checker {
   instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature;
   processPendingInstances(): void;
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
+  variadicParamOf(params: readonly Param[]): Param | undefined;
+  introduceVariadicTypeParam(decl: FnDecl): void;
+  variadicMarkerOf(declParams: readonly Param[], sigParams: { type: RhoType }[]): VariadicSig | undefined;
+  refuseVariadicCarrier(params: readonly Param[], what: string, span: Span, code?: string): void;
+  refineVariadicRests(): void;
+  restNeverStored(decl: FnDecl): boolean;
+  checkVariadicCall(
+    expr: { args: Expr[]; typeArgs?: TypeExpr[] | undefined; span: Span },
+    calleeName: string,
+    decl: FnDecl,
+    sig: { name: string; params: { type: RhoType }[]; returnType: RhoType } | undefined,
+  ): RhoType;
   inferFromArg(
     te: TypeExpr,
     actual: RhoType | undefined,

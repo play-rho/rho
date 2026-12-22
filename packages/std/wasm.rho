@@ -309,13 +309,17 @@ pub struct AbiExport {
 }
 
 /// One import the section records: a reachable `extern` declaration keyed
-/// by the (module, field) pair the wasm import section carries.
+/// by the (module, field) pair the wasm import section carries. An
+/// `optional` extern contributes no wasm import yet still has its row —
+/// `optionalSlot` names the slot in the module's exported `rho_optional`
+/// table for it, and is -1 for the ordinary hard import.
 pub struct AbiImport {
   module: string,
   field: string,
   params: Array[AbiParam],
   hasResult: bool,
   resultIndex: i32,
+  optionalSlot: i32,
 }
 
 /// The whole section, decoded: the identity fields, the boundary surface,
@@ -1553,6 +1557,20 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 return Option.None;
               }
             }
+            // The optional cells: a 0 byte spells the hard import, a 1 byte
+            // the `optional` extern, whose row then names the slot in the
+            // module's exported `rho_optional` table.
+            let optionalByte = r.byte();
+            if r.failed || optionalByte != 0 && optionalByte != 1 {
+              return Option.None;
+            }
+            let mut optionalSlot = -1;
+            if optionalByte == 1 {
+              optionalSlot = r.u32() as i32;
+              if r.failed {
+                return Option.None;
+              }
+            }
             imports.push(
               AbiImport {
                 module: moduleName,
@@ -1560,6 +1578,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 params: params,
                 hasResult: hasResult == 1,
                 resultIndex: resultIndex,
+                optionalSlot: optionalSlot,
               },
             );
             i += 1;
