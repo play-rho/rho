@@ -54,6 +54,12 @@
  * --capabilities` and the capability page read the same vocabulary over the
  * std sources.
  *
+ * The WASI seam rides the same law from the manifest side: the `[host]
+ * wasi` setting (`none | streams | fs | full` — see `WASI_SETTINGS` below)
+ * names the tiers the build's host surface offers, and the checker refuses
+ * every need that outruns it (E0237): a `print` under `none`, an fs-tier
+ * declaration under `streams`.
+ *
  * Zero imports of the checker (the driver imports this, not the reverse) and
  * zero Node-only dependencies for browser compatibility.
  */
@@ -97,14 +103,64 @@ export function isHostGroupName(name: string): name is HostGroupName {
  * seam units declare (the `path_*` set and the remaining `fd_*` file
  * functions) is the fs tier. They ride the capability page and the
  * playground's unit index beside the host groups; the `rho_abi` section's
- * recording of the declared subset is the `[host]` table's work (in
- * flight, spec/abi.md chapter 8).
+ * capability list records the subset the module's import section carries —
+ * the declared externs and the fixed imports alike (print's `fd_write`,
+ * a status main's `proc_exit`).
  */
 export const WASI_TIERS = ["wasi-streams", "wasi-fs"] as const;
 
+/** One WASI seam tier name. */
+export type WasiTierName = (typeof WASI_TIERS)[number];
+
 /** True for a name in the WASI seam tier vocabulary. */
-export function isWasiTierName(name: string): name is (typeof WASI_TIERS)[number] {
+export function isWasiTierName(name: string): name is WasiTierName {
   return (WASI_TIERS as readonly string[]).includes(name);
+}
+
+/**
+ * The `[host] wasi` manifest setting's spellings, in the order the
+ * documentation lists them: `none` (the build's host surface offers no
+ * WASI at all — a module built under it instantiates from the empty import
+ * object, and `print` refuses at its call site naming the setting),
+ * `streams` (the fd 0/1/2 tier: print, readLine, std/stream), `fs` (the
+ * streams tier plus the file functions: std/fs), and `full` (everything
+ * preview1's seam declares — today the fs set; the spelling names the
+ * whole surface, so a future tier lands without a new word). Absent (the
+ * manifest and the compiler options alike): `full`, byte-identical to the
+ * shape before the setting existed.
+ */
+export const WASI_SETTINGS = ["none", "streams", "fs", "full"] as const;
+
+/** One `[host] wasi` setting spelling. */
+export type WasiSetting = (typeof WASI_SETTINGS)[number];
+
+/** True for a spelling the `[host] wasi` key accepts. */
+export function isWasiSettingName(name: string): name is WasiSetting {
+  return (WASI_SETTINGS as readonly string[]).includes(name);
+}
+
+/**
+ * The setting's default: `full` — the surface every build offered before
+ * the key existed, so an absent key changes no bytes anywhere.
+ */
+export const DEFAULT_WASI_SETTING: WasiSetting = "full";
+
+/**
+ * Whether `setting`'s host surface offers `tier`: `none` offers neither
+ * tier, `streams` only the streams tier, `fs` and `full` both (the fs
+ * spelling carries the streams tier with it — the file functions compose
+ * over fd 0/1/2's raw seam, std/fs calls std/stream's wrappers).
+ */
+export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boolean {
+  switch (setting) {
+    case "none":
+      return false;
+    case "streams":
+      return tier === "wasi-streams";
+    case "fs":
+    case "full":
+      return true;
+  }
 }
 
 /** The preview1 functions the streams tier covers. */

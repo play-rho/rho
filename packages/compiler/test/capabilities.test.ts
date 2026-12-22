@@ -25,6 +25,7 @@ import {
   RHO_ABI_MINOR,
   instantiateRho,
   HOST_GROUP_NAMES,
+  WASI_TIERS,
   WASM_FEATURES,
 } from "../src/index.js";
 
@@ -257,12 +258,17 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
     );
     const abi = readRhoAbi(clock.wasm!)!;
     assert.deepEqual(abi.features, []);
-    assert.deepEqual(abi.capabilities, ["rho_clock"]);
+    // The groups first, then the seam tier: the status main's `_start`
+    // wrapper imports proc_exit, and the fixed import records its tier
+    // beside the declared extern's group (the recording follows the import
+    // section, wherever each import was born).
+    assert.deepEqual(abi.capabilities, ["rho_clock", "wasi-streams"]);
     // The dead-extern law keeps its shape: an uncalled extern binds no
-    // import, so the capability set stays empty.
+    // import, so the group stays unrecorded — the wrapper's tier alone.
     const dead = compileOk('extern "rho_clock" fn monotonicMs() -> f64;\nfn main() -> i32 { 0 }');
-    assert.deepEqual(readRhoAbi(dead.wasm!)!.capabilities, []);
-    const pure = compileOk("fn main() -> i32 { 0 }", { features: [] });
+    assert.deepEqual(readRhoAbi(dead.wasm!)!.capabilities, ["wasi-streams"]);
+    // A unit main's wrapper imports nothing at all: pure.
+    const pure = compileOk("fn main() { }", { features: [] });
     assert.deepEqual(readRhoAbi(pure.wasm!)!.capabilities, []);
     assert.deepEqual(readRhoAbi(pure.wasm!)!.features, [], JSON.stringify(readRhoAbi(pure.wasm!)!.features));
   });
@@ -273,13 +279,14 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
     );
     const abi = readRhoAbi(used.wasm!)!;
     assert.deepEqual(abi.features, ["simd"]);
-    assert.deepEqual(abi.capabilities, ["simd"]);
+    // The status main's wrapper tier joins after the used tier.
+    assert.deepEqual(abi.capabilities, ["simd", "wasi-streams"]);
     const stated = compileOk(
       "#[requires(threads)]\nfn scheduled() -> i32 { 1 }\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  scheduled();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}",
       { features: ["simd", "threads"] },
     );
     assert.deepEqual(readRhoAbi(stated.wasm!)!.features, ["simd", "threads"]);
-    assert.deepEqual(readRhoAbi(stated.wasm!)!.capabilities, ["simd", "threads"]);
+    assert.deepEqual(readRhoAbi(stated.wasm!)!.capabilities, ["simd", "threads", "wasi-streams"]);
   });
 
   it("an unused stated contract on an exported fn still records its tier (the export keeps it)", () => {
@@ -291,7 +298,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       { features: [] },
     );
     assert.deepEqual(readRhoAbi(kept.wasm!)!.features, ["threads"]);
-    assert.deepEqual(readRhoAbi(kept.wasm!)!.capabilities, ["threads"]);
+    assert.deepEqual(readRhoAbi(kept.wasm!)!.capabilities, ["threads", "wasi-streams"]);
   });
 
   it("the capability list stays inside the canonical vocabulary", () => {
@@ -302,7 +309,9 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
     )!;
     for (const capability of abi.capabilities) {
       assert.ok(
-        WASM_FEATURES.includes(capability as never) || HOST_GROUP_NAMES.includes(capability as never),
+        WASM_FEATURES.includes(capability as never) ||
+        HOST_GROUP_NAMES.includes(capability as never) ||
+        WASI_TIERS.includes(capability as never),
         `unknown capability '${capability}' in the section`,
       );
     }

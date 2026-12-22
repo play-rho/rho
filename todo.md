@@ -104,14 +104,20 @@ sub-module's page; the pages' signatures and doc comments are generated
 from the package's sources as the std pages' are; the site's test pins
 the libraries' pages and their search entries.
 
-## 52. The ABI — phases 4 to 6
+## 52. The ABI — phases 4 and 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
 conformance leg (a), core is a package whose bytes are identical to the
 emitted runtime's, core.builtins is rho source and `std = false` is proven.
 What the spec marks *in flight* is still open: the dynamic library
-artifacts, cross-module linking, the bootstrap set and the declared host
-surface.
+artifacts and cross-module linking. (Phase 6 landed: the `[host] wasi`
+setting — `none | streams | fs | full`, the manifest spelling over the
+tier recording — with `none` making `print` a compile error naming the
+setting (E0237), the declared subset recorded in `rho_abi` with the
+fixed imports riding it, and a host binding no fs shim refusing by name
+at instantiate on `rho run`'s loader and the shared runtime loader
+alike; the bootstrap module itself is `packages/core/no_core`, landed
+whole.)
 
 **Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
 `rho.core` and the modules it uses, `<name>.js` (a one-function loader),
@@ -134,20 +140,15 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module.
-`[host] wasi = "none" | "streams" | "fs" | "full"`
-names the manifest spelling over the tier recording that stands
-(`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
-`std/stream` and `std/fs`, a host binding no fs shim refusing by name at
-instantiate): `none` makes `print` a compile error naming the setting.
+rewritten together.
 
 **Acceptance.** The conformance test's legs (b) and (c): a dynamic module
 loads against a core instance from plain JavaScript with no rho package on
 the page, and a module whose `coreMajor` differs, or whose required
 `coreMinor` the running core does not meet, is refused with a
-`TypeError` naming both. `[host] wasi = "none"` makes `print` a compile
-error naming the setting. The
-release artifact of a dynamic library has no name section and, besides its
+`TypeError` naming both. The
+release artifact of a dynamic library has no name section and, besides
+its
 `#[export]` names, only `$`-prefixed link exports. A library's `.d.ts`
 contains no `rho_*` identifier and constructs every exported type through
 `Type.new`. A consumer that reaches two of a binary dependency's forty
@@ -1790,7 +1791,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
-  52 (5–6) with link-time pruning ·
+  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·

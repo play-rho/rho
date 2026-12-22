@@ -233,8 +233,12 @@ describe("inline enums: the two-layout law", () => {
     // −4 on item 96's temp-IR diet (5874 → 5870): find's compare/return
     // and main's eq/br_if pairs each lose their `local.set T; local.get T`
     // to the adjacent stack ride (the while fold's straight-line twin) —
-    // two bytes per pair on the two pairs this module spells.
-    assert.equal(result.wasm!.length, 5870);
+    // two bytes per pair on the two pairs this module spells. +13 on the
+    // [host] wasi recording (5870 → 5883): the capability list records
+    // the tiers the import section carries, and this module's status main
+    // carries the `_start` wrapper's `proc_exit` — one count byte plus
+    // the 12-char `wasi-streams` name.
+    assert.equal(result.wasm!.length, 5883);
     await runMain(src, 4);
   });
 

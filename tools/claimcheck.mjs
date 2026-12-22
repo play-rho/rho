@@ -4390,8 +4390,12 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // THE WASI SEAM'S ABI RECORD: a module whose sources declare preview1's
 // fd functions through std/stream records the `wasi-streams` tier, an
-// fs-tier program records `wasi-fs`, and a pure program records neither —
-// the capability list a host reads to refuse a tier by name.
+// fs-tier program records both tiers, and a pure program records neither
+// — the capability list a host reads to refuse a tier by name. The
+// tiers are the import section's, the fixed imports included: these
+// probes' status mains carry the `_start` wrapper's proc_exit, so each
+// also records `wasi-streams` (the [host] wasi setting's recording law);
+// the none-tier recording is pinned by the packages' own suites.
 {
   const name = "io/abi-tiers";
   const fsSrc = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
@@ -4399,9 +4403,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   const pureSrc = "fn main() -> i32 { 0 }\n";
   const why = [];
   for (const [label, src, want] of [
-    ["fs", fsSrc, ["wasi-fs"]],
+    ["fs", fsSrc, ["wasi-fs", "wasi-streams"]],
     ["stream", streamSrc, ["wasi-streams"]],
-    ["pure", pureSrc, []],
+    ["pure", pureSrc, ["wasi-streams"]],
   ]) {
     const pc = compileProject(src, {
       path: join(claimDir, "tier-probe.rho"),
@@ -4424,7 +4428,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> rho_abi records wasi-fs for an fs-tier program, wasi-streams for a stream-tier one, neither for a pure one");
+    console.log("OK  " + name + " -> rho_abi records wasi-fs + wasi-streams for an fs-tier program, wasi-streams for a stream-tier one, and the wrapper's wasi-streams for a status-main-only one (the fixed imports record their tier)");
   }
 }
 

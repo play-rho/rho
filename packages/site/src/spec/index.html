@@ -2373,7 +2373,12 @@ fn main() -&gt; i32 {
               E0232 the type-less collection family, E0233 the build-time
               constant override family, E0234 the float literal fit
               family, E0235 the panic hook's registration family, E0236 the
-              associated-member binding family), and
+              associated-member binding family, E0237 the host surface's
+              wasi-tier gate (the manifest's <code>[host] wasi</code> key
+              names the WASI preview1 tiers the build's host offers —
+              <code>none | streams | fs | full</code> — and every need
+              whose tier the setting withholds refuses at its site,
+              naming the setting)), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).

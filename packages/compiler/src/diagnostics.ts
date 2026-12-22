@@ -17,7 +17,6 @@
  *   a hand copy, so documentation and tooling agree by construction.
  *
  * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
- *
  * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
  *   `E0001`-`E0011` lexing, `E0100` parsing, `E02xx` type checking and the
  *   project driver, `E03xx` capabilities and features, `E04xx` reserved,
@@ -115,6 +114,12 @@ export interface DiagnosticRepro {
    * Absent: no overrides.
    */
   define?: Record<string, string>;
+  /**
+   * The build's host surface for the repro's compile, spelled exactly as
+   * `EmitOptions.host` takes it (the manifest's `[host]` table). Absent: the
+   * default (`wasi = "full"` — the gate never fires).
+   */
+  host?: { wasi?: "none" | "streams" | "fs" | "full" };
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -939,6 +944,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0237",
+    name: "host-surface",
+    phase: "type checker",
+    family: "the host surface's wasi-tier gate",
+    summary:
+      "a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting",
+    cause:
+      "the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written",
+    fix:
+      "raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)",
+    example:
+      "'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = \"none\" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call",
+    repro: {
+      source: 'fn main() {\n  print("hello");\n}',
+      host: { wasi: "none" },
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1228,8 +1251,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0236 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law) and the next checker family takes the table's next code",
-    next: "E0237",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0237 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the host surface's wasi-tier gate) and the next checker family takes the table's next code",
+    next: "E0238",
   },
   {
     prefix: "E03",

@@ -236,8 +236,12 @@ describe("const-at-use: the measured size pin", () => {
     // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
-    // main and _start carry).
-    assert.equal(wasm.length, 5879);
+    // main and _start carry). +13 on the [host] wasi recording (5879 →
+    // 5892): the capability list records the tiers the import section
+    // carries, and this module's status main carries the `_start`
+    // wrapper's `proc_exit` — one count byte plus the 12-char
+    // `wasi-streams` name.
+    assert.equal(wasm.length, 5892);
   });
 });
 
@@ -522,8 +526,12 @@ describe("set-value reposition: the measured size pin", () => {
     // +42 on the record grammar's reshaping, +87 more on the trap-law
     // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
     // +166 on item 125 slice 2 chunk 1's `rho_trap` (the same shape the
-    // luma pin's note names).
-    assert.equal(wasm.length, 5555);
+    // luma pin's note names). +13 on the [host] wasi recording (5555 →
+    // 5568): the capability list records the tiers the import section
+    // carries, and this module's status main carries the `_start`
+    // wrapper's `proc_exit` — one count byte plus the 12-char
+    // `wasi-streams` name.
+    assert.equal(wasm.length, 5568);
   });
 });
 

@@ -11,6 +11,7 @@
 // file keeps the module path every compiler import site uses.
 
 import { Module } from "./ast.js";
+import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
 import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
@@ -156,6 +157,10 @@ export function checkModule(
     cfgDropped?: ReadonlyMap<string, string>;
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
+    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0237 host-surface gate. */
+    hostWasi?: WasiSetting;
+    /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
+    libraryBuild?: boolean;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);

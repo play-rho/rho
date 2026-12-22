@@ -947,7 +947,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
-    assert.deepEqual(FIXTURE_ABI.capabilities, []);
+    // The fixture's status main carries the `_start` wrapper, whose
+    // proc_exit import records the streams tier (the fixed imports record
+    // their tier beside the declared externs).
+    assert.deepEqual(FIXTURE_ABI.capabilities, ["wasi-streams"]);
     assert.equal(FIXTURE_ABI.hookPath, false, "a build that registers no hook records no panic-hook row");
     // The whole section, parser against the compiler's own reader: the
     // grammar and the artifact cannot drift apart silently.
@@ -1167,8 +1170,10 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       const [start, end] = findRhoAbiSection(CLOCK_WASM);
       return { instance: clockInstance, host: shims, abi: parseRhoAbiPayload(CLOCK_WASM, start, end) };
     })();
-    // The capability list records the host group, canonical name (chapter 8).
-    assert.deepEqual(abi.capabilities, ["rho_clock"]);
+    // The capability list records the host group, canonical name (chapter
+    // 8), beside the wrapper tier the fixture's status main carries (the
+    // fixed imports record their tier).
+    assert.deepEqual(abi.capabilities, ["rho_clock", "wasi-streams"]);
     assert.deepEqual(abi.features, []);
     // The import table carries the reachable extern's boundary signature.
     assert.deepEqual(abi.imports, [

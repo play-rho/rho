@@ -544,9 +544,15 @@ describe("drop hooks: the byte-identity law", () => {
   // the while-condition fold's straight-line twin), two bytes per pair on
   // each site the pins' bodies spell — trivial stays byte-exact (its body
   // has no producer-consumer pair). Hashes recomputed over the same
-  // sources on the union, both movers named.
+  // sources on the union, both movers named. The [host] wasi recording
+  // then added +13 to every pin (1361 → 1374, 6577 → 6590, 5177 → 5190,
+  // 8726 → 8739): the capability list records the tiers the import
+  // section carries, and each pin's status main carries the `_start`
+  // wrapper's `proc_exit` — one count byte plus the 12-char
+  // `wasi-streams` name — the same +13 on all four, hashes recomputed on
+  // the composite with that mover named.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "e0aa05acaae5093483296563cb3672f6cbcfe798fc110687909b6bc067f6a404" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1374, sha256: "d954f7d27aeb8a750fa049a715ae2c801ab7fe851fb359acb39662af2ca42000" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -563,7 +569,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6577, sha256: "894b611e742ca7f22a44c5a96cc2b09e2f634f92709a6261b9c1e18106824956" },
+`, bytes: 6590, sha256: "91b476bdab0d549df82f890a1b5b1337767a70f24628aa2b2b593b56897c5297" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -573,7 +579,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5177, sha256: "42cedfe84547beda379c48e5c2508b6d3a2b46301e5a6148fa76ca6b51655b50" },
+`, bytes: 5190, sha256: "a91bed19a2eea94b55de803ba5f8598649eb992bef603b51426cde9238bdef7c" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -591,7 +597,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8726, sha256: "d0442de9d32f494a88c78672aa40f92cb0cd059e9bd923c9d435f4851187ced8" },
+`, bytes: 8739, sha256: "2e49be9a4898ca20266669aa43e421691729a19db6a3bff3b49b659dfffd88c8" },
   ];
 
   for (const pin of PINS) {
