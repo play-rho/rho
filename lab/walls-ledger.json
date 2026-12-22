@@ -1161,8 +1161,8 @@
    "retake": {
     "command": [
      "node",
-     "--no-wasm-tier-up",
      "lab/sched/run.mjs",
+     "--no-wasm-tier-up",
      "--out",
      "{out}"
     ],

@@ -18,16 +18,20 @@
  * untouched (the checksum stays bit-identical).
  *
  * Verdict rule (declared before measuring): GO when the best variant's
- * MEDIAN paired round ratio (variant/base, same round, adjacent runs) is
- * <= 0.97 — a sustained >= 3% kernel win; otherwise NO-GO and the item
- * closes on the record. Absolute walls are not claims: the machine runs
- * under parallel load and every number rides the paired-ratio interleave
- * law, with the calibration kernel read once per round and its ratio
- * recorded beside (the walls re-take owes this record nothing unless a
- * ratio is untrustworthy, which the round-ratio spread names).
+ * MEDIAN paired round ratio (variant-min / base-min inside one round) AND
+ * its floor ratio (floor-of-round-mins against base's floor) are both
+ * <= 0.97 — a sustained >= 3% kernel win on both estimators; otherwise
+ * NO-GO and the item closes on the record. Absolute walls are not claims:
+ * the machine runs under parallel load and every number rides the
+ * paired-ratio interleave law, with the calibration kernel read once per
+ * round and its ratio recorded beside (the walls re-take owes this record
+ * nothing unless a ratio is untrustworthy, which the round-ratio spread
+ * names).
  *
  * Re-running: `pnpm build && node lab/sched/run.mjs` (add `--smoke` to skip
- * timing; `--rounds N`; `--out results/scheduling-probe.json`).
+ * timing; `--rounds N`; `--wasmtime 6` adds the spawn leg; `--out`
+ * results/scheduling-probe.json; `node --no-wasm-tier-up` locks V8 to
+ * Liftoff for the companion record).
  */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -60,7 +64,7 @@ const DEPTHS = args.values.depths.split(",").map((d) => Number(d));
 const WARMUP_ROUNDS = 3;
 const RUNS_PER_MODULE = 5;
 
-const load0 = os.loadavg()[0];
+const loadStart = os.loadavg()[0];
 
 // --- The hand schedule --------------------------------------------------------
 
@@ -469,6 +473,8 @@ const record = {
   ratios: verdicts,
   ...(wasmtimeVerdict ? { wasmtime: wasmtimeVerdict } : {}),
   calibration_per_round: calPerRound,
+  loadavg_start: Math.round(loadStart * 100) / 100,
+  loadavg_end: Math.round(os.loadavg()[0] * 100) / 100,
   load_note:
     "the machine runs under parallel load (parallel lane agents; ffmpeg baseline) — absolute walls are not claims, the within-round paired ratios are; each round's calibration ratio and 1-minute load average are recorded beside. If the round-ratio spread makes the median untrustworthy, the record names walls re-take owed (the repo's existing owed re-take).",
 };

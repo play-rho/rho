@@ -44,7 +44,8 @@ parallel load (1-minute loadavg 79-236 across the runs) — and the floors
 still land on the committed baseline's own quiet wall (12.5 ms against the
 recorded 12.79), so the paired ratios are trusted: the round-ratio spread
 in clean rounds sits at 0.996-1.001 and every absolute floor is the true
-one. No walls re-take is owed by this record.
+one. The committed V8 records owe no walls re-take; the wasmtime leg's
+quiet-window re-take is named in the provenance paragraph below.
 
 | Variant | V8 default: median / floor ratio | V8 `--no-wasm-tier-up` (Liftoff-locked): median / floor | wasmtime CLI: median / floor |
 | --- | ---: | ---: | ---: |
@@ -63,6 +64,21 @@ agrees with V8's — no sustained win at any depth, and the deep parkings
 (d16/d31) measurably LOSE on the one engine that honors the emitted order,
 because Cranelift faithfully executes the +12-bytes-per-pair set/get
 traffic the parking costs.
+
+**Provenance across the lane's master merge.** The committed records were
+taken at this lane's pre-merge build; the master merge (which brought item
+100's numeric levers) compiles fir to byte-identical modules — the
+post-merge smoke run reproduces the same base bytes (7,753), the same
+per-variant deltas and the same golden checksum, so the records describe
+the merged tree's fir exactly. Post-merge re-runs under the day's deeper
+load (1-minute loadavg 205-236) reproduced the verdict where the estimator
+could read it: every depth's floor ratio held 0.9998-1.0014 (d16 1.073,
+the parking cost) — while load bursts poisoned the same re-runs' medians
+and one Liftoff window's base side so badly that its paired ratios read
+GO (a base floor inflated ~2x, exposed by the fill-share isolate's floor
+moving off its stable 0.279); those windows' records are not committed
+and a quiet-window re-take of the wasmtime leg specifically is owed
+alongside the repo's existing walls re-take.
 
 Attribution: the fill-share isolate (the same kernel with `taps = 1`)
 holds a 0.279 ratio to the base — the tap loop and checksum are ~72% of
