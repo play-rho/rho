@@ -192,6 +192,10 @@ function countReads(body: IrInstr[]): Map<number, number> {
           note(instr.cond);
           stack.push(instr.then, instr.else);
           break;
+        case "switch":
+          note(instr.cond);
+          stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+          break;
         case "while":
           stack.push(instr.condInstrs, instr.body);
           note(instr.cond);
@@ -437,6 +441,29 @@ class Walker {
               this.walkList(condInstrs, new Map(entry));
               this.walkList(loopBody, new Map(entry));
             });
+            return;
+          }
+          case "switch": {
+            // The match dispatch's arms: each walks a copy of the facts, and
+            // a local survives the merge only when every arm leaves it
+            // holding the same object (the `if`'s two-branch rule over N+1).
+            const armFacts = instr.cases.map(() => new Map(facts));
+            armFacts.push(new Map(facts));
+            const arms = [...instr.cases.map((c) => c.body), instr.fallback];
+            this.work.push(step);
+            this.work.push(() => {
+              for (const [local, slot] of armFacts[0]!) {
+                if (armFacts.some((m) => m.get(local) !== slot)) facts.delete(local);
+              }
+              for (const local of armFacts[armFacts.length - 1]!.keys()) {
+                if (armFacts.some((m) => !m.has(local))) facts.delete(local);
+              }
+            });
+            for (let ai = arms.length - 1; ai >= 0; ai--) {
+              const body = arms[ai]!;
+              const own = armFacts[ai]!;
+              this.work.push(() => this.walkList(body, own));
+            }
             return;
           }
           case "blockScope":

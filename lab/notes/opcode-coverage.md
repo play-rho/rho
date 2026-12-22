@@ -1,0 +1,96 @@
+# opcode coverage: what the emitter writes now (item 96)
+
+The emitter's instruction vocabulary against the engines' offer, after
+item 96's landed shapes, with each family's state and the remainder's
+floor. The A/B record is `lab/results/opcodes.json`; the emit pins are
+`packages/compiler/test/instruction-coverage.test.ts` (bytes and runs),
+the scan pin re-record (`scan.test.ts`), and the atomic surface's driver
+(`std/tests/atomic_api.rho` through `tools/threads.test.mjs`).
+
+## Landed
+
+- **Signed narrow reductions** — `i32.extend8_s`/`i32.extend16_s`
+  (0xC0/0xC1), one instruction where `const N; shl; const N; shr_s`
+  spelled four. Every signed narrow cast site and every binop-law mask
+  that reduces from 8/16 bits takes the extend; the values are the same
+  two's-complement readings, bit-identical by construction. The i64
+  twins have no production site (the narrow types are i32 words).
+- **Enum-match switch dispatch** — an IR `switch` node the lowering
+  emits when every pre-terminator arm is a payload-free variant pattern
+  (no guard) whose tags are contiguous and the terminator is the
+  wildcard (or nothing: a non-exhaustive match's fallthrough is the
+  same `unreachable` the chain spells). The emitter spells it as one
+  `br_table` over one nested void block per target — the shared exit,
+  the fallback, the cases innermost-first — with every tag outside the
+  case set routed to the fallback (no bounds check either side; the
+  tag is the scrutinee's own clean index). Sparse matches stay on the
+  chain path: more than eight default-fill entries below the base tag
+  refuses the shape. The node is threaded through every IR walker
+  (bounds, constprop's N+1-arm merge, RC insert/verify, inline,
+  tailrec, devirt, unroll/unswitch/vec/strength/hoist, the emit plan,
+  scan, reach). The chain keeps everything else (payload patterns,
+  guards, sparse tags) and its O(N) law.
+- **Constant splats** — a splat whose operand the plan serves as a
+  constant emits the whole vector as one `v128.const` (0xFD 12), the
+  lane value replicated little-endian across the sixteen payload
+  bytes. The scanner decodes the literal (its immediate walk reads the
+  raw sixteen), and `scan.test.ts`'s re-recorded sweep holds both
+  halves: 12 occurs (the decode arm is live), `i8x16.shuffle` (13)
+  still never occurs. The engines constant-fold through the literal on
+  every tier.
+- **Identity conversion pairs** — `(a as i64) as i32` and every
+  widen-to-64-then-read-32-bits-back chain folds to the second
+  convert's own effect on the original word (`FnPlan.pairFold`): the
+  extend is dead, the second convert re-emits as a plain read of the
+  original source. Both the signed and the unsigned 64-bit extension
+  preserve every bit the wrap and masks read back, so the fold is
+  bit-identical by construction.
+- **The temp-IR diet's adjacent stack ride** — a producer whose sole
+  read is the adjacent next instruction's condition, store source or
+  return source loses its trailing `local.set`, and the consumer loses
+  its `local.get` (the value rides the operand stack one step; the
+  while-condition fold's straight-line twin, riding the same
+  `deferSet`/`skipGet` machinery, `local.tee`-shaped but never
+  touching the local). The `if` shape joins the while shape the tree
+  already rode.
+- **The atomic rmw family and wait64** (std/atomic) — `sub/and/or/
+  xor/xchg` in both widths (every one answering the OLD value, one
+  0xFE instruction each: 0x25/0x26, 0x2c/0x2d, 0x33/0x34, 0x3a/0x3b,
+  0x41/0x42 — the full-width run heads; the sub-width forms stay
+  unwritten) and `memory.atomic.wait64` (0x02) as `pollI64`/
+  `AtomicI64.poll`, so the wide cell parks on the i64 word itself.
+
+## The remainder's floor (not landed, named)
+
+The std/simd families the item names — `f64x2`, `i16x8`, `i8x16`,
+`i64x2`, the compare family, `bitselect`, the
+convert/trunc_sat/rounding families, the extended loads, and
+`i32x4.dot_i16x8_s` — plus the auto-vectorizer's widening to them are
+not landed. The floor is mechanical and known: one intrinsic name per
+op through `checker/surfaces.ts`'s method tables, one lowering case
+(the binop/unop families) or IR shape (bitselect's ternary, the
+8-byte extended-load windows, compares' mask results), one
+`simdBinOpEnc`/unop row in the emitter, a `std/simd` wrapper with its
+determinism note (compares produce lane masks of all-ones/all-zeros;
+the saturating ops clamp at the family's width; `narrow` truncates
+with saturation; the extended loads sign/zero-extend an 8-byte window
+into the wide lanes), and a compile+run pin per family. The item's
+kernel list stands ready: the f64 kernel for `f64x2`, an audio kernel
+for `i16x8`, a Bytes codec for `i8x16`, the nn dot for
+`dot_i16x8_s`. Roughly one hundred twenty method names end to end.
+
+Wide arithmetic (`i64.mul_wide_s`) stays behind the reserved tier
+item 101 names — that tier does not exist yet, so there is no
+measurement to take.
+
+## Determinism notes
+
+- The extend instructions and the switch dispatch are bit-identical
+  rewrites (the extends read the same two's-complement word; the
+  dispatch picks the same arm) — nothing observable moved.
+- `v128.const` stores the same lane value the splat produced; the
+  literal is data, so consumers read identical vectors.
+- The stack ride removes instructions positionally, never reorders:
+  every value is bit-identical, and the off-tier build moves only by
+  the folds' own byte deltas (the byte-identity pins carry each
+  module's delta with the mover named).

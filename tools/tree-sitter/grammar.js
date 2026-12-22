@@ -61,7 +61,7 @@ function optionalCommaSepTrailing1(rule) {
 module.exports = grammar({
   name: "rho",
 
-  externals: ($) => [$._string_content, $._bytes_content, $._block_comment],
+  externals: ($) => [$._string_content, $._bytes_content, $._raw_string_content, $._block_comment],
 
   extras: ($) => [/\s/, $.line_comment, $.doc_comment, $._block_comment],
 
@@ -206,6 +206,7 @@ module.exports = grammar({
         prec(1, seq(optional("-"), $.integer_literal)),
         prec(1, seq(optional("-"), $.float_literal)),
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -300,7 +301,7 @@ module.exports = grammar({
         field("name", $.identifier),
         optional($.type_parameters),
         "{",
-        repeat($.trait_method_signature),
+        repeat(choice($.trait_method_signature, $.associated_type, $.associated_const)),
         "}",
       ),
 
@@ -312,6 +313,16 @@ module.exports = grammar({
         optional(seq("->", field("return_type", $._type_expression))),
         ";",
       ),
+
+    // An associated type a trait requires (`type Item;`) — the impls bind
+    // it, the projections read the binding.
+    associated_type: ($) =>
+      seq("type", field("name", $.identifier), ";"),
+
+    // An associated const a trait requires (`const CAP: i32;`) — no value
+    // in the trait body; the impls set it.
+    associated_const: ($) =>
+      seq("const", field("name", $.identifier), ":", field("type", $._type_expression), ";"),
 
     // `impl Type { ... }` is an inherent impl; `impl Trait for Type { ... }`
     // implements a trait, and either side may carry type arguments
@@ -328,8 +339,24 @@ module.exports = grammar({
           ),
         ),
         "{",
-        repeat($.method_declaration),
+        repeat(choice($.method_declaration, $.associated_type_binding, $.associated_const_binding)),
         "}",
+      ),
+
+    // The impl's answer to a trait's associated type (`type Item = i32;`).
+    associated_type_binding: ($) =>
+      seq("type", field("name", $.identifier), "=", field("type", $._type_expression), ";"),
+
+    // The impl's answer to a trait's associated const (`const CAP: i32 = 64;`).
+    associated_const_binding: ($) =>
+      seq(
+        "const",
+        field("name", $.identifier),
+        ":",
+        field("type", $._type_expression),
+        "=",
+        field("value", $._simple_expression),
+        ";",
       ),
 
     // An impl block's method: the same shape as a function declaration, plus
@@ -398,9 +425,12 @@ module.exports = grammar({
         "[",
         field("element", $._type_expression),
         ";",
-        field("length", $.integer_literal),
+        field("length", choice($.integer_literal, $.associated_length)),
         "]",
       ),
+
+    // The length spelled as an associated-const projection (`[f32; T.CAP]`).
+    associated_length: ($) => seq($.identifier, ".", $.identifier),
 
     parenthesized_type_expression: ($) =>
       seq("(", field("type", $._type_expression), ")"),
@@ -418,7 +448,22 @@ module.exports = grammar({
       ),
 
     trait_bounds: ($) =>
-      seq($._path_type, repeat(seq("+", $._path_type))),
+      seq($.bounded_path, repeat(seq("+", $.bounded_path))),
+
+    // A bound's trait path, optionally carrying its associated-type
+    // constraints (`Iter[Item = i32]`) — `Name = Type` pairs inside the
+    // brackets, one per pinned member.
+    bounded_path: ($) =>
+      seq($._path_type, optional($.associated_constraints)),
+
+    associated_constraints: ($) =>
+      seq(
+        "[",
+        commaSep1(
+          seq(field("member", $.identifier), "=", field("binding", $._type_expression)),
+        ),
+        "]",
+      ),
 
     /**
      * A named path in a type, trait bound, impl head or variant pattern.
@@ -443,6 +488,9 @@ module.exports = grammar({
         optional("mut"),
         field("name", choice("self", $.identifier)),
         optional(seq(":", field("type", $._type_expression))),
+        // A variadic's trailing rest: `rest: T...` — the three dots ride the
+        // parameter they gather into, always last when spelled.
+        optional("..."),
         optional(seq("=", field("default", $._expression))),
       ),
 
@@ -643,6 +691,7 @@ module.exports = grammar({
         $.integer_literal,
         $.float_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
@@ -825,10 +874,38 @@ module.exports = grammar({
     unit_expression: ($) => "()",
 
     arguments: ($) =>
-      seq("(", optionalCommaSepTrailing1(field("argument", $._expression)), ")"),
+      seq(
+        "(",
+        optionalCommaSepTrailing1(
+          choice(
+            field("argument", $._expression),
+            // The variadic spread: `f(prefix, xs...)` — the trailing array
+            // spreads as the call's last argument.
+            $.spread_argument,
+          ),
+        ),
+        ")",
+      ),
+
+    spread_argument: ($) => seq(field("argument", $._expression), "..."),
 
     array_literal: ($) =>
-      seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),
+      seq(
+        "[",
+        optionalCommaSepTrailing1(field("element", $._expression)),
+        // The repeat spelling `[v; N]` — the count a plain integer literal,
+        // or the associated-const projection `[v; T.CAP]`.
+        optional(
+          seq(
+            ";",
+            field(
+              "count",
+              choice($.integer_literal, $.associated_length),
+            ),
+          ),
+        ),
+        "]",
+      ),
 
     // `{}` in expression position reads as the empty map (higher precedence
     // than the block), exactly like the compiler's collection-literal look.
@@ -950,6 +1027,7 @@ module.exports = grammar({
         $.float_literal,
         $.char_literal,
         $.string_literal,
+        $.raw_string_literal,
         $.boolean_literal,
         seq("-", choice($.integer_literal, $.float_literal)),
       ),
@@ -1038,6 +1116,13 @@ module.exports = grammar({
 
     string_literal: ($) =>
       seq('"', repeat(choice($._string_content, $.escape_sequence, $.interpolation)), '"'),
+
+    // The raw triple-quoted string: verbatim content, no escapes, no
+    // interpolation. The external scanner supplies the content runs and stops
+    // before the first run of three quotes that no backslash guards — the
+    // same terminator law the compiler's lexer pins (a backslash directly
+    // before three quotes stands for that quote alone, never a closer).
+    raw_string_literal: ($) => seq('"""', repeat($._raw_string_content), '"""'),
 
     interpolation: ($) =>
       seq(

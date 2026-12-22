@@ -5,6 +5,13 @@ import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
+// The CLI's own WASI shim (wasiByteImports): the fs-capable reference host
+// the file-seam cards' runs answer to — the same shim `rho run` binds, over
+// a temp root seeded with the card's own input bytes (the tools harness's
+// deep import — the CLI package's exports carry no root).
+import { wasiByteImports } from "../../../packages/cli/dist/wasi.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { listExamples } from "../../../tools/examples.mjs";
 import { resolveCandidate } from "../../../tools/import-resolver.mjs";
 // The lab's kernel registry: the live bench's sizes come from it, so the
@@ -70,6 +77,11 @@ const examples = new Map(
     example,
   ]),
 );
+// The file seam's three tools (the io90 landing's cat/wc/grep): they read
+// the file system, the playground binds no fs shim, and their gallery cards
+// run against the cards' own seeded in-memory root — the one fs-capable
+// runner (the playground's arm asserts the named refusal).
+const FS_SEAM_EXAMPLES = new Set(["87-cat.rho", "88-wc.rho", "89-grep.rho"]);
 
 /** Escape one literal for interpolation into a RegExp. */
 const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -119,6 +131,53 @@ const stdLayerResolve = (path, importingFile) => {
   const source = direct ? STD_LAYER.get(path) : STD_LAYER.get(joined) ?? null;
   return source === null ? null : { source, display: direct ? path : joined };
 };
+
+/**
+ * One fs-seam example's reference run: the module compiles over the
+ * embedded std layer and runs through the CLI's own WASI host
+ * (`wasiByteImports`, the shim `rho run` binds) over a fresh temp root
+ * seeded with the card's `input.txt` bytes, removed when the run ends —
+ * the tools harness's exact recipe (tools/examples.test.mjs), so the
+ * browser card and the command line answer the same bytes or the test
+ * names which drifted.
+ */
+async function referenceFsRun(file, fsInput) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-card-fs-"));
+  writeFileSync(join(dir, "input.txt"), fsInput, "utf8");
+  try {
+    const program = examples.get(file).program;
+    const compiled = compiler.compileProject(program, {
+      path: file,
+      resolve: stdLayerResolve,
+      dependencyUnits: DEPENDENCY_UNITS,
+      lints: { stdRoots: ["std"] },
+    });
+    if (!compiled.result.ok || compiled.result.wasm === undefined) {
+      return { ok: false, error: "compile failed", stdout: "" };
+    }
+    const stdout = { text: "" };
+    const fsHost = wasiByteImports(
+      (bytes, fd) => {
+        if (fd === 1) stdout.text += new TextDecoder().decode(bytes);
+      },
+      undefined,
+      { root: dir },
+    );
+    const instance = await compiler.instantiateRho(
+      new Uint8Array(compiled.result.wasm),
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+      },
+      undefined,
+      { imports: fsHost.imports },
+    );
+    fsHost.attach(instance);
+    instance.exports.main();
+    return { ok: true, stdout: stdout.text };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // One std unit's real source, byte for byte the text the generated pages and
 // the embedded records are built from: the module law's file shape reads
@@ -324,10 +383,13 @@ describe("built website", () => {
     // The per-item field sections: a `# Params` / `# Returns` / `# Errors` /
     // `# Panics` body that parses as a field list renders as a definition
     // list on the item entry (the doc-examples law pins the examples; this
-    // pins the contract rows).
+    // pins the contract rows). The units here are the convention's carriers:
+    // io carried one through hostFill until the io90 split removed the
+    // function (its page ships no field list today), and omap — the
+    // convention's densest page since its landing — carries the set now.
     for (const [unit, fields] of [
-      ["io", 1],
       ["log", 1],
+      ["omap", 1],
       ["random", 1],
     ]) {
       const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
@@ -409,12 +471,11 @@ describe("built website", () => {
       // (including examples that carry their own extern declarations); the
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
-      // example number. Raise when an example joins the gallery: the
-      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
-      // 86 collided with the greet example env89 landed) joined, and the
-      // defer landing's 88-cleanup.rho joins beside it (the card this
-      // merge heals onto the gallery with the example's real badge).
-      "docs/examples/index.html": 87,
+      // example number. Raise when an example joins the gallery: the file
+      // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
+      // their own group's three cards, as did the threads tier's two
+      // (90-parallel-filter.rho, 91-ring-pipeline.rho).
+      "docs/examples/index.html": 92,
       "docs/interop/index.html": 3,
     };
 
@@ -613,11 +674,15 @@ describe("built website", () => {
     // them — never move this pin; a unit's module-intro fence renders on
     // its unit page, its per-item fences render here. The count moves when
     // a std unit's per-item doc examples join, leave or re-render: 88
-    // since std/toml joined (its module intro's fence renders on the unit
-    // page; the writer's format and formatDoc doc examples render here).
+    // since std/toml joined, 95 since the io90 split and the omap106
+    // landing — io's hostFill per-item fence left with the function (the
+    // host seam moved to std/stream and std/fs, whose doc examples ride
+    // their module intros on the unit pages), and the ordered map's eight
+    // per-item examples joined (its module intro's fence renders on the
+    // unit page).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 88, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 95, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -829,17 +894,20 @@ describe("built website", () => {
     // programs, plus one ?std= arrival per shipped std unit. The sweep
     // compiled every payload clean above; these totals keep it from
     // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: the renumbered
-    // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
-    // payload, process joins with its ?std= arrival, memory joins with
-    // its ?std= arrival and its unit fence beside the composite's other
-    // card growth, and std/toml joins with its ?std= arrival, its unit
-    // page's fences, the api page's writer doc examples and the gallery's
-    // 88-cleanup card — 394 unique payloads, 35 ?std= arrivals, 37
-    // multi-file arrivals (2 project cards + the 35 unit arrivals).
-    assert.equal(stdPayloads, 35, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 394, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 37, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // std unit joins or an example joins the gallery: the threads tier's
+    // two examples (90-parallel-filter.rho and 91-ring-pipeline.rho) joined
+    // the gallery with their own group's two card payloads, and the 394
+    // recording had already drifted to 398 on master's tip before
+    // them (the sweep's link set moved without the pin at the last two
+    // landings); the union's std/omap unit then joined the shipped set —
+    // 39 units, its ?std= arrival and its fences riding the same sweep —
+    // and the file seam's three tools (87-cat, 88-wc, 89-grep) joined the
+    // gallery with their own group's three card payloads (+3). The unionheal
+    // gate measures 421 unique payloads, 39 ?std= arrivals and 41
+    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 421, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2003,14 +2071,15 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (process,
-    // the process surface, is the newest), and the std page's cards,
-    // the api switch's counts and the unit chunks read the same generated
-    // manifest.
+    // member — it moves exactly when a std unit joins or leaves (stream
+    // and fs, the io90 split's fd and file seams, are the newest, with
+    // omap the ordered map before them), and
+    // the std page's cards, the api switch's counts and the unit chunks
+    // read the same generated manifest.
     const units = [
-      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-      "sort", "test", "text", "time", "toml", "unicode", "wasm",
+      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
+      "hex", "io", "iter", "json", "log", "math", "memory", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+      "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2035,7 +2104,9 @@ describe("built website", () => {
     // The builtin surface: the functions and method signatures come from the
     // compiler's tables.
     assert.ok(html.includes('id="u-builtins"'), "the api page has no builtins section");
-    assert.ok(html.includes("fn print(value) -&gt; unit"), "the builtins section misses print");
+    // print's signature rides the compiler's variadic landing (varargs73):
+    // the builtins table spells the rest parameter.
+    assert.ok(html.includes("fn print(...values) -&gt; unit"), "the builtins section misses print");
     assert.ok(html.includes("fn sqrt() -&gt; f64"), "the builtins section misses f64 sqrt");
     // The reference tables name their columns: every std-table carries a
     // real header row, and the units' headings step h1 -> h2 (no skipped
@@ -2510,9 +2581,13 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    // The IO landing's cat/wc/grep examples joined the gallery (measures
-    // 152.03 over the union tree).
-    assert.ok(gzipKb("examples") < 154, "examples grew past its budget");
+    // The threads tier's two examples joined the gallery with their own
+    // group (the filter's and the pipeline's sources plus their encoded
+    // hrefs; measured 162.63 over the union tree), and the file seam's
+    // three tools joined after with their own group — the cards' sources
+    // and their seeded roots riding the same payload (measures 166.22 on
+    // the unionheal gate's composite; 169 records it).
+    assert.ok(gzipKb("examples") < 169, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2549,8 +2624,9 @@ describe("built website", () => {
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
     // tagline grows: memory's entry joined with the item-94 statistics
-    // landing, and the parallel entry's tagline grew with the SPSC ring
-    // landing (measures 6.14).
+    // landing, the parallel entry's tagline grew with the SPSC ring
+    // landing, and the ordered-map landing's std/omap entry joined
+    // (measures 6.69).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2576,12 +2652,13 @@ describe("built website", () => {
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
     // (the toml landing's composite measured 526.28; the IO landing's
-    // stream and fs units joined, and the SPSC ring landing grew
-    // parallel's chunk 12.92 to 18.50 — the union measures 569.62). The
-    // library modules' sources ship in their own per-package chunks
-    // beside these. Raise when the library's docs or sources grow.
+    // stream and fs units joined, the SPSC ring landing grew parallel's
+    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
+    // joined at 16.31 — the union measures 585.92). The library modules'
+    // sources ship in their own per-package chunks beside these. Raise
+    // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 575,
+      unitChunkTotal < 592,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2653,12 +2730,16 @@ describe("built website", () => {
     // release-note bullet (bilingual) rides it. The compiler.js budget
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The day's landings' entries — the runtime
-    // package, the trap law, the synthesized Clone, the build defines, the
-    // memory statistics and the housekeeping's additions and removal —
-    // moved it past the 192 recording (measures 193.45 there), and
-    // std/toml's Added entry joins with this landing on the composite.
-    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
+    // version's section. The day's landings' entries moved it past the
+    // 192 recording, the composite's own entries (the SPSC ring, the
+    // canonical-flat boundary, the variadics, the IO traits) landed past
+    // the 200 recording, the ordered-map landing's entry joined (the
+    // union measures 206.37), the untyped-closure inference landing's
+    // Added entry joins after it (the closures union measures 207.62), the
+    // associated-types landing's entry joins beside it, and the file-seam
+    // browser-run entry rides the same composite (the unionheal gate
+    // measures 213.66); 216 records the union.
+    assert.ok(gzipKb("changelog") < 216, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2677,8 +2758,12 @@ describe("built website", () => {
     // loaded through the real manifest walk) with every module's source —
     // the multi-file programs the tree opens and the Tests tab runs. Raise
     // when an example joins the gallery or a project ships; the margin
-    // stays a few percent over the measurement, not byte golfing.
-    assert.ok(gzipKb("playground-examples") < 72, "playground-examples grew past its budget");
+    // stays a few percent over the measurement, not byte golfing. The IO
+    // landing's cat/wc/grep trio joined the gallery (measures 73.03), and
+    // the threads tier's two examples join beside them (the two sources'
+    // whole bytes ride the tree's data; measures 77.17 over the union
+    // tree).
+    assert.ok(gzipKb("playground-examples") < 79, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -2689,9 +2774,10 @@ describe("built website", () => {
     // joining moves it by that unit's whole size, and the ceiling keeps
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
-    // memory, the 33rd unit, joined with the item-94 statistics landing
-    // (measures 572.9).
-    assert.ok(gzipKb("std-sources") < 616, "std-sources grew past its budget");
+    // memory, the 33rd unit, joined with the item-94 statistics landing,
+    // the IO landing's stream and fs sources joined, and the ordered-map
+    // landing's std/omap joined (the union measures 619.65).
+    assert.ok(gzipKb("std-sources") < 650, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2731,8 +2817,16 @@ describe("built website", () => {
     // host groups, the overflow opt-in, the trap record plumbing and the
     // synthesized Eq/Cmp/Clone walks — and the composite carries the defer
     // walk, the optional-externs table and the float-fit checker beside
-    // them (measures 309.06). No toml bytes in the chunk.
-    assert.ok(gzipKb("compiler") < 315, "compiler.js grew past its budget");
+    // them (measures 309.06). No toml bytes in the chunk. The untyped-
+    // closure inference walk joins (checker/closure-infer.ts: the
+    // shadow-tracking body walk, the probe frame and the receiver race)
+    // beside the raw-strings lexer/parser surface (RawStringLit's scan and
+    // the parser's raw fold; the closures union measured 324.31), and the
+    // associated-types checker fragment joins after — checker/assoc.ts,
+    // the keyed binding tables and the per-instance materialization —
+    // re-measured 336.31 on the unionheal gate's composite; 340 records
+    // the union.
+    assert.ok(gzipKb("compiler") < 340, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3095,7 +3189,7 @@ describe("website in a real browser", () => {
       // build rendered from it), and the browser run of the example must
       // return exactly that.
       const runs = await page.evaluate(
-        "[...document.querySelectorAll('[data-example]')].map((card) => [card.dataset.example, card.dataset.expect ?? null, card.querySelector('.run-output .value')?.textContent ?? null])",
+        "[...document.querySelectorAll('[data-example]')].map((card) => [card.dataset.example, card.dataset.expect ?? null, card.querySelector('.run-output .value')?.textContent ?? null, card.querySelector('.run-output .printed')?.textContent ?? null, card.dataset.fsInput ?? null])",
       );
       assert.equal(runs.length, report.cards.length, "every gallery card's strip rendered");
       for (const [file, expect, value] of runs) {
@@ -3105,6 +3199,22 @@ describe("website in a real browser", () => {
           `main() → ${expect}`,
           `${file}: the run returned '${value}', the card documents '${expect}'`,
         );
+      }
+      // The file seam's cards are the fs-capable runner's charges: each
+      // carries its `input.txt` bytes in `data-fs-input`, the run binds the
+      // in-memory preview1 root over them, and the printed bytes must equal
+      // what the same module prints under the real CLI host (`rho run`'s
+      // own shim, wasiByteImports) over a temp root seeded with the SAME
+      // attribute bytes — the browser shim and the command line agreeing
+      // byte for byte, the equality the playground's arm cannot ask for
+      // (there the playground binds no fs and refuses by name).
+      for (const [file, , , printed, fsInput] of runs) {
+        if (fsInput === null) continue;
+        assert.ok(FS_SEAM_EXAMPLES.has(file), `${file}: carries a seeded root outside the file seam`);
+        assert.ok(printed !== null && printed !== "", `${file}: the fs card's strip shows no printed bytes`);
+        const reference = await referenceFsRun(file, fsInput);
+        assert.equal(reference.ok, true, `${file}: the reference run failed: ${reference.error ?? ""}`);
+        assert.equal(printed, reference.stdout, `${file}: the card printed '${printed}', the CLI host printed '${reference.stdout}'`);
       }
       // The gallery headings carry the example titles, localized by the switch.
       const titles = await page.evaluate(
@@ -3174,11 +3284,15 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards.
+      // taglines on the cards. The 35-card recording covered 35 shipped
+      // units with the hand list one behind (memory rode the page while
+      // the list lacked it); the panichook65 landing added std/error, the
+      // io90 split added stream and fs, and the omap106 landing added
+      // omap — 39 units ship today.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 35, "one card per std unit");
+      assert.equal(cards.length, 39, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3192,7 +3306,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 35, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 39, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3334,13 +3448,15 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 35 units on
-      // the api page (memory the heap statistics, process the program
-      // surface and toml the manifest reader are the newest), so 36
-      // sections render with builtins.
+      // tables. The 36-section recording covered 35 units, with the
+      // shipped set one ahead of the hand list already (std/memory rode
+      // the page while the list lacked it); the panichook65 landing added
+      // std/error, the io90 split added stream and fs, and the omap106
+      // landing added omap — 39 units today, so 40 sections render with
+      // builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        36,
+        40,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3383,14 +3499,14 @@ describe("website in a real browser", () => {
       const builtinsTable = await page.evaluate(
         "document.querySelector('#u-builtins .std-table').textContent",
       );
-      assert.match(builtinsTable, /fn print\(value\) -> unit/, "the builtins table must stay English");
+      assert.match(builtinsTable, /fn print\(\.\.\.values\) -> unit/, "the builtins table must stay English");
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 35 units,
+      // One unit-page link per unit section — @play-rho/std's 39 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 35, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 39, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -4368,6 +4484,18 @@ describe("website in a real browser", () => {
             /^pass 1 ok\npass 2 ok\npass 3 ok\ntotal 6\nmain\(\) → 3\n/,
             `${run.file}: ${run.output}`,
           );
+        } else if (FS_SEAM_EXAMPLES.has(run.file)) {
+          // The file seam's three tools (cat/wc/grep, the io90 landing's
+          // examples) read the file system, and the PLAYGROUND binds no fs
+          // shim — the capability marking gates the units, and a visitor's
+          // run refuses by name. The panel must show exactly that named
+          // refusal (never a bare engine error), with the compile itself
+          // clean; the gallery page is the fs-capable surface, where the
+          // same cards run against their seeded in-memory root and answer
+          // the bytes (its own test pins that equality).
+          assert.match(run.output, /the module reads the file system/, `${run.file}: ${run.output}`);
+          assert.match(run.output, /binds no fs shim/, `${run.file}: ${run.output}`);
+          assert.match(run.diagnostics, /No diagnostics/);
         } else {
           // The reference run answers the host surface the page's run
           // binds: an example that imports std/env gets the built-in
@@ -4606,11 +4734,21 @@ describe("website in a real browser", () => {
           assert.equal(byUnit.get(unit).title, tf("pg.std.open.title", { unit }, "en"), `${unit}: the bare row's tooltip must be the open prompt`);
         }
       }
-      // The three host-refused units the marking landed with, as the
-      // acceptance names them: the per-unit loop above answers to the
-      // index, this pin keeps those three instances from quietly slipping
-      // out of a regenerated index.
-      for (const [unit, groups] of [["io", ["stream"]], ["log", ["console"]], ["securerandom", ["crypto"]]]) {
+      // The host-refused units the marking gates, as the unionheal gate
+      // measures them: io came out PURE with the io90 split (its streams
+      // and file surfaces moved one layer down), so its gate row died with
+      // the split and the fd seam's two units gate now — std/stream under
+      // the wasi-streams tier and std/fs under the wasi-fs tier — beside
+      // the two the marking landed with (log's console, securerandom's
+      // crypto). The per-unit loop above answers to the index; this pin
+      // keeps these instances from quietly slipping out of a regenerated
+      // index.
+      for (const [unit, groups] of [
+        ["fs", ["wasi-fs"]],
+        ["stream", ["wasi-streams"]],
+        ["log", ["console"]],
+        ["securerandom", ["crypto"]],
+      ]) {
         assert.deepEqual(STD_CAPABILITIES[unit], groups, `${unit}: the generated index must still gate the unit`);
         assert.equal(byUnit.get(unit).badge, tf("pg.std.needs", { caps: groups.join(", ") }, "en"), `${unit}: the badge must show its groups`);
       }

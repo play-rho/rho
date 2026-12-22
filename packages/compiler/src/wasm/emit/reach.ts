@@ -1,7 +1,8 @@
 // The reachability scans feeding emitWasm's demand-driven inclusion, moved verbatim from wasm/emit.ts.
 
 import { InlineAccess } from "./plan.js";
-import { InterpPieceKind, IrInstr } from "../../ir.js";
+import { InterpPieceKind, IrFunc, IrInstr } from "../../ir.js";
+import { isWeak } from "../../types.js";
 import { TypeTable } from "./typetable.js";
 import { ValType, valTypeByte } from "../encoder.js";
 
@@ -24,6 +25,18 @@ export type EmitStep =
   | { kind: "brCont" }
   /** Close a `while`'s loop and block. */
   | { kind: "endWhile" }
+  /**
+   * One `switch` dispatch step: close one `block`, emit its arm's body, and
+   * branch to the dispatch's shared exit (`end` + body + `br`, in emit
+   * order). `brDepth` is the branch depth to the exit block from the arm's
+   * own position; `undefined` on the fallback arm, which falls through the
+   * exit block's end instead of branching.
+   */
+  | { kind: "switchArm"; body: IrInstr[]; brDepth: number | undefined }
+  /** One arm-completion branch to the `switch` dispatch's exit block. */
+  | { kind: "brExit"; depth: number }
+  /** Close the `switch`'s exit block (the dispatch's last `end`). */
+  | { kind: "switchEnd" }
   /** Close the inliner's `blockScope` region. */
   | { kind: "endScope" };
 
@@ -54,10 +67,68 @@ export function collectCalled(instrs: IrInstr[], called: Set<string>, elementInl
         }
       } else if (instr.k === "if") {
         stack.push(instr.else, instr.then);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.body, instr.condInstrs);
       } else if (instr.k === "blockScope") {
         stack.push(instr.body);
+      }
+    }
+  }
+}
+
+/**
+ * The helpers a kept function's own instructions call for directly — the
+ * allocation, dup and drop sites the demand-driven inclusion must seed
+ * before the reachability walk runs (an inlined element-access site
+ * contributes through `collectCalled` instead, by what its expansion
+ * reaches). `staticClosuresOn` names the build whose non-capturing
+ * allocClosure sites fold to their pool address, contributing no
+ * `rho_alloc`. Moved verbatim from module.ts when the switch dispatch's
+ * walk lines pushed the emitter's assembling entry past the split's
+ * 2,000-line ceiling.
+ */
+export function collectDirectHelpers(fn: IrFunc, called: Set<string>, staticClosuresOn: boolean): void {
+  const stack: IrInstr[][] = [fn.body];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      switch (instr.k) {
+        case "allocStruct":
+        case "allocEnum":
+        case "allocDyn":
+          called.add("rho_alloc");
+          break;
+        case "allocClosure":
+          // A static-closures build folds a non-capturing site to its pool
+          // address (no rho_alloc call in the emitted body), so the helper
+          // is only seeded when this site still allocates.
+          if (!(staticClosuresOn && instr.captures.length === 0)) called.add("rho_alloc");
+          break;
+        case "dup":
+          called.add(isWeak(fn.locals[instr.src!]!.type) ? "rho_weak_dup" : "rho_dup");
+          break;
+        case "dupReg":
+          called.add(isWeak(fn.locals[instr.reg!]!.type) ? "rho_weak_dup" : "rho_dup");
+          break;
+        case "dropField":
+          called.add(instr.weak ? "rho_weak_drop" : "rho_drop");
+          break;
+        case "drop":
+          called.add(isWeak(fn.locals[instr.local!]!.type) ? "rho_weak_drop" : "rho_drop");
+          break;
+        case "if":
+          stack.push(instr.else, instr.then);
+          break;
+        case "switch":
+          stack.push(...instr.cases.map((c) => c.body), instr.fallback);
+          break;
+        case "while":
+          stack.push(instr.body, instr.condInstrs);
+          break;
+        case "blockScope":
+          stack.push(instr.body);
+          break;
       }
     }
   }
@@ -85,6 +156,8 @@ export function collectIndirectSigs(instrs: IrInstr[], types: TypeTable): void {
         types.intern(params, results);
       } else if (instr.k === "if") {
         stack.push(instr.else, instr.then);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.body, instr.condInstrs);
       } else if (instr.k === "blockScope") {
@@ -122,6 +195,9 @@ export function collectConcatNShapes(instrs: IrInstr[], into: Map<string, Interp
         }
         case "if":
           stack.push(instr.else, instr.then);
+          break;
+        case "switch":
+          stack.push(...instr.cases.map((c) => c.body), instr.fallback);
           break;
         case "while":
           stack.push(instr.body, instr.condInstrs);

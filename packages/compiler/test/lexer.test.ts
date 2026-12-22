@@ -9,7 +9,7 @@ import {
   skipOnSaturatedMachine,
   skipWallPin,
 } from "./wall-pins.js";
-import { check, splitInterpolation, tokenize, unescapeBytesLiteral, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
+import { check, rawStringLiteralValue, splitInterpolation, tokenize, unescapeBytesLiteral, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
 
 /** The offset of `needle` inside `haystack` (the spans are source offsets). */
 function srcIndexOf(haystack: string, needle: string): number {
@@ -850,3 +850,186 @@ describe("lexer: bytes literals b\"...\"", () => {
     assert.deepEqual(tokens.map((t) => t.kind), ["Ident", "StringLit", "Eof"]);
   });
 });
+
+describe("lexer: raw triple-quoted strings", () => {
+  const valueOf = (source: string): string => {
+    const { tokens, diagnostics } = tokenize(source);
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens[0]!.kind, "RawStringLit");
+    return tokens[0]!.text;
+  };
+
+  it("a single-line raw string is one token: the exact characters between the delimiters", () => {
+    const { tokens, diagnostics } = tokenize('let s = """a "b" c""";');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(tokens[3]!.text, '"""a "b" c"""');
+  });
+
+  it("an empty raw string is six quotes", () => {
+    const { tokens, diagnostics } = tokenize('let s = """""";');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(tokens[3]!.text, '""""""');
+  });
+
+  it("a multi-line raw string is one token spanning the lines", () => {
+    const { tokens, diagnostics } = tokenize('let s = """\n  a\n  b\n  """;');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(tokens[3]!.span.start, 8);
+    assert.equal(tokens[3]!.text, '"""\n  a\n  b\n  """');
+  });
+
+  it("no escapes are decoded: a backslash and its letter stay verbatim", () => {
+    assert.equal(rawStringValueOf('"""a\\nb"""'), "a\\nb");
+    assert.equal(rawStringValueOf('"""a\\\\b"""'), "a\\\\b");
+  });
+
+  it("`${` carries no interpolation in a raw string", () => {
+    assert.equal(rawStringValueOf('"""a${x}b"""'), "a${x}b");
+  });
+
+  it('a `"""` inside is written `\\"""` — the one exception to verbatim', () => {
+    assert.equal(rawStringValueOf('"""a\\"""b"""'), 'a"""b');
+    // Four quotes in the value: the second one carries the guard, so no
+    // three-quote run survives unguarded.
+    assert.equal(rawStringValueOf('"""a"\\"""b"""'), 'a""""b');
+  });
+
+  it("the guard fires with the closing delimiter's own quotes: a raw string can end next to a quote", () => {
+    assert.equal(rawStringValueOf('"""abc\\""""'), 'abc"');
+    // Two content quotes next to the delimiter: guard the second.
+    assert.equal(rawStringValueOf('"""ab\\""""'), 'ab"');
+  });
+
+  it("a lone backslash-quote pair is verbatim: the guard only fires before a three-quote run", () => {
+    // JSON escapes survive byte-exact.
+    assert.equal(rawStringValueOf('"""{"a": "b\\"c"}"""'), '{"a": "b\\"c"}');
+    assert.equal(rawStringValueOf('"""a\\"b"""'), 'a\\"b');
+  });
+
+  it("a backslash directly before the delimiter is the guard, not a closer", () => {
+    // `\"""` always spells three quotes in the value — the string keeps
+    // going past it, so this spelling never closes and reports E0006.
+    const { tokens, diagnostics } = tokenize('let s = """a\\""";');
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0006");
+  });
+
+  it("a trailing backslash is content on a multi-line content line", () => {
+    // The single-line form cannot end next to a backslash (it would guard
+    // the closing delimiter's own quotes); the multi-line form carries it
+    // at the end of a content line, where the newline breaks the adjacency.
+    assert.equal(rawStringValueOf('"""\n  C:\\a\\\n  """'), "C:\\a\\");
+  });
+
+  it("the opening quotes followed by a newline strip that newline (the C# first-line law)", () => {
+    assert.equal(rawStringValueOf('"""\nhello\n"""'), "hello");
+    // Whitespace before the first newline is ignored with it.
+    assert.equal(rawStringValueOf('"""  \nhello\n"""'), "hello");
+  });
+
+  it("the closing line's whitespace is the indentation stripped from every content line", () => {
+    assert.equal(rawStringValueOf('"""\n    alpha\n    beta\n    """'), "alpha\nbeta");
+    // Deeper-indented content keeps its excess.
+    assert.equal(rawStringValueOf('"""\n    alpha\n      deep\n    """'), "alpha\n  deep");
+  });
+
+  it("the value ends at the last content line: the closing line's newline is not content", () => {
+    assert.equal(rawStringValueOf('"""\n  a\n  """'), "a");
+    // An extra blank line spells the trailing newline.
+    assert.equal(rawStringValueOf('"""\n  a\n\n  """'), "a\n");
+  });
+
+  it("blank lines are empty in the value and keep any excess whitespace", () => {
+    assert.equal(rawStringValueOf('"""\n  a\n\n  b\n  """'), "a\n\nb");
+    assert.equal(rawStringValueOf('"""\n  a\n      \n  b\n  """'), "a\n    \nb");
+    assert.equal(rawStringValueOf('"""\n  a\n  \n  b\n  """'), "a\n\nb");
+  });
+
+  it("a content line less indented than the closing delimiter is E0011", () => {
+    const source = 'let s = """\n  a\n b\n  """;';
+    const { tokens, diagnostics } = tokenize(source);
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0011");
+    assert.match(diagnostics[0]!.message, /less indentation than the closing/);
+    // The span points at the offending line's divergence (the `b`).
+    const at = srcIndexOf(source, " b");
+    assert.equal(diagnostics[0]!.start, at + 1);
+  });
+
+  it("a blank line mixing whitespace kinds with the indentation is E0011", () => {
+    const { diagnostics } = tokenize('let s = """\n  a\n \t\n  """;');
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0011");
+    assert.match(diagnostics[0]!.message, /blank line's whitespace fits neither/);
+  });
+
+  it("a multi-line raw string whose opening line carries content is E0011", () => {
+    const { diagnostics } = tokenize('let s = """abc\n  b\n  """;');
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0011");
+    assert.match(diagnostics[0]!.message, /starts on the line after the opening/);
+  });
+
+  it("a closing delimiter riding a content line is E0011", () => {
+    const { diagnostics } = tokenize('let s = """\n  abc""";');
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0011");
+    assert.match(diagnostics[0]!.message, /sits on its own line/);
+  });
+
+  it("an unterminated raw string is E0006", () => {
+    const { tokens, diagnostics } = tokenize('let s = """abc');
+    assert.equal(tokens[3]!.kind, "RawStringLit");
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0006");
+    assert.equal(diagnostics[0]!.message, "unterminated raw string literal");
+  });
+
+  it("`b\"\"\"` is the identifier b beside a raw string: bytes have no raw form", () => {
+    const { tokens, diagnostics } = tokenize('b"""x"""');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.deepEqual(tokens.map((t) => t.kind), ["Ident", "RawStringLit", "Eof"]);
+    assert.equal(tokens[1]!.text, '"""x"""');
+  });
+
+  it("a raw string inside an interpolation body is skipped whole", () => {
+    const pieces = splitInterpolation('"a${ """x}y""" }b"');
+    assert.deepEqual(pieces.map((p) => p.kind), ["text", "expr", "text"]);
+    assert.equal(pieces[1]!.text, ' """x}y""" ');
+  });
+
+  it("the value ride compiles and runs: the raw value equals the escaped spelling", async () => {
+    const source = [
+      "fn main() -> i32 {",
+      '  let raw = """',
+      "    {",
+      '      "a": "b\\"c",',
+      '      "re": "^\\d{3}$"',
+      "    }",
+      '    """;',
+      '  let expect = "{\\n  \\"a\\": \\"b\\\\\\"c\\",\\n  \\"re\\": \\"^\\\\d{3}$\\"\\n}";',
+      "  if raw != expect { return 1; }",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = check(source);
+    assert.deepEqual(
+      result.diagnostics,
+      [],
+      result.diagnostics.map((d) => d.message).join("; "),
+    );
+  });
+});
+
+/** The value of the single raw string token `source`'s stream begins with. */
+function rawStringValueOf(source: string): string {
+  const { tokens, diagnostics } = tokenize(source);
+  assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+  assert.equal(tokens[0]!.kind, "RawStringLit");
+  return rawStringLiteralValue(tokens[0]!.text);
+}

@@ -23,7 +23,10 @@
  * result, the cancellation poll answers false on a page host, the
  * interrupt registration refuses by name), so a clock-, canvas-, audio-,
  * env- or process-reading program runs on the site the way it runs under
- * `rho run`.
+ * `rho run`. When the page seeds `fsFiles`, the file-reading programs run
+ * against the same in-memory preview1 root the playground's fs shim spells
+ * — the seeded names a card's documented run opens, the bytes the card
+ * shows.
  */
 
 import { callRhoExport, executeProgram } from "@play-rho/playground/core";
@@ -35,6 +38,8 @@ interface RunRequest {
   /** The program text the wasm was compiled from: a trap's record offset
    * resolves against it so the reported failure names its line:col. */
   source?: string;
+  /** The in-memory file root the run binds, when the page seeds one. */
+  fsFiles?: Record<string, string>;
   /** When present, call this export instead of running `main`. */
   call?: { name: string; params: string[]; result?: string; args: unknown[] };
 }
@@ -47,10 +52,10 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input, source, call } = event.data;
+  const { id, wasm, input, source, fsFiles, call } = event.data;
   const work =
     call === undefined
-      ? executeProgram(wasm, input, source)
+      ? executeProgram(wasm, input, source, fsFiles)
       : callRhoExport(wasm, call, call.args, source);
   void work.then((result) => scope.postMessage({ id, result }));
 };

@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/collections",
   "version": "0.1.0",
-  "description": "The ordered containers: the ordered map (persistent insert), the ring deque, the binary pqueue, the bitset and the LRU/LFU caches.",
+  "description": "The ordered containers: the ring deque, the binary pqueue, the bitset and the LRU/LFU caches. (The ordered map lives in std as std/omap.)",
   "keywords": [
     "rho",
     "webassembly",
@@ -29,7 +29,6 @@
     "./*": "./*"
   },
   "files": [
-    "omap.rho",
     "deque.rho",
     "pqueue.rho",
     "bitset.rho",

@@ -67,14 +67,19 @@ return class extends Base {
    * come from the expected fn type at the site — argument position (a plain
    * fn-typed parameter, a generic callback whose parameter scheme the call's
    * other arguments pinned, an enum method's `map`/`mapErr`/`andThen`), an
-   * annotated `let`, a return. Without a known fn type the wall is pointed:
-   * no inference guesses a signature. An expected fn type may pin the
-   * parameters while leaving the return open (its return slot is the error
-   * type): the closure's body then infers its own type, and the caller binds
-   * the still-open type parameter from that — the closure is what decides
-   * `iter.map`'s U. A written parameter annotation (parse diagnostics
-   * already fired for the spelling) overrides the expected type so the rest
-   * of the closure still checks.
+   * annotated `let`, a return. Without a known fn type the bare parameters
+   * infer from the body: every use of a parameter must agree on one type (a
+   * typed operand beside it in a binary or comparison operator, the
+   * parameter as a method-call receiver racing the concrete builtin
+   * surfaces, the tail's own type pinning the return) — `inferLightClosureParams`
+   * holds the law, and a parameter nothing pins keeps the pointed wall with
+   * the body unchecked, one diagnostic and no cascade. An expected fn type
+   * may pin the parameters while leaving the return open (its return slot is
+   * the error type): the closure's body then infers its own type, and the
+   * caller binds the still-open type parameter from that — the closure is
+   * what decides `iter.map`'s U. A written parameter annotation (parse
+   * diagnostics already fired for the spelling) overrides both the expected
+   * type and the body's answer so the rest of the closure still checks.
    *
    * The one exception is the open-expectation carrier: when the call carrying
    * this closure has already refused (its frame holds an error — an unknown
@@ -92,23 +97,17 @@ return class extends Base {
     }
     if (expected === undefined || expected.kind !== "fn") {
       if (expected === undefined) {
-        // The honest wall: counted separately (never a refusal of the call
-        // carrying it) and indexed (skipped by the root-cause keying), so a
-        // sibling closure's wall fires exactly as the pinned law requires.
-        this.closureWallCount++;
-        const wallIndex = this.diagnostics.length;
-        this.error(
-          `a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)`,
-          expr.span,
-          "E0230",
-        );
-        // Only a diagnostic that entered the list indexes (the limit may drop
-        // the push; the counter still rose).
-        if (this.diagnostics.length > wallIndex) this.closureWallDiagnostics.add(wallIndex);
-        return { kind: "error" };
+        // The body's own inference: the parameters the body pins check under
+        // them, and a parameter nothing pins (or two uses disagreeing on one)
+        // refuses with the pointed closure-inference wall — one diagnostic,
+        // the body unchecked, the call site and the binding carry the error
+        // type silently.
+        const inferred = this.inferLightClosureParams(expr);
+        if (inferred === undefined) return { kind: "error" };
+        return this.checkClosureBody(expr, inferred, undefined);
       }
       this.error(
-        `expected '${typeName(expected)}', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)`,
+        `expected '${typeName(expected)}', found a '=>' closure — the expected type is no fn type, so the closure has no parameter types to take; write the typed form 'fn(x: T) -> R { ... }'`,
         expr.span,
         "E0230",
       );

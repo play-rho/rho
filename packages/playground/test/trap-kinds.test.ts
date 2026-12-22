@@ -47,7 +47,22 @@ describe("executeProgram: the payload-free trap kinds", () => {
 });
 
 describe("executeProgram: stdin shapes", () => {
-  const reader = 'fn main() -> i32 {\n  println(readLine());\n  println(readLine());\n  println(readLine());\n  0\n}\n';
+  // Re-recorded for io90's Option readLine: the builtin answers
+  // Option[string] now — Some(line) without its newline, None exactly at
+  // end of input — so the reader spells each read as a match and prints
+  // the line it saw.
+  const reader = [
+    "fn main() -> i32 {",
+    "  let a = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
+    "  let b = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
+    "  let c = match readLine() { Option.Some(line) => line, Option.None => \"\" };",
+    "  println(a);",
+    "  println(b);",
+    "  println(c);",
+    "  0",
+    "}",
+    "",
+  ].join("\n");
 
   it("an empty buffer is served input: every readLine ends immediately, empty", async () => {
     const compiled = compileProgram(api, reader);
@@ -55,7 +70,8 @@ describe("executeProgram: stdin shapes", () => {
     const result = await executeProgram(compiled.wasm!, new Uint8Array(0), reader);
     assert.equal(result.ok, true);
     // One served chunk of zero bytes, then end of input — not a hang, and
-    // not a missing reader: the run completes with empty lines printed.
+    // not a missing reader: every read answers None, the run completes
+    // with empty lines printed.
     assert.equal(result.printed, "\n\n\n");
   });
 
@@ -72,8 +88,8 @@ describe("executeProgram: stdin shapes", () => {
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, new TextEncoder().encode("ab\ncd"), reader);
     assert.equal(result.ok, true);
-    // readLine keeps the newline when there is one; the tail after the last
-    // newline arrives as-is, and the third read sees end of input.
+    // The first two reads answer Some("ab") and Some("cd") — the line
+    // without its newline — and the third read sees end of input.
     assert.equal(result.printed, "ab\ncd\n\n");
   });
 

@@ -197,21 +197,22 @@ describe("scan: real emitted bodies", () => {
    * Cov4's dead-code list named the scanner's `sub === 12` (v128.const) and
    * `sub === 13` (i8x16.shuffle) immediate-skip arms. Cov5 proved them
    * unreachable ("listed not removed"); the arms were then removed outright
-   * (2026-12-18) with this sweep as the guard. The proof: the emitter's 0xFD
-   * vocabulary is enumerable (the load/store memarg forms, the splats, the
-   * i32x4/f32x4 extract/replace lanes, the bit ops and the arithmetic), and
-   * v128.const and i8x16.shuffle are not in it — no emitter path writes
-   * those sub-opcodes. The sweep drives the WHOLE SIMD surface through the
-   * real compiler, independently decodes every emitted body, and asserts
-   * (a) the scanner's structural checksum holds on every body, and (b) the
-   * set of 0xFD sub-opcodes that actually occur is exactly within the
-   * emitter's enumerated set — 12 and 13 never occur. A body that did carry
-   * one of them would fail the vocabulary assertion here and, unchecked,
-   * trip the scanner's structural checksum at compile time (the deleted
-   * arms' decode knowledge is gone on purpose; the sweep's independent
-   * decoder below still knows both shapes so it can name the offender).
+   * (2026-12-18) with this sweep as the guard. Item 96's constant-splat
+   * fold moved 12 back INTO the emitter's vocabulary — a splat whose
+   * operand the plan serves as a constant emits the whole vector as one
+   * `v128.const` literal — and the scanner regained its decode arm with it
+   * (the immediate walk reads the sixteen raw little-endian payload bytes).
+   * The pin now holds both halves: the sweep drives the WHOLE SIMD surface
+   * through the real compiler, independently decodes every emitted body,
+   * and asserts (a) the scanner's structural checksum holds on every body,
+   * (b) the set of 0xFD sub-opcodes that actually occur is exactly within
+   * the emitter's enumerated set, (c) the constant-splat shape IS exercised
+   * (12 occurs, so the scanner's decode arm is live, not dead again), and
+   * (d) 13 (i8x16.shuffle) still never occurs — no emitter path writes it,
+   * and a body that did would fail the vocabulary assertion here and,
+   * unchecked, trip the scanner's structural checksum at compile time.
    */
-  it("no emitted body ever carries the v128.const or shuffle sub-opcodes (the scanner no longer decodes them)", () => {
+  it("every emitted 0xFD body decodes: v128.const is the constant splat's shape, shuffle never occurs", () => {
     // The maximal SIMD surface: both splats, the full arithmetic set of both
     // lane families (each method's encoding is a distinct sub-opcode), the
     // extract/replace lanes, and the checked window loads/stores over all
@@ -263,10 +264,11 @@ describe("scan: real emitted bodies", () => {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const wasm = result.wasm!;
     // The emitter's enumerated 0xFD vocabulary (emit.ts's own constants):
-    // the memarg forms 0/11, the splats 17/19, the lane forms 27/28/31/32,
-    // the bit ops 78/80/81, and the arithmetic 174..233 the tables name.
+    // the memarg forms 0/11, the literal vector 12 (the constant splat's
+    // shape), the splats 17/19, the lane forms 27/28/31/32, the bit ops
+    // 78/80/81, and the arithmetic 174..233 the tables name.
     const EMITTED_SUBS = new Set([
-      0, 11, 17, 19, 27, 28, 31, 32, 78, 80, 81,
+      0, 11, 12, 17, 19, 27, 28, 31, 32, 78, 80, 81,
       174, 177, 181, 224, 225, 227, 228, 229, 230, 231, 232, 233,
     ]);
     const readU32 = (b: Uint8Array, p: number): [number, number] => {
@@ -353,7 +355,7 @@ describe("scan: real emitted bodies", () => {
           // (a) the scanner's structural checksum holds on the body.
           scanBodyCalls(body.slice());
           // (b) every 0xFD sub-opcode the body carries is one the emitter
-          // writes — 12 (v128.const) and 13 (i8x16.shuffle) never occur.
+          // writes — 13 (i8x16.shuffle) never occurs.
           for (const sub of subsOf(body)) seen.add(sub);
           scanned += 1;
           q += bodySize;
@@ -366,9 +368,10 @@ describe("scan: real emitted bodies", () => {
     for (const sub of seen) {
       assert.ok(
         EMITTED_SUBS.has(sub),
-        `emitted 0xFD sub-opcode ${sub} is outside the emitter's vocabulary (12/13 would be a live arm, not a dead one)`,
+        `emitted 0xFD sub-opcode ${sub} is outside the emitter's vocabulary (13 would be a live arm, not a dead one)`,
       );
     }
-    assert.ok(!seen.has(12) && !seen.has(13), "v128.const and i8x16.shuffle never reach the scanner");
+    assert.ok(seen.has(12), "the constant splat's v128.const reached the scanner (the decode arm is live)");
+    assert.ok(!seen.has(13), "i8x16.shuffle never reaches the scanner");
   });
 });

@@ -185,11 +185,13 @@ describe("the packaged std layout resolves a unit's bare siblings", () => {
 });
 
 describe("the acceptance projects", () => {
-  it("a project depending on nothing but std runs arrays, a map, clock and log", async () => {
+  it("a project depending on nothing but std runs arrays, a map, the ordered map, clock and log", async () => {
     // The manifest names the std dependency alone (npm-spelled — the
-    // scoped spelling); the program touches the four surfaces the
+    // scoped spelling); the program touches the five surfaces the
     // acceptance names: arrays (construction and mapping), the builtin
-    // Map (a key walk), the clock (the host group) and log (the sink).
+    // Map (a key walk), the ordered map (std/omap — the std-only project
+    // imports it with no extra dependency), the clock (the host group)
+    // and log (the sink).
     const scratch = mkdtempSync(join(tmpdir(), "rho-pkg-std-only-"));
     try {
       writeFileSync(
@@ -211,6 +213,7 @@ describe("the acceptance projects", () => {
           'import "std/clock";',
           'import "std/iter";',
           'import "std/log";',
+          'import "std/omap";',
           "",
           "fn main() -> i32 {",
           "  let xs = arrays.range(0, 5, 1);",
@@ -220,6 +223,23 @@ describe("the acceptance projects", () => {
           "  let total = iter.sumI64(prices.values()) + iter.sum(xs) as i64;",
           "  if total != 400i64 {",
           "    return 1;",
+          "  }",
+          "  // The ordered map: the report's totals in key order without a",
+          "  // second dependency — the std-only project's whole point.",
+          "  let mut totals = omap.omapNew(0i64, fn(a: i64, b: i64) -> bool {",
+          "    a < b",
+          "  });",
+          "  totals = omap.omapInsert(totals, 7i64, 30i64);",
+          "  totals = omap.omapInsert(totals, 2i64, 10i64);",
+          "  totals = omap.omapInsert(totals, 5i64, 20i64);",
+          "  let first = omap.omapMin(totals);",
+          "  match first {",
+          "    Option.Some((k, v)) => {",
+          "      if k != 2i64 || v != 10i64 {",
+          "        return 2;",
+          "      }",
+          "    },",
+          "    Option.None => return 3,",
           "  }",
           "  // The log surface with a rho-sink logger: the line lands in the",
           "  // caller's sink, no host group needed — the default set runs on",

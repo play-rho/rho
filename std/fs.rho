@@ -357,7 +357,9 @@ pub fn open(path: string, opts: OpenOpts) -> Result[File, io.IoError] {
   if fd < 0 {
     return Result.Err(io.ofErrno(-fd));
   }
-  Result.Ok(File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
+  Result.Ok(
+    File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false },
+  )
 }
 
 /// Open `path` for reading — `open(path, fs.readOpts())`.

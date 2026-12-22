@@ -192,6 +192,7 @@ function instrReads(instr: IrInstr): number[] {
       break;
     case "if":
     case "while":
+    case "switch":
       reads.push(instr.cond);
       break;
     case "return":

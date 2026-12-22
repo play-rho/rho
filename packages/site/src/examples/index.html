@@ -762,7 +762,7 @@
         </div>
         <div class="example-entry">
           <h3 data-example-title="38-leaderboard.rho">The club leaderboard — stable sort over an ordered map</h3>
-          <figure class="code-card" data-example="38-leaderboard.rho" data-needs="collections/omap std/bigint std/fmt std/math std/sort std/text" data-badge data-expect="27">
+          <figure class="code-card" data-example="38-leaderboard.rho" data-needs="std/omap std/bigint std/fmt std/math std/sort std/text" data-badge data-expect="27">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">38-leaderboard.rho</span>
@@ -1199,6 +1199,85 @@
             <pre class="code"><code><!-- @code --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
+        </div>
+      </section>
+
+      <section class="examples-group" id="files">
+        <h2 data-i18n="examples.group.files">The file seam</h2>
+        <p data-i18n="examples.group.files.lede">The three file tools over the host seam — <code>cat</code>, <code>wc</code> and <code>grep</code>, the programs std/fs's header tells you to copy. Each card runs against an in-memory root seeded with the same <code>input.txt</code> the page carries in the card (two lines, the first carrying the pattern <code>rho</code>); the same compiled module answers the same bytes under <code>rho run</code> over your own directory — only the shim under preview1's functions differs.</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="87-cat.rho">cat — print a file's bytes to stdout</h3>
+          <figure class="code-card" data-example="87-cat.rho" data-needs="std/fs std/io std/stream std/bytesio" data-fs-input="rho is a WebAssembly-first programming language.&#10;plain text below.&#10;" data-badge data-expect="0">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">87-cat.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="88-wc.rho">wc — count lines, words and bytes of a file</h3>
+          <figure class="code-card" data-example="88-wc.rho" data-needs="std/fs std/io std/stream std/bytesio" data-fs-input="rho is a WebAssembly-first programming language.&#10;plain text below.&#10;" data-badge data-expect="0">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">88-wc.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="89-grep.rho">grep — print the lines of a file that carry the pattern</h3>
+          <figure class="code-card" data-example="89-grep.rho" data-needs="std/fs std/io std/stream std/text std/bytesio" data-fs-input="rho is a WebAssembly-first programming language.&#10;plain text below.&#10;" data-badge data-expect="0">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">89-grep.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="threads">
+        <h2 data-i18n="examples.group.threads">Threads and the shared region</h2>
+        <p data-i18n="examples.group.threads.lede">The threads tier's two shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, and a bounded ring pipelines readings between main and the pool with backpressure parking on both sides. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="90-parallel-filter.rho">Parallel filter — the pool maps the frame</h3>
+          <figure class="code-card" data-example="90-parallel-filter.rho" data-needs="std/atomic std/parallel" data-badge data-expect="0">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">90-parallel-filter.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="91-ring-pipeline.rho">Ring pipeline — a bounded queue between the threads</h3>
+          <figure class="code-card" data-example="91-ring-pipeline.rho" data-needs="std/atomic std/parallel" data-badge data-expect="0">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">91-ring-pipeline.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
         </div>
       </section>
 
