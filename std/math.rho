@@ -1959,10 +1959,10 @@ fn alignPair(ahi: i64, alo: i64, d: i32) -> (i64, i64, i64, i64, i32) {
       return (0, 0, 0, 0, if ahi != 0 || alo != 0 { 1 } else { 0 });
     }
     let lost = if k >= 64 {
-      alo != 0 || (k > 64 && (ahi & lowMask(k - 64)) != 0)
+      alo != 0 || k > 64 && ahi & lowMask(k - 64) != 0
     } else {
       if k >= 1 {
-        (alo & lowMask(k)) != 0
+        alo & lowMask(k) != 0
       } else {
         false
       }
@@ -2000,7 +2000,7 @@ fn alignPair(ahi: i64, alo: i64, d: i32) -> (i64, i64, i64, i64, i32) {
 // The shifts read the words as unsigned magnitudes, so the arithmetic
 // shift's sign fill is masked off at both words.
 fn shrPair(hi: i64, lo: i64, k: i32) -> (i64, i64) {
-  ((hi >> k) & lowMask(64 - k), ((lo >> k) & lowMask(64 - k)) | (hi & lowMask(k)) << 64 - k)
+  (hi >> k & lowMask(64 - k), lo >> k & lowMask(64 - k) | (hi & lowMask(k)) << 64 - k)
 }
 
 // One unsigned right shift of a single word (the arithmetic shift's sign
@@ -2108,7 +2108,7 @@ fn roundEncode(neg: bool, qIn: i64, guard: i32, sticky: i32, eIn: i32, m: RoundM
       if k >= 2 && q & lowMask(k - 1) != 0 {
         s = 1;
       }
-      g = ((q >> k - 1) & 1) as i32;
+      g = (q >> k - 1 & 1) as i32;
       j = q >> k;
     }
   }
@@ -2380,13 +2380,13 @@ pub fn fma(a: f64, b: f64, c: f64) -> f64 {
 // low bit, 255 hi's top bit.
 fn strBit(hi: i64, lo: i64, thi: i64, tlo: i64, p: i32) -> i32 {
   if p >= 192 {
-    return ((hi >> p - 192) & 1) as i32;
+    return (hi >> p - 192 & 1) as i32;
   }
   if p >= 128 {
-    return ((lo >> p - 128) & 1) as i32;
+    return (lo >> p - 128 & 1) as i32;
   }
   if p >= 64 {
-    return ((thi >> p - 64) & 1) as i32;
+    return (thi >> p - 64 & 1) as i32;
   }
   (tlo >> p & 1) as i32
 }
@@ -2491,7 +2491,7 @@ pub fn divRound(a: f64, b: f64, m: RoundMode) -> f64 {
   let mut sticky = 0;
   if shift > 0 {
     q53 = q >> shift;
-    guard = ((q >> shift - 1) & 1) as i32;
+    guard = (q >> shift - 1 & 1) as i32;
     if shift >= 2 && q & lowMask(shift - 1) != 0 {
       sticky = 1;
     }
@@ -2565,9 +2565,9 @@ pub fn sqrtRound(x: f64, m: RoundMode) -> f64 {
     // The chunk: bits (p, p+1) of sig * 2^54 — a pair never straddles.
     let mut c = 0i64;
     if p >= 64 {
-      c = (xHi >> p - 64) & 3;
+      c = xHi >> p - 64 & 3;
     } else {
-      c = (xLo >> p) & 3;
+      c = xLo >> p & 3;
     }
     // rem = rem * 4 + c, the carry walked by the unsigned order.
     let mut nlo = remLo << 2 | remHi >> 62;
@@ -2670,8 +2670,8 @@ pub fn toI32Round(x: f64, m: RoundMode) -> i32 {
   }
   let t0 = x as i32;
   let frac = x - t0 as f64;
-  let bump = convBump(t0 as i64, frac, m);
-  let out = t0 as i64 + bump;
+  let bump = convBump(t0, frac, m);
+  let out = t0 + bump;
   if out > 2147483647 {
     return 2147483647;
   }

@@ -680,10 +680,11 @@ describe("built website", () => {
     // host seam moved to std/stream and std/fs, whose doc examples ride
     // their module intros on the unit pages), and the ordered map's eight
     // per-item examples joined (its module intro's fence renders on the
-    // unit page).
+    // unit page) — 101 since numlever100's published std/math re-sync
+    // carried the exact-op family's per-item examples onto the page.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 95, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 101, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -2587,8 +2588,10 @@ describe("built website", () => {
     // hrefs; measured 162.63 over the union tree), and the file seam's
     // three tools joined after with their own group — the cards' sources
     // and their seeded roots riding the same payload (measures 166.22 on
-    // the unionheal gate's composite; 169 records it).
-    assert.ok(gzipKb("examples") < 169, "examples grew past its budget");
+    // the unionheal gate's composite; 169 records it) — and the index-
+    // and-conversions example joined the types group with its own card
+    // (measures 169.25; 172 records it).
+    assert.ok(gzipKb("examples") < 172, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -3673,19 +3676,20 @@ describe("website in a real browser", () => {
       );
       assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
       // Kind headers and entries rendered from the markdown source. The
-      // Unreleased head leads with its own `### Changed` section now (the
-      // lint and json landings put their changed-entries above the added
-      // ones), so the list opens on Changed before Added, and the
       // std/test free-function deprecation opened a second Unreleased
       // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
       // deprecation law) after the first Fixed, and the zh twins' removal
       // opened an Unreleased Removed section after it. The float-fit law's
-      // landing opened a leading Unreleased Changed section over all of
-      // them (the language change rides above the additions).
+      // landing opened a leading Unreleased Changed section, and the
+      // lane-entry-first convention the landings follow kept opening
+      // Added+Changed pairs around it; fixedarr67's Added-lead restructure
+      // finally moved the Unreleased Added section over the Changed lead,
+      // so the list now opens on Added before Changed.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       assert.deepEqual(kinds, [
+        "Added",
         "Changed",
         "Added",
         "Changed",
