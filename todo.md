@@ -220,24 +220,6 @@ host binding no fs shim still refuses by name; `sleep` answers no earlier
 than its floor, and a browser refusal names `await`; a socket's reader
 feeds `io.readLines`.
 
-### 94. The SPSC ring buffer
-
-**Why.** The single-producer single-consumer queue waited for the threads
-tier, which is in the tree; `std/parallel` has the handoff but no documented
-bounded queue.
-
-**Change.** `std/parallel` (or `@rho-libs/collections`, where the threads
-tier reaches) gains a bounded SPSC ring over the shared region with the
-futex handoff (`lab/notes/threads.md`'s phase 2.5 patterns — item 102
-carries the rest). The statistics half landed: `std/memory.stats()` answers
-live bytes, live objects, pages, the high-water mark and the per-class
-histogram, `rho run --mem-report` prints them at exit, and item 128's
-trap-leak count can read through the same specification exports when it
-lands.
-
-**Acceptance.** A producer and a consumer exchange 100k items with nothing
-lost or doubled under `--workers 2`; both leak-free.
-
 
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
@@ -1120,9 +1102,9 @@ browser floors.
 
 **Why.** Roadmap Stage 7's remaining rows after threads: no static check
 that a real-time callback cannot allocate or grow; atomics at two widths
-with no orderings documented; no lock-free queue beyond item 94's SPSC;
-no cooperative cancellation or time-slicing for worker bodies; and the
-SIMD surface beyond the two lane families (item 96 carries the
+with no orderings documented; no lock-free queue beyond std/parallel's
+SPSC ring; no cooperative cancellation or time-slicing for worker bodies;
+and the SIMD surface beyond the two lane families (item 96 carries the
 instructions, this item the library).
 
 **Change.** `#[real_time]` on a function: the checker proves the function
@@ -1927,7 +1909,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 2–4
 
 Wave 1 — the production floor
-  93 overflow · 94's SPSC ring ·
+  93 overflow ·
   113 prettier
 
 Wave 2 — the boundary
@@ -1950,7 +1932,7 @@ Wave 3 — the language
 Wave 4 — performance
   96 instruction coverage · 97 scheduling · 98 devirt · 99 widenings ·
   100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
-  103 real-time/atomics/queues/SIMD · 104 tree-shaking · 94's SPSC ring
+  103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·

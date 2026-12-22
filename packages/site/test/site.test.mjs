@@ -2510,7 +2510,9 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    assert.ok(gzipKb("examples") < 152, "examples grew past its budget");
+    // The IO landing's cat/wc/grep examples joined the gallery (measures
+    // 152.03 over the union tree).
+    assert.ok(gzipKb("examples") < 154, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2573,14 +2575,13 @@ describe("built website", () => {
     }
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
-    // (measures 490.59: memory's and process's chunks joined with the two
-    // units' landings, and the std splits' directory composites grew the
-    // split units' sources; the toml landing's unit joins the union at
-    // 35.69 — the composite measures 526.28). The library modules' sources
-    // ship in their own per-package chunks beside these. Raise when the
-    // library's docs or sources grow.
+    // (the toml landing's composite measured 526.28; the IO landing's
+    // stream and fs units joined, and the SPSC ring landing grew
+    // parallel's chunk 12.92 to 18.50 — the union measures 569.62). The
+    // library modules' sources ship in their own per-package chunks
+    // beside these. Raise when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 565,
+      unitChunkTotal < 575,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
