@@ -38,7 +38,6 @@ import {
   FnSignature,
   PrimType,
   RhoType,
-  isFloatLike,
   isFormattable,
   isHeap,
   isV128,
@@ -210,12 +209,10 @@ return class extends Base {
       case "IntLitExpr":
         return this.checkIntLiteral(expr, expected);
 
-      case "FloatLitExpr": {
-        if (expr.suffix === "f32") return this.ctx.f32;
-        if (expr.suffix === "f64") return this.ctx.f64;
-        if (expected !== undefined && isFloatLike(expected)) return expected;
-        return this.ctx.f64;
-      }
+      case "FloatLitExpr":
+        // The width decision (suffix, expectation, f64 default) and the fit
+        // law (E0234) ride the literal-law helper beside checkIntLiteral.
+        return this.checkFloatLiteral(expr, expected);
 
       case "BoolLitExpr":
         return this.ctx.bool;

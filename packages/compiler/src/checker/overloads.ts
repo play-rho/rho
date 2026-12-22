@@ -407,6 +407,13 @@ return class extends Base {
         this.typeOf.set(arg, param);
         return;
       case "FloatLitExpr":
+        // The adaptation can move an unsuffixed literal from the f64 the
+        // first pass typed to an f32 parameter — the fit law answers at the
+        // CHOSEN width, so `f(1e300)` over an `f32` overload refuses exactly
+        // like `1e300f32` would.
+        if (param.kind === "prim" && (param.name === "f32" || param.name === "f64")) {
+          this.refuseFloatLiteralFit(arg, param.name);
+        }
         this.typeOf.set(arg, param);
         return;
       case "ArrayLitExpr":

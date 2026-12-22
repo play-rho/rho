@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the float literal fit law, and five reserved words** — a float literal
+  whose digits round (IEEE round-to-nearest, ties to even) to infinity, or
+  a non-zero literal whose digits round to zero, is a compile error (E0234,
+  page in docs/errors.md) naming the two nearest representable neighbors,
+  with `inf` and `0.0` spelled explicitly — `1e999` and `1e-400` refuse
+  where they used to compile to `inf` and `0.0` silently, while `1e308` and
+  `1e-308` compile; the same law holds at `f32` for a literal that fits f64
+  but not f32, and it reaches every literal position (a binding, a const
+  initializer, a default parameter, an array element, a match pattern at
+  the scrutinee's width, an overload adaptation at the chosen width). The
+  width is the literal's own: a suffix decides, an expected `f32`/`f64`
+  types an unsuffixed literal, and without either the literal is f64.
+  Alongside, `defer`, `use`, `ext`, `async` and `await` join `derive` as
+  reserved words — keywords of the lexer, refused in every position an
+  identifier is expected with a pointed diagnostic naming the construct
+  each is saved for (the defer statement, the use declaration, the ext
+  extension impl, the async/await call forms) — so the roadmap's unwired
+  constructs cannot drift into use as identifiers before they land.
+
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The
   compiler synthesizes the copy on demand for every type whose members
@@ -6863,6 +6882,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   warning surface.
 
 ### Removed
+
+- **the deprecated bare constructors, their lint and the std's deprecation
+  marks** — the four legacy bare constructor spellings (`array_new`,
+  `map_new`, `set_new`, `bytes_new`) leave the language together with the
+  W0202 lint that warned on them: a pre-release has nothing published, so
+  there is nothing to deprecate. The bare name now refuses outright
+  everywhere (std's own files included) with E0205 naming the
+  `Type.new()` constructor spelling that replaces it (`Array.new()`,
+  `Map.new()`, `Set.new()`, `Bytes.new()`), a user declaration shadowing
+  the name keeps winning with the spelling linted like any underscore
+  name, and the W02 warning block renumbers gap-free (the language
+  server's lint rows take W0202–W0205, the struct-reference-cycle lint
+  W0206, `rho lint`'s documentation-coverage and manual-index-loop lints
+  W0207–W0209, module shadowing W0210, the redundant-widening-cast lint
+  W0211, the manual-unwrap-or lint W0212, the unknown-build-define warning
+  W0213). With them go the seventeen `# Deprecated` doc marks in std (the
+  test suite's free-function wrappers and json's byte helpers stay as
+  ordinary wrappers over the method surface). The deprecation lint returns
+  with the 0.1.0 freeze, when there is a published surface to deprecate
+  against.
 
 - **the Chinese changelog and spec twins** — `CHANGELOG.zh.md`, the
   `spec/zh/` directory and the site's Chinese bodies for `/changelog`,

@@ -1,7 +1,7 @@
 // Memory probe: Map[string,string] with 10_000 entries, dropped in a helper.
 
 fn build(n: i32) -> i32 {
-  let mut m: Map[string, string] = map_new();
+  let mut m: Map[string, string] = Map.new();
   let mut i = 0;
   while i < n {
     m.set("key_${i}", "value_${i}");

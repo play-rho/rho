@@ -271,8 +271,11 @@ version that carries it.
 Deprecation is announced, mechanical and patient:
 
 1. A deprecated item is marked in its doc comment and, where the compiler
-   can see the use, warned about by a `W` lint — `W0202` (the deprecation
-   lint for the legacy bare constructor builtins) is the worked example.
+   can see the use, warned about by a `W` lint. (The pre-release carries
+   no deprecation — nothing is published, so there is nothing to
+   deprecate: the deprecation lint that once warned on the legacy bare
+   constructor spellings left with them, and the lint voice returns with
+   the 0.1.0 freeze, per the decisions table's Deprecations row.)
 2. The changelog entry of the minor that deprecates states the replacement
    and the earliest version that may remove it.
 3. Removal happens no earlier than the next major (while 0.x: no earlier

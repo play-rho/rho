@@ -1,6 +1,6 @@
 // The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table — Checker members moved verbatim from checker.ts.
 
-import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr } from "../ast.js";
+import { CallExpr, ClosureExpr, Expr, InterpStringExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
   RhoType,
@@ -13,7 +13,7 @@ import {
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
-import { CORE_ONLY_PRIMITIVES, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
+import { CORE_ONLY_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS, STD_ONLY_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
@@ -486,6 +486,23 @@ return class extends Base {
     // The qualified `string.from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
+    // The removed bare constructors: the four legacy spellings
+    // (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language —
+    // a pre-release carries no deprecations, so the W0202 lint that used to
+    // warn went with them. The spelling refuses outright everywhere (std
+    // included), naming the `Type.new()` constructor spelling that replaces
+    // it. A user declaration shadowing the name answered above and keeps
+    // the spelling, exactly the opt-out law the other builtins carry.
+    const removed = REMOVED_BARE_CONSTRUCTORS.get(name);
+    if (removed !== undefined) {
+      this.error(
+        `unknown function '${name}' — the bare constructor spelling was removed; write '${removed}'`,
+        expr.callee.span,
+        "E0205",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
     // The std-only law: the snake_case runtime primitives resolve only inside
     // the files the project loader resolved under the `std` dependency.
     // Everywhere else the name is undefined (E0205) with the camelCase
@@ -816,20 +833,6 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.unit;
       }
-      case "array_new": {
-        if (expr.args.length !== 0) {
-          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("array_new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const elem = expected.kind === "array" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "array", elem };
-      }
       case "array_push": {
         if (expr.args.length !== 2) {
           this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -903,15 +906,6 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
         return this.ctx.i32;
       }
-      case "bytes_new": {
-        if (expr.args.length !== 0) {
-          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
-        return this.ctx.bytes;
-      }
       case "bytes_push": {
         if (expr.args.length !== 2) {
           this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
@@ -965,21 +959,6 @@ return class extends Base {
         this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_len receiver");
         this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: false });
         return this.ctx.i32;
-      }
-      case "map_new": {
-        if (expr.args.length !== 0) {
-          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("map_new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const key = expected.kind === "map" ? expected.key : this.ctx.i32;
-        const val = expected.kind === "map" ? expected.val : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
-        return { kind: "map", key, val };
       }
       case "map_set": {
         if (expr.args.length !== 3) {
@@ -1084,20 +1063,6 @@ return class extends Base {
         this.unify(kt, mt.key, expr.args[1]!.span, "map_remove key");
         this.builtinCalls.set(expr, { kind: "map_remove", isMethod: false, typeArgs: [mt.key, mt.val] });
         return this.ctx.bool;
-      }
-      case "set_new": {
-        if (expr.args.length !== 0) {
-          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          return { kind: "error" };
-        }
-        if (expected === undefined) {
-          this.error(this.collectionTypeInfoRefusal("set_new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0232");
-          return { kind: "error" };
-        }
-        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
-        const elem = expected.kind === "set" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "set", elem };
       }
       case "set_add": {
         if (expr.args.length !== 2) {
