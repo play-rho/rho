@@ -511,15 +511,15 @@ describe("drop hooks: the byte-identity law", () => {
   // module is the one that sets an existing key, so rho_map_set's
   // modification-counter bump sequence leaves it; the other pins never
   // overwrite and hold.
-  // The bytes and hashes re-recorded under item 125 slice 1: the rho_abi
-  // section's record grammar (seven length-framed records plus the 8-byte
-  // prologue) reshaped the metadata, +42 bytes on every module, codegen
-  // untouched.
+  // The bytes and hashes re-recorded twice: the rho_abi section's record
+  // grammar (the 8-byte prologue plus seven length-framed records, the
+  // frames' fixed-width lengths replacing the tail fields) reshaped the
+  // metadata, +42 bytes on every module, codegen untouched; the trap-law
+  // composite then added its own +86 (the __rho_trap_leaked export entry,
+  // its name-section entry and body, and main's live-count store).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 500, sha256: "3fc38ca63d26914c9c752525fed0563b988e69ce73da2b498f6d6a6510dd917d" },
-    {
-      name: "structs",
-      source: `struct Node { n: i32, next: Option[Node] }
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 587, sha256: "c63cb8a4406fe86724af7b70722fd4433eec12ceabffff06a029e67e59f4d8dd" },
+    { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
   let a = Node { n: 1, next: None };
@@ -535,13 +535,8 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`,
-      bytes: 5389,
-      sha256: "03d8d76f5b313e7e78c7f47fa66c7d31643d74386082a716943cfdfa300bab3c",
-    },
-    {
-      name: "weak",
-      source: `struct S { n: i32 }
+`, bytes: 5476, sha256: "621c3d0cc3817a1860b7e34eff7571c5ee79e3567a08e729bf0c955d61c9e17f" },
+    { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
   let w = Weak.new(s);
@@ -550,25 +545,8 @@ fn main() -> i32 {
   }
   0
 }
-`,
-      bytes: 3975,
-      sha256: "a20519443621c2b81021ee075c276b7147a484b58f3c48b2f19913112accff95",
-    },
-    {
-      name: "strings",
-      // The inline-enums landing deliberately moved this module: the map
-      // get's Option[i32] answer rides the inline lookup flavor now, so the
-      // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes. The
-      // ergonomics batch's replace-in-place law moved this module (−13,
-      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
-      // modification counter and the counter's bump sequence leaves the
-      // module). All four re-pinned (+2) when ABI v8 appended the core
-      // version pair to the rho_abi section — two u32s, one LEB byte each —
-      // with the hashes recomputed over the same sources, and re-pinned
-      // again (+1) when ABI v9 appended the build identity — an empty
-      // name, one length byte — the hashes recomputed the same way.
-      source: `fn main() -> i32 {
+`, bytes: 4062, sha256: "0c735da4b8ced0ae79509b9be28e1378d46f90c3a328df5851e12dc9909a2006" },
+    { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
   while i < 30 {
@@ -585,10 +563,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`,
-      bytes: 7552,
-      sha256: "ba69573dfe96d51965ae1594d1864685e400e756250735c8512be5108022d13d",
-    },
+`, bytes: 7639, sha256: "adab313b8866cf98159b6390770cc31b871eb6e5eb6a861de2324ca642355314" },
   ];
 
   for (const pin of PINS) {

@@ -1821,8 +1821,8 @@ describe("web glue: the module-glue pair law (the ABI version guard)", () => {
         () => glue.loadMod(patched),
         (err) => {
           assert.equal(err.name, "RhoAbiMismatch");
-          assert.equal(err.moduleVersion, `${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}`);
-          assert.equal(err.hostVersion, `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`);
+          assert.deepEqual(err.moduleVersion, { major: RHO_ABI_MAJOR + 1, minor: RHO_ABI_MINOR });
+          assert.deepEqual(err.hostVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
           assert.match(err.message, new RegExp(`rho ABI ${RHO_ABI_MAJOR + 1}\\.`));
           assert.match(err.message, new RegExp(`implements ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`));
           return true;
@@ -1842,7 +1842,7 @@ describe("web glue: the module-glue pair law (the ABI version guard)", () => {
         (err) => {
           assert.equal(err.name, "RhoAbiMismatch");
           assert.equal(err.moduleVersion, "none");
-          assert.equal(err.hostVersion, `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`);
+          assert.deepEqual(err.hostVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
           return true;
         },
         "a section-less module must be refused: the glue has no layout contract with it",

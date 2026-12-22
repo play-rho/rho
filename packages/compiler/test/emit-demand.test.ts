@@ -92,10 +92,10 @@ describe("emit: demand-driven runtime", () => {
     // compiled (the leak answer's export entry, name entry and body, plus
     // main's eight-byte entry-word recording).
     assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
-    // The ceiling rides the record grammar's +42 (item 125 slice 1's
-    // rho_abi reshaping) on top of the shape the pin has held since the
-    // demand-driven runtime landed.
-    assert.ok(wasm.length < 6100, `map module is ${wasm.length} bytes`);
+    // The ceiling rides the record grammar's +42 (the rho_abi reshaping)
+    // on top of the trap-law composite the comment above names, and on the
+    // shape the pin has held since the demand-driven runtime landed.
+    assert.ok(wasm.length < 6200, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

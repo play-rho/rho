@@ -70,7 +70,7 @@ export function isModuleShapedFixed(ord: number): boolean {
 /**
  * The core identity: the core layer's own major.minor pair — its own
  * counter, not the toolchain's. The numbering restarted at 1.0 when the
- * section gained its record grammar (item 125 slice 1); a core change
+ * section gained its record grammar; a core change
  * bumps the minor while the surface stays additive and the major when the
  * core's contract breaks (with abiMajor rising beside it). Two builds of
  * one toolchain carry one pair — the check never fires between them — a

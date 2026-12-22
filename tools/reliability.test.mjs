@@ -1011,9 +1011,9 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
   });
 
   it("the rho_abi section pins the ABI identity, compiler version and export signatures", () => {
-    // Pinned through the ONE reader (item 125): the hand parser this file
-    // carried is gone, and the section's own bytes were already walked
-    // frame-by-frame by the custom-section walk above.
+    // Pinned through the ONE reader: the hand parser this file carried is
+    // gone, and the section's own bytes were already walked frame-by-frame
+    // by the custom-section walk above.
     const abi = readRhoAbi(wasm);
     assert.ok(abi, "the module carries a readable rho_abi section");
     assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, "the prologue's identity pair");

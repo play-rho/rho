@@ -35,8 +35,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the new grammar unchanged: the same identity, features, capabilities,
   exported types and boundary signatures are recorded, only the shape
   moved (the byte counts moved +42 with it — the byte-count and sha256
-  pins re-recorded naming the grammar as the mover, and the
-  vite/esbuild fixture declarations re-stamp `rho ABI 1.0`). ONE READER:
+  pins re-recorded on the composite naming both movers, the grammar and
+  the trap-law landing that shared the window, and the vite/esbuild
+  fixture declarations re-stamp `rho ABI 1.0`). ONE READER:
   `readRhoAbi` is rewritten once in the compiler's abi.ts and names its
   refusals through an optional callback the host loader and the CLI gate
   speak through; `readRhoAbiVersion` and `readRhoAbiFeatures` are deleted
@@ -48,12 +49,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`moduleVersion`/`hostVersion` as `{major, minor}`); the installed
   package marker's `abi` field carries the `"1.0"` string; records 8
   (layouts), 9 (link) and 10 (core) are assigned numbers whose writers
-  land with the later slices. *In flight, named in item 125:* std/wasm —
-  the rho-side reader — has its grammar walk rewritten, and its
-  hand-built fixture suite (`std/tests/wasm_api.rho`) still spells the
-  positional grammar until it is rebuilt on the records (those legs run
-  red until then); the spec's remaining chapters restate against the new
-  grammar with the editorial pass.
+  land with the later slices. The rho-side reader lands with the same
+  grammar: std/wasm's walk reads the prologue, the record spans and the
+  framed pool, materializes `type-ref` nodes back into the flat pool the
+  unit has always answered (a node-id-to-row map, because a node's leaf
+  edges land before its own row), exposes the build id the identity
+  record carries, and its hand-built fixture suite
+  (`std/tests/wasm_api.rho`) is rebuilt on the records — the empty
+  module's section, the defaulted parameters, the pool's struct/enum
+  nodes, the unknown edge refusal and the skippable unknown node all
+  spelled byte by byte, the replay leg pinning the decode against the
+  compiler's own reader field by field. The forward-compatibility legs
+  ride the conformance file: an unknown clear-bit record spliced into a
+  real artifact's section skips (the module still instantiates and runs
+  leak-free), the same record with the must-understand bit refuses
+  naming 42, and a reserved VALUE code in edge position refuses naming
+  the number, over a payload spelled from the spec chapter alone. The
+  load-time gates everywhere speak the pair: the compiler's host, the
+  runtime package's `instantiateModule` and `checkAbiVersion` refuse a
+  differing `abiMajor` naming both numbers and load a higher
+  `abiMinor`; the generated glue passes its generation-time pair and no
+  longer emits its own walk.
 
 ### Added
 

@@ -153,6 +153,7 @@ function replayDriver(hex, abi, poolSize) {
   add(`  Option.Some(abi) => {`);
   add(`    s.eqI32("replay: version", ${abi.abiVersion.major}, abi.version as i32);`);
   add(`    s.eqStr("replay: compiler", ${rhoString(abi.compilerVersion ?? "")}, abi.compiler);`);
+  add(`    s.eqStr("replay: build id", ${rhoString(abi.buildId ?? "")}, abi.buildId);`);
   add(`    s.eqI32("replay: features", ${abi.features.length}, abi.features.len());`);
   for (let i = 0; i < abi.features.length; i++) {
     add(`    s.eqStr("replay: feature ${i}", ${rhoString(abi.features[i])}, abi.features[${i}]);`);

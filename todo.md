@@ -1956,47 +1956,11 @@ binary-only distribution to the world — is the component model's job
    parameter-escape summary that would let a flat parameter skip its
    object entirely (the flat thunk lands without it; the summary is a
    later performance item).
-7. *Slices*, four, each green and reversible and merged in order.
-   *Slice 1 — the grammar: LANDED.* The 8-byte fixed prologue
-   (`[u16 abiMajor][u16 abiMinor][u16 coreMajor][u16 coreMinor]`, no
-   LEB), the record grammar
-   (`[u8 kind | bit7 must-understand][u32 byte length][payload]`,
-   skip-unknown-clear-bit / refuse-must-understand-naming-the-record /
-   refuse-duplicate-or-missing-required / payload-consumed-exactly,
-   fixed record order, canonical LEB elsewhere and overlong refused),
-   the type pool (node id = index, by-value edges reference only smaller
-   ids so a cycle refuses in O(1), one node per monomorphization keyed
-   by the FNV-1a structural hash of the node's canonical encoding,
-   `type-ref` VALUE kind 14 for edges, VALUE kinds 0..15 assigned /
-   16..127 reserved / 128..255 refused, an unknown pool node kind makes
-   the exports that reach it uncallable never the module), records 1..7
-   carrying the old fields unchanged (identity with the build-id slot
-   for item 86, features, capabilities, exported-types as pool ids,
-   exports, imports), records 8 layouts / 9 link / 10 core assigned and
-   in flight, the numbering restarted at abi 1.0 / core 1.0 (the old
-   integer and its history left the tree; every pin it carried moved —
-   the byte-count and sha pins re-recorded naming the grammar as the
-   mover, the vite/esbuild fixture declarations re-stamped, the
-   installed-package marker carries the `"1.0"` string), and the ONE
-   READER: `readRhoAbi` rewritten once in the compiler's abi.ts (the
-   refusal reason rides an optional callback the loader and the CLI gate
-   speak through), `readRhoAbiVersion`/`readRhoAbiFeatures` deleted, the
-   glue's generated version guard reduced to the prologue's two u16s,
-   tools/reliability.test.mjs's hand parser deleted, and the
-   conformance test's spec-only parser rewritten from chapter 2 alone.
-   *Slice 1's named remainders (in flight, none may merge ahead of
-   them):* std/wasm — the rho-side reader — has its grammar walk
-   rewritten (the prologue, the record spans, the framed pool,
-   type-ref materialization back into the flat pool the unit has
-   always answered), but `std/tests/wasm_api.rho`'s hand-built
-   fixtures and the tools/std-tests-wasm replay pins still spell the
-   positional grammar and run red until they are rebuilt on the
-   record grammar; the conformance test's forward-compatibility legs
-   (an unknown clear-bit record skipped, a must-understand unknown
-   refused by number, reserved VALUE codes refused) live in the
-   compiler's abi.test.ts today and ride the conformance file when
-   the fixtures land; chapter 3..10's restatements against the new
-   grammar (the reading-law cross-references) are editorial follow-ups.
+7. *Slices*, the three that remain, each green and reversible and
+   merged in order (the grammar slice has landed: the 8-byte fixed
+   prologue, the record grammar, the type pool, the one reader, and the
+   numbering restarted at abi 1.0 / core 1.0 — every addition now rides
+   the grammar instead of an offset).
    *Slice 2 — Layer
    0 and the glue:* the glue's no-ABI-change cleanups (the
    `Object.keys`/`Set` walk of the composite check replaced by a per-field

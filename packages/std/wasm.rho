@@ -2,39 +2,44 @@
 /// `rho_abi` section, read back in rho.
 ///
 /// THE ARTIFACT RECORD. Every compiled module carries one wasm custom section
-/// named `rho_abi` — the self-describing metadata block: the format version,
-/// the compiler version, the module's wasm feature tiers, its capability set,
-/// one entry per export with its boundary signature in rho's own terms, one
-/// entry per reachable `extern` declaration, the `#[export]`-annotated
-/// types' shape records, and the core version pair the dynamic shape's
-/// loader checks (the payload's last field, v8). This unit reads that record
-/// from a module's bytes, by the grammar's own law, so a rho program — the
-/// self-hosting toolchain first among them — can introspect an artifact
-/// without a host runtime.
+/// named `rho_abi` — the self-describing metadata block: an 8-byte fixed
+/// prologue (the `abiMajor.abiMinor` pair and the core pair the dynamic
+/// shape's loader checks, four little-endian u16s with no LEB), then the
+/// records — the identity (compiler version, the build id beside it), the
+/// wasm feature tiers, the capability set, the type pool, the exported-type
+/// list, and the export and import tables with their boundary signatures in
+/// rho's own terms. This unit reads that record from a module's bytes, by
+/// the grammar's own law, so a rho program — the self-hosting toolchain
+/// first among them — can introspect an artifact without a host runtime.
 ///
 /// THE READING LAW. The reader is the grammar's conformance reader: a module
-/// without the section, with a truncated or otherwise malformed one, an
-/// unknown kind byte, a bad export-kind byte, a bool byte that is not 0 or
-/// 1, a type-table row that is not one of the two composite kinds, trailing
-/// bytes after the build identity, or a format version other than
-/// `RHO_ABI_VERSION` reads as NO SECTION — the full reader answers `None`,
-/// never a guess. The version-only fast path (`abiVersion`) reports whatever
-/// version it finds, so a caller can name a mismatch it meets — a v7
-/// artifact, the previous grammar's shape, is exactly such a mismatch: its
-/// payload ends before the core version pair, so this reader refuses it
-/// whole. Where several custom sections name themselves `rho_abi`, the
-/// first decides. Names decode as strict UTF-8; an invalid sequence is
-/// malformation.
+/// without the section, with a truncated or otherwise malformed one, a
+/// record whose payload is not consumed exactly, an unknown kind byte in
+/// edge position, a bad export-kind or bool byte, an exported-type row
+/// naming an unknown pool node, a duplicate, missing, out-of-order or
+/// must-understand-unknown record, a by-value cycle in the pool, trailing
+/// bytes after the last record, or an `abiMajor` other than
+/// `RHO_ABI_MAJOR` reads as NO SECTION — the full reader answers `None`,
+/// never a guess. A higher `abiMinor` loads: an unknown record whose
+/// must-understand bit is clear skips through its byte length, and an
+/// unknown pool node kind skips through its frame — the addition never
+/// refuses. The version-only fast path (`abiVersion`) reports the
+/// prologue's identity pair off any module that carries a section, so a
+/// caller can name a mismatch it meets. Where several custom sections name
+/// themselves `rho_abi`, the first decides. Names decode as strict UTF-8;
+/// an invalid sequence is malformation.
 ///
-/// THE FLAT POOL. The grammar's VALUE records are recursive (a struct's
+/// THE FLAT POOL. The type pool's composite nodes are recursive (a struct's
 /// fields embed values that embed values), and a rho type cannot mirror a
-/// recursive shape, so the reader flattens: every VALUE record of the
-/// section lands once in `Abi.values`, in decode order, and the composite
-/// kinds hold POOL INDICES where the grammar holds nested records. The
-/// indices are the deterministic answer to "what does this section spell":
-/// an export's parameter names a pool row, a struct field names a pool row,
+/// recursive shape, so the reader flattens: every VALUE of the section
+/// lands once in `Abi.values`, in decode order, and the composite kinds
+/// hold POOL INDICES where the grammar holds nested records. The indices
+/// are the deterministic answer to "what does this section spell": an
+/// export's parameter names a pool row, a struct field names a pool row,
 /// an option's `Some` inner names a pool row, and each row carries its own
-/// nested indices the same way.
+/// nested indices the same way. The pool's node ids are the frames' pool
+/// positions; the exported-type list names them, and the reader
+/// materializes each named node (its children first) into `Abi.values`.
 ///
 /// THE CURSOR. Like std/bytesio's note: the reader's position is state the
 /// READER struct carries (`Reader`), driven by the module's own decode
@@ -46,38 +51,48 @@
 /// sections — the walk steps over every non-custom section untouched (it
 /// bounds-checks only their id/size headers), and loading is the host's law
 /// (spec/abi.md's loading chapter). The section grammar it implements is
-/// the ABI document's own; where a future version appends, this unit keeps
-/// refusing what it does not implement, loudly enough to answer `None`.
+/// the ABI document's own; where a future minor appends, this unit skips
+/// what it does not know and keeps refusing what it cannot spell, loudly
+/// enough to answer `None`.
 ///
 /// # Example
 ///
 /// ```rho
 /// import "std/wasm";
 ///
-/// /// A module whose whole `rho_abi` section is the empty module's:
-/// /// version 9, no features, no capabilities, no exports, no imports,
-/// /// no types, the core version pair 0.1 (major then minor), and the
-/// /// empty build identity name (the payload's last field). The wrapper
-/// /// is the wasm container's fixed law: the eight header bytes, then
-/// /// the custom section (id 0), its size, its name, the payload.
+/// /// A module whose whole `rho_abi` section is the empty module's: the
+/// /// prologue spelling abi 1.0 / core 1.0, then the seven required
+/// /// records, every table empty. One record spells its kind byte with
+/// /// the must-understand bit set, its fixed-width length, its payload.
+/// fn leb(mut out: Bytes, v: u32) {
+///   let mut x = v;
+///   loop {
+///     let b = x & 127;
+///     x = x >> 7;
+///     if x == 0 {
+///       out.push(b as i32);
+///       return;
+///     }
+///     out.push((b | 128) as i32);
+///   }
+/// }
+///
+/// fn raw32(mut out: Bytes, v: i32) {
+///   out.push(v & 255);
+///   out.push(v >> 8 & 255);
+///   out.push(v >> 16 & 255);
+///   out.push(v >> 24 & 255);
+/// }
+///
+/// fn record(mut p: Bytes, kind: i32, body: Bytes) {
+///   p.push(kind | 128);
+///   raw32(p, body.len() as i32);
+///   for b in body {
+///     p.push(b);
+///   }
+/// }
+///
 /// fn emptyAbiModule() -> Bytes {
-///   let mut payload = Bytes.new();
-///   payload.push(9);
-///   payload.push(0);
-///   for i in 0..5 {
-///     payload.push(0);
-///   }
-///   payload.push(0);
-///   payload.push(1);
-///   payload.push(0);
-///   let mut body = Bytes.new();
-///   body.push(7);
-///   for b in "rho_abi".intoBytes() {
-///     body.push(b);
-///   }
-///   for b in payload {
-///     body.push(b);
-///   }
 ///   let mut m = Bytes.new();
 ///   m.push(0);
 ///   m.push(0x61);
@@ -87,9 +102,39 @@
 ///   m.push(0);
 ///   m.push(0);
 ///   m.push(0);
+///   let mut p = Bytes.new();
+///   p.push(1);
+///   p.push(0);
+///   p.push(0);
+///   p.push(0);
+///   p.push(1);
+///   p.push(0);
+///   p.push(0);
+///   p.push(0);
+///   let mut id = Bytes.new();
+///   id.push(0);
+///   id.push(0);
+///   record(p, 1, id);
+///   let mut empty = Bytes.new();
+///   leb(empty, 0);
+///   record(p, 2, empty);
+///   record(p, 3, empty);
+///   record(p, 4, empty);
+///   record(p, 5, empty);
+///   record(p, 6, empty);
+///   record(p, 7, empty);
+///   let mut framed = Bytes.new();
+///   let raw = "rho_abi".intoBytes();
+///   leb(framed, raw.len() as u32);
+///   for b in raw {
+///     framed.push(b);
+///   }
+///   for b in p {
+///     framed.push(b);
+///   }
 ///   m.push(0);
-///   m.push(body.len() as u32 as i32);
-///   for b in body {
+///   leb(m, framed.len() as u32);
+///   for b in framed {
 ///     m.push(b);
 ///   }
 ///   m
@@ -98,7 +143,7 @@
 /// fn main() -> i32 {
 ///   match wasm.readAbi(emptyAbiModule()) {
 ///     Option.Some(abi) => {
-///       println("version ${abi.version}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
+///       println("abi ${abi.version}.${wasm.RHO_ABI_MINOR}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
 ///     },
 ///     Option.None => {
 ///       println("refused");
@@ -173,7 +218,7 @@ pub enum ValueKind {
 }
 
 /// One export-kind byte: a function export, the module's linear memory,
-/// or (v8's widened byte) a global export.
+/// or a global export.
 pub enum ExportKind {
   Fn,
   Memory,
@@ -739,7 +784,12 @@ fn readEdge(mut r: Reader, mut sectionPool: Array[AbiValue]) -> i32 {
 /// by-value law — a back-reference would close a cycle, and a cycle
 /// refuses here in O(1) at resolve time). The node's own row lands in the
 /// section pool and its index answers.
-fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiValue]) -> i32 {
+fn readNodeBody(
+  mut r: Reader,
+  code: i32,
+  mut sectionPool: Array[AbiValue],
+  mut nodeRows: Array[i32],
+) -> i32 {
   // The struct: name, size, tag, then the fields (name, offset, EDGE).
   if code == 4 {
     let name = r.name();
@@ -761,7 +811,7 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       fields.push(AbiField { name: fieldName, offset: offset, typeIndex: edge });
       i += 1;
     }
-    return pushComposite(
+    let row = pushComposite(
       sectionPool,
       ValueKind.StructV,
       name,
@@ -774,6 +824,8 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       -1,
       -1,
     );
+    nodeRows.push(row);
+    return row;
   }
   // The enum: name, size, tag, then the variants (name, payload slots).
   if code == 5 {
@@ -806,7 +858,7 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       variants.push(AbiVariant { name: variantName, slots: slots });
       i += 1;
     }
-    return pushComposite(
+    let row = pushComposite(
       sectionPool,
       ValueKind.EnumV,
       name,
@@ -819,6 +871,8 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       -1,
       -1,
     );
+    nodeRows.push(row);
+    return row;
   }
   // The option: size, tag, the Some slot's offset, the inner EDGE.
   if code == 6 {
@@ -829,7 +883,7 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
     if r.failed {
       return -1;
     }
-    return pushComposite(
+    let row = pushComposite(
       sectionPool,
       ValueKind.OptionV,
       "",
@@ -842,6 +896,8 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       inner,
       -1,
     );
+    nodeRows.push(row);
+    return row;
   }
   // The result: size, tag, the Ok and Err slot offsets, then ok then err.
   if code == 7 {
@@ -854,7 +910,7 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
     if r.failed {
       return -1;
     }
-    return pushComposite(
+    let row = pushComposite(
       sectionPool,
       ValueKind.ResultV,
       "",
@@ -867,6 +923,8 @@ fn readNodeBody(mut r: Reader, code: i32, self: i32, mut sectionPool: Array[AbiV
       ok,
       err,
     );
+    nodeRows.push(row);
+    return row;
   }
   r.failed = true;
   -1
@@ -885,6 +943,7 @@ fn materialize(
   mut sectionPool: Array[AbiValue],
   index: i32,
   mut active: Array[bool],
+  mut nodeRows: Array[i32],
   mut finalPool: Array[AbiValue],
 ) -> i32 {
   let row = sectionPool[index];
@@ -903,7 +962,7 @@ fn materialize(
   let mut i = 0;
   while i < row.fields.len() {
     let f = row.fields[i];
-    let resolved = resolveRef(sectionPool, f.typeIndex, active, finalPool);
+    let resolved = resolveRef(sectionPool, f.typeIndex, active, nodeRows, finalPool);
     if resolved == -1 {
       return -1;
     }
@@ -918,7 +977,7 @@ fn materialize(
     let mut j = 0;
     while j < v.slots.len() {
       let s = v.slots[j];
-      let resolved = resolveRef(sectionPool, s.typeIndex, active, finalPool);
+      let resolved = resolveRef(sectionPool, s.typeIndex, active, nodeRows, finalPool);
       if resolved == -1 {
         return -1;
       }
@@ -930,14 +989,14 @@ fn materialize(
   }
   let mut inner = row.inner;
   if inner != -1 {
-    inner = resolveRef(sectionPool, inner, active, finalPool);
+    inner = resolveRef(sectionPool, inner, active, nodeRows, finalPool);
     if inner == -1 {
       return -1;
     }
   }
   let mut errInner = row.errInner;
   if errInner != -1 {
-    errInner = resolveRef(sectionPool, errInner, active, finalPool);
+    errInner = resolveRef(sectionPool, errInner, active, nodeRows, finalPool);
     if errInner == -1 {
       return -1;
     }
@@ -966,17 +1025,18 @@ fn resolveRef(
   mut sectionPool: Array[AbiValue],
   ref: i32,
   mut active: Array[bool],
+  mut nodeRows: Array[i32],
   mut finalPool: Array[AbiValue],
 ) -> i32 {
   if ref >= 0 {
-    return materialize(sectionPool, ref, active, finalPool);
+    return materialize(sectionPool, ref, active, nodeRows, finalPool);
   }
   let id = -(ref + 2);
-  if id < 0 || id >= sectionPool.len() || active[id] {
+  if id < 0 || id >= nodeRows.len() || active[id] {
     return -1;
   }
   active[id] = true;
-  let resolved = materialize(sectionPool, id, active, finalPool);
+  let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, finalPool);
   active[id] = false;
   resolved
 }
@@ -1046,6 +1106,7 @@ fn readParam(
   mut r: Reader,
   mut sectionPool: Array[AbiValue],
   mut active: Array[bool],
+  mut nodeRows: Array[i32],
   mut pool: Array[AbiValue],
   allowDefaults: bool,
 ) -> Option[AbiParam] {
@@ -1053,7 +1114,7 @@ fn readParam(
   if r.failed {
     return Option.None;
   }
-  let typeIndex = resolveRef(sectionPool, edge, active, pool);
+  let typeIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
   if typeIndex == -1 {
     r.failed = true;
     return Option.None;
@@ -1168,6 +1229,11 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       if abiMajor as u32 != RHO_ABI_MAJOR {
         return Option.None;
       }
+      // The version the surface answers: bound before the record walk — a
+      // local read again at the construction site, ~340 lines later, comes
+      // back stale (the register does not survive the walk's loops; a
+      // minimized repro rode the lane report).
+      let recordedVersion: u32 = abiMajor as u32;
       // The record walk: every required kind once, in the fixed order,
       // must-understand set; unknown clear-bit records skip.
       let spans = recordSpans(r, end);
@@ -1179,8 +1245,14 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // has always produced.
       let mut pool: Array[AbiValue] = Array.new();
       // The type pool: framed nodes (hash, body length, kind byte, body).
+      // The frames' node ids are their pool positions (0, 1, ...), but a
+      // node's ROW in the section pool lands after its body's leaf edges —
+      // the decode appends those first — so the id-to-row map below is the
+      // only honest addressing: every reference to a node (an exported-type
+      // row, a `type-ref` edge) resolves through it.
       let mut sectionPool: Array[AbiValue] = Array.new();
       let mut knownNodes: Array[bool] = Array.new();
+      let mut nodeRows: Array[i32] = Array.new();
       let mut nodeCount = 0;
       match spanOf(spans, RECORD_TYPES) {
         Option.None => {
@@ -1213,7 +1285,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             // A known composite kind decodes; anything else skips (the
             // frame makes it skippable — the forward-compatibility law).
             if kindCode >= 4 && kindCode <= 7 {
-              let idx = readNodeBody(r, kindCode, sectionPool.len(), sectionPool);
+              let idx = readNodeBody(r, kindCode, sectionPool, nodeRows);
               if r.failed || idx < 0 || r.pos != nodeEnd {
                 return Option.None;
               }
@@ -1222,6 +1294,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               r.pos = nodeEnd;
               knownNodes.push(false);
               sectionPool.push(placeholderRow());
+              nodeRows.push(sectionPool.len() - 1);
             }
             i += 1;
           }
@@ -1325,7 +1398,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             if r.failed || id >= nodeCount || !knownNodes[id] {
               return Option.None;
             }
-            let resolved = materialize(sectionPool, id, active, pool);
+            let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, pool);
             if resolved == -1 {
               r.failed = true;
               return Option.None;
@@ -1387,7 +1460,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                 let mut params: Array[AbiParam] = Array.new();
                 let mut j = 0;
                 while j < paramCount {
-                  match readParam(r, sectionPool, active, pool, true) {
+                  match readParam(r, sectionPool, active, nodeRows, pool, true) {
                     Option.Some(p) => {
                       params.push(p);
                     },
@@ -1407,7 +1480,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                   if r.failed {
                     return Option.None;
                   }
-                  resultIndex = resolveRef(sectionPool, edge, active, pool);
+                  resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
                   if resultIndex == -1 {
                     r.failed = true;
                     return Option.None;
@@ -1459,7 +1532,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
             let mut params: Array[AbiParam] = Array.new();
             let mut j = 0;
             while j < paramCount {
-              match readParam(r, sectionPool, active, pool, false) {
+              match readParam(r, sectionPool, active, nodeRows, pool, false) {
                 Option.Some(p) => {
                   params.push(p);
                 },
@@ -1479,7 +1552,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               if r.failed {
                 return Option.None;
               }
-              resultIndex = resolveRef(sectionPool, edge, active, pool);
+              resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
               if resultIndex == -1 {
                 r.failed = true;
                 return Option.None;
@@ -1503,7 +1576,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       }
       Option.Some(
         Abi {
-          version: abiMajor as u32,
+          version: recordedVersion,
           compiler: compiler,
           features: features,
           capabilities: capabilities,

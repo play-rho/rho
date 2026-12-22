@@ -230,9 +230,10 @@ describe("const-at-use: the measured size pin", () => {
     // probe's note carries: the universal site argument rides every
     // rho_alloc call, and the push/get bodies this module pulls carry the
     // extra constant.
-    // +42 on the record grammar's reshaping (item 125 slice 1); the
-    // OOM-site comment above names the pin's earlier movers.
-    assert.equal(wasm.length, 4693);
+    // +42 on the record grammar's reshaping; +87 more on the trap-law
+    // composite (the OOM-site comment above names the pin's earlier movers,
+    // and the trap law's own entry is the same shape every module carries).
+    assert.equal(wasm.length, 4780);
   });
 });
 
@@ -510,8 +511,9 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    // +42 on the record grammar's reshaping (item 125 slice 1).
-    assert.equal(wasm.length, 4364);
+    // +42 on the record grammar's reshaping, +87 more on the trap-law
+    // composite.
+    assert.equal(wasm.length, 4451);
   });
 });
 

@@ -176,7 +176,7 @@ describe("--build-id and --build-info", () => {
       const printed = rhoIn(project, "run", "--build-id=v2.3.1", "--build-info");
       assert.match(printed.stdout, /^build-id: v2\.3\.1$/m);
       // The section's other identity fields ride the same print.
-      assert.match(printed.stdout, /^abi: \d+, compiler: /m);
+      assert.match(printed.stdout, /^abi: \d+\.\d+, compiler: /m);
     });
   });
 

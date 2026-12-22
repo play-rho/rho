@@ -990,6 +990,128 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 7 });
   });
 
+  it("forward compatibility: an unknown clear-bit record skips, a must-understand one refuses by number, a reserved VALUE code refuses", async () => {
+    // Rebuild the real artifact with extra bytes appended inside the
+    // rho_abi section (the section's size rewritten with it): the shape a
+    // future minor's addition takes — records ride after the required ones.
+    const sectionBounds = () => {
+      let p = 8; // the fixed magic + version header
+      const u32At = () => {
+        let result = 0;
+        let shift = 0;
+        for (;;) {
+          const b = FIXTURE_WASM[p++];
+          result += (b & 0x7f) * 2 ** shift;
+          shift += 7;
+          if ((b & 0x80) === 0) return result;
+        }
+      };
+      while (p < FIXTURE_WASM.length) {
+        const afterId = p + 1;
+        const id = FIXTURE_WASM[p++];
+        const size = u32At();
+        const afterSize = p;
+        const bodyEnd = p + size;
+        if (id === 0) {
+          const nameLen = u32At();
+          const payloadStart = p + nameLen;
+          if (new TextDecoder().decode(FIXTURE_WASM.subarray(p, payloadStart)) === "rho_abi") {
+            return [afterId, afterSize, bodyEnd];
+          }
+        }
+        p = bodyEnd;
+      }
+      throw new Error("spec walk: the module carries no rho_abi section");
+    };
+    const moduleWithRider = (rider) => {
+      const [afterId, afterSize, bodyEnd] = sectionBounds();
+      const sizeBytes = [];
+      let size = bodyEnd - afterSize + rider.length;
+      for (;;) {
+        const b = size & 0x7f;
+        size >>>= 7;
+        if (size === 0) {
+          sizeBytes.push(b);
+          break;
+        }
+        sizeBytes.push(b | 0x80);
+      }
+      return new Uint8Array([
+        ...FIXTURE_WASM.subarray(0, afterId),
+        ...sizeBytes,
+        ...FIXTURE_WASM.subarray(afterSize, bodyEnd),
+        ...rider,
+        ...FIXTURE_WASM.subarray(bodyEnd),
+      ]);
+    };
+    // An unknown record with the must-understand bit clear (kind 42, a
+    // future minor's addition): the reader skips it through its byte length
+    // and answers the same surface — and the module still instantiates and
+    // runs leak-free (a custom section never invalidates a module).
+    const riderClear = new Uint8Array([0x2a, 3, 0, 0, 0, 1, 2, 3]);
+    const withClear = moduleWithRider(riderClear);
+    const readClear = readRhoAbi(withClear);
+    assert.ok(readClear, "an unknown clear-bit record skips");
+    assert.deepEqual(readClear, readRhoAbi(FIXTURE_WASM));
+    const clearInstance = await instantiateRho(withClear);
+    assert.equal(clearInstance.exports.main(), 0);
+    assert.equal(clearInstance.exports.__rho_live_objects(), 0, "the run stays leak-free");
+    // The same record with the bit set: a reader that cannot spell it
+    // refuses, naming the record number — the grammar it would misread is
+    // behind that byte.
+    const riderSet = new Uint8Array([0x2a | 0x80, 3, 0, 0, 0, 1, 2, 3]);
+    const refusals = [];
+    assert.equal(readRhoAbi(moduleWithRider(riderSet), { refuse: (r) => refusals.push(r) }), undefined);
+    assert.match(refusals.join(""), /record 42/);
+    // A reserved VALUE code (15..127) in edge position: the inline edge
+    // alphabet is frozen at this ABI major and an unframed edge cannot be
+    // skipped, so the reader refuses naming the number. A refused code
+    // (128..255) answers the same way. The payload here is spelled from
+    // chapter 2 alone: the 8-byte prologue, then the seven required
+    // records, the exports record carrying one export whose parameter's
+    // edge byte is the foreign code. The payload-internal integers are
+    // canonical LEB; the frames' lengths are fixed-width little-endian.
+    const raw32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+    const leb = (v) => {
+      const out = [];
+      for (;;) {
+        const b = v & 0x7f;
+        v >>>= 7;
+        if (v === 0) {
+          out.push(b);
+          return out;
+        }
+        out.push(b | 0x80);
+      }
+    };
+    const half16 = (v) => [v & 255, (v >> 8) & 255];
+    const name = (s) => [...leb(s.length), ...[...s].map((c) => c.charCodeAt(0))];
+    const record = (kind, body) => [kind | 0x80, ...raw32(body.length), ...body];
+    const payloadWithForeignEdge = (code) => [
+      ...half16(1), ...half16(0), ...half16(1), ...half16(0),
+      ...record(1, [...name(""), ...name("")]),
+      ...record(2, [0]),
+      ...record(3, [0]),
+      ...record(4, [0]),
+      ...record(5, [0]),
+      ...record(6, [...leb(1), ...name("f"), 0x00, ...leb(1), code, ...name("a"), 0x00, 0x00]),
+      ...record(7, [0]),
+    ];
+    const moduleWithPayload = (payload) => {
+      const framed = [...name("rho_abi"), ...payload];
+      return new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x00, ...leb(framed.length), ...framed,
+      ]);
+    };
+    for (const code of [15, 42, 200]) {
+      const edgeRefusals = [];
+      const withEdge = moduleWithPayload(payloadWithForeignEdge(code));
+      assert.equal(readRhoAbi(withEdge, { refuse: (r) => edgeRefusals.push(r) }), undefined, `edge kind ${code}`);
+      assert.match(edgeRefusals.join(""), new RegExp(`\\b${code}\\b`), `edge kind ${code} refuses by number`);
+    }
+  });
+
   it("an extern group is declared in source, recorded in the section, and bound by the host", async () => {
     const { instance, host, abi } = await (async () => {
       const shims = wasiShims();

@@ -67,9 +67,8 @@ is organizational: the bodies still ride every module built in the static
 shape (chapter 3), and the bytes are unchanged.
 
 **The identity a module records.** The section's identity record carries
-the compiler version string and the build id — the content hash that
-ties the artifact to its build inputs (item 86), empty when the build
-recorded none. Every compiled module also names its core pair in the
+the compiler version string and the build id — the identity that ties
+the artifact to its build inputs, empty when the build recorded none. Every compiled module also names its core pair in the
 prologue, and `abi.json` repeats all of it so a consumer reads the
 identity without parsing wasm. The **dynamic shape** (chapters 6 and 9)
 turns the core pair into the load check: the core instance a dynamic
@@ -120,7 +119,7 @@ The assigned record kinds, in the fixed order:
 
 | # | Record | Required | Payload |
 | --- | --- | --- | --- |
-| 1 | identity | yes | `compilerVersion:name`, `buildId:name` (empty when the build recorded none — item 86's slot) |
+| 1 | identity | yes | `compilerVersion:name`, `buildId:name` (empty when the build recorded none) |
 | 2 | features | yes | `u32:n name^n` — the wasm feature tiers, canonical order |
 | 3 | capabilities | yes | `u32:n name^n` — tiers first, then host groups, then the build-policy names |
 | 4 | types | yes | the type pool (below) |
@@ -241,7 +240,7 @@ fills at call sites that omit it, and the value the generated glue fills
 an omitted JS argument with.
 
 **The reading law.** `readRhoAbi` — written once, in the compiler's
-abi.ts, item 125's one-reader law — walks the custom sections
+abi.ts (the one-reader law) — walks the custom sections
 bounds-checked and never guesses. A module without the section reads as
 *no section* (undefined). A module whose prologue names an abiMajor the
 reader does not implement refuses loudly, naming both pairs and the fix
@@ -808,8 +807,8 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   `proc_exit`, no rho package in the import object — call the entry per
   chapter 9's law, and assert the output and `__rho_live_objects() === 0`.
   The same leg parses the `rho_abi` custom section per chapter 2's grammar
-  — the v7 exported-type table and the v8 core version pair included — and
-  asserts every documented field of the fixture's section
+  — the type pool and the exported-type list included — and asserts every
+  documented field of the fixture's section
   against the compile, whole-section deep-equal against the compiler's own
   reader — the test is the grammar's proof: if the parser and the emitter
   disagree, the spec is fixed to the artifact and the drift reported. The

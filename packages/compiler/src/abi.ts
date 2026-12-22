@@ -1,6 +1,6 @@
 /**
  * The `rho_abi` custom section's READER — the one walker the law allows in
- * the tree (item 125's "one reader"): every consumer that walks a section
+ * the tree: every consumer that walks a section
  * (the host loader, the feature probes, the declarations, the glue, the
  * vite plugin, the CLI gate, `abi.json`) imports this and nothing else
  * hand-parses the payload.
@@ -71,7 +71,7 @@ export const RHO_ABI_MINOR = 0;
  * renumber.
  */
 export const ABI_RECORD = {
-  /** Compiler version string + the build id (empty when none) — item 86's slot. */
+  /** Compiler version string + the build id (empty when none). */
   identity: 1,
   /** The module's wasm feature tiers (features.ts's canonical order). */
   features: 2,
