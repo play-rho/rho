@@ -284,6 +284,22 @@ export const SUB_ATOMIC_I32_STORE = 0x17;
 export const SUB_ATOMIC_I64_STORE = 0x18;
 export const SUB_ATOMIC_I32_RMW_ADD = 0x1e;
 export const SUB_ATOMIC_I64_RMW_ADD = 0x1f;
+// The rest of the rmw family (item 96's atomic additions): each operator
+// occupies a 7-opcode run (full i32, full i64, then the five sub-width
+// forms the emitter never writes — the narrow types are i32 words and the
+// shared region's cells are program-laid-out full words), so the full-width
+// forms sit at the run heads: sub 0x25/0x26, and 0x2c/0x2d, or 0x33/0x34,
+// xor 0x3a/0x3b, xchg 0x41/0x42 — xchg the run just before cmpxchg's 0x48.
+export const SUB_ATOMIC_I32_RMW_SUB = 0x25;
+export const SUB_ATOMIC_I64_RMW_SUB = 0x26;
+export const SUB_ATOMIC_I32_RMW_AND = 0x2c;
+export const SUB_ATOMIC_I64_RMW_AND = 0x2d;
+export const SUB_ATOMIC_I32_RMW_OR = 0x33;
+export const SUB_ATOMIC_I64_RMW_OR = 0x34;
+export const SUB_ATOMIC_I32_RMW_XOR = 0x3a;
+export const SUB_ATOMIC_I64_RMW_XOR = 0x3b;
+export const SUB_ATOMIC_I32_RMW_XCHG = 0x41;
+export const SUB_ATOMIC_I64_RMW_XCHG = 0x42;
 export const SUB_ATOMIC_I32_RMW_CMPXCHG = 0x48;
 export const SUB_ATOMIC_I64_RMW_CMPXCHG = 0x49;
 

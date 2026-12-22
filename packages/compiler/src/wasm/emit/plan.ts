@@ -59,17 +59,20 @@ export type ElementAccessShape =
    * address first. No bounds check (the shared region's addresses are the
    * program's own discipline), no RC traffic (scalar words only — the
    * threads design law), no trap path: an atomic site is one instruction
-   * plus its operand pushes. `atomicWait` is memory.atomic.wait32 with an
-   * INFINITE timeout spelled inside the expansion (`i64.const -1`); the
-   * result is the wait's answer (0 ok / 1 not-equal — 2 unreachable with
-   * no timeout).
+   * plus its operand pushes. `atomicRmw` is the read-modify-write family
+   * (add/sub/and/or/xor/xchg — every one answers the OLD value); the
+   * `atomicWait` twins are memory.atomic.wait32/wait64 with an INFINITE
+   * timeout spelled inside the expansion (`i64.const -1`); the result is
+   * the wait's answer (0 ok / 1 not-equal — 2 unreachable with no
+   * timeout).
    */
   | { kind: "atomicRegionBase" }
   | { kind: "atomicLoad"; width: "i32" | "i64" }
   | { kind: "atomicStore"; width: "i32" | "i64" }
-  | { kind: "atomicRmwAdd"; width: "i32" | "i64" }
+  | { kind: "atomicRmw"; op: "add" | "sub" | "and" | "or" | "xor" | "xchg"; width: "i32" | "i64" }
   | { kind: "atomicCas"; width: "i32" | "i64" }
   | { kind: "atomicWait" }
+  | { kind: "atomicWait64" }
   | { kind: "atomicNotify" };
 
 /** The bounds window of a SIMD access shape, in the length's own units. */
@@ -141,11 +144,22 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_atomic_load_i64", { kind: "atomicLoad", width: "i64" }],
       ["rho_atomic_store_i32", { kind: "atomicStore", width: "i32" }],
       ["rho_atomic_store_i64", { kind: "atomicStore", width: "i64" }],
-      ["rho_atomic_add_i32", { kind: "atomicRmwAdd", width: "i32" }],
-      ["rho_atomic_add_i64", { kind: "atomicRmwAdd", width: "i64" }],
+      ["rho_atomic_add_i32", { kind: "atomicRmw", op: "add", width: "i32" }],
+      ["rho_atomic_add_i64", { kind: "atomicRmw", op: "add", width: "i64" }],
+      ["rho_atomic_sub_i32", { kind: "atomicRmw", op: "sub", width: "i32" }],
+      ["rho_atomic_sub_i64", { kind: "atomicRmw", op: "sub", width: "i64" }],
+      ["rho_atomic_and_i32", { kind: "atomicRmw", op: "and", width: "i32" }],
+      ["rho_atomic_and_i64", { kind: "atomicRmw", op: "and", width: "i64" }],
+      ["rho_atomic_or_i32", { kind: "atomicRmw", op: "or", width: "i32" }],
+      ["rho_atomic_or_i64", { kind: "atomicRmw", op: "or", width: "i64" }],
+      ["rho_atomic_xor_i32", { kind: "atomicRmw", op: "xor", width: "i32" }],
+      ["rho_atomic_xor_i64", { kind: "atomicRmw", op: "xor", width: "i64" }],
+      ["rho_atomic_xchg_i32", { kind: "atomicRmw", op: "xchg", width: "i32" }],
+      ["rho_atomic_xchg_i64", { kind: "atomicRmw", op: "xchg", width: "i64" }],
       ["rho_atomic_cas_i32", { kind: "atomicCas", width: "i32" }],
       ["rho_atomic_cas_i64", { kind: "atomicCas", width: "i64" }],
       ["rho_atomic_poll_i32", { kind: "atomicWait" }],
+      ["rho_atomic_poll_i64", { kind: "atomicWait64" }],
       ["rho_atomic_notify_i32", { kind: "atomicNotify" }],
     ];
     entries.push(...atomicEntries);
@@ -710,15 +724,16 @@ export function planFunc(fn: IrFunc): FnPlan {
         return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       // Atomic sites (std/atomic): raw scalar arguments only, no receiver,
       // no conversions, no heap flags, no dup/drop, no check. The arities
-      // are the primitives' own: region base 0, load 1, store/add 2, poll
-      // (wait32) and notify 2, cas 3 (address, expected, swap).
+      // are the primitives' own: region base 0, load 1, store/rmw 2, poll
+      // (wait32/wait64) and notify 2, cas 3 (address, expected, swap).
       case "atomicRegionBase":
         return clean(0) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicLoad":
         return clean(1) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicStore":
-      case "atomicRmwAdd":
+      case "atomicRmw":
       case "atomicWait":
+      case "atomicWait64":
       case "atomicNotify":
         return clean(2) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicCas":

@@ -53,7 +53,7 @@ const OP_PREFIX_0FE = 0xfe;
 const SUB_ATOMIC_FENCE = 0x03;
 
 /** The atomic sub-opcodes the emitter writes and both walkers know. */
-const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x10, 0x11, 0x17, 0x18, 0x1e, 0x1f, 0x48, 0x49]);
+const ATOMIC_SUBS_MEMARG = new Set([0x00, 0x01, 0x02, 0x10, 0x11, 0x17, 0x18, 0x1e, 0x1f, 0x25, 0x26, 0x2c, 0x2d, 0x33, 0x34, 0x3a, 0x3b, 0x41, 0x42, 0x48, 0x49]);
 
 function scanAtomicImmediate(b: Uint8Array, pc: number, sub: number): number {
   if (sub === SUB_ATOMIC_FENCE) return pc + 1; // one reserved zero byte
@@ -365,13 +365,14 @@ function simdDelta(sub: number): number {
 /**
  * The atomic (0xfe) sub-opcodes the emitter writes, with their unit deltas.
  * The operand orders follow the threads proposal: notify pops a count and an
- * address for one i32 (−1); wait32 pops an address, an expected i32 and an
- * i64 timeout for one i32 (−3); fence is height-neutral; the loads pop an
- * address for the value (i32 0, i64 +1); the stores pop value and address
- * (i32 −2, i64 −3); the rmw-adds pop value and address for the OLD value
- * (−1 in both widths); the cmpxchgs pop expected and swap too (−2 in both
- * widths). Everything else throws — the same pinned-vocabulary checksum the
- * SIMD space keeps.
+ * address for one i32 (−1); wait32/wait64 pop an address, an expected word
+ * (i32/i64) and an i64 timeout for one i32 (−3); fence is height-neutral;
+ * the loads pop an address for the value (i32 0, i64 +1); the stores pop
+ * value and address (i32 −2, i64 −3); the whole rmw family (add/sub/and/
+ * or/xor/xchg — item 96's additions ride the add shape) pops value and
+ * address for the OLD value (−1 in both widths); the cmpxchgs pop expected
+ * and swap too (−2 in both widths). Everything else throws — the same
+ * pinned-vocabulary checksum the SIMD space keeps.
  */
 function atomicDelta(sub: number): number {
   switch (sub) {
@@ -389,8 +390,20 @@ function atomicDelta(sub: number): number {
       return -2;
     case 0x18: // i64.atomic.store
       return -3;
+    case 0x02: // memory.atomic.wait64: address, expected i64, timeout i64
+      return -3;
     case 0x1e: // i32.atomic.rmw.add
     case 0x1f: // i64.atomic.rmw.add
+    case 0x25: // i32.atomic.rmw.sub
+    case 0x26: // i64.atomic.rmw.sub
+    case 0x2c: // i32.atomic.rmw.and
+    case 0x2d: // i64.atomic.rmw.and
+    case 0x33: // i32.atomic.rmw.or
+    case 0x34: // i64.atomic.rmw.or
+    case 0x3a: // i32.atomic.rmw.xor
+    case 0x3b: // i64.atomic.rmw.xor
+    case 0x41: // i32.atomic.rmw.xchg
+    case 0x42: // i64.atomic.rmw.xchg
       return -1;
     case 0x48: // i32.atomic.rmw.cmpxchg
     case 0x49: // i64.atomic.rmw.cmpxchg

@@ -354,9 +354,20 @@ return class extends Base {
       case "atomic_store_i64":
       case "atomic_add_i32":
       case "atomic_add_i64":
+      case "atomic_sub_i32":
+      case "atomic_sub_i64":
+      case "atomic_and_i32":
+      case "atomic_and_i64":
+      case "atomic_or_i32":
+      case "atomic_or_i64":
+      case "atomic_xor_i32":
+      case "atomic_xor_i64":
+      case "atomic_xchg_i32":
+      case "atomic_xchg_i64":
       case "atomic_cas_i32":
       case "atomic_cas_i64":
       case "atomic_poll_i32":
+      case "atomic_poll_i64":
       case "atomic_notify_i32": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
