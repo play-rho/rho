@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { parseWasmSourceMap } from "@play-rho/runtime";
 import { isMainThread, Worker } from "node:worker_threads";
 import { basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1069,6 +1070,8 @@ interface BuildFlagOverrides {
   buildId?: string;
   /** `--opt <none|size|speed>`, mapped onto the compiler's ProjectOptions.opt. */
   opt?: "none" | "size" | "speed";
+  /** `--sourcemap[=embedded]` (bare spells external), overriding the manifest key. */
+  sourcemap?: "external" | "embedded";
 }
 
 /**
@@ -1157,6 +1160,17 @@ function buildFlagOverrides(
   if (buildId !== undefined) overrides.buildId = buildId;
   const opt = optLevelFlagValue(values);
   if (opt !== undefined) overrides.opt = opt;
+  // `--sourcemap` is a value flag whose bare spelling was rewritten to
+  // `=external` before the parser saw it, so a present value is always one
+  // of the two spellings; anything else is a clean usage error.
+  const sourcemap = values.get("--sourcemap");
+  if (sourcemap !== undefined) {
+    if (sourcemap !== "external" && sourcemap !== "embedded") {
+      console.error(`error: --sourcemap expects 'external' or 'embedded' (bare means external), found '${sourcemap}'`);
+      process.exit(1);
+    }
+    overrides.sourcemap = sourcemap;
+  }
   return overrides;
 }
 
@@ -1310,6 +1324,7 @@ function resolveBuildOptions(
     // to the compiler the checker drain reads.
     ...(base.comptime !== undefined ? { comptime: base.comptime } : {}),
     ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
+    ...(overrides.sourcemap !== undefined ? { sourcemap: overrides.sourcemap } : {}),
   };
 }
 
@@ -1365,12 +1380,32 @@ function tsModuleName(explicit: string | undefined, output: string): string {
  * module's own signatures — a key naming something the module does not carry
  * is a hard error, never a silent fall-back to copy.
  */
+/**
+ * The source map's compact glue table: the map JSON's mappings decoded into
+ * the `[moduleOffset, sourceIndex, line, column]` rows the generated glue
+ * embeds (the runtime's own parser — the same decode DevTools's consumer
+ * runs). The sources ride as the map's `sources` array; the frames keep the
+ * map's byte order (ascending offsets), which the translator's binary
+ * search relies on.
+ */
+function mapToGlueTable(mapJson: string): { sources: string[]; frames: Array<[number, number, number, number]> } {
+  const parsed = parseWasmSourceMap(mapJson);
+  return {
+    sources: parsed.sources,
+    frames: parsed.frames.map((row) => {
+      const [offset, source, line, column] = Array.isArray(row) ? row : [row.offset, row.source, row.line, row.column];
+      return [offset, source, line, column] as [number, number, number, number];
+    }),
+  };
+}
+
 function writeWebGlue(
   wasm: Uint8Array,
   output: string,
   moduleName?: string,
   web?: WebConfig,
   debug?: GlueDebugCarry,
+  sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> },
 ): void {
   let declaredImports: ModuleImport[];
   try {
@@ -1393,6 +1428,7 @@ function writeWebGlue(
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
       ...(debug !== undefined ? { debug } : {}),
+      ...(sourceMap !== undefined ? { sourceMap } : {}),
     });
   } catch (err) {
     if (err instanceof GlueConfigError) {
@@ -4901,7 +4937,15 @@ async function runCommand(): Promise<void> {
     // validator maps to -O2.
     const buildArgv = args
       .slice(1)
-      .map((a) => (a === "--report" ? "--report=-" : a === "--wasm-opt" ? "--wasm-opt=" : a));
+      .map((a) =>
+        a === "--report"
+          ? "--report=-"
+          : a === "--wasm-opt"
+            ? "--wasm-opt="
+            : a === "--sourcemap"
+              ? "--sourcemap=external"
+              : a,
+      );
     const allowed = [
       "-o",
       "--diagnostics",
@@ -4912,6 +4956,7 @@ async function runCommand(): Promise<void> {
       "--profile",
       "--debug",
       "--wasm-opt",
+      "--sourcemap",
       "--set",
       "--build-id",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
@@ -4922,7 +4967,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -4931,6 +4976,7 @@ async function runCommand(): Promise<void> {
         "--compare",
         "--profile",
         "--wasm-opt",
+        "--sourcemap",
         "--set",
         "--build-id",
         ...COMPILE_VALUE_FLAGS,
@@ -5013,6 +5059,27 @@ async function runCommand(): Promise<void> {
       // profile's (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values, flags, { name: "build" });
       buildOpts = resolveBuildOptions(base, overrides);
+      // The output spelling, decided BEFORE the compile: the source map's
+      // section URL is baked into the module (the map file's name beside
+      // the artifact), and the artifact pair's identity must not depend on
+      // when the compile ran. The basename (never the absolute path) rides
+      // the compile — the cache key stays machine-independent.
+      output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
+      if (buildOpts.sourcemap !== undefined) {
+        // The source map and the offline optimizer cannot compose: wasm-opt
+        // rewrites the code section and every byte offset the map names, so
+        // a map built at emission would describe a module that no longer
+        // exists. The refusal names both fixes, exactly like the other
+        // composition walls.
+        if (wasmOptExplicit || base.wasmOpt === true) {
+          console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
+          process.exit(1);
+        }
+        buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
+      }
+      if (buildOpts.sourcemap !== undefined) {
+        buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
+      }
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
@@ -5070,7 +5137,12 @@ async function runCommand(): Promise<void> {
           build: buildOpts,
           compile: () => {
             const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
-            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+            return {
+              ok: true,
+              wasm: project.result.wasm,
+              modules: project.modules,
+              ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
+            };
           },
         });
         if (!outcome.ok) {
@@ -5080,7 +5152,12 @@ async function runCommand(): Promise<void> {
           process.exit(1);
         }
         compiled = {
-          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          result: {
+            ok: true,
+            wasm: outcome.wasm,
+            diagnostics: [],
+            ...(outcome.sourceMap !== undefined ? { sourceMap: outcome.sourceMap } : {}),
+          },
           composite: "",
           modules: unitsToModules(outcome.units),
         };
@@ -5091,7 +5168,6 @@ async function runCommand(): Promise<void> {
         explicit: wasmOptExplicit,
         manifestWasmOpt: base.wasmOpt,
       });
-      output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
       // Declarations are wanted when the flag says so or the active build
       // configuration ([build], with the selected profile's keys over it)
       // opted in — either one is enough; there is no --no-dts.
@@ -5099,6 +5175,14 @@ async function runCommand(): Promise<void> {
       webConfig = manifest.web;
     } else {
       output = values.get("-o") ?? "out.wasm";
+      if (overrides.sourcemap !== undefined) {
+        // The same composition wall as the manifest path: the offline
+        // optimizer rewrites the offsets the map names.
+        if (wasmOptExplicit) {
+          console.error("error: --sourcemap composes with the plain emission only — the offline wasm-opt pass rewrites the code section and every offset the map names; drop --sourcemap, or drop --wasm-opt");
+          process.exit(1);
+        }
+      }
       const source = readSource(input);
       // A single-file build honors the manifest found walking up from the
       // file (item 53's file-mode law): its [build], with the mode-mapped
@@ -5121,6 +5205,9 @@ async function runCommand(): Promise<void> {
         // concept and says so, exactly like the other manifest-only settings.
         buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
         buildScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
+      }
+      if (buildOpts.sourcemap !== undefined) {
+        buildOpts = { ...buildOpts, sourcemapUrl: `${basename(output)}.map` };
       }
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
@@ -5188,7 +5275,12 @@ async function runCommand(): Promise<void> {
               }
               process.exit(1);
             }
-            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+            return {
+              ok: true,
+              wasm: project.result.wasm,
+              modules: project.modules,
+              ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
+            };
           },
         });
         if (!outcome.ok) {
@@ -5198,7 +5290,12 @@ async function runCommand(): Promise<void> {
           process.exit(1);
         }
         compiled = {
-          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          result: {
+            ok: true,
+            wasm: outcome.wasm,
+            diagnostics: [],
+            ...(outcome.sourceMap !== undefined ? { sourceMap: outcome.sourceMap } : {}),
+          },
           composite: "",
           modules: unitsToModules(outcome.units),
         };
@@ -5237,6 +5334,22 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
+    // The source map's external artifact: `<output>.map` beside the module,
+    // the file the module's sourceMappingURL section names. The embedded
+    // spelling rides the module alone and writes no file.
+    let sourceMapText: string | undefined = compiled?.result.sourceMap;
+    if (sourceMapText !== undefined && buildOpts.sourcemap === "external") {
+      const mapPath = `${output}.map`;
+      try {
+        mkdirSync(dirname(mapPath), { recursive: true });
+        writeFileSync(mapPath, sourceMapText);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write '${displayPath(mapPath)}': ${msg}`);
+        process.exit(1);
+      }
+      console.log(`wrote ${displayPath(mapPath)} (${Buffer.byteLength(sourceMapText, "utf8")} bytes)`);
+    }
     if (flags.has("--web")) {
       // What debug carries in the browser (item 53): a build with the debug
       // instruments on embeds the compile's source table, so the glue
@@ -5254,10 +5367,18 @@ async function runCommand(): Promise<void> {
               })),
           }
         : undefined;
+      // The source map's release carry: the compiled offset table the glue
+      // embeds, translated from the map JSON by the runtime's parser (the
+      // same table DevTools reads from the .map file). A debug carry's
+      // rendering is the fuller one, so a debug build passes none.
+      const webSourceMap =
+        sourceMapText !== undefined && buildOpts.sourcemap !== undefined && webDebug === undefined
+          ? mapToGlueTable(sourceMapText)
+          : undefined;
       // The web glue's declarations describe the glue's own load() surface;
       // the raw module declarations would not match the .js file beside it,
       // so --web supersedes --dts for the .d.ts path.
-      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug);
+      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug, webSourceMap);
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }

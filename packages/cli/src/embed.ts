@@ -722,6 +722,18 @@ export interface EmbedGlueOptions {
    */
   debug?: GlueDebugCarry;
   /**
+   * The source map's release carry (`build.sourcemap`): the build's compiled
+   * offset table — the map's sources' names and the frames
+   * `[moduleOffset, sourceIndex, line, column]` in offset order, exactly
+   * what `parseWasmSourceMap` decodes from the map JSON. The generated
+   * glue embeds the table and rethrows a runtime error as the runtime's
+   * `RhoError` with the engine's wasm frames translated to their `.rho`
+   * lines. Ignored when a debug carry rides the same embedding (the debug
+   * rendering is the fuller one); absent, the text stays byte-identical to
+   * the plain shape.
+   */
+  sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> };
+  /**
    * First comment block of the generated file. The default names this
    * package and the compiler version; integrations name themselves.
    */
@@ -750,6 +762,7 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
     ...(options.views !== undefined ? { views: options.views } : {}),
     ...(options.chars !== undefined ? { chars: options.chars } : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...(options.sourceMap !== undefined ? { sourceMap: options.sourceMap } : {}),
   });
   if (glue === undefined) {
     throw new RhoEmbedError(

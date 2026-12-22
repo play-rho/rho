@@ -529,6 +529,53 @@ export interface EmitOptions {
    * steps, 256 frames) — the std range tables build well inside them.
    */
   comptime?: { maxSteps?: number; maxDepth?: number };
+   * The source map (`build.sourcemap`): `"external"` writes the module's
+   * `sourceMappingURL` custom section pointing at the map file the caller
+   * writes beside the artifact (`<name>.wasm.map`), `"embedded"` points the
+   * section at a `data:` URL carrying the whole map — one file, DevTools
+   * included. Code generation is UNCHANGED in both spellings: the map rides
+   * the emitter's own collection (the statement-boundary stamps the
+   * lowering left are zero-code markers), the only byte difference is the
+   * appended custom section, and a build without the option is byte-identical
+   * to the plain shape. The map is Source Map v3 in the wasm debugging
+   * dialect the browsers' debuggers consume: one map per module, every
+   * mapping on generated line 0, the generated column the mapping
+   * instruction's MODULE byte offset, the original side the site's
+   * `file:line:column` (composite coordinates resolved against
+   * `sourceFiles`), `sourcesContent` embedded. Independent of `debug` — a
+   * release build with a map and a debug build with a map are both legal,
+   * and the debug build's instruments compose (the stamps ride the same IR).
+   * The finished map's JSON reaches the caller through `onSourceMap` — the CLI
+   * writes it beside the artifact, the bundler plugins emit it, the
+   * playground hands it to its error panel.
+   */
+  sourcemap?: "external" | "embedded";
+  /**
+   * The `sourceMappingURL` custom section's URL for the `"external"`
+   * spelling — what the section's payload spells, resolved by the debugger
+   * against the wasm's own URL. The caller names it (`out.wasm.map` beside
+   * `out.wasm`, a bundler's emitted asset name); `compile` derives a
+   * `<module-name>.wasm.map` default from the module's name when the caller
+   * leaves it unset. Unused for `"embedded"` (the section carries the
+   * data URL itself).
+   */
+  sourcemapUrl?: string;
+  /**
+   * The composite source's files for the map's `sources` and
+   * `sourcesContent` — the root file first (base 0), each imported file at
+   * its composite offset, exactly `compileProject`'s module list. A
+   * source-map build without the table cannot name a source: the map then
+   * carries no sources and no original sides (the section still rides).
+   * Single-file callers pass one file.
+   */
+  sourceFiles?: { path: string; base: number; source: string }[];
+  /**
+   * The finished map's sink: called once with the Source Map v3 JSON after
+   * the module's bytes are complete, exactly `onReport`'s shape — a
+   * measurement-and-artifact channel that changes no emitted byte. Absent:
+   * the map is built and its section rides, but the JSON goes nowhere.
+   */
+  onSourceMap?: (map: string) => void;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */

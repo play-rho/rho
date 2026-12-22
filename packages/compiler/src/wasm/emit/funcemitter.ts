@@ -10,7 +10,7 @@ import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
-import { covEmitBase, debugStepEmit, hookEmit, rt, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
 
 export class FuncEmitter {
   readonly fn: IrFunc;
@@ -106,6 +106,18 @@ export class FuncEmitter {
    * share. Set in the constructor; read by the code-section loop.
    */
   readonly frameSlotUnits: number;
+  /**
+   * This body's source-map sites, in byte order: `at` is the site's offset
+   * RELATIVE TO THE BODY'S FIRST BYTE (the locals declaration), `src` the
+   * composite source offset the site maps to. Populated while emitting —
+   * every span-carrying instruction, every statement-boundary stamp
+   * (`smStmt`), the function's entry, and every hand-emitted trap call the
+   * checked-operation paths write (their collector is `smSiteMark`) — and
+   * read by `emitWasm` after the code section's layout is known, when the
+   * relative offsets become module byte offsets (the source map's generated
+   * columns). Empty on every non-source-map build: nothing records into it.
+   */
+  readonly mapSites: { at: number; src: number }[] = [];
   /** Byte offsets of the frameBytes placeholders this emitter wrote. */
   readonly frameBytePatchOffsets: number[] = [];
   /**
@@ -361,8 +373,38 @@ export class FuncEmitter {
     this.w.byte(OP_LOCAL_SET).u32(idx);
   }
 
+  /**
+   * One source-map mapping: `src` (the composite source offset the site
+   * carries) at this body's CURRENT byte offset. Records only in a
+   * source-map build; the offsets stay body-relative until `emitWasm` adds
+   * each kept body's module start. Consecutive marks at one offset are the
+   * builder's dedupe problem, not this method's — the sites arrive in byte
+   * order because bytes only ever grow.
+   */
+  markSource(src: number): void {
+    if (!smEmit) return;
+    this.mapSites.push({ at: this.w.length, src });
+  }
+
   emit(): Uint8Array {
+    // The body's source-map collector: the hand-emitted checked-operation
+    // paths (traps.ts's bounds/window/division/overflow writes, the optional
+    // extern's guard) call `smSiteMark` right before their `__rho_trap` call
+    // byte with the site offset the record carries — the map pins the
+    // trapping line at the exact call site. Installed only in a source-map
+    // build, and only for the body's own emission (the runtime helpers and
+    // the `_start` wrapper emit outside this class and keep `undefined`).
+    if (smEmit) {
+      setSmSiteMark((src) => this.markSource(src));
+    }
     this.w.raw(encodeLocals(this.localTypes));
+    if (smEmit && this.fn.declSpan !== undefined) {
+      // The function's entry: the first body byte after the locals
+      // declaration — the instruction a debugger steps into — maps to the
+      // declaration's own line. A closure body (no declaration span) maps
+      // only its statements and call sites.
+      this.markSource(this.fn.declSpan.start);
+    }
     if (this.resetTrapRecord) {
       // The entry law (see resetTrapRecord): this export entry clears any
       // trap record a previous call left pending — a host that re-runs main
@@ -445,6 +487,9 @@ export class FuncEmitter {
       this.popTraceEntry();
     }
     this.w.byte(OP_END);
+    if (smEmit) {
+      setSmSiteMark(undefined);
+    }
     return this.w.bytes;
   }
 

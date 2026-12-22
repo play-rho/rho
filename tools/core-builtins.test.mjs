@@ -95,8 +95,15 @@ describe("core.builtins — the builtin method surface in rho (packages/core/bui
     // One namespace: the module's source, then the suite's — the shape the
     // dispatch flip will call through, and the reason the suite needs no
     // import (the functions are module-internal until the flip).
+    // The declared path is the module's own: the checker's core-only law
+    // resolves the raw bootstrap vocabulary the module's source spells
+    // (raw_load32, raw_string_from, raw_call_hook) only inside a core-route
+    // range, keyed on the declared path — the suite text appended after it
+    // calls none of them, so the whole concat answers as the runtime's own
+    // source under the module's real path (the same spelling subtest 2
+    // compiles the module under).
     const concat = `${modSource}\n${suiteSource}`;
-    const compiled = compileProject(concat, { path: "tests/core-builtins/core-builtins.test.rho" });
+    const compiled = compileProject(concat, { path: "packages/core/builtins/mod.rho" });
     assert.equal(
       compiled.result.ok,
       true,

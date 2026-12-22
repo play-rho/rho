@@ -30,6 +30,13 @@ export interface RunRequestMessage {
   /** The in-memory file root the run binds (the playground's fs shim):
    * the seeded names a file-reading program opens. */
   fsFiles?: Record<string, string> | undefined;
+  /**
+   * The build's source map JSON (`build.sourcemap`), when the compile
+   * carried one: a release run's trap translates the engine's wasm frames
+   * through it, so the error panel names the .rho lines without the debug
+   * build's shadow stack.
+   */
+  sourceMap?: string | undefined;
 }
 
 /**
@@ -100,8 +107,9 @@ export function runInWorker(
   input?: Uint8Array,
   source?: string,
   fsFiles?: Record<string, string>,
+  sourceMap?: string,
 ): Promise<ExecutionResult> {
-  return viaWorker(wasm, limitMs, { input, source, fsFiles }, () =>
-    executeProgram(wasm, input, source, fsFiles),
+  return viaWorker(wasm, limitMs, { input, source, fsFiles, sourceMap }, () =>
+    executeProgram(wasm, input, source, fsFiles, sourceMap),
   );
 }

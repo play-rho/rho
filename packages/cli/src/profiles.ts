@@ -4,7 +4,7 @@
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
- * fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks),
+ * fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks),
  * layered over `[build]` when a command selects it with `--profile <name>`. The
  * precedence law is one chain, each layer overriding the previous:
  *
@@ -82,6 +82,9 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
       : {}),
     ...(pick("overflow", config.overflow, base.overflow) !== undefined
       ? { overflow: pick("overflow", config.overflow, base.overflow)! }
+      : {}),
+    ...(pick("sourcemap", config.sourcemap, base.sourcemap) !== undefined
+      ? { sourcemap: pick("sourcemap", config.sourcemap, base.sourcemap)! }
       : {}),
     ...(pick("alloc-log", config.allocLog, base.allocLog) !== undefined
       ? { allocLog: pick("alloc-log", config.allocLog, base.allocLog)! }

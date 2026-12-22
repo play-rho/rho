@@ -905,18 +905,26 @@ describe("createLanguageService receiver methods", () => {
   it("offers builtin methods with the receiver's concrete type arguments", () => {
     const stringLine = 27; // `  let sl = s.len();`
     const stringItems = service.completions(PROGRAM, stringLine, afterDot(stringLine, "s"));
+    // The byte surface (byteLen/byteAt/sliceBytes/charIndexAt — the
+    // constant-time character access landing's method-table rows) rides the
+    // original five in the registry's own order.
     assert.deepEqual(stringItems.map((item) => item.label), [
       "len",
+      "byteLen",
       "chars",
       "charAt",
       "charsCount",
+      "byteAt",
+      "sliceBytes",
+      "charIndexAt",
       "intoBytes",
     ]);
     assert.equal(stringItems[0]!.kind, "method");
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
-    assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
-    assert.equal(stringItems[3]!.detail, "fn charsCount() -> i32");
-    assert.equal(stringItems[4]!.detail, "fn intoBytes() -> Bytes");
+    assert.equal(stringItems[2]!.detail, "fn chars() -> Array[char]");
+    assert.equal(stringItems[4]!.detail, "fn charsCount() -> i32");
+    assert.equal(stringItems[5]!.detail, "fn byteAt(index: i32) -> byte");
+    assert.equal(stringItems[8]!.detail, "fn intoBytes() -> Bytes");
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));

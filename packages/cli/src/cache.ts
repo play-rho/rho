@@ -93,6 +93,14 @@ interface CacheEntry {
   key: string;
   toolchain: string;
   units: CacheUnit[];
+  /**
+   * True when the entry carries a source map: the build asked for one
+   * (`build.sourcemap` rides the key), and the map's JSON sits beside the
+   * wasm at `<key>.map`. A hit re-reads it with the bytes; a record that
+   * names a map the disk no longer holds is a miss (a build without its
+   * map would write an artifact whose section points at nothing).
+   */
+  map?: boolean;
 }
 
 /**
@@ -120,6 +128,13 @@ export interface RhoCacheCompile {
   ok: boolean;
   wasm?: Uint8Array | undefined;
   modules: ProjectModuleInfo[];
+  /**
+   * The build's source map JSON (`build.sourcemap`), when the compile
+   * produced one: stored beside the wasm and served back on a hit, so a
+   * cached `--sourcemap` build still writes its `.map`. Absent on a build
+   * that asked for none.
+   */
+  sourceMap?: string | undefined;
 }
 
 /** One input unit of a served compile, as the result carries it. */
@@ -144,6 +159,12 @@ export type RhoCacheResult =
        * points at. Present for hits and misses alike.
        */
       wasmPath: string;
+      /**
+       * The build's source map JSON, when the build asked for one (`build.
+       * sourcemap` rides the key) — the stored map on a hit, the fresh one
+       * on a miss. Present only when the build carries a map.
+       */
+      sourceMap?: string;
     }
   | {
       /** The compile failed; its diagnostics stay the caller's to report. */
@@ -204,8 +225,14 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
   const dir = rhoCacheDir(options.file, options.manifestPath, options.cacheDir);
   const hit = readHit(dir, key);
   if (hit !== null) {
-    rhoCacheStats.hits++;
-    return hit;
+    // A compile whose request carries a sourcemap must answer a map: an
+    // entry recorded without one (the request changed under the recorded
+    // key, or a cache written before the map rode the entry) is not the
+    // build the request asked for — it downgrades to a miss and recompiles.
+    if (options.build?.sourcemap === undefined || hit.sourceMap !== undefined) {
+      rhoCacheStats.hits++;
+      return hit;
+    }
   }
   rhoCacheStats.misses++;
   const project = options.compile();
@@ -227,8 +254,10 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
           ? { path: module.path, sha: sha256(module.source), source: module.source }
           : { path: module.path, sha: sha256(module.source) },
       ),
+      ...(project.sourceMap !== undefined ? { map: true } : {}),
     },
     project.wasm,
+    project.sourceMap,
   );
   return {
     ok: true,
@@ -236,6 +265,7 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
     units: unitsWithBases(project.modules.map((m) => ({ path: m.path, source: m.source }))),
     hit: false,
     wasmPath: path.join(dir, `${key}.wasm`),
+    ...(project.sourceMap !== undefined ? { sourceMap: project.sourceMap } : {}),
   };
 }
 
@@ -318,11 +348,24 @@ function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }
   const wasmFile = path.join(dir, `${key}.wasm`);
   const wasmBytes = readOrNull(wasmFile);
   if (wasmBytes === null || wasmBytes.length === 0) return null;
-  return { ok: true, wasm: new Uint8Array(wasmBytes), units: unitsWithBases(units), hit: true, wasmPath: wasmFile };
+  let sourceMap: string | undefined;
+  if (entry.map === true) {
+    const mapBytes = readOrNull(path.join(dir, `${key}.map`));
+    if (mapBytes === null || mapBytes.length === 0) return null;
+    sourceMap = mapBytes.toString("utf8");
+  }
+  return {
+    ok: true,
+    wasm: new Uint8Array(wasmBytes),
+    units: unitsWithBases(units),
+    hit: true,
+    wasmPath: wasmFile,
+    ...(sourceMap !== undefined ? { sourceMap } : {}),
+  };
 }
 
-/** Write one entry (record + bytes) atomically enough for concurrent builds. */
-function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Array): void {
+/** Write one entry (record + bytes + the build's map, when it asked for one). */
+function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Array, sourceMap?: string): void {
   try {
     mkdirSync(dir, { recursive: true });
     const jsonTmp = path.join(dir, `${key}.${process.pid}.json.tmp`);
@@ -331,6 +374,11 @@ function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Arra
     const wasmTmp = path.join(dir, `${key}.${process.pid}.wasm.tmp`);
     writeFileSync(wasmTmp, wasm);
     renameSync(wasmTmp, path.join(dir, `${key}.wasm`));
+    if (sourceMap !== undefined) {
+      const mapTmp = path.join(dir, `${key}.${process.pid}.map.tmp`);
+      writeFileSync(mapTmp, sourceMap);
+      renameSync(mapTmp, path.join(dir, `${key}.map`));
+    }
   } catch {
     // A read-only or vanished cache directory is not a build failure:
     // the compile already answered, only the memoization is lost.

@@ -665,7 +665,14 @@ describe("site docs: the pages only show code that is real", () => {
         .replace('import esbuild from "esbuild";', `import esbuild from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules", "esbuild", "lib", "main.js")).href)};`)
         .replace('import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";', `import { rhoEsbuildPlugin } from ${JSON.stringify(pathToFileURL(join(ROOT, "packages", "esbuild-plugin", "dist", "index.js")).href)};`)
         .replace('entryPoints: ["app.mjs"]', `entryPoints: [${JSON.stringify(join(dir, "app.mjs"))}]`)
-        .replace('outfile: "out/app.js"', `outfile: ${JSON.stringify(join(dir, "out", "app.js"))}`);
+        .replace('outfile: "out/app.js"', `outfile: ${JSON.stringify(join(dir, "out", "app.js"))}`)
+        // The plugin's build-start declaration pass walks absWorkingDir (the
+        // process cwd when the option is absent): the card's verbatim code
+        // inherits this test's cwd — the repo root — and would drop a .d.ts
+        // beside every .rho source in the checkout. Pin the scratch dir, the
+        // same law the plugin's own tests follow (their builds pin
+        // absWorkingDir so the walk never touches the runner's cwd).
+        .replace("plugins: [rhoEsbuildPlugin()]", `absWorkingDir: ${JSON.stringify(dir)}, plugins: [rhoEsbuildPlugin()]`);
       writeFileSync(join(dir, "app.mjs"), 'import lib, { double, main } from "./math.rho";\n\ndouble(42);\nconst status = main();\n\nconsole.log(status);\n');
       const buildFile = join(dir, "build.mjs");
       writeFileSync(buildFile, app);
