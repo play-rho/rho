@@ -43,8 +43,8 @@ export const LIBRARIES = [
   { pkg: "csv", modules: ["csv"], depends: [] },
   { pkg: "ini", modules: ["ini"], depends: [] },
   { pkg: "xml", modules: ["xml"], depends: [] },
-  { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"], depends: ["binary"] },
-  { pkg: "audio", modules: ["audio", "dsp", "wav", "video"], depends: [] },
+  { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary"] },
+  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: [] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: [] },
 ];
