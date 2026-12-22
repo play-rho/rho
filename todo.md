@@ -893,47 +893,40 @@ type tests; the security review names the kind.
 
 ## Performance
 
-### 96. Instruction coverage
+### 96. Instruction coverage — the SIMD families remainder
 
-**Why.** The emitter emits a subset of what the engines offer, and some
-of it sub-optimally (`lab/notes/opcode-coverage.md`, to be written with
-the item): i8/i16 narrowing emits `shl 24; shr_s 24` where
-`i32.extend8_s` is one instruction; an enum `match` lowers to nested
-`if/else` with a chain-flag temp (a six-arm match: 16 `if`, 34
-`local.set`) where `br_table` is one; the IR is all-temp (`local.set X;
-local.get X` adjacent 73 times in one probe module against ten
-`local.tee`); identity conversion pairs (`(a as i64) as i32` emits
-`extend; wrap`) are not folded; `std/simd` wraps 24 of the
-fixed-width proposal's 236 instructions — no `f64x2`, no `i16x8`/`i8x16`
-(saturating ops, narrow/extend, shuffles, shifts), no vector compares, no
+**Why.** `std/simd` wraps 24 of the fixed-width proposal's 236
+instructions — no `f64x2`, no `i16x8`/`i8x16` (saturating ops,
+narrow/extend, shuffles, shifts), no `i64x2`, no vector compares, no
 `bitselect`, no conversions or rounding, no extended loads, no
-`i32x4.dot_i16x8_s`; `std/atomic` has no `fetch_sub/and/or/xchg` and no
-`wait64`.
+`i32x4.dot_i16x8_s` — and the auto-vectorizer only ever picks the two
+lane families the surface has. The emitter-side sub-items this item
+once carried are landed (the signed narrow reductions, the
+identity-pair folds, the constant splat's `v128.const`, the IR
+`switch` dispatch to `br_table`, the temp-IR diet's stack ride, the
+atomic rmw family and `wait64` — `lab/notes/opcode-coverage.md` names
+each family's state and the A/B sits in `lab/results/opcodes.json`);
+what the tree still lacks is the library breadth and the widened
+vectorizer.
 
-**Change.** In order of certainty: (1) `extend8_s`/`extend16_s` for
-narrowing; identity-pair folds; `v128.const` for constant splats. (2) An
-IR `switch` node for enum matches with contiguous tags → `br_table`;
-direct `br_if` for conditions; more `local.tee` in the const and if
-shapes (a temp-IR diet, each shape measured against the compile-time
-budget). (3) The SIMD families through `std/simd`:
-`f64x2`, `i16x8`, `i8x16`, `i64x2`, vector compares and `bitselect`, the
-convert/trunc_sat/rounding families, the extended loads, the dot product
-— each as a `std/simd` surface over the existing window machinery, the
-auto-vectorizer widened to use them where the loop's types say so.
-(4) The atomic rmw family and `wait64` in `std/atomic` (item 102 carries
-the futex side). (5) Wide arithmetic (`i64.mul_wide_s`) behind the tier
-item 101 creates, after measuring it against the native `i64.div_s` the
-constant-division strength reduction replaces. Relaxed SIMD stays out (the
-settled question at the end of this file). Every sub-item lands with a
-lab A/B, bit-identical results where the law says so, and the off-tier
-build byte-identical.
+**Change.** The SIMD families through `std/simd`: `f64x2`, `i16x8`,
+`i8x16`, `i64x2`, vector compares and `bitselect`, the
+convert/trunc_sat/rounding families, the extended loads, the dot
+product — each as a `std/simd` surface over the existing window
+machinery, the auto-vectorizer widened to use them where the loop's
+types say so. Wide arithmetic (`i64.mul_wide_s`) has no landing path
+yet: the reserved tier it would ride does not exist in the tree, so
+its measure-against-`i64.div_s` question stays closed until that tier
+lands. Relaxed SIMD stays out (the settled question at the end of this
+file). Every family lands with a lab A/B, bit-identical results where
+the law says so, and the off-tier build byte-identical.
 
-**Acceptance.** `lab/results/opcodes.json` records each family's delta on
-its kernel (the fir tap loop for narrowing, a dispatch kernel for
-`br_table`, the f64 kernel for `f64x2`, an audio kernel for `i16x8`, a
-Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the emit tests pin
-the single instructions; `std/simd`'s reference lists the new families with
-their determinism notes; the engine matrix's SIMD row states the floors.
+**Acceptance.** `lab/results/opcodes.json` records each new family's
+delta on its kernel (the f64 kernel for `f64x2`, an audio kernel for
+`i16x8`, a Bytes codec for `i8x16`, the nn dot for `dot_i16x8_s`); the
+emit tests pin the single instructions; `std/simd`'s reference lists
+the new families with their determinism notes; the engine matrix's
+SIMD row states the floors.
 
 ### 97. Instruction scheduling
 
@@ -1845,6 +1838,16 @@ Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   record kind, a pool node kind, a must-understand bit) instead of an
   offset.
 
+Landed — 96's emitter half: the signed narrow reductions are one
+  i32.extend8_s/extend16_s, identity conversion pairs fold, constant
+  splats emit v128.const, an enum match over contiguous payload-free
+  tags dispatches through one IR switch node to br_table, the temp-IR
+  diet rides adjacent producer-consumer pairs on the operand stack,
+  and std/atomic carries the rmw family (sub/and/or/xor/xchg, both
+  widths) plus wait64 — the A/B in lab/results/opcodes.json, the emit
+  pins in the compiler suite's instruction-coverage.test.ts, the
+  families' state in lab/notes/opcode-coverage.md.
+
 In flight (lanes)
   73's Chrome leg — the variadic-export round-trip through
   tools/browser-contract.test.mjs (the item's section stays until it runs)
@@ -1871,7 +1874,7 @@ Wave 3 — the language
   (after 67 and 75) · 132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96 instruction coverage · 97 scheduling · 98 devirt · 99 widenings ·
+  96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
   100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 

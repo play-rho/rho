@@ -1,8 +1,10 @@
 // std/atomic test driver: every primitive and handle method at its
 // documented boundary, single-threaded — the store/load round trip, the
-// add chain answering the old values, the cas hit and miss answers, the
-// i64 family, and the poll/notify pair answered on the caller's own
-// thread (poll's not-equal fast path, notify's zero waiters).
+// add chain answering the old values, the rmw family's old-value answers
+// (sub, and, or, xor, xchg), the cas hit and miss answers, the i64
+// family wide, and the poll/notify pairs answered on the caller's own
+// thread (poll's not-equal fast path in both widths, notify's zero
+// waiters).
 //
 // The dual-arm shape: the real driver is the #[cfg(threads)] arm (run by
 // tools/threads.test.mjs under the tier's declaration); a default build
@@ -24,18 +26,29 @@ fn main() -> i32 {
   flag.store(0);
   let old1 = counter.add(5);
   let old2 = counter.add(7);
+  let oldSub = counter.sub(2);
+  let oldAnd = counter.and(252);
+  let oldOr = counter.or(3);
+  let oldXor = counter.xor(1);
+  let oldXchg = counter.xchg(12);
   let miss = counter.cas(999, 1);
   let hit = counter.cas(12, 100);
   println("baseAligned=${base % 8 == 0}");
-  println("old=${old1},${old2} cas=${miss},${hit}");
+  println(
+    "old=${old1},${old2} rmw=${oldSub},${oldAnd},${oldOr},${oldXor},${oldXchg} cas=${miss},${hit}",
+  );
   println("counter=${counter.load()} flag=${flag.load()}");
   let wide = atomic.atI64(8);
   wide.store(1234567890123i64);
   let oldW = wide.add(1i64);
-  println("wide=${wide.load()} oldW=${oldW} raw=${atomic.loadI64(wide.address())}");
+  let oldSubW = wide.sub(2i64);
+  let oldOrW = wide.or(0i64);
+  let oldXchgW = wide.xchg(1234567890124i64);
+  println("wide=${wide.load()} oldW=${oldW} subW=${oldSubW} orW=${oldOrW} xchgW=${oldXchgW} raw=${atomic.loadI64(wide.address())}");
   let notEqual = flag.poll(999);
   let woke = flag.notify(1);
-  println("poll=${notEqual} woke=${woke}");
+  let notEqualW = wide.poll(0i64);
+  println("poll=${notEqual} woke=${woke} pollW=${notEqualW}");
   let rawHandle = atomic.rawI32(base + 0);
   println("raw=${rawHandle.address() == base} load=${rawHandle.load()}");
   0

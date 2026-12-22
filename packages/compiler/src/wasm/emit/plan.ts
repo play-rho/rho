@@ -59,17 +59,20 @@ export type ElementAccessShape =
    * address first. No bounds check (the shared region's addresses are the
    * program's own discipline), no RC traffic (scalar words only — the
    * threads design law), no trap path: an atomic site is one instruction
-   * plus its operand pushes. `atomicWait` is memory.atomic.wait32 with an
-   * INFINITE timeout spelled inside the expansion (`i64.const -1`); the
-   * result is the wait's answer (0 ok / 1 not-equal — 2 unreachable with
-   * no timeout).
+   * plus its operand pushes. `atomicRmw` is the read-modify-write family
+   * (add/sub/and/or/xor/xchg — every one answers the OLD value); the
+   * `atomicWait` twins are memory.atomic.wait32/wait64 with an INFINITE
+   * timeout spelled inside the expansion (`i64.const -1`); the result is
+   * the wait's answer (0 ok / 1 not-equal — 2 unreachable with no
+   * timeout).
    */
   | { kind: "atomicRegionBase" }
   | { kind: "atomicLoad"; width: "i32" | "i64" }
   | { kind: "atomicStore"; width: "i32" | "i64" }
-  | { kind: "atomicRmwAdd"; width: "i32" | "i64" }
+  | { kind: "atomicRmw"; op: "add" | "sub" | "and" | "or" | "xor" | "xchg"; width: "i32" | "i64" }
   | { kind: "atomicCas"; width: "i32" | "i64" }
   | { kind: "atomicWait" }
+  | { kind: "atomicWait64" }
   | { kind: "atomicNotify" };
 
 /** The bounds window of a SIMD access shape, in the length's own units. */
@@ -141,11 +144,22 @@ export const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_atomic_load_i64", { kind: "atomicLoad", width: "i64" }],
       ["rho_atomic_store_i32", { kind: "atomicStore", width: "i32" }],
       ["rho_atomic_store_i64", { kind: "atomicStore", width: "i64" }],
-      ["rho_atomic_add_i32", { kind: "atomicRmwAdd", width: "i32" }],
-      ["rho_atomic_add_i64", { kind: "atomicRmwAdd", width: "i64" }],
+      ["rho_atomic_add_i32", { kind: "atomicRmw", op: "add", width: "i32" }],
+      ["rho_atomic_add_i64", { kind: "atomicRmw", op: "add", width: "i64" }],
+      ["rho_atomic_sub_i32", { kind: "atomicRmw", op: "sub", width: "i32" }],
+      ["rho_atomic_sub_i64", { kind: "atomicRmw", op: "sub", width: "i64" }],
+      ["rho_atomic_and_i32", { kind: "atomicRmw", op: "and", width: "i32" }],
+      ["rho_atomic_and_i64", { kind: "atomicRmw", op: "and", width: "i64" }],
+      ["rho_atomic_or_i32", { kind: "atomicRmw", op: "or", width: "i32" }],
+      ["rho_atomic_or_i64", { kind: "atomicRmw", op: "or", width: "i64" }],
+      ["rho_atomic_xor_i32", { kind: "atomicRmw", op: "xor", width: "i32" }],
+      ["rho_atomic_xor_i64", { kind: "atomicRmw", op: "xor", width: "i64" }],
+      ["rho_atomic_xchg_i32", { kind: "atomicRmw", op: "xchg", width: "i32" }],
+      ["rho_atomic_xchg_i64", { kind: "atomicRmw", op: "xchg", width: "i64" }],
       ["rho_atomic_cas_i32", { kind: "atomicCas", width: "i32" }],
       ["rho_atomic_cas_i64", { kind: "atomicCas", width: "i64" }],
       ["rho_atomic_poll_i32", { kind: "atomicWait" }],
+      ["rho_atomic_poll_i64", { kind: "atomicWait64" }],
       ["rho_atomic_notify_i32", { kind: "atomicNotify" }],
     ];
     entries.push(...atomicEntries);
@@ -324,6 +338,18 @@ export interface FnPlan {
    * never reorders anything, so every observable value is bit-identical.
    */
   zeroExt: Set<IrInstr>;
+  /**
+   * Identity conversion pairs (`(a as i64) as i32` and every other widen-
+   * to-64-then-read-32-bits-back chain): the SECOND `convert` re-emits as a
+   * plain read of the pair's ORIGINAL source, converted from the original
+   * type — the first convert's extend is dead (both the signed and the
+   * unsigned 64-bit extension preserve every bit the second convert's wrap
+   * and masks read back), so the pair's value is the single narrow
+   * conversion of the original word, bit-identical by construction. The map
+   * carries the original source local and the original from-type; the
+   * producer convert is in `skipInstr`.
+   */
+  pairFold: Map<IrInstr, { src: number; from: string }>;
 }
 
 
@@ -406,6 +432,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     invertCmp: new Set(),
     skipStore: new Set(),
     zeroExt: new Set(),
+    pairFold: new Map(),
   };
   const reads = new Map<number, number>();
   // IR local -> wasm slot (the same assignment FuncEmitter makes, value-
@@ -547,6 +574,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         break;
       case "if":
       case "while":
+      case "switch":
         noteRead(instr.cond);
         break;
       case "return":
@@ -572,6 +600,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     for (const instr of instrs) {
       note(instr);
       if (instr.k === "if") work.push(instr.then, instr.else);
+      else if (instr.k === "switch") work.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
       else if (instr.k === "blockScope") work.push(instr.body);
     }
@@ -695,15 +724,16 @@ export function planFunc(fn: IrFunc): FnPlan {
         return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       // Atomic sites (std/atomic): raw scalar arguments only, no receiver,
       // no conversions, no heap flags, no dup/drop, no check. The arities
-      // are the primitives' own: region base 0, load 1, store/add 2, poll
-      // (wait32) and notify 2, cas 3 (address, expected, swap).
+      // are the primitives' own: region base 0, load 1, store/rmw 2, poll
+      // (wait32/wait64) and notify 2, cas 3 (address, expected, swap).
       case "atomicRegionBase":
         return clean(0) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicLoad":
         return clean(1) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicStore":
-      case "atomicRmwAdd":
+      case "atomicRmw":
       case "atomicWait":
+      case "atomicWait64":
       case "atomicNotify":
         return clean(2) ? { shape, flag: undefined, dup: false, drop: false, checked: false } : undefined;
       case "atomicCas":
@@ -935,6 +965,118 @@ export function planFunc(fn: IrFunc): FnPlan {
       }
       entries.push({ local: dst, second, constInstr: producer });
       plan.skipInstr.add(producer);
+    }
+  }
+
+  // Identity conversion pairs: `(a as i64) as i32` lowers as
+  // `i64.extend_i32_s` + `i32.wrap_i64`, and every other widen-to-64-then-
+  // read-32-bits-back chain spells the same shape (the wrap and the masks
+  // the second convert appends read only the low 32 bits — which BOTH the
+  // signed and the unsigned 64-bit extension preserved exactly). The pair
+  // is therefore the second convert's own effect applied to the original
+  // word: the extend is dead and the second convert re-emits as a plain
+  // read of the original source, converted from the original type (the
+  // switch's direct row). The claim refuses a pair either of whose halves
+  // an earlier fold claimed — a const-at-use reader (the served bytes emit
+  // at a position the fold removes), a deferred producer, a sign-fix
+  // convert (its own pattern owns the shape) — and a source or destination
+  // without a wasm slot or with a heap flag.
+  const PAIR_WIDEN_FROM = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+  const PAIR_NARROW_TO = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+  for (const instrs of lists) {
+    for (let i = 0; i + 1 < instrs.length; i++) {
+      const c1 = instrs[i]!;
+      if (c1.k !== "convert") continue;
+      if (
+        c1.from.kind !== "prim" ||
+        !PAIR_WIDEN_FROM.has(c1.from.name) ||
+        c1.to.kind !== "prim" ||
+        (c1.to.name !== "i64" && c1.to.name !== "u64")
+      ) {
+        continue;
+      }
+      if (
+        plan.skipInstr.has(c1) ||
+        plan.deferSet.has(c1) ||
+        plan.zeroExt.has(c1) ||
+        (plan.constUse.get(c1)?.length ?? 0) > 0
+      ) {
+        continue;
+      }
+      if ((reads.get(c1.dst) ?? 0) !== 1 || (writes.get(c1.dst) ?? 0) !== 1) continue;
+      const srcLocal = fn.locals[c1.src];
+      if (srcLocal === undefined || srcLocal.heap || srcLocal.wasm === "none" || isGroup(c1.src)) continue;
+      if (!wasmOf.has(c1.src)) continue;
+      // The widened value must still sit in the source's slot: a producer
+      // the ride folded away left it stale, and a deferred store anywhere
+      // in the walk window would rewrite it under the re-emitted read.
+      const srcProd = producerOf.get(c1.src);
+      if (srcProd !== undefined && (plan.deferSet.has(srcProd) || plan.skipInstr.has(srcProd))) continue;
+      // The walk to the narrow-back convert: the widened temp rides through
+      // write-once carrier copies — the `declareLocal init` of the idiom's
+      // own `let`, then the loadLocal copies the operand evaluation spells —
+      // each written once and read only by the next link, with stack-neutral
+      // const/copy instrs around them. Anything touching the source or the
+      // carried local otherwise refuses: a rewrite of the source slot would
+      // answer the re-emitted read with the wrong word.
+      const x = c1.src;
+      let c = c1.dst;
+      const carriers: IrInstr[] = [];
+      let k = i + 1;
+      for (; k < instrs.length && k <= i + 6; k++) {
+        const mid = instrs[k]!;
+        if (mid.k === "convert") break;
+        if (mid.k === "declareLocal" && mid.init === c && mid.local !== x && (reads.get(mid.local) ?? 0) === 1) {
+          carriers.push(mid);
+          c = mid.local;
+          continue;
+        }
+        if (
+          mid.k === "loadLocal" &&
+          mid.src === c &&
+          mid.dst !== x &&
+          (reads.get(mid.dst) ?? 0) === 1 &&
+          (writes.get(mid.dst) ?? 0) === 1
+        ) {
+          carriers.push(mid);
+          c = mid.dst;
+          continue;
+        }
+        if (mid.k !== "const" && mid.k !== "loadLocal") break;
+        if (instrReadsLocal(mid, x) || instrReadsLocal(mid, c) || writesLocal(mid, x) || writesLocal(mid, c)) break;
+      }
+      const c2 = instrs[k];
+      if (
+        c2 === undefined ||
+        c2.k !== "convert" ||
+        c2.src !== c ||
+        (reads.get(c) ?? 0) !== 1 ||
+        c2.from.kind !== "prim" ||
+        c2.from.name !== c1.to.name ||
+        c2.to.kind !== "prim" ||
+        !PAIR_NARROW_TO.has(c2.to.name)
+      ) {
+        continue;
+      }
+      if (plan.skipInstr.has(c2) || plan.deferSet.has(c2) || plan.pairFold.has(c2)) continue;
+      const dstLocal = fn.locals[c2.dst];
+      if (
+        dstLocal === undefined ||
+        dstLocal.heap ||
+        dstLocal.wasm === "none" ||
+        isGroup(c2.dst) ||
+        !wasmOf.has(c2.dst)
+      ) {
+        continue;
+      }
+      // The claim silences the widen AND every carrier copy: the widened
+      // slot is never set, so any link left running would copy it onward.
+      // Each link's single reader is the next link (the hop laws) and the
+      // last one's is the fold's own consumer, whose push the emit case
+      // replaces — nothing reads the unset slots.
+      plan.skipInstr.add(c1);
+      for (const carrier of carriers) plan.skipInstr.add(carrier);
+      plan.pairFold.set(c2, { src: x, from: c1.from.name });
     }
   }
 
@@ -1497,6 +1639,78 @@ export function planFunc(fn: IrFunc): FnPlan {
       ) {
         plan.invertCmp.add(producer);
       }
+    }
+  }
+
+  // The temp-IR diet's straight-line shapes (item 96): a producer whose sole
+  // read is the ADJACENT next instruction's condition, store source or
+  // return source loses its trailing `local.set`, and the consumer loses its
+  // `local.get` — the producer's bytes push and the consumer pops, the same
+  // stack ride the while-condition fold above spells (a `local.tee`-shaped
+  // pair gone entirely: the value never round-trips through the temp's
+  // slot). The branch shapes were the diet's target: an `if` after its
+  // condition producer emitted `local.set T; local.get T; if` — the adjacenct
+  // 73-against-ten shape the item's probe counted. The laws are the while
+  // fold's: one write, one read, the value on the stack exactly between the
+  // two instructions, and every other fold's claim refused.
+  for (const instrs of lists) {
+    for (let i = 0; i + 1 < instrs.length; i++) {
+      const consumer = instrs[i + 1]!;
+      const operand =
+        consumer.k === "if"
+          ? consumer.cond
+          : consumer.k === "storeLocal"
+            ? consumer.src
+            : consumer.k === "return"
+              ? consumer.src
+              : undefined;
+      if (operand === undefined) continue;
+      if ((reads.get(operand) ?? 0) !== 1 || (writes.get(operand) ?? 0) !== 1) continue;
+      if (!wasmOf.has(operand)) continue;
+      // This fold's own claim must be the operand's only suppressed read:
+      // a const-at-use byte spill or a member-chain entry on the same
+      // operand would push twice.
+      if ((plan.constUse.get(consumer) ?? []).some((e) => e.local === operand)) continue;
+      if ((plan.skipGet.get(consumer) ?? []).some((e) => e.local === operand)) continue;
+      if (consumer.k === "storeLocal" && plan.skipStore.has(consumer)) continue;
+      if (plan.skipInstr.has(consumer)) continue;
+      const producer = instrs[i]!;
+      if (producerDst(producer) !== operand) continue;
+      if (isSaturatedByteCast(producer)) continue;
+      if (plan.deferSet.has(producer) || plan.skipInstr.has(producer) || plan.pairFold.has(producer)) continue;
+      const inline = plan.elementInline.get(producer);
+      if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
+      // The producer's case must run and push exactly its value (the same
+      // emission law the while fold checks: a producer whose case bails
+      // would leave the consumer popping nothing).
+      let emits = true;
+      switch (producer.k) {
+        case "loadLocal":
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+          emits = wasmOf.has(producer.src);
+          break;
+        case "binop":
+          emits = wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          break;
+        case "enumTag":
+        case "loadField":
+        case "loadPayload":
+          emits = wasmOf.has(producer.local);
+          break;
+        case "concatN":
+          emits = producer.pieces.every((p) => wasmOf.has(p));
+          break;
+        default:
+          emits = true;
+      }
+      if (!emits) continue;
+      plan.deferSet.add(producer);
+      const entries = plan.skipGet.get(consumer) ?? [];
+      entries.push({ producer, local: operand, second: false });
+      plan.skipGet.set(consumer, entries);
     }
   }
 

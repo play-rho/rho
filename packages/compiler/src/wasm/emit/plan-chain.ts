@@ -65,6 +65,7 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
       return instr.callee === local || instr.slot === local || instr.args.includes(local);
     case "if":
     case "while":
+    case "switch":
       return instr.cond === local;
     case "return":
       return instr.src !== undefined && instr.src === local;
@@ -133,6 +134,7 @@ export function instrReadLocals(instr: IrInstr): number[] {
       return [instr.callee, instr.slot, ...instr.args];
     case "if":
     case "while":
+    case "switch":
       return [instr.cond];
     case "return":
       return instr.src !== undefined ? [instr.src] : [];
@@ -193,7 +195,7 @@ export function writesLocal(instr: IrInstr, local: number): boolean {
  * chain). Every other kind's straight-line emission is push/pop balanced.
  */
 export function chainSpanNeutral(instr: IrInstr, acc: number): boolean {
-  if (instr.k === "if" || instr.k === "while" || instr.k === "blockScope" || instr.k === "return" || instr.k === "leaveBlock") {
+  if (instr.k === "if" || instr.k === "while" || instr.k === "switch" || instr.k === "blockScope" || instr.k === "return" || instr.k === "leaveBlock") {
     return false;
   }
   return !instrReadsLocal(instr, acc) && !writesLocal(instr, acc);

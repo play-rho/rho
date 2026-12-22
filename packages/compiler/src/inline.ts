@@ -132,6 +132,7 @@ export interface InlineResult {
 function kids(instr: IrInstr): IrInstr[][] {
   if (instr.k === "if") return [instr.then, instr.else];
   if (instr.k === "while") return [instr.condInstrs, instr.body];
+  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
   if (instr.k === "blockScope") return [instr.body];
   return [];
 }
@@ -427,6 +428,15 @@ class BodyMapper {
             body: this.mapList(instr.body),
           });
           break;
+        case "switch":
+          out.push({
+            k: "switch",
+            cond: this.map.get(instr.cond)!,
+            base: instr.base,
+            cases: instr.cases.map((c) => ({ body: this.mapList(c.body) })),
+            fallback: this.mapList(instr.fallback),
+          });
+          break;
         case "blockScope":
           out.push({ k: "blockScope", body: this.mapList(instr.body) });
           break;
@@ -620,7 +630,15 @@ type TransformJob =
       /** The transformed condition instructions, kept from the finished child. */
       condInstrs: IrInstr[];
     }
-  | { kind: "scopeBody" };
+  | { kind: "scopeBody" }
+  | {
+      kind: "switchArm";
+      instr: Extract<IrInstr, { k: "switch" }>;
+      /** The arm walked next: the cases in order, then the fallback. */
+      arm: number;
+      /** Finished arms' transformed bodies, in arm order. */
+      done: IrInstr[][];
+    };
 
 function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInstr[] {
   // Explicit-stack traversal: each `if`/`while`/`blockScope` spawns child
@@ -682,6 +700,29 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         case "scopeBody":
           parent.out.push({ k: "blockScope", body: out });
           break;
+        case "switchArm": {
+          // One arm done: walk the next, or assemble the node when all ran.
+          const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
+          const done = [...job.done, out];
+          if (job.arm + 1 < arms.length) {
+            stack.push({
+              instrs: arms[job.arm + 1]!,
+              i: 0,
+              out: [],
+              parent,
+              onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, done },
+            });
+            continue drive;
+          }
+          parent.out.push({
+            k: "switch",
+            cond: job.instr.cond,
+            base: job.instr.base,
+            cases: job.instr.cases.map((c, m) => ({ body: done[m]! })),
+            fallback: done[done.length - 1]!,
+          });
+          break;
+        }
       }
       continue;
     }
@@ -720,6 +761,16 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         out: [],
         parent: fr,
         onDone: { kind: "ifThen", instr },
+      });
+      continue drive;
+    }
+    if (instr.k === "switch") {
+      stack.push({
+        instrs: instr.cases[0]!.body,
+        i: 0,
+        out: [],
+        parent: fr,
+        onDone: { kind: "switchArm", instr, arm: 0, done: [] },
       });
       continue drive;
     }
