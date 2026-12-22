@@ -41,7 +41,7 @@ async function inScratch(body) {
 }
 
 /** Build `source` with --web into `dir`, then import the generated glue. */
-async function buildAndLoad(dir, source) {
+async function buildAndLoad(dir, source, loadOptions) {
   const rhoFile = join(dir, "mod.rho");
   writeFileSync(rhoFile, source);
   const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
@@ -49,7 +49,7 @@ async function buildAndLoad(dir, source) {
   const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
   const wasm = readFileSync(join(dir, "mod.wasm"));
   return {
-    app: await glue.loadMod(wasm),
+    app: await glue.loadMod(wasm, loadOptions),
     dts: readFileSync(join(dir, "mod.d.ts"), "utf8"),
     mod: glue,
   };
@@ -778,6 +778,69 @@ describe("web glue: the tuple and collection mappings through load()", () => {
         0,
         `strict tsc refused the declarations:\n${proc.stdout}${proc.stderr}`,
       );
+    });
+  });
+
+  it("the collections cross OUT through an extern parameter: the host reads the decoded shapes", async () => {
+    // The import side of the table: an extern's rich parameter arrives
+    // DECODED — the tuple the fixed-length array, the element arrays
+    // element by element, a Map read from the live table, a Set the same —
+    // all under the borrow law (reads during the call, nothing live after).
+    await inScratch(async (dir) => {
+      const seen = {};
+      const { app, dts } = await buildAndLoad(
+        dir,
+        [
+          "pub struct Point {",
+          "  x: f64,",
+          "  y: f64,",
+          "  label: string,",
+          "}",
+          'extern "env" fn takeAll(t: (i32, string), names: Array[string], pts: Array[Point], m: Map[string, i32], s: Set[string], w: Map[i32, i64]) -> i32;',
+          "pub fn drive(t: (i32, string), names: Array[string], pts: Array[Point], m: Map[string, i32], s: Set[string], w: Map[i32, i64]) -> i32 {",
+          "  takeAll(t, names, pts, m, s, w)",
+          "}",
+          "fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+        {
+          imports: {
+            env: {
+              takeAll: (t, names, pts, m, s, w) => {
+                seen.tuple = t;
+                seen.names = names;
+                seen.pts = pts;
+                seen.map = m instanceof Map ? Object.fromEntries(m) : undefined;
+                seen.set = s instanceof Set ? [...s] : undefined;
+                seen.wide = w instanceof Map ? Object.fromEntries(w) : undefined;
+                return (
+                  t[0] + names.length + pts.length + m.size + s.size + w.size
+                );
+              },
+            },
+          },
+        },
+      );
+      assert.equal(
+        app.drive(
+          [7, "seven"],
+          ["alpha", "beta"],
+          [{ x: 1.5, y: 2.5, label: "p" }],
+          new Map([["a", 1], ["b", 2]]),
+          new Set(["keep"]),
+          new Map([[5, 50n]]),
+        ),
+        7 + 2 + 1 + 2 + 1 + 1,
+        "the extern answers the element counts",
+      );
+      assert.deepEqual(seen.tuple, [7, "seven"], "the tuple decodes positional");
+      assert.deepEqual(seen.names, ["alpha", "beta"], "Array[string] decodes element by element");
+      assert.deepEqual(seen.pts, [{ x: 1.5, y: 2.5, label: "p" }], "Array[Point] decodes the plain objects");
+      assert.deepEqual(seen.map, { a: 1, b: 2 }, "the Map decodes from the live table");
+      assert.deepEqual(seen.set, ["keep"], "the Set decodes its elements");
+      assert.deepEqual(seen.wide, { 5: 50n }, "the wide-value table decodes bigint values");
+      assert.match(dts, /"takeAll"\(t: \[number, string\], names: string\[\], pts: ModPoint\[\], m: Map<string, number>, s: Set<string>, w: Map<number, bigint \| number>\): number;/);
+      assert.equal(app.liveObjects(), 0, "the borrowed parameters released cleanly");
     });
   });
 });

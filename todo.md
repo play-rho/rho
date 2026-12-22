@@ -366,9 +366,9 @@ type word, a value struct's fields in place) becomes a first-class
 *element* layout: `Array[T]`, fixed arrays, struct fields and tuple
 elements may hold an inline enum or value struct with no header per
 element; the element read answers a copy (the group's existing value
-semantics); a closure may capture one; and the boundary carries it
-(item 79's wire kinds). The escape pass's boxed-enum widening (item 99)
-and this item share the layout record.
+semantics); a closure may capture one; and the boundary carries it (the
+landed tuple and collection wire kinds). The escape pass's boxed-enum
+widening (item 99) and this item share the layout record.
 
 **Acceptance.** `Array[Option[i32]]` of 100k entries allocates one object
 (the alloc-log pin), reads and writes correct through `for`, `push` and
@@ -838,7 +838,8 @@ their types twice.
 **Change.** `rho externs from <pkg> [-- members …]` reads a package's
 `.d.ts` and emits `extern "ns" class …` declarations (item 80) for the
 members the project uses — functions, methods, accessors, constructors —
-mapping TS types to rho's (item 79's kinds; unsupported members are
+mapping TS types to rho's boundary kinds (the landed table's kinds;
+unsupported members are
 skipped and named). The output is an ordinary `.rho` file the project
 edits and commits.
 
@@ -875,8 +876,9 @@ JSON-shaped host object, an untyped event payload — has no rho type:
 the typed host, not the untyped one.
 
 **Change.** First the cheaper answer: a JSON-shaped host value converted
-at the boundary into `std/json`'s `JsonValue` — an element-walking kind
-for a host `object` (item 79) — is tried and recorded; it answers most of
+at the boundary into `std/json`'s `JsonValue` — the boundary's landed
+element-walking kinds
+for a host `object` — is tried and recorded; it answers most of
 the need with no new type. The `dynamic` value type is built only for
 what remains: a JS value held opaque, with `dyn.get("x")`,
 `dyn.set("x", v)`, `dyn.call("m", args)`, `dyn.index(i)`,
@@ -1349,7 +1351,7 @@ Chrome; the engine-startup bench leg for JSC (the macOS runner's JavaScriptCore)
 recorded per commit as the regression flags read them, and for
 SpiderMonkey only where Mozilla ships an official prebuilt `jsshell` for
 the runner — a nightly bench, never a build of the engine; the interop
-round-trip legs of item 79–88 under the three browsers. Slow legs stay
+round-trip legs of the boundary value items under the three browsers. Slow legs stay
 separate scripts and separate workflow jobs; the fast suite stays
 wall-clock-free.
 
