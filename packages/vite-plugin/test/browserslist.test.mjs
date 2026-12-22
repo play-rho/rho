@@ -16,10 +16,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "vite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rhoPlugin, browserslistSimdDecision, browserslistFeatureDecision, browserslistForRoot } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const SIMD_FIXTURE = fileURLToPath(new URL("./fixture-simd", import.meta.url));
 
@@ -67,7 +67,7 @@ async function buildFixture(root, pluginOptions, logger = captureLogger()) {
 
 /** A scratch project with the given files written in. */
 function makeApp(extraFiles = {}, source = null) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-bl-"));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-bl-"));
   writeFileSync(
     join(dir, "app.rho"),
     source ??
@@ -179,7 +179,7 @@ describe("browserslist decision table", () => {
 
 describe("browserslist discovery", () => {
   it("finds the package.json browserslist field and the .browserslistrc file, walking up", () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-bl-find-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-bl-find-"));
     try {
       assert.equal(browserslistForRoot(dir), null, "no config anywhere up the tree");
       writeFileSync(join(dir, ".browserslistrc"), "chrome 88\n");
@@ -200,7 +200,7 @@ describe("browserslist discovery", () => {
   });
 
   it("comments and blank lines do not become queries", () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-bl-cmt-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-bl-cmt-"));
     try {
       writeFileSync(join(dir, ".browserslistrc"), "# targets\n\nchrome 88 # pinned for the test rig\n");
       const rc = browserslistForRoot(dir);

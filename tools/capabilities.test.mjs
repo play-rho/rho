@@ -561,7 +561,10 @@ describe("capabilities: the playground marking's content law", () => {
     // The marking's truth rides this constant matching hostRunOptions'
     // four groups; the playground package's core test pins the run
     // behavior both ways, this pin the set's exact shape.
-    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_env", "rho_webaudio"]);
+    assert.deepEqual(
+      [...BOUND_HOST_GROUPS].sort(),
+      ["rho_canvas", "rho_clock", "rho_env", "rho_process", "rho_webaudio"],
+    );
   });
 });
 

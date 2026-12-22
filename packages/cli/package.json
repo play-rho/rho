@@ -68,7 +68,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@play-rho/compiler": "workspace:^"
+    "@play-rho/compiler": "workspace:^",
+    "@play-rho/runtime": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b && node scripts/copy-std.mjs",

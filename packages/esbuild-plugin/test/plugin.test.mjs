@@ -18,11 +18,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import esbuild from "esbuild";
 import { rhoEsbuildPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = join(PACKAGE, "test", "fixture");
@@ -31,7 +31,7 @@ const BROKEN_FIXTURE = join(PACKAGE, "test", "fixture-broken");
 
 /** A fresh output dir per build, removed by the caller. */
 function outDir(name) {
-  return mkdtempSync(join(tmpdir(), `rho-esbuild-${name}-`));
+  return mkdtempSync(join(SCRATCH_ROOT, `rho-esbuild-${name}-`));
 }
 
 describe("@play-rho/esbuild-plugin", () => {

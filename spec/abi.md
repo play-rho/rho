@@ -142,6 +142,21 @@ number when the bit is set. A record whose payload the reader does not
 consume exactly refuses. The payload ends at the last record; trailing
 bytes refuse.
 
+**The build identity** (the identity record's second name) is the string
+the build's `--build-id` spelled. Three producers write it: a literal the
+host recorded (`rho build --build-id=<string>`, a git hash, a release
+tag), the content digest (SHA-256 over the compile's composite source plus
+each `define` entry in sorted-key order — `--build-id=content`), and the
+module-hash digest (SHA-256 over every byte the module carries before this
+section — `--build-id=hash`; the digest cannot describe the section that
+records it, so it is defined over the plain module's other sections, which
+also makes "the id changes the section and nothing else" hold by
+construction). A build that names none records the empty name — the
+byte-identity default, and the reason `--build-id`'s grammar spells
+`none` first. The glue reports the field on its module object
+(`buildId`), `abi.json` repeats it under `abi.buildId`, and `rho run
+--build-info` prints it (`none` for the empty string).
+
 **The export and import rows** keep the boundary table's shape:
 `export = name kindByte paramCount param^n hasResultByte result?`, the
 kind byte 0 fn / 2 memory / 3 global; `param = EDGE name hasDefaultByte
@@ -319,7 +334,10 @@ no splitting — and a popped block's payload is zeroed like a fresh one.
 The live-object counter is the leak law: it increments on every allocation
 and decrements exactly when a block is recycled (the last of its strong and
 weak counts to reach zero), and every module exports `__rho_live_objects()`
-answering it, the exit-time check a conforming host runs. A block whose
+answering it, the exit-time check a conforming host runs — beside its
+trap-law twin `__rho_trap_leaked()`, which answers the trapped call's
+surviving allocations after a trap (chapter 6's export classes;
+spec/internals/memory.md carries the trap law). A block whose
 strong count reached zero but whose weak count has not stays addressable
 (its contents disposed) and is not recycled until the weak count drops too.
 
@@ -349,7 +367,7 @@ operands and the message pointer/length pair:
 | 6 | extern result allocation failure | 0 | 0 | the extern call site | 0 |
 | 7 | `main` returned Err | the payload string's address when E is string, else 0 | 0 | the site that produced the Err | 0 |
 | 8 | `unwrap()` on None | 0 | 0 | the call site | the fixed message "unwrap on None" |
-| 9 | integer overflow (debug builds) | the right operand's low 32 bits | the left operand's low 32 bits | the operator's site | 0 |
+| 9 | integer overflow (debug builds, and a release build through the `overflow = "trap"` opt-in) | the right operand's low 32 bits | the left operand's low 32 bits | the operator's site | 0 |
 | 10 | negative constructor count | the count as computed | 0 | the call site | 0 |
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
 
@@ -538,7 +556,8 @@ surfaces are the whole import surface a dynamic library names.
 The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened:
-  `memory` (chapter 3), `__rho_live_objects` (every module), `main` and its
+  `memory` (chapter 3), `__rho_live_objects` and `__rho_trap_leaked`
+  (every module), `main` and its
   WASI-command `_start` wrapper (program builds), the boundary
   allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
   `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
@@ -631,7 +650,9 @@ order the capability list records them:
 `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
 `rho_serial` (serial ports), `rho_securerandom` (crypto), `rho_log`
 (console), `rho_stream` (stream input), `rho_env` (the program's
-arguments and environment), `rho_debug` (the instrumented
+arguments and environment), `rho_process` (the process surface — the
+exit handoff, the cancellation poll and the interrupt registration) and
+`rho_debug` (the instrumented
 build's step hook).
 
 A user-chosen namespace (`extern "env" fn ...`) is a raw import the section's
@@ -703,8 +724,9 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"),
 
 The exports a host then sees: `memory`, `main` (the direct call — its
 result is the status when `main` returns one), `_start` (the WASI-command
-shape), the `pub fn` exports, `__rho_live_objects`, and the boundary
-allocators when the signatures carry rich values. A host ends a `_start`
+shape), the `pub fn` exports, `__rho_live_objects` and its trap-law twin
+`__rho_trap_leaked`, and the boundary allocators when the signatures carry
+rich values. A host ends a `_start`
 run through its own `proc_exit` shim (the shim receives the status; the
 call never returns), or calls `main` directly and reads the status.
 Leak-freedom is `__rho_live_objects() === 0` at exit.

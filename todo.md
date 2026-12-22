@@ -61,12 +61,11 @@ column is the memory of the alternative, for the implementer only.
 | --- | --- | --- |
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
-| Derive | compiler-synthesized impls, as `Show` is: structural `Eq`/`Hash`, `ToJson`/`FromJson`; `#[derive]` only ever as a way to pin a synthesized impl (item 60 makes `derive` a reserved word — the lexer does not carry it today) | an expansion system — parser, expansion and LSP interplay for one use case |
 | Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
 | Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
-| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (item 93) | checked-by-default — every kernel pays for the protocol code's safety |
+| Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
 | Deprecations | none before the freeze: the deprecated bare constructors and W0202 are removed (item 77); the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
@@ -259,23 +258,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 position; `rho test` runs the file tests in a temporary directory it
 removes.
 
-### 93. Overflow traps in release, opt-in
-
-**Why.** `2147483647 + 1` prints `-2147483648` under `rho run` and traps
-only under `--debug`. Protocol and money code wants the trap in production
-too, and today has no way to ask for it short of a debug build.
-
-**Change.** `[build] overflow = "trap"` turns the debug builds' i32/i64
-`+`/`-`/`*` overflow checks on in a release build; the default stays
-`"wrap"` (the wasm law, documented); the setting is recorded in
-`rho_abi`'s feature list so the capability page and the bench records see
-it.
-
-**Acceptance.** The same program wraps under the default and traps with a
-located record under `"trap"`; the build bytes differ only inside the
-functions that carry the checks; the bench of a kernel under `"trap"` is
-recorded once so the cost is a number, not a guess.
-
 ### 94. The SPSC ring buffer and memory statistics
 
 **Why.** The single-producer single-consumer queue waited for the threads
@@ -315,67 +297,6 @@ dropping from x12 to the class's own overshoot with no regression on
 `strjoin`, `fmt` and the JSON encode kernels; the escape and rcborrow
 records are unchanged.
 
-### 127. `std/process`: exit, interruption, cancellation
-
-**Why.** A rho program cannot end itself with a code, cannot learn that
-its host wants it to stop, and has no module for either: item 65's panic
-hook names `std/process.exit`, which does not exist. What `exit` means
-belongs to the host — a process host owns its exit status, and a library
-must never end its embedder's process — and in a browser no host can
-interrupt a running kernel, so a long loop runs to its end after the page
-has moved on.
-
-**Change.** `std/process`, each function stating its behaviour per host.
-`exit(code: i32)` ends the current rho call at once and hands `code` to
-the host: `rho run` and wasmtime exit the process with it; a Node embedder
-(the register hook, a library) and the browser throw `RhoExit(code)` — the
-shape the generated glue's `proc_exit` already throws — for the caller to
-catch. It is not a trap: no trap record is written, the instance stays
-usable, and whether defers and drops run follows item 129's panic mode.
-`onInterrupt(fn)` exists on process hosts only: the host shim listens for
-SIGINT and SIGTERM and calls the handler when the module is blocked in a
-host call or between two export calls (under item 80's re-entrancy law,
-the frame budget saved and restored); the browser refuses it by name.
-`cancelled() -> bool` is the browser's interruption: the host sets the
-flag through a specification export and a long loop polls it at a stated
-cadence. `std/env` keeps the arguments and the environment.
-
-**Acceptance.** Under `rho run` the process exits with `code`; in the
-browser and under a Node embedder the caller catches `RhoExit` with
-`.code`, the trap record is empty and the next export call runs;
-`onInterrupt` is refused by name in a browser build; a host-cancelled
-long loop stops at its next poll with zero live objects; the capability
-page carries the rows; the reference states the per-host table.
-
-### 128. The trap law: a trapped instance stays safe, and its leak is counted
-
-**Why.** A trap writes its record and stops — no `Drop`, no `defer`, no
-unwinding — and the objects the stack's locals owned stay counted;
-nothing states whether a host may call the instance again, although the
-browser kernel that traps once and is called again on the next frame is
-the production case. The user's data may be half-changed (a sort
-interrupted mid-way); the heap must not be.
-
-**Change.** (1) *Memory safety, stated and pinned:* every runtime
-operation traps before it mutates a memory structure — an allocation, a
-`push`, a `set`, a rehash, a sort's swap — so after any trap the
-allocator's free lists and every RC header are valid. (2) *The leak is an
-upper bound the host can read:* every export entry records the
-live-object count; after a trap the runtime reports the difference — the
-trapped call's surviving allocations — through the specification export
-`__rho_trap_leaked()` and item 94's `memory.stats()`; the runtime package
-answers `trapState() -> { kind, leaked }`. (3) *The guidance, written:*
-logical invariants may be broken, so a stateful kernel is re-instantiated
-after a trap and a stateless one may continue; resources held only by
-locals (files, handles) leak until item 129. The laws land in
-`spec/internals/memory.md` and the site's debugging page.
-
-**Acceptance.** A trap inside `push`, `set`, a rehash and a sort's swap,
-each followed by continued use of the same instance: outputs are correct
-and the exit check is clean; `trapState()` reports the kind and a leaked
-count equal to the live difference; the debugging page states the
-re-instantiate rule; with item 129's `unwind` on, the same traps report
-zero leaked.
 
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
@@ -451,48 +372,6 @@ instantiation; an inherent `impl` in a third module is refused by name
 and the same method written as an `ext` compiles; two overlapping trait
 impls are E0200 naming both; `ext` methods appear in completion and in
 `rho doc`.
-
-### 60. Synthesized `Eq` and `Cmp`, and `derive` as a reserved word
-
-**Why.** `P { x: 1 } == P { x: 1 }` is E0206 ("write `impl Eq for P`") while
-the same struct is a valid map key through the compiler's synthesized
-walk — a user can hash a value and not compare it. `Show`, `ToJson` and
-`FromJson` are synthesized; `Eq`, `Cmp` and `Hash` are not. And the
-decisions table says `derive` stays reserved, but the lexer carries no
-such keyword (`let derive = 1` compiles).
-
-**Change.** The compiler synthesizes structural `Eq` and `Cmp` (and `Hash`
-where a map key needs it) for structs, enums, tuples and value structs
-whose fields are themselves comparable, exactly as `Show` is synthesized;
-a user `impl` overrides the synthesized one; a field of a type with no
-`Eq` makes the owner's `==` an error naming the field. `Ord`/`Clone`
-join the synthesized set under the same law (ordering by declaration
-order, lexicographic; enums by tag then payload). `Clone` is the **deep
-copy**: `x.clone()` answers a value that shares no heap object with `x`
-(assignment is the retain — `let y = x` binds the same object and raises
-its count); it is synthesized for every type whose fields are all `Clone`,
-recursively — `string` is retained rather than copied (immutable, so
-sharing *is* a deep copy), `Array`, `Map`, `Set` and `Bytes` clone their
-elements; a `dyn` is `Clone` only when its trait has `Clone` as a
-supertrait; closures, handles (item 80), `Weak` and slices are never
-`Clone`; a field whose type is not makes the owner's `clone` an error
-naming the field and the two ways out (a user `impl Clone`, or another
-field type). A struct with a `f32`/`f64` field is refused as a map key —
-`NaN != NaN` breaks the equality a map relies on — naming the field.
-`derive` becomes a reserved keyword now, with the message "reserved for a
-future `#[derive]` pin"; the attribute `#[derive]` itself stays unwired
-until a synthesized impl needs pinning. The `Clone` and key laws land in
-`spec/reference/types.md`.
-
-**Acceptance.** `==`, `!=`, `<` and the map/set laws agree on a struct, an
-enum with payloads and a tuple, pinned in the checker suite and the
-example suite; a user `impl Eq` overrides and the synthesized walk is
-not emitted; `P.clone()` shares no heap object with `P` (the alloc log
-counts the copies, and a write to one leaves the other unchanged); a
-struct with a closure field is refused as `Clone` naming the field, and a
-user `impl Clone` makes it pass; `P { x: 1.5 }` is refused as a map key
-naming `x`; `let derive = 1` is a reserved-word error; the versions audit
-records the keyword.
 
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
@@ -831,19 +710,19 @@ recorded on the std build and the compile-speed pin holds.
 
 ### 77. Housekeeping before anything else lands on it
 
-**Why.** Three inconsistencies: four bare constructors (`array_new`,
+**Why.** Two inconsistencies left: four bare constructors (`array_new`,
 `map_new`, `set_new`, `bytes_new`) are deprecated with a lint (W0202) and
 seventeen `Deprecated` doc marks in std — in a pre-release with nothing
-published there is nothing to deprecate; the decisions table reserves
-`derive` but the lexer does not (item 60 fixes it); and float literals
+published there is nothing to deprecate; and float literals
 have no fit law — `1e999` prints `inf` and `1e-400` prints `0.0`
 silently, where an integer literal out of range is a compile error.
 
 **Change.** Remove the four constructors, W0202 and the `Deprecated`
 marks (the codemod rewrites the tree; item 124's third sweep takes
-whatever remains); reserve `defer`, `derive`, `use`, `ext`, `async` and
-`await` in the lexer (items 74, 60, 69, 58, 83 — the inflate codec's two
-`ext` locals are renamed); the float literal fit law: a literal that rounds
+whatever remains); reserve `defer`, `use`, `ext`, `async` and
+`await` in the lexer (items 74, 69, 58, 83 — the inflate codec's two
+`ext` locals are renamed; `derive`, item 60's word, is already reserved);
+the float literal fit law: a literal that rounds
 to infinity, or a non-zero literal that rounds to zero, is a compile
 error naming the nearest representable neighbors — `inf` and `0.0` are
 spelled explicitly.
@@ -851,7 +730,7 @@ spelled explicitly.
 **Acceptance.** The constructors are gone from the builtins reference and
 the examples; `rho lint --list` no longer carries W0202; `1e999` and
 `1e-400` are pinned errors while `1e308` and `1e-308` compile; the
-reserved-word pins name all six keywords.
+reserved-word pins name the five remaining keywords.
 
 ### 130. Packed layout, zero-copy views, and the 16-bit float storage types
 
@@ -922,48 +801,6 @@ function instantiates at 4,096 without unrolling; the compile-scaling
 pins hold; the reference states the law.
 
 ## The JavaScript boundary
-
-### 78. `@play-rho/runtime`, and the glue's own hardening
-
-**Why.** Every generated glue module re-implements the wire protocol —
-the `rho_abi` reader, the converters, the view law, the composite
-descriptor walk, the WASI shims — as inline code; the error classes
-(`RhoOOM`, `RhoExit`, `RhoAbiMismatch`, `RhoFeatureUnsupported`,
-`RhoRuntimeError`) are defined inside `load()` so a consumer cannot
-`instanceof` them and the `.d.ts` cannot name them; a library using
-`std/clock`, `rho_securerandom` or `rho_log` makes every browser consumer
-hand-write the `performance.now()` binding, because the glue binds only
-`fd_write`/`fd_read`/`proc_exit`/`rho.oom`; every `load()` re-instantiates
-from bytes (no `compile()` entry to share a `WebAssembly.Module` across
-instances); and the sibling-wasm path reads `arrayBuffer()` before
-instantiate.
-
-**Change.** `@play-rho/runtime` (the toolchain's package, version =
-the toolchain's) holds the wire protocol once: `readRhoAbi`, the
-converters, the view/release machinery, the descriptor walk, the WASI
-streams shims, the error classes (exported at module level, in the
-`.d.ts`), and default bindings for std's system-service groups
-(`rho_clock` → `performance.now`/`hrtime`, `rho_securerandom` →
-`crypto.getRandomValues`, `rho_log` → `console`), read from
-`rho_abi`'s capability list and overridable through `options.imports`.
-The generated glue becomes `import { … } from "@play-rho/runtime"` plus
-one wrapper per export; a sibling wasm path uses
-`WebAssembly.instantiateStreaming` with a fallback; `load()` accepts a
-`WebAssembly.Module` (compiled once, instantiated many times) and a new
-`compile()` entry answers one. The vite plugin requires `externs` only
-for groups that are not built in. The section is read by item 125's one
-reader and nothing else in the package walks a module; the playground's
-internal-export list names every specification export (it lacks
-`rho_abi_alloc_obj` today). Versions: the package wears the toolchain's
-version; the ABI version is the section's own `abiMajor.abiMinor` (item
-125) and moves independently of it.
-
-**Acceptance.** The lib-build and boundary suites are green over the
-runtime package with the two-library strict-tsc pin holding; a browser
-consumer of a `std/clock` library needs no shim; the error classes are
-`instanceof`-testable and typed; ten instances from one compiled module
-pass the isolation probe; the glue's byte budget shrinks and the
-compiler.js budget is re-measured; the Chrome legs pass.
 
 ### 79. Tuples and heap-element collections across the boundary
 
@@ -1177,33 +1014,6 @@ edits and commits.
 **Acceptance.** Generating from a recorded `.d.ts` produces declarations
 that compile against item 80's test host and round-trip its members;
 an unsupported member is listed; the generated file is formatted.
-
-### 86. Build-time constants and build identity
-
-**Why.** A program cannot know its build: the git hash, the build time,
-the version — values the build knows and the source cannot — have no way
-into a `const`, so every project carries a generated `.rho` or reads them
-at run time. And two builds of one source are indistinguishable in the
-module's metadata next to the ABI and compiler versions.
-
-**Change.** (1) `const NAME: T = …;` may be overridden at build time:
-`rho build --set NAME=value`, `[build.define] NAME = "value"` in
-`rho.toml`, and `define: { NAME: "value" }` on the vite, esbuild and
-webpack plugins and the register hook; the value is a literal (int,
-float, bool, string) checked against the declared type at compile time
-(a mismatch is a compile error naming both); an override of a `const`
-the source does not declare is a warning naming the name; the manifest
-records the overrides so a rebuild with the same inputs is the same
-bytes. (2) `--build-id=none|content|hash|<string>` (default `none`, the
-byte-identity law): a `rho_abi` identity field the glue can report and
-the capability page can show; `rho run --build-info` prints it.
-
-**Acceptance.** A program prints a `--set` git hash and build time and
-`rho test` sees the manifest's values; the vite plugin's `define` reaches
-the module with `NODE_ENV`-keyed values; a type mismatch is a compile
-error; two builds with the same inputs (including `--set`) are
-byte-identical and the existing determinism pin holds; `--build-id=hash`
-changes the section and nothing else.
 
 ### 87. Optional externs with a fallback; extern-side composite and typed-array parameters
 
@@ -1913,28 +1723,25 @@ is a module" and excludes attributes that landed; `spec/versions.md`
 says "todo.md, items 1–16"; `types.md` calls slice phase 2 out of scope
 and shows it landed; `style.md`'s diagnostic table stops at E0213; the
 std README and `spec/internals/abi.md` describe the pre-package and
-pre-`stdRoot`-removal shapes. Four spec preambles are missing: what is
-defined behavior (which wraps, what traps, what is UB inside the sandbox),
-the determinism law (two layers: same compiler, same bytes; any compiler,
-same behavior),
-the float literal fit law (item 77), and the string-building warning
-(hot concatenation uses `Bytes` or `join`).
+pre-`stdRoot`-removal shapes.
 
-**Change.** One pass, one commit per document, the four spec preambles
-first — they state laws the reference assumes, and nothing else waits on
-them: the roadmap's §3–§11
+**Change.** One pass, one commit per document: the roadmap's §3–§11
 describe what has landed and point here for what remains (its
 "Remaining" lists retire into this file); `1.0-target.md` takes the module
 law of `spec/reference/modules.md` and the attribute grammar;
 `versions.md` names this file's current items; the reference's stale
 sentences, `style.md`'s table, the std README and `internals/abi.md`
-regenerate or update; the
-four preambles land in `spec/charter.md` and `spec/reference/types.md`;
-`spec/style.md` gains the string-building rule; an ecosystem document
+regenerate or update; an ecosystem document
 (`docs/ecosystem.md`) states each package's Goal, Depends on, Shape and
 Acceptance law; `AGENTS.md` keeps the map and moves the measurement and
 wall-pin detail to `docs/development.md`; the migration guide and the
 "why is my module slow or large" walkthrough follow item 104's analyzer.
+Of the four spec preambles, three are in place — defined behavior, the
+determinism law and the string-building rule, pinned by
+`tools/preambles.test.mjs` — and the float literal fit law's preamble
+sentence, the piece that states a law the checker does not enforce yet,
+lands with item 77 beside its diagnostics and pins
+(`spec/reference/types.md`, the float literals' bullet).
 A freshness pin (the kind the errors page already has) ties each
 document's "landed/not landed" sentences to the tree where a test can.
 The pointer law of this file's header is enforced here for the documents
@@ -1945,9 +1752,9 @@ chapters, and the census test of item 124 keeps every document, comment
 and tool free of todo citations.
 
 **Acceptance.** `git grep` for the stale sentences is empty; the
-four preambles are in place and the errors-page-style freshness pin
-covers the roadmap's landed statements; the ecosystem document names
-every package; the site's spec pages regenerate.
+errors-page-style freshness pin covers the roadmap's landed statements;
+the ecosystem document names every package; the site's spec pages
+regenerate.
 
 ### 124. The cleanup pass — no work records, no dead comments, no compatibility code
 
@@ -2366,20 +2173,17 @@ Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   offset.
 
 In flight (lanes)
-  78 the runtime package (runtime78) · 86 --set and --build-id
-  (setbuild86) · 52 (4) the dynamic shape (abi52p4) and (6) the bootstrap
-  module (stdwasm52) · 60 Eq/Cmp (eqcmp60) · 90 IO traits (io90)
+  52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
+  (stdwasm52) · 90 IO traits (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
-  125 slices 2–4 · 123's four preambles · 60 Eq, Cmp and Clone (its lane
-  carries the item)
+  125 slices 2–4
 
 Wave 1 — the production floor
-  90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
-  128 the trap law · 113 prettier ·
-  114 bundler plugins with the ABI check · 86 --set and --build-id ·
-  78 runtime pkg
+  90 slice 1 · 93 overflow · 94 memory statistics ·
+  113 prettier ·
+  114 bundler plugins with the ABI check
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·

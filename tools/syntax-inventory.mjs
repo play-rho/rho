@@ -370,6 +370,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Operator overloading"],
   },
   {
+    file: "clone-deep-copy.rho",
+    group: "composite",
+    spellings: ["x.clone()", "impl Clone for T"],
+    spec: ["the deep copy", "impl Clone for T", "shares no heap object"],
+    readme: [],
+    sections: ["The deep copy: `x.clone()`"],
+  },
+  {
     file: "generics.rho",
     group: "composite",
     spellings: ["fn id[T](x: T) -> T", "impl Name[T] { }"],

@@ -27,14 +27,15 @@
  *   against zero (and, for `/`, the dividend/divisor pair against MIN/-1)
  *   and traps through `__rho_trap` with kind 3 before the faulting
  *   instruction could execute.
- * - Integer overflow checks (debug builds only, `EmitOptions.debug`): every
- *   source-level `+`, `-` or `*` on i32/i64 — the lowering stamps those
- *   sites with their operator's span, `isOverflowCheckedBinop` — runs a
- *   per-op overflow test on the wrapped result and traps through
- *   `__rho_trap` with kind 9 and the operator's site, so a silent wrap
- *   becomes a located record. Release builds stamp nothing and wrap, and
- *   the lowering's own arithmetic (cursor steps, address registers) never
- *   carries the stamp, so it stays unchecked in every build.
+ * - Integer overflow checks (debug builds via `EmitOptions.debug`; a release
+ *   build opts in with `EmitOptions.overflow = "trap"`): every source-level
+ *   `+`, `-` or `*` on i32/i64 — the lowering stamps those sites with their
+ *   operator's span, `isOverflowCheckedBinop` — runs a per-op overflow test
+ *   on the wrapped result and traps through `__rho_trap` with kind 9 and the
+ *   operator's site, so a silent wrap becomes a located record. Plain
+ *   release builds stamp nothing and wrap, and the lowering's own arithmetic
+ *   (cursor steps, address registers) never carries the stamp, so it stays
+ *   unchecked in every build.
  * - Shadow call stack (debug builds only, the same `EmitOptions.debug`):
  *   every call whose callee has a rho frame pushes one entry — the CALLER
  *   function's pool-interned name and the call site's source offset — onto

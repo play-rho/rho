@@ -938,7 +938,7 @@ Return the number of elements of a set. User surface: `s.len()`.
 
 ### `Bytes`
 
-Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator. The ordering operators (`<`, `<=`, `>`, `>=`) carry the same law as a total order: lexicographic by unsigned byte, the first differing byte deciding and a prefix tie ordering the shorter buffer first — the standard byte-string order. A mixed-type operand refuses at compile time; Array and tuple ordering does not exist.
+Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator. The ordering operators (`<`, `<=`, `>`, `>=`) carry the same law as a total order: lexicographic by unsigned byte, the first differing byte deciding and a prefix tie ordering the shorter buffer first — the standard byte-string order. A mixed-type operand refuses at compile time; Array ordering does not exist, and a tuple orders only through the synthesized structural walk (the ordering law the statements page spells).
 
 #### `push`
 

@@ -8,6 +8,11 @@ export declare const twice: (n: number) => number;
 export declare const greet: (name: string) => string;
 export declare const total: (n: bigint | number) => bigint;
 export declare const half: (n: number) => number;
+/** The trap law's answer after a trapped call: the trap record's kind
+ *  (0 = none pending; the record stays pending across clean calls and a
+ *  fresh main run clears it) and the trapped call's surviving
+ *  allocations — exact when read right after the trap. */
+export declare const trapState: () => { kind: number; leaked: number };
 /** Live heap objects — the module's leak counter. */
 export declare const liveObjects: () => number;
 /** Points the program's output (fd_write) somewhere else. */

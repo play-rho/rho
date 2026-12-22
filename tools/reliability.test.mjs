@@ -212,6 +212,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       [
         "memory:memory",
         "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
         "function:main",
         "function:_start",
       ],
@@ -250,6 +251,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.deepEqual(names, [
       "memory:memory",
       "function:__rho_live_objects",
+      "function:__rho_trap_leaked",
       "function:add",
       "function:logIt",
     ]);
@@ -945,9 +947,9 @@ function parseNameSection(payload) {
 }
 
 // The hand parser this file carried (VALUE_KINDS + parseRhoAbi, the
-// ABI-v2..v8 positional layout walked by LEB) is deleted: item 125's law
-// leaves ONE section reader in the tree (the compiler's readRhoAbi), and
-// the metadata pins below answer through it. The only duplicate the law
+// pre-grammar positional layout walked by LEB) is deleted: the law leaves
+// ONE section reader in the tree (the compiler's readRhoAbi), and the
+// metadata pins below answer through it. The only duplicate the law
 // allows is tools/abi-conformance.test.mjs's spec-only parser.
 
 describe("reliability: module metadata", { skip: loadSkip }, () => {

@@ -223,7 +223,7 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
   after(() => s.clean());
 
   /** The public packages the recipe documents, as their tarball stems. */
-  const DOCUMENTED = ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "lsp", "playground", "std"];
+  const DOCUMENTED = ["compiler", "runtime", "cli", "vite-plugin", "register", "esbuild-plugin", "lsp", "playground", "std"];
   /**
    * The registry-free core the hermetic run consumes: vite-plugin and
    * playground pull their third-party dependencies (vite, the CodeMirror
@@ -232,9 +232,9 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
    * command resolves the inter-package `^0.1.0` ranges against the sibling
    * tarballs.
    */
-  const HERMETIC = ["compiler", "cli", "lsp", "std"];
+  const HERMETIC = ["compiler", "runtime", "cli", "lsp", "std"];
 
-  it("spells the whole recipe: eight pnpm packs, eight tarballs, one npm install", () => {
+  it("spells the whole recipe: nine pnpm packs, nine tarballs, one npm install", () => {
     const block = fencedBlocks(markdown).find((b) => b.code.includes("pack-destination"));
     assert.ok(block, "no tarball recipe block");
     assert.ok(block.code.includes("pnpm --filter"), "the pack command is a pnpm --filter pack");
@@ -278,12 +278,14 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
       "the std tarball's units are where imports resolve",
     );
     // pnpm pack rewrote the workspace:^ ranges: the installed cli's
-    // dependency on the compiler is the plain ^0.1.0 the sibling tarball
-    // satisfies (a workspace:^ range is EUNSUPPORTEDPROTOCOL to npm).
+    // dependencies on the compiler and on the runtime (the generated glue
+    // imports the runtime, so the CLI carries it for its consumers) are
+    // the plain ^0.1.0 the sibling tarballs satisfy (a workspace:^ range
+    // is EUNSUPPORTEDPROTOCOL to npm).
     const cli = JSON.parse(
       readFileSync(join(consumer, "node_modules/@play-rho/cli/package.json"), "utf8"),
     );
-    assert.deepEqual(cli.dependencies, { "@play-rho/compiler": "^0.1.0" });
+    assert.deepEqual(cli.dependencies, { "@play-rho/compiler": "^0.1.0", "@play-rho/runtime": "^0.1.0" });
     // ESM-only, driven against the installed tree: require() is refused by
     // the exports map (import conditions only), the import answers.
     const requireRun = spawnSync(

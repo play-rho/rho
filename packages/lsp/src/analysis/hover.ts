@@ -55,6 +55,8 @@ import {
 import { closeAfter, openBrackets, tokenCountBefore } from "./completion.js";
 import {
   baseTypeName,
+  cloneDefaultHover,
+  eqCmpDefaultHover,
   hoverForConstructorSugar,
   hoverForFloatMethod,
   receiverOfRhoType,
@@ -1016,6 +1018,16 @@ function methodHoverOf(
         range,
       };
     }
+    // The structural walk the checker materialized for this type (a compare
+    // site, a `T: Eq`/`T: Cmp` bound) is the impl the editor shows for
+    // `eq`/`cmp` — the same truth the completions read.
+    const eqCmp = eqCmpDefaultHover(doc, receiver, methodName, range);
+    if (eqCmp !== null) return eqCmp;
+    // The deep copy the checker materialized for this type (a `.clone()`
+    // site, a `T: Clone` bound) is the impl the editor shows for `clone` —
+    // the same truth the completions read.
+    const clone = cloneDefaultHover(doc, receiver, methodName, range);
+    if (clone !== null) return clone;
     // No source impl answered: the printer the checker materialized for
     // this type (a print site, a `T: Show` bound, a dyn cast) is the impl
     // the editor shows — the same truth the `show` completion reads.
@@ -1030,7 +1042,14 @@ function methodHoverOf(
   // text resolves through the compiler's one law: a linked entry (`charAt`,
   // `getOr`) shows the linked builtin's contract.
   const spec = builtinMethodsOfTypeName(receiver.kind)?.find((candidate) => candidate.name === methodName);
-  if (spec === undefined) return showDefaultHover(doc, receiver, range);
+  if (spec === undefined) {
+    // The deep copy the checker materialized for a builtin collection (a
+    // `.clone()` site on the Array/Map/Set spelling) is the impl the editor
+    // shows — the same truth the completions read.
+    const clone = cloneDefaultHover(doc, receiver, methodName, range);
+    if (clone !== null) return clone;
+    return showDefaultHover(doc, receiver, range);
+  }
   return { contents: rhoMarkdown(spec.signature, resolveMethodDocumentation(spec)), range };
 }
 

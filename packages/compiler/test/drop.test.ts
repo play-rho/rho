@@ -559,11 +559,15 @@ fn main() -> i32 {
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). The aggregate-constants landing moved it once more. The
-      // ergonomics batch's replace-in-place law moved it again: the
-      // found-key path of rho_map_set no longer bumps the modification
-      // counter and the counter's bump sequence leaves the module (−13,
-      // 7523 → 7510). Every other pin stays at its pre-hook bytes.
+      // compiler). Every other pin stays at its pre-hook bytes. The
+      // ergonomics batch's replace-in-place law moved this module (−13,
+      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
+      // modification counter and the counter's bump sequence leaves the
+      // module). All four re-pinned (+2) when ABI v8 appended the core
+      // version pair to the rho_abi section — two u32s, one LEB byte each —
+      // with the hashes recomputed over the same sources, and re-pinned
+      // again (+1) when ABI v9 appended the build identity — an empty
+      // name, one length byte — the hashes recomputed the same way.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;

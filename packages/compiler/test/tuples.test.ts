@@ -49,6 +49,11 @@ function reject(source: string, messagePart: string): void {
   );
 }
 
+function accept(source: string): void {
+  const result = check(source);
+  assert.equal(result.ok, true, `expected the program to compile: ${JSON.stringify(result.diagnostics, null, 2)}`);
+}
+
 describe("tuples: literals, field access, types", () => {
   it("builds a tuple, reads t.0 / t.1, and leaks nothing", async () => {
     await runMain(
@@ -426,13 +431,28 @@ describe("tuples: rejections", () => {
     );
   });
 
-  it("rejects == on tuples holding an incomparable element type", () => {
-    reject(
+  it("compares tuples holding a struct element through the element's impl", () => {
+    accept(
       `
       struct P { x: i32 }
       fn main() -> i32 {
         let a = (1, P { x: 1 });
-        let b = (1, P { x: 2 });
+        let b = (1, P { x: 1 });
+        if a == b {
+          return 1;
+        }
+        return 0;
+      }
+    `,
+    );
+  });
+
+  it("rejects == on tuples holding an incomparable element type", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let a = (1, Map.new[i32, i32]());
+        let b = (1, Map.new[i32, i32]());
         if a == b {
           return 1;
         }

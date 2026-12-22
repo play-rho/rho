@@ -40,8 +40,24 @@ impl Add for Vec2 {
   `self.tenths - other.tenths` is a valid `cmp`. `a < b` is `a.cmp(b) < 0`, and the
   other three operators compare against `0` the same way — the
   expression's type is `bool`, and only these four operators route through `Cmp`
-  (`==`/`!=` stay on `Eq`). Tuples are equality-only: ordering on a tuple stays
-  rejected, and ordering a named struct is what an `impl Cmp` is for.
+  (`==`/`!=` stay on `Eq`). When no user impl resolves, the structural walk is
+  the impl: the compiler synthesizes `Eq` and `Cmp` on demand for every struct,
+  enum, tuple and value struct whose members themselves carry the law (the
+  statements section spells the operator law; a member without it refuses the
+  owner's operator naming the member), so a hand-written impl is for giving a
+  type a DIFFERENT comparison, not for making comparison possible.
+- `derive` is a reserved word: the lexer carries it as a keyword, and every
+  position that expects an identifier (a binding, a parameter, a field, a type
+  name, the attribute word of `#[...]`) refuses it with the pin the word is
+  saved for — a future `#[derive]` attribute that will pin a synthesized impl
+  to its type in source. The attribute itself is not wired yet; no spelling
+  with `derive` compiles today, and `derived` and every longer identifier
+  remain ordinary names. When the attribute lands it stays what the word
+  reserves: a way to pin a synthesized impl (require it at the type's
+  declaration, so a type that silently compared yesterday cannot lose the
+  walk tomorrow), never an expansion system — the synthesis lives in the
+  compiler, and source-level expansion would put a macro pass between the
+  parser, the checker and the language server for one use case.
 - The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
   impl must supply the trait's method with the trait's shape (the ordinary trait
   completeness checks), and an inherent method of the same name does not satisfy the

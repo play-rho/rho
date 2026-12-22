@@ -30,6 +30,7 @@ const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set([
   "Impl",
   "Pub",
   "Import",
+  "Derive",
 ]);
 
 const CONTROL_KEYWORDS: ReadonlySet<string> = new Set([

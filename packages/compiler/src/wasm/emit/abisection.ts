@@ -15,8 +15,9 @@ import {
 import { ByteWriter, ExportKind, SectionId } from "../encoder.js";
 import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
+import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -247,10 +248,22 @@ export function emitAbiSection(input: AbiSectionInput): void {
     abiPayload.byte(kind | ABI_RECORD_MUST_UNDERSTAND).rawU32(payload.bytes.length).raw(payload.bytes);
   };
 
-  // 1 identity: the compiler version string, the build id beside it.
+  // 1 identity: the compiler version string, the build id beside it. The
+  // build id is a literal the host spelled, or the `module-hash` mode's
+  // digest, computed HERE over every byte the module carries before this
+  // section (the digest cannot describe the section that records it — no
+  // self-describing fixed point — so it is defined as the hash of the
+  // plain module's other sections, and two builds of the same inputs hash
+  // the same bytes and record the same identity). The `content` mode
+  // resolved earlier in the pipeline (compileChecked, where the source and
+  // defines live). The empty string when the build names none — the
+  // byte-identity default. A literal "module-hash" in the host's own
+  // grammar names the mode; a build wanting that exact literal spells it
+  // otherwise (the CLI's documented grammar reserves the word).
+  const buildId = opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
   const identity = new ByteWriter();
   identity.name(opts?.compilerVersion ?? "");
-  identity.name(opts?.buildId ?? "");
+  identity.name(buildId);
   emitRecord(ABI_RECORD.identity, identity);
 
   // 2 features: the wasm feature tiers the module NEEDS (features.ts's
@@ -267,8 +280,15 @@ export function emitAbiSection(input: AbiSectionInput): void {
 
   // 3 capabilities: the feature list's tiers plus the built-in host groups
   // among the import table's namespaces, in canonical order, then the
-  // build-policy names (`allow-leaks` — capabilities.ts).
-  const policies = opts?.allowLeaks === true ? [ALLOW_LEAKS_POLICY] : [];
+  // build-policy names in the vocabulary's canonical order: `allow-leaks`
+  // when the build opted out of the hosts' exit-time live-objects check
+  // (EmitOptions.allowLeaks), the record a conforming host reads to skip
+  // the check for this module; `overflow-trap` when the build turned the
+  // release overflow checks on (EmitOptions.overflow === "trap"), the
+  // record the capability page and the bench records read.
+  const policies: string[] = [];
+  if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
+  if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),

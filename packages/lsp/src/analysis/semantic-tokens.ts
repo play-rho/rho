@@ -67,6 +67,7 @@ const KEYWORD_TOKEN_KINDS: ReadonlySet<string> = new Set([
   "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While",
   "Loop", "Return", "Break", "Continue", "True", "False", "Pub", "Import",
   "Const", "Trait", "Impl", "For", "As", "Dyn", "Extern",
+  "Derive",
 ]);
 
 /** The operator kinds the legend colors; pure punctuation stays untouched. */

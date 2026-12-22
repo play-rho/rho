@@ -29,9 +29,10 @@
  * text itself lives.)
  *
  * The module's own surface — `memory`, the `__rho_live_objects` leak
- * counter, the `main` entry and its `_start` wrapper, and the compiler's
- * boundary helpers `rho_abi_alloc`/`rho_abi_free` — is plumbing, not
- * library API, and is never declared. The one escape hatch is the walk's
+ * counter and its trap-law twin `__rho_trap_leaked`, the `main` entry and
+ * its `_start` wrapper, and the compiler's boundary helpers
+ * `rho_abi_alloc`/`rho_abi_free` — is plumbing, not library API, and is
+ * never declared. The one escape hatch is the walk's
  * `includeMain` option (see `walkDeclarableMethods`): a host that exposes
  * `main` as a callable of its own flavor — the ES-module glue's flavor does,
  * `rho run` does not — opts in and the ABI's own `main` entry is declared
@@ -77,6 +78,8 @@ export interface RhoTsNames {
   loadOptions: string;
   /** The load function (`load` + the prefix; bare `load` when unnamed). */
   load: string;
+  /** The compile function (`compile` + the prefix; bare `compile` when unnamed) — the once-per-program step whose WebAssembly.Module load accepts. */
+  compile: string;
   /** The core-instance exports interface (the dynamic shape's glue flavor). */
   coreExports: string;
 }
@@ -114,6 +117,7 @@ export function rhoTsNames(moduleName?: string): RhoTsNames {
     imports: `${prefix}RhoImports`,
     loadOptions: `${prefix}LoadOptions`,
     load: `load${prefix}`,
+    compile: `compile${prefix}`,
     coreExports: `${prefix}CoreExports`,
   };
 }
@@ -162,6 +166,7 @@ const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const INTERNAL_EXPORTS = new Set([
   "memory",
   "__rho_live_objects",
+  "__rho_trap_leaked",
   "main",
   "_start",
   "rho_abi_alloc",

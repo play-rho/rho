@@ -346,8 +346,12 @@ export interface RhoAbi {
    */
   abiVersion: { major: number; minor: number };
   /**
-   * The build id the module was built with (the identity record's second
-   * field, item 86's slot), or "" when the build recorded none.
+   * The build identity, the identity record's second name: the string the
+   * build's `--build-id` spelled — a literal, the content digest over the
+   * compile's source and defines, or the module-hash digest over the
+   * module's pre-section bytes; empty when the build named none (the
+   * byte-identity default). The glue reports it, the capability page shows
+   * it, and `rho run --build-info` prints it (`none` for the empty string).
    */
   buildId: string;
   /** The compiler version string the module was built with (may be empty). */
@@ -367,9 +371,10 @@ export interface RhoAbi {
    * `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`, `rho_securerandom`,
    * `rho_log`, `rho_stream`, `rho_env`, `rho_debug`) among the
    * import table's namespaces, in canonical order — tiers first, then host
-   * groups — then any build-policy names the build states (today only
-   * `allow-leaks`, the exit-check opt-out the manifest's
-   * `[build] allow-leaks = true` records). The one list a consumer reads to
+   * groups — then any build-policy names the build states (`allow-leaks`,
+   * the exit-check opt-out the manifest's `[build] allow-leaks = true`
+   * records; `overflow-trap`, the release build's overflow-check opt-in the
+   * manifest's `[build] overflow = "trap"` records). The one list a consumer reads to
    * answer "what does this module need": `rho doc --capabilities`, the
    * capability page and the generated glue all read it instead of
    * re-deriving groups from the import table. Empty for a pure module.

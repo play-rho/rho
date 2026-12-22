@@ -46,6 +46,7 @@ import {
   OPERATOR_TRAIT_NAMES,
   OPERATOR_TRAIT_SPECS,
   canBeTraitObject,
+  makeCloneTraitDecl,
   makeDropTraitDecl,
   makeOperatorTraitDecl,
   makeShowTraitDecl,
@@ -101,12 +102,15 @@ return class extends Base {
     // the same name is rejected as a duplicate and `impl Add for X` resolves
     // without any user declaration. Show joins them: the one printing
     // contract `println` and `${...}` dispatch through (see
-    // makeShowTraitDecl for the one-trait law).
+    // makeShowTraitDecl for the one-trait law). Clone joins too: the one
+    // deep-copy contract `x.clone()` dispatches through (see
+    // makeCloneTraitDecl for the deep-copy law).
     for (const spec of OPERATOR_TRAIT_SPECS) {
       this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
     }
     this.traits.set("Show", makeShowTraitDecl());
     this.traits.set("Drop", makeDropTraitDecl());
+    this.traits.set("Clone", makeCloneTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -602,6 +606,19 @@ return class extends Base {
         // after any user impl had its chance to register.
         if (trait.name === "Show") {
           this.ensureShowDefault(concrete, span);
+        } else if (trait.name === "Eq" || trait.name === "Cmp") {
+          // The structural walks materialize for their bounds exactly as a
+          // printer does for `T: Show` — the bound is a reachability site.
+          if (trait.name === "Eq") {
+            this.ensureEqDefault(concrete, span);
+          } else {
+            this.ensureCmpDefault(concrete, span);
+          }
+        } else if (trait.name === "Clone") {
+          // The deep copy materializes for its bound the same way: a
+          // `T: Clone` bound on a copy-carrying concrete type is the site
+          // the synthesized walk exists for.
+          this.ensureCloneDefault(concrete, span);
         } else {
           const toJson = this.toJsonTraitInfo();
           if (toJson !== undefined && trait.name === toJson.name) {
@@ -1098,10 +1115,16 @@ return class extends Base {
     }
     if (t.kind === "struct" || t.kind === "enum") {
       const tName = typeName(t);
-      // The user-Eq wall: a type with `impl Eq` compares by the impl, while
-      // the table would hash it by the field walk — the two could disagree
-      // (hash-equal fields, impl-unequal values), so the type is not a key.
-      if (this.resolveOperatorImpl(t, "==", span) !== undefined) {
+      // The user-Eq wall: a type with a USER `impl Eq` compares by the impl,
+      // while the table would hash it by the field walk — the two could
+      // disagree (hash-equal fields, impl-unequal values), so the type is
+      // not a key. A compiler-synthesized structural `Eq` (see
+      // `ensureEqDefault`) is the same member walk the table spells, so it
+      // is no wall: the type compares and keys by the same law, and the
+      // synthesized walk's set (`eqDefaults`) is how the two synthesis
+      // machines tell each other's impls from a user's.
+      const eqImpl = this.resolveOperatorImpl(t, "==", span);
+      if (eqImpl !== undefined && !this.eqDefaults.has(tName)) {
         return `'${tName}' cannot be hashed — it carries a user 'impl Eq', so the table's field-walk hash and the impl's equality could disagree`;
       }
       if (visiting.has(tName)) {

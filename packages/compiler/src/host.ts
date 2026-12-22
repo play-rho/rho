@@ -22,17 +22,16 @@
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi } from "./abi.js";
 import { typedExternImports } from "./typedexterns.js";
 import { missingWasmFeatures, wasmFeatureProbe } from "./features.js";
+import { TRAP_RECORD_ADDR } from "./ir.js";
 
 /**
  * The ABI version constants this host implements — `RHO_ABI_MAJOR`/
  * `RHO_ABI_MINOR`, the `abiMajor.abiMinor` pair the section's prologue
- * carries — live in abi.ts beside the one reader that checks them (item
- * 125's law: one reader, one place the numbering is named). The loader
- * imports them from there; the pre-grammar integer counter (`RHO_ABI_
- * VERSION = 8`) and its per-version layout history are gone with the
- * positional layout they numbered.
+ * carries — live in abi.ts beside the one reader that checks them: one
+ * reader, one place the numbering is named. The loader imports them from
+ * there; the pre-grammar integer counter and its per-version layout
+ * history are gone with the positional layout they numbered.
  */
-
 
 
 /**
@@ -48,6 +47,21 @@ export class RhoExit extends Error {
     super(`rho module exited with status ${code}`);
     this.name = "RhoExit";
     this.code = code;
+  }
+}
+
+/**
+ * Thrown by a host binding that refuses a surface the module asked for, at
+ * the call: the message names the surface and the working alternative (the
+ * process group's interrupt registration refuses this way — no host
+ * dispatches interrupt handlers yet). The throw unwinds the wasm call the
+ * way a host-side refusal always has: no trap record is written, the
+ * instance stays usable, and the next export call runs.
+ */
+export class RhoRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RhoRefused";
   }
 }
 
@@ -659,6 +673,60 @@ export function readMemoryLimits(wasm: Uint8Array): { initial: number; maximum?:
     p = bodyEnd;
   }
   return undefined;
+}
+
+/**
+ * The trap law's host-side answer, read off a live instance: `kind` is the
+ * trap record's kind word (0 = nothing pending — a fresh instance, or one
+ * whose `main` has since re-entered and cleared the record), and `leaked`
+ * is the trapped call's surviving allocations — the difference
+ * `__rho_trap_leaked()` answers against the live-object count the export
+ * boundary recorded at entry. `leaked` is an UPPER BOUND on what the trap
+ * leaked: everything the call's locals still owned when the frames were
+ * abandoned. The record's remaining words (index, length, offset,
+ * msgPtr/msgLen) stay readable from the exported memory at
+ * `TRAP_RECORD_ADDR` for hosts that locate the failure; this helper covers
+ * the two questions every host asks first — what happened, and how much
+ * did it leave behind.
+ *
+ * THE GUIDANCE the number serves (spec/internals/memory.md): a trap leaves
+ * the HEAP valid — free lists and RC headers — but the program's logical
+ * state may be half-changed, so a STATEFUL kernel is re-instantiated after
+ * a trap and a STATELESS one may continue. Resources held only by locals
+ * (files, handles) leak until unwinding lands. The instance itself stays
+ * safe to call: any export runs to completion correctly after a trap, and
+ * the exit-time leak check reads only what genuinely survived.
+ *
+ * A module without the specification export (another producer's, or a
+ * hand-trimmed one) answers `leaked: 0` rather than guessing.
+ */
+export interface RhoTrapState {
+  /** The trap record's kind word: 0 none pending, 2 out of memory, 1 index
+   * out of bounds, and so on (the TRAP_KIND_* table in ir.ts). */
+  kind: number;
+  /** The trapped call's surviving allocations (0 when `kind` is 0). */
+  leaked: number;
+}
+
+/**
+ * Read `trapState()` off an instance (see `RhoTrapState`): the trap
+ * record's kind from the exported memory, and — only when a trap is
+ * actually pending — the leaked count from the `__rho_trap_leaked()`
+ * specification export. Calling it between calls (kind 0) reports no
+ * leak even though the export would answer the previous call's net
+ * allocation: the leaked count means something only alongside a trap.
+ */
+export function trapState(instance: WebAssembly.Instance): RhoTrapState {
+  const memoryExport = instance.exports["memory"];
+  if (!(memoryExport instanceof WebAssembly.Memory)) return { kind: 0, leaked: 0 };
+  // A fresh DataView per call: memory.grow replaces the buffer underneath
+  // any cached view, and this read is always about the current buffer.
+  const view = new DataView(memoryExport.buffer);
+  const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+  if (kind === 0) return { kind: 0, leaked: 0 };
+  const leakedFn = instance.exports["__rho_trap_leaked"];
+  const leaked = typeof leakedFn === "function" ? Number(leakedFn()) : 0;
+  return { kind, leaked };
 }
 
 /**

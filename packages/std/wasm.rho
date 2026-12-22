@@ -16,7 +16,7 @@
 /// without the section, with a truncated or otherwise malformed one, an
 /// unknown kind byte, a bad export-kind byte, a bool byte that is not 0 or
 /// 1, a type-table row that is not one of the two composite kinds, trailing
-/// bytes after the core version pair, or a format version other than
+/// bytes after the build identity, or a format version other than
 /// `RHO_ABI_VERSION` reads as NO SECTION — the full reader answers `None`,
 /// never a guess. The version-only fast path (`abiVersion`) reports whatever
 /// version it finds, so a caller can name a mismatch it meets — a v7
@@ -55,21 +55,21 @@
 /// import "std/wasm";
 ///
 /// /// A module whose whole `rho_abi` section is the empty module's:
-/// /// version 8, no features, no capabilities, no exports, no imports,
-/// /// no types, and the core version pair 0.1 (the payload's last
-/// /// field, major then minor). The wrapper is the wasm container's
-/// /// fixed law: the eight header bytes, then the custom section
-/// /// (id 0), its size, its name, the payload.
+/// /// version 9, no features, no capabilities, no exports, no imports,
+/// /// no types, the core version pair 0.1 (major then minor), and the
+/// /// empty build identity name (the payload's last field). The wrapper
+/// /// is the wasm container's fixed law: the eight header bytes, then
+/// /// the custom section (id 0), its size, its name, the payload.
 /// fn emptyAbiModule() -> Bytes {
 ///   let mut payload = Bytes.new();
-///   payload.push(8);
+///   payload.push(9);
 ///   payload.push(0);
 ///   for i in 0..5 {
 ///     payload.push(0);
 ///   }
 ///   payload.push(0);
-///   payload.push(0);
 ///   payload.push(1);
+///   payload.push(0);
 ///   let mut body = Bytes.new();
 ///   body.push(7);
 ///   for b in "rho_abi".intoBytes() {
@@ -276,7 +276,8 @@ pub struct AbiImport {
 /// The whole section, decoded: the identity fields, the boundary surface,
 /// and the flat VALUE pool every row indexes into.
 pub struct Abi {
-  /// The format version (the reader refuses any but RHO_ABI_VERSION).
+  /// The abiMajor the section's prologue carries (the reader refuses any
+  /// other major; a higher abiMinor loads).
   version: u32,
   /// The compiler version string; empty when the producer recorded none.
   compiler: string,
@@ -291,12 +292,17 @@ pub struct Abi {
   /// The `#[export]`-annotated types' pool indices, in the deterministic
   /// definition order (structs, then enums).
   types: Array[i32],
-  /// The core version pair (v8, the payload's last field): the toolchain
+  /// The core version pair, the prologue's trailing u16s: the toolchain
   /// major.minor identity the module's runtime carries, major first. A
   /// dynamic module's loader refuses a core instance whose major differs
   /// or whose minor does not meet the module's.
   coreMajor: u32,
   coreMinor: u32,
+  /// The build identity, the compiler version's neighbor in the identity
+  /// record: the string the build's `--build-id` spelled — a literal, the
+  /// content digest over source and defines, the module-hash digest over
+  /// the module's pre-section bytes; empty when the build named none.
+  buildId: string,
   /// The flat pool: every VALUE record of the section, in decode order
   /// (a record lands after its own nested records).
   values: Array[AbiValue],
@@ -1234,6 +1240,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // The identity: the compiler version string, the build id beside it
       // (consumed; the rho surface does not expose it).
       let mut compiler = "";
+      let mut buildId = "";
       match spanOf(spans, RECORD_IDENTITY) {
         Option.None => {
           return Option.None;
@@ -1241,15 +1248,10 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
         Option.Some((s, e)) => {
           r = Reader { b: module, pos: s, failed: false };
           compiler = r.name();
-          // The build id rides beside the compiler version; the rho
-          // surface does not expose it yet, so the name is read and held
-          // only for the length check below.
-          let buildId = r.name();
+          // The build id rides beside the compiler version: the string the
+          // build's --build-id spelled, empty when the build named none.
+          buildId = r.name();
           if r.failed || r.pos != e {
-            return Option.None;
-          }
-          let dropped = buildId.len() + 0; // read, never surfaced
-          if dropped < 0 {
             return Option.None;
           }
         },
@@ -1510,6 +1512,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
           types: types,
           coreMajor: coreMajor as u32,
           coreMinor: coreMinor as u32,
+          buildId: buildId,
           values: pool,
         },
       )

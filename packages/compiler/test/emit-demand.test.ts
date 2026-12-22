@@ -49,29 +49,32 @@ describe("emit: demand-driven runtime", () => {
     const wasm = compileOk(`fn main() -> i32 { let mut s = 0; for i in 0..100 { s += i; } return s; }`);
     // __rho_live_objects (always exported) + __rho_trap (the budget check is
     // on by default and every prologue's overflow path calls the one shared
-    // writer) + main + the _start wrapper. No allocator: nothing in the
-    // program allocates.
-    assert.equal(bodyCount(wasm), 4);
+    // writer) + the trap law's __rho_trap_leaked answer + main + the _start
+    // wrapper (+1 body over the pre-trap-law count). No allocator: nothing
+    // in the program allocates.
+    assert.equal(bodyCount(wasm), 5);
   });
 
-  it("fib compiles to five functions: leak counter, trap writer, fib, main, _start", () => {
+  it("fib compiles to six functions: leak counter, trap writer, the leak answer, fib, main, _start", () => {
     const wasm = compileOk(
       `fn fib(n: i64) -> i64 { if n < 2 { return n; } return fib(n-1) + fib(n-2); }` +
         ` fn main() -> i32 { return fib(20) as i32; }`,
     );
     // The budget check adds no function of its own — the prologues live inside
     // fib and main — but its overflow path keeps the shared __rho_trap writer
-    // in every module built with the default stackBudget.
-    assert.equal(bodyCount(wasm), 5);
+    // in every module built with the default stackBudget, and the trap law
+    // appends its __rho_trap_leaked answer to every module (+1 body).
+    assert.equal(bodyCount(wasm), 6);
   });
 
   it("printing pulls the text path, not collections", () => {
     const wasm = compileOk(`fn main() -> i32 { print("hi"); return 0; }`);
     // print + drop + the disposal walk (drop, push, child) + __rho_trap (the
     // walk's drop stack can grow) + the class-size helper the allocators bump
-    // through + the leak counter + main + _start. The static literal
+    // through + the leak counter + the trap law's leak answer + main +
+    // _start (+1 body over the pre-trap-law count). The static literal
     // allocates nothing itself.
-    assert.equal(bodyCount(wasm), 9);
+    assert.equal(bodyCount(wasm), 10);
   });
 
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
@@ -82,9 +85,12 @@ describe("emit: demand-driven runtime", () => {
         ` return v; }`,
     );
     // The unconditional-40-helper layout ran this shape to 44+ bodies; the
-    // demand-driven one needs a dozen. The byte budget moved when the slot
-    // hash grew its eight-byte rounds and the disposal walk gained the
-    // control-array push (5755 measured; 4906 before that).
+    // demand-driven one needs under twenty. The byte budget moved when the
+    // slot hash grew its eight-byte rounds and the disposal walk gained the
+    // control-array push (5755 measured; 4906 before that), and again for
+    // the trap law: 6051 measured, +86 over the 5965 the pre-trap-law tree
+    // compiled (the leak answer's export entry, name entry and body, plus
+    // main's eight-byte entry-word recording).
     assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
     // The ceiling rides the record grammar's +42 (item 125 slice 1's
     // rho_abi reshaping) on top of the shape the pin has held since the
@@ -94,30 +100,33 @@ describe("emit: demand-driven runtime", () => {
 
   it("float printing pulls the bignum helpers but not collections", () => {
     const wasm = compileOk(`fn main() -> i32 { let pi: f64 = 3.14159; println(pi); return 0; }`);
-    assert.ok(bodyCount(wasm) < 20, `float module has ${bodyCount(wasm)} bodies`);
+    // The +1 is the trap law's __rho_trap_leaked body in every module.
+    assert.ok(bodyCount(wasm) < 21, `float module has ${bodyCount(wasm)} bodies`);
   });
 
   it("an escaping struct pulls the disposal walk but no collection runtime", () => {
     // The constructor feeds a call argument, so escape promotion refuses it
     // and the heap path stays: alloc + the disposal walk (drop, push, child)
     // + __rho_trap (the walk's drop stack can grow) + the class-size/index
-    // helpers behind the recycle law + the leak counter + sink + main +
-    // _start. No collection runtime: the parameter's field reads borrow.
+    // helpers behind the recycle law + the leak counter + the trap law's
+    // leak answer + sink + main + _start (+1 body over the pre-trap-law
+    // count). No collection runtime: the parameter's field reads borrow.
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn sink(p: P) -> i32 { p.x } fn main() -> i32 { return sink(P { x: 1, y: 2 }); }`,
     );
-    assert.equal(bodyCount(wasm), 10);
+    assert.equal(bodyCount(wasm), 11);
   });
 
   it("a non-escaping struct pulls no allocator at all", () => {
     // The constructor pairs with its binding and every mention is a field
     // base, so escape promotion dissolves it into frame slots: no alloc, no
     // disposal walk, no allocator body in the module — the leak counter,
-    // __rho_trap, main and _start is the whole runtime.
+    // the trap law's leak answer, __rho_trap, main and _start is the whole
+    // runtime (+1 body over the pre-trap-law count).
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
-    assert.equal(bodyCount(wasm), 4);
+    assert.equal(bodyCount(wasm), 5);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {
@@ -125,11 +134,12 @@ describe("emit: demand-driven runtime", () => {
     // read_line/array runtime. alloc + drop + the walk trio + __rho_trap (the
     // OOM abort of the allocators and the drop-stack reservation) + the
     // class-size/index helpers behind the recycle law + the leak counter +
-    // print + the tagged concat body + main + _start.
+    // the trap law's leak answer + print + the tagged concat body + main +
+    // _start (+1 body over the pre-trap-law count).
     const wasm = compileOk(
       `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
     );
-    assert.equal(bodyCount(wasm), 14);
+    assert.equal(bodyCount(wasm), 15);
   });
 
   it("a float interpolation keeps the format-to-string piece path", () => {
