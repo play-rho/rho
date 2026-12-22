@@ -51,6 +51,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the flipped `enum/element-and-capture` (all leak-checked);
   spec/reference/types.md's value-struct and inline-enum chapters and
   spec/abi.md's layout record and flat-boundary chapter carry the law.
+  Named as the flat wire's remaining host surface (item 125's, shared with
+  every flat shape): the generated declarations and the `--web` glue keep
+  the pointer wire's voice — the raw multi-value signature is the wire the
+  tests pin, and a glue that speaks the flat rows is the flat-boundary
+  slice's own work.
 
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the

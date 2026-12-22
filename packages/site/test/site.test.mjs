@@ -2747,7 +2747,9 @@ describe("built website", () => {
     // independently on its own union (214.40 there, 214.25 on the
     // char-access union, 213.66 on the unionheal gate's composite), so
     // the composite of all four sums past those singles — 224 records
-    // the composite; the wave gate re-measures.
+    // the composite; the wave gate re-measures. The item-63 landing's
+    // entry (inline collections: the element, capture and flat-boundary
+    // laws) joined after — the union measures 220.13, still under 224.
     assert.ok(gzipKb("changelog") < 224, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
