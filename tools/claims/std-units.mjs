@@ -13,6 +13,107 @@
 // "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
+// std/toml: the manifest law — a rho tool reads a manifest's
+// [dependencies] through the real parser: the access API walks the
+// table tree (getPath over a quoted key, entryAt in key order), the
+// synthesized decode carries the dependency spec into a struct, and
+// encode writes one back — the whole unit surface riding the same
+// driver: the four scalar types' literal forms, datetimes, arrays,
+// inline tables and [[headers]], the positioned refusals (duplicate
+// keys, reopened headers and dotted tables, closed inline tables,
+// leading zeros, misplaced underscores, signed radix forms, bad
+// dates), structural equality with the int/float cross-compare, both
+// writers with formatDoc∘parse a fixed point, and the tree
+// conversions' fit refusals (null out, a datetime refusing the tree).
+const TOML_OUT = [
+  "v1=b = true",
+  "f = 3.5",
+  "i = -42",
+  "l = \"raw \\\\ value\"",
+  "s = \"hello\"",
+  "",
+  "v2=bin = 13",
+  "i = 3735928559",
+  "neg = -9223372036854775808",
+  "o = 493",
+  "",
+  "v3=big = 6.626e-34",
+  "inf = inf",
+  "nan = nan",
+  "small = -1e-7",
+  "",
+  "v4=a = 1979-05-27T07:32:00Z",
+  "b = 1979-05-27 07:32:00.999999",
+  "c = 1979-05-27",
+  "d = 07:32:00",
+  "",
+  "v5=arr = [1, \"two\", [3], { x = 4 }]",
+  "",
+  "v6=[table]",
+  "[table.sub]",
+  "k = 1",
+  "\"q r\" = 2",
+  "",
+  "v7=[dotted]",
+  "[dotted.sub]",
+  "key = 1",
+  "other = 2",
+  "",
+  "v8=[[fruit]]",
+  "name = \"apple\"",
+  "[[fruit]]",
+  "name = \"banana\"",
+  "",
+  "e1=ERR unterminated string@1:18",
+  "e2=ERR duplicate table@3:1",
+  "e3=ERR inline table takes no trailing comma@1:14",
+  "e4=ERR leading zero in number@1:5",
+  "e5=ERR bad digits in number@1:5",
+  "e6=ERR a signed integer takes no radix prefix@1:6",
+  "e7=ERR expected a value@1:5",
+  "e8=ERR duplicate key in inline table@1:5",
+  "e9=ERR day out of range for month@1:5",
+  "e10=ERR duplicate key@1:19",
+  "e11=ERR table already defined by a dotted key@3:1",
+  "e12=ERR inline table cannot be reopened by a header@3:1",
+  "m1=some",
+  "m2=demo",
+  "m3=some",
+  "m4=some",
+  "m5=none",
+  "m6=1",
+  "m7=true",
+  "m8=none",
+  "m9=1",
+  "m10=@rho-libs/ini",
+  "m11=1",
+  "m12=2",
+  "m13=20",
+  "m14=true",
+  "m15=true",
+  "m16=some",
+  "m17=1979-05-27T07:32:00Z",
+  "m18=none",
+  "q1=true",
+  "q2=true",
+  "q3=false",
+  "q4=true",
+  "q5=true",
+  "w1={ k = { a = [1, { c = 3 }], b = 2 } }",
+  "w2=true",
+  "w3=true",
+  "w4={ d = 1979-05-27T07:32:00Z }",
+  "t1=true",
+  "t2=true",
+  "t3=a datetime does not ride the tree",
+  "t4=null does not fit a TOML document",
+  "t5=^0.1.0",
+  "t6={ x = 3, y = 4 }",
+  "t7=null does not fit a TOML document",
+  "t8=78",
+  "t9=field 'x': missing",
+];
+
 export const stdUnits = [
   // ---- the probe-less std units: one probe per unit, each pinning the ----
   // ---- unit header's stated laws through the real pipeline. The 557  ----
@@ -1578,5 +1679,6 @@ fn main() -> i32 {
 }
 `, "", 0],
 
+  ["toml/manifest-dependencies", "PROJECT toml", TOML_OUT.join("\n") + "\n", 0],
 ];
 

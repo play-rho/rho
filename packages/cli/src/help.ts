@@ -146,6 +146,23 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 clean; 1 any error, or a refusal (an unknown flag, an unreadable file).",
   },
   {
+    name: "dts",
+    usage: "dts [--project <dir>|<rho.toml>]",
+    summary: "Write the .d.ts beside every .rho in the project (the CI declarations pass)",
+    options: [
+      {
+        flag: "--project <dir>|<rho.toml>",
+        text: "the project to walk (default: the enclosing one — rho.toml at or above the working directory); a directory with no manifest at or above it is refused",
+      },
+    ],
+    notes: [
+      "Every .rho under the project root compiles — through the shared .rho-cache/ — and its declarations land beside it, the same files the bundler plugins write at build start, so a fresh checkout type-checks under the TypeScript compiler before the first build.",
+      "A file that compiles only inside its project's imports gets no declarations (importing it directly would not compile either); the pass never fails the build — rho check is the gate.",
+    ],
+    examples: [{ line: "rho dts --project .", comment: "declarations for the whole project, then the TypeScript check" }],
+    exit: "Exit status: 0 (a project spelled with no rho.toml anywhere above it is a refusal naming the cure).",
+  },
+  {
     name: "run",
     usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report] [--debug]",
     summary: "Compile and run main() — a source, a project, or a prebuilt module",

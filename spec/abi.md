@@ -23,7 +23,12 @@ them is the package version.
   that only wants the identity compares two u16s and parses nothing. The
   numbering restarted at **1.0** when the section gained its record
   grammar (this grammar); the pre-grammar counter's 1..8 are history and
-  the tree carries no constant for them.
+  the tree carries no constant for them. The first addition rides
+  **1.1**: the panic-hook record (kind 11 below), one annotated byte a
+  1.0 reader skips whole, and the variadic-exports record (kind 12
+  below), the variadic exports' name list a 1.0 reader skips whole —
+  both optional annotations carrying clear must-understand bits, written
+  only when their content stands.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -112,7 +117,7 @@ prologue   = u16 abiMajor u16 abiMinor u16 coreMajor u16 coreMinor
 record     = kindByte u32:byteLength payload          ; the length is
            ; fixed-width LE, covering the payload only; byteLength must
            ; fit the section, and every payload must be consumed exactly
-kindByte   = (1..10 | reserved) | 0x80 must-understand bit
+kindByte   = (1..12 | reserved) | 0x80 must-understand bit
 ```
 
 The assigned record kinds, in the fixed order:
@@ -129,11 +134,19 @@ The assigned record kinds, in the fixed order:
 | 8 | layouts | *in flight* | assigned; its writer lands with the layout slices |
 | 9 | link | *in flight* | assigned (under `--lib`); the `$name` doors land with the link slices |
 | 10 | core | *in flight* | assigned (under `--lib`); the core negotiation lands with the link slices |
+| 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
+| 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
 a missing one refuses, naming the record number. Every record the emitter
-of this grammar writes carries the must-understand bit; a reader meeting
+of this grammar writes carries the must-understand bit — the exceptions
+are the two optional annotations, the panic-hook record (kind 11) and
+the variadic-exports record (kind 12), each an annotation a 1.0 reader
+may step over, so both ride CLEAR bits and are written only when their
+content stands (a hook-less build's section ends at the imports record,
+the byte-identity default, and so does a module that exports no variadic
+function); a reader meeting
 a record kind it does not know skips the record through its byte length
 when the bit is clear (the forward-compatibility law: an addition rides a
 minor and an older reader passes over it) and refuses naming the record
@@ -308,6 +321,8 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 2048..2056 | raw hash-table key staging |
 | 2056..2088 | direct print staging (one line's digits or UTF-8 bytes) |
 | 2088..2092 | memory-statistics base cell: the u32 address of the bump-reserved statistics region (0 = never reserved) — module-internal state the specification exports read, never a host-readable layout |
+| 2096..2104 | panic-hook state (hook builds only): the registered closure's pointer (0 = none) and the fire path's re-entry flag — module-internal state, written by `__rho_panic_hook_set` and the export entries' prologues |
+| 2112..2128 | alloc-log state: table base, capacity, live count, tombstone count |
 | 2560..2568 | stdin queue state: unconsumed byte count (2560), end-of-input flag (2564) |
 | 2688..3712 | the stdin queue's byte buffer (1024 bytes) |
 | 3712..3840 | free-list head table: one LIFO head word per size class, 32 classes |
@@ -315,7 +330,6 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 3864..3876 | drop-stack state: base address (0 = never reserved), live count, capacity |
 | 3876..3888 | shadow-stack state (debug builds only): base, live count, capacity |
 | 3888..3892 | the trap law's entry-live count: the live-object count the most recent crossing of an export entry recorded (chapter 9's leak window reads it) |
-| 3892..3904 | alloc-log state: table base, capacity, live count, tombstone count |
 | 3904..4096 | the source name: u32 byte count, then the entry source path's UTF-8 bytes (capacity 188; no path reads 0) |
 
 Above 4096 sits the static data — the string literal pool first, then the
@@ -433,6 +447,27 @@ a sizing probe retries with a bigger buffer; the export never traps (the
 copy runs only when the buffer holds the whole record) and never clears
 (only an export entry's prologue clears). `trapState()` — the compiler
 host API's reader and the generated glue's method — reads the same pair.
+
+**The panic hook.** A module whose reachable code registered a hook
+(`setPanicHook`, the section's panic-hook record naming the shape) runs
+rho code inside the trap path itself: after the record is written and
+before the `unreachable`, the trap body checks the hook slot (2096) and
+the re-entry flag (2100) — with a hook armed and no re-entry in flight it
+sets the flag, calls the fire path with the record's contents (the
+message the kind carries; kind 7's index word rides as the `Err` payload
+string it is), clears the flag and only then traps. The fire path builds
+the `TrapInfo` the hook reads — kind, message, the entry source path,
+the failing site's offset, and a debug build's shadow-stack frames,
+innermost first — and dispatches the registered closure, which may log,
+flush, or end the run with its own code through `std/process.exit`. A
+trap INSIDE the fire re-enters the trap body with the flag still set,
+skips the fire and traps at once: exactly one hook call per trap, the
+record left holding the trap that started it all. Every export entry's
+prologue clears the flag beside the kind word, so a host that continues a
+trapped instance (the trap law) sees the hook armed again on its next
+entry. A module that registers no hook emits the plain record-then-trap
+body, byte for byte the shape this chapter has always specified, and
+records no panic-hook section row.
 
 **The shadow stack** (debug builds only) is the call stack a host can read
 after a trap: state cells at 3876 (the entries' heap base — 0 marks a
@@ -928,11 +963,15 @@ three functions is the whole host a static program needs — chapter 10's
 conformance leg (a) is exactly that host.
 
 *In flight:* the manifest's `[host]` table (`wasi = "none" | "streams" |
-"fs" | "full"`) has not landed; today the streams subset is
-implicit, and the `fs` tier (preview1's path and fd functions, for the
-self-hosted compiler and CLI tools), the `none` tier (which makes `print`
+"fs" | "full"`) has not landed; the `none` tier (which makes `print`
 a compile error naming the setting) and the glue's generated-for-the-declared-
-subset law are that work's next steps. Extern groups stay declared in
+subset law are that work's next steps. What stands: preview1's functions
+are declared `extern "wasi_snapshot_preview1"` in exactly two std units —
+`std/stream` (fd 0/1/2) and `std/fs` (the path functions and the file
+`fd_*`) — and the section's capability list records the two tiers
+(`wasi-streams`, `wasi-fs`, the same names the capability matrix carries),
+so a host binding no fs shim refuses the module by name at instantiate
+and never as a bare missing-import trap. Extern groups stay declared in
 source in every tier.
 
 ## 9 · Loading paths {#loading}
@@ -1083,9 +1122,9 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   untouched.
 
 *In flight:* the `[host]` build tiers of chapter 8 (`wasi = "none"`
-making `print` a compile error naming the setting) have not landed; today
-the streams subset is implicit, and leg (a)'s import-section assertion is
-the artifact-level form of the placement law. What stands: `@play-rho/core`
+making `print` a compile error naming the setting) have not landed; the
+tiers stand as recorded capabilities (chapter 8), and leg (a)'s
+import-section assertion is the artifact-level form of the placement law. What stands: `@play-rho/core`
 exists at the toolchain's version, the embedded runtime is its documented
 surface (`packages/core/SURFACE.md`, generated from the emitter's
 registry), the method surface's rho source rides every compile

@@ -259,7 +259,13 @@ function describeTrap(
  * the run behavior both ways (a bound group's unit runs, an unbound group's
  * unit refuses).
  */
-export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio", "rho_env", "rho_process"];
+export const BOUND_HOST_GROUPS: readonly string[] = [
+  "rho_clock",
+  "rho_canvas",
+  "rho_webaudio",
+  "rho_env",
+  "rho_process",
+];
 
 /**
  * The instantiate options a page-side run carries: the built-in host clock,

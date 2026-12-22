@@ -772,6 +772,16 @@ export interface IrFunc {
    */
   exportOf?: string;
   /**
+   * True for a variadic function: the last parameter is the rest parameter
+   * the call sites gather into. The `rho_abi` section reads it off the kept
+   * functions to mark the variadic exports (ABI v10's export-name list), so
+   * the generated declarations spell the JS rest parameter and the glue
+   * packs the rest arguments into one array. An export never refines — the
+   * host packs a real array the callee owns — so the boundary always sees
+   * the owning form.
+   */
+  variadicRest?: boolean;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so
@@ -815,6 +825,14 @@ export interface IrFunc {
   extern?: {
     module: string;
     name: string;
+    /**
+     * The wasm import's field name when it differs from the rho name: an
+     * extern of a prefixed module spells the plain declared name here (the
+     * qualification pass captured it before the mangle), because preview1's
+     * namespace binds by the fixed vocabulary the engines carry natively —
+     * the import section and the section's import row read this name.
+     */
+    wasmName?: string;
     optional?: {
       nsPtr: number;
       nsLen: number;
@@ -1032,6 +1050,16 @@ export interface IrModule {
  *      2088..2092 memory-statistics base cell: the u32 address of the
  *               bump-reserved statistics region (0 = never reserved; see
  *               STATS_BASE_ADDR below)
+ *      2096..2104 panic hook state: the registered hook's closure pointer
+ *               (0 = none registered) and the hook path's re-entry flag,
+ *               written only by a module whose reachable code called
+ *               `setPanicHook` (see PANIC_HOOK_FN below)
+ *      2112..2128 alloc-log state: the leak-report side table's base address
+ *               (0 = never reserved), entry capacity (a power of two), live
+ *               entry count and tombstone count — four u32 words, written
+ *               only by a module built with the allocation log on
+ *               (`debug = true` or `[build] alloc-log = true`; see
+ *               ALLOC_LOG_STATE_ADDR below)
  *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
@@ -1056,12 +1084,6 @@ export interface IrModule {
  *               `g_live_objects` minus this word is what the trapped call
  *               allocated and left alive; the specification export
  *               `__rho_trap_leaked()` answers exactly that difference
- *    3892..3904 alloc-log state: the leak-report side table's base address
- *               (0 = never reserved), entry capacity (a power of two), live
- *               entry count and tombstone count — four u32 words, written
- *               only by a module built with the allocation log on
- *               (`debug = true` or `[build] alloc-log = true`; see
- *               wasm/emit.ts and ALLOC_LOG_STATE_ADDR)
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
  *               entry source path the compiler was given (no trailing NUL).
  *               A path longer than the 188-byte capacity, or no path at all,
@@ -1373,6 +1395,24 @@ export const TRAP_ENTRY_LIVE = 3888;
 export const TRACE_STACK_BASE = 3876;
 export const TRACE_STACK_COUNT = 3880;
 export const TRACE_STACK_CAPACITY = 3884;
+/**
+ * The panic hook's state cells (2096, in the scratch window between the
+ * direct-print staging and the stdin queue state — the one low-region stretch
+ * with room to grow), written only by a module whose reachable code registered
+ * a hook (`setPanicHook`): the registered hook's closure object pointer at
+ * PANIC_HOOK_FN (0 = none registered — the default a fresh module's zero
+ * memory spells), and the re-entry flag at PANIC_HOOK_IN. The trap path reads
+ * both just before the `unreachable` that ends the call: with a hook present
+ * and no re-entry in flight it fires the hook with the record's contents (the
+ * program-facing panic hook), then clears the flag and traps. A trap INSIDE
+ * the hook re-enters `__rho_trap` with the flag still set, skips the fire and
+ * traps at once — the hook's own failure ends the run, never recurses. The
+ * flag also resets in every export entry's prologue beside the trap record's
+ * kind word, so a host that continues a trapped instance (the trap law) sees
+ * the hook armed again on its next entry.
+ */
+export const PANIC_HOOK_FN = 2096;
+export const PANIC_HOOK_IN = 2100;
 /** One shadow-stack entry's bytes: the caller's name pointer, length and the call-site offset. */
 export const TRACE_ENTRY_BYTES = 12;
 /**
@@ -1408,8 +1448,15 @@ export const TRACE_STACK_INIT_CAP = 64;
  * (type, site) and resolves the offsets to file:line exactly like a trap
  * record's. Everything else about the scheme — the open-addressing probe,
  * the rehash growth, the tombstone-on-free — lives in wasm/emit.ts.
+ *
+ * The block sits in the scratch window (2112, beside the panic hook's
+ * cells), not beside the trap record where it began: its tombstone word
+ * overlapped the source name's byte count at 3904, so every alloc-log
+ * build — `rho run`'s leak-checked default included — clobbered the name
+ * the moment its table init wrote the block. The name is run-time state
+ * now (the panic hook's `file` field reads it), so the two live apart.
  */
-export const ALLOC_LOG_STATE_ADDR = 3892;
+export const ALLOC_LOG_STATE_ADDR = 2112;
 /** One side-table entry, in bytes: pointer, type tag, allocation site. */
 export const ALLOC_LOG_ENTRY_SIZE = 12;
 

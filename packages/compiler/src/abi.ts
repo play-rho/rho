@@ -60,7 +60,7 @@ import type { ParamDefault, RhoType } from "./types.js";
  * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 0;
+export const RHO_ABI_MINOR = 1;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -68,7 +68,10 @@ export const RHO_ABI_MINOR = 0;
  * emitter writes today carries it set. 8 (layouts), 9 (link) and 10 (core)
  * are assigned numbers whose writers land with the later slices — the
  * grammar reserves the numbers now so those lands ride a minor, never a
- * renumber.
+ * renumber. 11 (the panic hook's flag) is the one kind written with a CLEAR
+ * bit: it is an annotation a 1.0 host may skip (the trap path's own bytes
+ * are major-law, and a host that never learns the flag loses nothing it
+ * could act on), so a 1.0 reader skips it and a 1.1 reader reads it.
  */
 export const ABI_RECORD = {
   /** Compiler version string + the build id (empty when none). */
@@ -85,6 +88,21 @@ export const ABI_RECORD = {
   exports: 6,
   /** The import table (the reachable externs) with boundary signatures. */
   imports: 7,
+  /** The panic hook's flag: one byte, 1 when the build registers a hook. */
+  panicHook: 11,
+  // 8 layouts, 9 link, 10 core — assigned to the ABI slices in flight
+  // (spec/abi.md's grammar chapter).
+  /**
+   * The variadic exports' names — the exports whose last parameter is a
+   * variadic rest (`rest: T...`). Optional: the producer writes the record
+   * only when the list is non-empty, with a CLEAR must-understand bit, so a
+   * reader that does not know it skips the payload by the record's own
+   * length (the forward-compatibility law) and a module that exports no
+   * variadic function stays byte-identical to a build that knows none. The
+   * kind sits beside the panic hook's flag record (11) — the two optional
+   * records are the grammar's additions at this minor.
+   */
+  variadicExports: 12,
 } as const;
 
 /** The must-understand bit of a record kind byte. */
@@ -364,6 +382,15 @@ export interface RhoAbi {
    * it, and `rho run --build-info` prints it (`none` for the empty string).
    */
   buildId: string;
+  /**
+   * The variadic exports' names (the variadic record, kind 12; empty when the
+   * module carries no such record): the exports whose LAST parameter is a
+   * variadic rest (`rest: T...`). The wasm signature stays fixed — the last
+   * boundary row is the gathered `Array[T]` — and this list is what makes
+   * the generated declarations spell the JS rest parameter (`...rest: T[]`)
+   * and the glue pack its rest arguments into that array.
+   */
+  variadicExports: string[];
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
   /**
@@ -417,6 +444,15 @@ export interface RhoAbi {
    * consumer reads the identity without parsing the section.
    */
   coreVersion: { major: number; minor: number };
+  /**
+   * The panic-hook flag (the panicHook record, 1.1's addition): true when
+   * the build's reachable code registered a hook — the module's trap path
+   * fires the registered closure with the record's contents before the trap
+   * ends the call, so a host knows anything it observes between the record
+   * write and the engine's RuntimeError (a log line, an exit) belongs to
+   * the trap. False for every other build (no record; the default).
+   */
+  hookPath: boolean;
 }
 
 /**
@@ -962,6 +998,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   let imports: RhoAbiImport[] = [];
   let compilerVersion = "";
   let buildId = "";
+  const variadicExports: string[] = [];
+  let hookPath = false;
   const features: string[] = [];
   const capabilities: string[] = [];
   let lastKind = 0; // the kinds must appear in strictly increasing order
@@ -1031,6 +1069,36 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (p !== recordEnd) {
         refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
       }
+    } else if (kind === ABI_RECORD.panicHook) {
+      // 1.1's addition, written with a CLEAR must-understand bit: an
+      // annotation a 1.0 host skips whole (the forward-compatibility law),
+      // a 1.1 host reads — one byte, 1 when the build's reachable code
+      // registered a hook. The payload is consumed exactly like every
+      // other record's.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const flag = readByte();
+      if (flag !== 0 && flag !== 1) refuse(`the panic-hook flag reads ${flag} (0 or 1)`);
+      hookPath = flag === 1;
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
+    } else if (kind === ABI_RECORD.variadicExports) {
+      // The grammar's other optional record (the producer writes it only
+      // when the list is non-empty, with a clear must-understand bit — an
+      // older reader skips it by the record's own length). The order law
+      // still covers it: strictly increasing kinds, once.
+      if (kind <= lastKind) {
+        refuse(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      const count = readU32();
+      for (let v = 0; v < count; v++) variadicExports.push(readName());
+      if (p !== recordEnd) {
+        refuse(`record ${kind}'s payload was not consumed exactly (${recordEnd - p} trailing bytes)`);
+      }
     } else if (mustUnderstand) {
       // An unknown kind the producer marked must-understand: refuse naming
       // the record number — never guess at what the payload means.
@@ -1051,7 +1119,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   // a cycle keeps its `type-ref` leaf here (the construction shape is still
   // visible), while a SIGNATURE that reaches it goes uncallable.
   const types = exportedTypeIds.map((id) => materializeTolerant(pool[id]!.tree!));
-  return { abiVersion, buildId, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
+  return { abiVersion, buildId, compilerVersion, features, capabilities, exports, imports, types, coreVersion, hookPath, variadicExports };
 
   // -- the type pool --------------------------------------------------------
 

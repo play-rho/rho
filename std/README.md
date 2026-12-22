@@ -2,8 +2,8 @@
 
 This directory is @play-rho/std's source tree: one module per unit — a
 `.rho` file, or a directory holding the `mod.rho` entry beside its files
-(the module law, `spec/reference/modules.md`; `json`, `text`, `regex` and
-`iter` are directories) — imported as `import "std/<unit>";`. The units
+(the module law, `spec/reference/modules.md`; `json`, `text`, `regex`, `toml`
+and `iter` are directories) — imported as `import "std/<unit>";`. The units
 beyond this set — the ordered containers, the byte-level kit, graphics,
 audio, the web bindings and the rest — live in their own packages under
 `packages/rho-libs/<name>/`

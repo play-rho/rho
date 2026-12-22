@@ -527,14 +527,18 @@ return class extends Base {
       return { kind: "error" };
     }
     // The core-only law: the raw bootstrap vocabulary (address loads and
-    // stores, the trap record's writer, the RC layer's own entry points)
-    // resolves only at a site inside the core route — the runtime's own rho
-    // source. There is no user-surface twin to name: these are implementer
-    // primitives, the vocabulary the bootstrap core is spelled over, and the
-    // refusal is the plain unknown-name voice with the route named.
-    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span)) {
+    // stores, the trap record's writer, the RC layer's own entry points,
+    // and the seam's address primitive) resolves at a site inside the core
+    // route — the runtime's own rho source — or at a WASI-seam site: the
+    // two std units whose sources declare preview1's fd and path functions
+    // (std/stream and std/fs; the seam units). Everywhere else
+    // there is no user-surface twin to name: these are implementer
+    // primitives, the vocabulary the bootstrap core and the seam units are
+    // spelled over, and the refusal is the plain unknown-name voice with
+    // the route named.
+    if (CORE_ONLY_PRIMITIVES.has(name) && !this.isCoreSite(expr.span) && !this.isSeamSite(expr.span)) {
       this.error(
-        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/)`,
+        `unknown function '${shadowKey}' — the raw core intrinsics resolve only inside the core route (the runtime's own source under packages/core/) and the WASI seam units (std/stream, std/fs)`,
         expr.callee.span,
         "E0205",
       );
@@ -745,6 +749,20 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.i64;
       }
+      // The WASI seam's address primitive: the payload address of a heap
+      // byte buffer — how std/stream and std/fs aim the raw load/store
+      // group at the scratch cells their iovecs and result cells live in.
+      // Same core-or-seam resolution as the rest of the raw vocabulary.
+      case "raw_bytes_ptr": {
+        if (expr.args.length !== 1) {
+          this.error(`raw_bytes_ptr expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const buf = this.checkExpr(expr.args[0]!, undefined);
+        this.unify(buf, this.ctx.bytes, expr.args[0]!.span, "raw_bytes_ptr buffer");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.i32;
+      }
       case "raw_store32":
       case "raw_store8": {
         if (expr.args.length !== 2) {
@@ -798,6 +816,70 @@ return class extends Base {
           this.unify(a, this.ctx.i32, expr.args[i]!.span, `raw_trap operand ${i}`);
         }
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      // The panic hook's builder: the string object a TrapInfo field carries,
+      // copied from raw record bytes (pointer, byte length). One allocation
+      // through the runtime's rho_alloc_string helper, the object law's own
+      // header and byte copy.
+      case "raw_string_from": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_string_from expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const src = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(src, this.ctx.i32, expr.args[0]!.span, "raw_string_from pointer");
+        const len = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(len, this.ctx.i32, expr.args[1]!.span, "raw_string_from length");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.string;
+      }
+      // The panic hook's dispatch: call the registered closure (its table
+      // slot read from the closure object) with one heap argument — the
+      // TrapInfo the fire path built. The argument transfers to the hook,
+      // the ordinary consumed-parameter law.
+      case "raw_call_hook": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_call_hook expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const hook = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(hook, this.ctx.i32, expr.args[0]!.span, "raw_call_hook hook");
+        const info = this.checkExpr(expr.args[1]!, undefined);
+        this.unify(info, this.ctx.getOrCreateTrapInfo(), expr.args[1]!.span, "raw_call_hook info");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      // The panic hook's registration: one argument, a `(TrapInfo) -> ()`
+      // function value (a closure literal or a named function). The lowering
+      // hands the closure object to the runtime's set helper, which moves it
+      // into the hook slot and releases the previous registration. The
+      // registration resolves only where the compile carries the core route
+      // (the fire path the trap body dispatches is the composite's own rho
+      // source) — a single-file compile carries no core route, so the
+      // registration refuses there with the move-into-a-project fix, the
+      // same voice the unresolved-import law speaks.
+      case "setPanicHook": {
+        if (this.coreRanges === undefined) {
+          this.error(
+            "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
+            expr.span,
+            "E0235",
+          );
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        if (expr.args.length !== 1) {
+          this.error(`setPanicHook expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        const trapInfo = this.ctx.getOrCreateTrapInfo();
+        const hookType = this.ctx.internFn([trapInfo], this.ctx.unit);
+        const arg = expr.args[0]!;
+        const hook = this.checkExpr(arg, hookType);
+        this.unify(hook, hookType, arg.span, "setPanicHook hook");
+        this.builtinCalls.set(expr, { kind: "set_panic_hook", isMethod: false });
         return this.ctx.unit;
       }
       case "rho_alloc": {
@@ -1256,43 +1338,47 @@ return class extends Base {
       case "println":
       case "eprint":
       case "eprintln": {
-        if (expr.args.length > 1) {
-          this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span, "E0205");
-          for (const arg of expr.args) this.checkExpr(arg, undefined);
-          return { kind: "error" };
-        }
-        let argType: RhoType | undefined;
-        if (expr.args.length === 1) {
-          argType = this.checkExpr(expr.args[0]!, undefined);
-          if (argType.kind === "error") {
-            argType = undefined;
-          } else if (!isFormattable(argType)) {
+        // The heterogeneous builtins of any arity: each argument formats
+        // through its own law — a scalar rides the direct print helper (no
+        // heap string), anything else renders through its Show — and the
+        // pieces reach the output buffer one by one, one space between
+        // operands, `println` ending with the newline. Nothing packs: no
+        // argument list is built, no joined string is allocated.
+        const argTypes: RhoType[] = [];
+        for (const arg of expr.args) {
+          const t = this.checkExpr(arg, undefined);
+          if (t.kind === "error") {
+            continue;
+          }
+          if (!isFormattable(t)) {
             // Not a scalar: the value renders through the Show trait when
             // the type carries it (a user impl, or a default printer a site
             // materializes); the refusal names Show for every type that
             // could implement it, and keeps the plain wording where
             // implementing it is not a thing (`unit`, `V128`, `weak`,
             // function values, a foreign trait object) so the pins stay put.
-            const show = this.resolveShow(argType, expr.args[0]!.span);
+            const show = this.resolveShow(t, arg.span);
             if (show !== undefined) {
-              this.showCalls.set(expr.args[0]!, show);
-            } else if (this.showableTypeName(argType) !== undefined) {
+              this.showCalls.set(arg, show);
+            } else if (this.showableTypeName(t) !== undefined) {
               this.error(
-                `cannot write a value of type '${typeName(argType)}' with '${name}'; implement 'Show' (fn show(self) -> string) to print it`,
-                expr.args[0]!.span,
+                `cannot write a value of type '${typeName(t)}' with '${name}'; implement 'Show' (fn show(self) -> string) to print it`,
+                arg.span,
                 "E0205",
               );
             } else {
               this.error(
-                `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
-                expr.args[0]!.span,
+                `cannot write a value of type '${typeName(t)}' with '${name}'; only numbers, bool, char and string can be written`,
+                arg.span,
                 "E0205",
               );
             }
           }
+          argTypes.push(t);
         }
         const info: BuiltinCallInfo = { kind: "print", isMethod: false };
-        if (argType !== undefined) info.argType = argType;
+        if (argTypes.length === 1) info.argType = argTypes[0]!;
+        if (argTypes.length > 1) info.argTypes = argTypes;
         this.builtinCalls.set(expr, info);
         return this.ctx.unit;
       }
@@ -1302,8 +1388,12 @@ return class extends Base {
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
-        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
-        return this.ctx.string;
+        // The end is an Option: None exactly at end-of-file, Some("") an
+        // empty line — the two were one string before the Option shape, and
+        // a caller that only ever compared against "" now matches.
+        const optType = this.ctx.getOrCreateOption(this.ctx.string);
+        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false, optionType: optType });
+        return optType;
       }
       // externBound(ns, name) -> bool: whether the module's optional extern
       // named by the (namespace, field) pair is BOUND — the loader found an

@@ -183,6 +183,171 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the replay leg pinned it, the load-skipped union re-run had hidden
   the gap), and the charter's preamble counts thirteen kinds now (the
   preambles test's count words with it).
+- **variadic functions — a trailing rest parameter, the spread call, the
+  heterogeneous print family** (item 73) — `fn f(a: i32, rest: T...)`
+  gathers the call's remaining arguments into one array the callee owns
+  (`rest: Array[T]`, every array surface working on it), the element type
+  homogeneous and inferred from the gathered arguments (a bare name that
+  names no visible type introduces the function's own parameter; a
+  disagreement refuses naming both types, an empty tail is an empty rest
+  for a concrete element and the cannot-infer valve for an inferred one).
+  The call site spreads an `Array[T]` or a `Slice[T]` as its last argument
+  (`f(prefix, xs...)`), the source read never consumed, prefix and spread
+  gathered into one array in written order; a spread with an argument after
+  it, a parameter after the rest, and a spread to a non-variadic callee are
+  pointed syntax/checked refusals, and closures, externs, trait
+  requirements and defaults refuse the carrier. Overload resolution reads
+  arity windows: the fixed member wins at its own arity, a variadic member
+  matches every count at or above its required prefix, the tail ranking
+  against the rest's element. `print`/`println`/`eprint`/`eprintln` are
+  heterogeneous builtins of any arity — each argument through its own law,
+  one space between operands, `println` newline-terminated, nothing packed
+  and nothing allocated (the exact bytes pinned at `println("a", 1, 2.5,
+  P { x: 1 })` writing `a 1 2.5 P { x: 1 }`). The zero-alloc refinement:
+  a callee that never stores `rest` receives a `Slice[T]` view over the
+  caller's storage, so a spread-only call site files zero allocations (the
+  alloc-log's two-hundred-call run reads one build — the source literal's
+  own — against the storing form's 201). The boundary: `#[export]` of a
+  variadic `pub fn` records the gathered array as its last row (the
+  grammar's optional variadic-exports record, kind 12 (the panic hook's
+  flag record took 11), written only when non-empty with a clear
+  must-understand bit), the raw declarations keep
+  that row for direct hosts, and the glue spells the JS rest parameter
+  (`...rest: T[]`), validating each element; an inferred element refuses at
+  the boundary and an export never refines. The editor surfaces carry the
+  source shape (signature help's `rest: i32...` with the gathered tail
+  naming the rest slot, hover and the formatters spelling the element),
+  the syntax index carries `tests/syntax/variadics.rho`, and the
+  claimcheck registry grows the variadics probes beside the zero-alloc
+  refinement's custom pass.
+- **the bundler tools point at the `.rho` line, remember their compiles, and
+  hot-swap a running program** — every host's refusal now carries the
+  structured position beside the message: esbuild's `errors[].location`,
+  webpack's `loc` on the reported error (copied onto the wrapper error the
+  stats JSON reports, so every editor problem matcher reads it), and the
+  vite build failure's rollup `loc`/`frame`/`id` — the .rho file, the
+  1-based line, the 0-based column and the line's own text, resolved into
+  the diagnostic's own module (an imported unit's error points into that
+  unit's file). One compile cache under `.rho-cache/` beside the project's
+  manifest serves every host that compiles a `.rho` file — the CLI's build
+  and run, the register, and the vite/esbuild/webpack loaders — keyed on
+  the toolchain version and the compiler's ABI pair, the root source's
+  hash, the manifest's hash, the mode, the resolved emit options and the
+  std setting, with the whole recorded import closure re-hashed on every
+  lookup: a hit answers the same bytes plus the re-read unit list (which
+  feeds the watch graphs, the debug glue's source table and the per-unit
+  declarations), a failure is never cached, and a corrupt or raced entry
+  is a miss — a warm session compiles a project once per load instead of
+  n+1 times. Every `.rho` under the host's root gets its `.d.ts` at
+  buildStart from its own cached compile — a fresh checkout type-checks
+  before the first build touches a `.rho` import — and `rho dts --project`
+  is the same pass for CI. The vite dev server hot-swaps instead of
+  reloading: `handleHotUpdate` recompiles the edited root or unit, a
+  refusal rides the error overlay (file, line, the compiler's own words)
+  and declines the update so the page keeps its running module, a success
+  clears the overlay, announces `rho:hot` on the dev server's channel and
+  re-runs the affected glue modules, whose self-accept swaps a fresh
+  instance into a shared hot cell the page's held export bindings dispatch
+  through (the registered writer carries over). Dev serves the wasm from
+  the plugin's own middleware as a content-addressed URL asset
+  (`application/wasm`) and SSR reads the cache's on-disk copy — no base64
+  and no per-byte decode loop anywhere. `main` rides the glue's own
+  wrapper in every embedding flavor (validated like any other method,
+  inside the debug carry's try/catch, so a debug build's trap in the
+  program body renders with its rho location). An installed `rho build
+  --lib` package passes the build-time ABI gate before any glue is
+  served: a package whose `rho.abi` major differs from this build's
+  `@play-rho/runtime`, or whose minor is newer than the runtime's, fails
+  the build naming both pairs and the fix — stricter than the reader's law
+  on purpose, because a build controls both sides.
+
+- **`std/toml` — the manifest's format reads in rho** — a TOML 1.0.0
+  parser, writer and structural equality beside `std/json`, written in rho:
+  `parse(text) -> Result[TomlValue, ParseErr]` over the document model
+  (tables, `[[array-of-tables]]` headers, inline tables, dotted keys, the
+  four scalar types with their literal forms — basic, literal and
+  multi-line strings with every escape, decimal/hex/octal/binary integers
+  in the signed 64-bit range, floats through std/parse's exact
+  decimal-to-double conversion, booleans — and datetimes as their exact
+  literals), positioned errors naming the line and column, and the
+  specification's table rules enforced at parse time (a header defines a
+  table once, super-tables may arrive after their children, inline tables
+  are closed, `[[t]]` grows only by its own header, duplicate keys refuse
+  however they are spelled). `TomlValue.get(path)` walks dotted paths with
+  quoted segments; `format(value)` and `formatDoc(table)` write the
+  canonical style the manifests are written in — scalar entries first in
+  key order, then the sections, floats in the shortest round-trip form —
+  and `formatDoc(parse(text))` is a fixed point that reparses equal.
+  `encode[T]`/`decode[T]`/`parseAs[T]` carry rho values across the tree
+  through the synthesized `json.ToJson`/`json.FromJson` impls where the
+  types fit (a `Json.Null` refuses — TOML has no null — and a datetime
+  refuses the tree). The conformance corpus is the official toml-test
+  1.0.0 set, vendored under `std/tests/fixtures/toml`: all 156 valid
+  documents parse to their `.json` trees and all 259 invalid documents
+  return a positioned `ParseErr`, byte-exact through a generated driver
+  (no network at test time); every `rho.toml` in this repository parses
+  and re-formats to the fixed point; the site's unit page and the
+  claimcheck probe reading a manifest's `[dependencies]` land with it.
+
+- **the panic hook, and error context** — `setPanicHook(fn(trap: TrapInfo))`
+  records a function the runtime calls on every trap before the exit:
+  `TrapInfo` carries the kind, the message, the source location and, in a
+  debug build, the frames innermost-first; the hook may log, flush, or end
+  the process with its own code through `std/process.exit` (which throws
+  `RhoExit` on embedder hosts), and a trap inside the hook ends the run
+  immediately; re-registration displaces the previous hook silently. The
+  hook rides the ABI's record grammar as a kind-11 record with a clear
+  must-understand bit at abi 1.1 — an older reader skips it by the
+  grammar's own law — and a build that registers no hook emits no record:
+  without the hook the program's bytes are today's. Error context is the
+  library answer: `std/error`'s `Context[E]` wraps an error with a
+  message, `err.context("reading config")` converts through the same
+  `From` surface `?` already consults, and `Show` prints the chain
+  newest-first (`staging: reading config: Missing`) through however many
+  `?` hops the error took. The site's debugging page shows the hook in
+  en and zh, the ABI conformance suite reads the new record through the
+  spec-only parser, and claimcheck carries the hook and chain probes.
+
+- **the IO traits and the host seams** — std grows the surfaces a program
+  reads and writes through. `std/io` is the trait layer, pure rho:
+  `Reader`, `Writer`, `Closer` and `Seek` (`mut self` methods through
+  bounds and `dyn` objects alike), the positioned `IoError` they answer
+  (`NotFound`, `Access`, `Exists(pos)`, `NotDir`, `IsDir(pos)`, `Io(pos)`,
+  `WouldBlock`, `BadFd`, `Other(errno)`, read with `errMsg`/`errPos`
+  without a `match`; a refused call moves nothing and nothing traps), the
+  free functions generic over them (`readLine` — the clean end is
+  `Ok(None)`, never confused with an empty line — `readLines`, `readAll`,
+  `copy`, `writeAll`) and the adapters (`bufReader`, `bufWriter`,
+  `bytesReader`, `bytesWriter`, `limitReader`, `countingReader`,
+  `multiWriter`, `discard`). The host surface is WASI preview1, declared
+  `extern "wasi_snapshot_preview1"` in exactly two std units and nowhere
+  else: `std/stream` (fd 0/1/2 — `stdin()` a buffered `Reader`,
+  `stdout()` and `stderr()` the sinks) and `std/fs` (`File`, a
+  `Reader`/`Writer`/`Closer`/`Seek` over one descriptor; `open` and the
+  one-call helpers `readFile`, `readText` (UTF-8 validated), `writeFile`,
+  `appendFile`, `stat`, `exists`, `remove`, `mkdir`, `mkdirAll`,
+  `listDir`, `rename` — paths relative to the host's root). The compiler's
+  `rho_abi` section records the two tiers (`wasi-streams`, `wasi-fs`) a
+  module's imports carry, and a host binding no fs shim refuses the module
+  by name at instantiate (`RhoFsUnavailable`, naming the functions and the
+  cure) instead of a bare missing-import trap; the checker's seam law
+  resolves the raw address vocabulary only at the two seam units. Hosts
+  bind the same functions: wasmtime natively (the preopen is the root),
+  `rho run` over the process's stdio and working directory, `rho test` in
+  a temporary directory it removes, the CLI's `node:fs` byte shim for
+  embedded and test hosts. The builtin `readLine()` answers
+  `Option[string]` now — `None` is end-of-file, `Some("")` the empty line
+  — and `binary/io`'s cursor objects read through any `std/io` `Reader`
+  (`overReader`). The std suite pins the whole surface: the trait laws
+  over the in-memory adapters, the standard doors through the host shim,
+  and the file seam's round trips, seeks, appends, metadata, listing and
+  every positioned refusal over a seeded root (the acceptance's `cat`,
+  `wc` and `grep` are examples 87–89, byte-identical under `rho run` and
+  wasmtime — the engine-parity sweep binds the fs tier on both legs, a
+  seeded temp root each, and its fast subset pins the three tools and the
+  std/fs driver under both engines; the shim answers preview1's own errno
+  numbers and the spec's filestat and dirent record layouts, so the same
+  filesystem state names the same number under every host).
 
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer
   <assignment>;` register an action the enclosing block replays at every

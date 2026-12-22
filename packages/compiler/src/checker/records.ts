@@ -221,7 +221,15 @@ export interface BuiltinCallInfo {
   | "raw_store8"
   | "raw_mem_size"
   | "raw_mem_grow"
+  | "raw_bytes_ptr"
   | "raw_trap"
+  // The panic hook's core-route vocabulary: `raw_string_from` builds the
+  // string object a hook's TrapInfo carries from raw record bytes,
+  // `raw_call_hook` dispatches the registered closure, and `set_panic_hook`
+  // is the user-facing registration builtin (compiler-emitted, so core).
+  | "raw_string_from"
+  | "raw_call_hook"
+  | "set_panic_hook"
   | "rho_alloc"
   | "rho_raw_alloc"
   | "rho_dup"
@@ -257,6 +265,14 @@ export interface BuiltinCallInfo {
    * float_from_bits: the RESULT f32/f64 type (the argument is its bits).
    */
   argType?: RhoType;
+  /**
+   * For a MULTI-argument print/println/eprint/eprintln: every argument's
+   * type, in written order (the single-argument call keeps `argType`). The
+   * lowerer writes each argument through its own law — the direct helper for
+   * a scalar, its Show for anything else — with the separator and the
+   * newline around them; nothing packs.
+   */
+  argTypes?: RhoType[];
   /** For float_math / float_class: which intrinsic the call names. */
   floatOp?: FloatMathOp | FloatClassOp;
   /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
@@ -382,6 +398,28 @@ export interface VariantCtorValueInfo {
 export interface FnCallInfo {
   paramTypes: RhoType[];
   retType: RhoType;
+}
+
+/**
+ * One variadic call site (see `Checker.variadicCalls`): the resolved target
+ * function — a concrete variadic fn's name, or the generic instance's
+ * mangled name — the gathered element type, the fixed-prefix count, and the
+ * argument index of a trailing spread (`f(prefix, xs...)`). The lowerer
+ * checks this map first at every call: the fixed arguments lower like a
+ * plain call's, then the rest parameter's `Array[elem]` builds from the
+ * gathered tail — or, when the callee's refinement applies and the tail is
+ * exactly one spread, the source's borrowing view passes straight through
+ * with nothing built at all.
+ */
+export interface VariadicCallInfo {
+  /** The function (instance) the call resolves to. */
+  target: string;
+  /** The rest parameter's element type every gathered argument carries. */
+  elem: RhoType;
+  /** The arguments before the rest slot (the callee's fixed prefix). */
+  fixedCount: number;
+  /** The argument index of the trailing spread, when the call spreads one. */
+  spreadArg?: number;
 }
 
 /** One vtable entry behind a `dyn Trait` box. */
@@ -574,6 +612,8 @@ export interface CheckResult {
    * of the monomorphized instance it calls (for example `id__i32`).
    */
   genericCalls: Map<CallExpr, string>;
+  /** Variadic call sites with their resolved targets and gathered tails. */
+  variadicCalls: Map<CallExpr, VariadicCallInfo>;
   /** Closure expression sites with their captures (in env layout order). */
   closureSites: Map<ClosureExpr, ClosureInfo>;
   /** Identifiers used as first-class function values. */

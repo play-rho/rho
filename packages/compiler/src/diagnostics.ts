@@ -381,10 +381,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "calls & overloads",
     summary:
-      "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls",
+      "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, variadic call sites, builtin and enum-constructor calls",
     cause:
-      "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, or no overload (and no widening path) matches",
-    fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly",
+      "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, a variadic call's gathered tail breaks its rest parameter's element law (every gathered argument carries one homogeneous element type; a spread source must be an Array or a Slice of it), or no overload (and no widening path) matches",
+    fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly; at a variadic call make every gathered argument carry the rest's element type (annotate or convert the odd one out)",
     example:
       "no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'",
     repro: {
@@ -414,9 +414,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "type inference",
     summary:
-      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification",
+      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification",
     cause:
-      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
+      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
     fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type",
     example:
       "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
@@ -888,6 +888,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0235",
+    name: "panic-hook-composite-only",
+    phase: "type checker",
+    family: "the panic hook's registration surface",
+    summary:
+      "a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch",
+    cause:
+      "the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the runtime's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the composite's core route (every project build; never the single-file path)",
+    fix:
+      "move the sources into a project (a `rho.toml` naming the files) — every project build carries the core route and the registration resolves — or drop the registration",
+    example:
+      "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
+    repro: {
+      source: "fn main() -> i32 {\n  setPanicHook(fn(t: TrapInfo) { let _ = t.kind; });\n  0\n}",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1177,8 +1194,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0234 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family) and the next checker family takes the table's next code",
-    next: "E0235",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
+    next: "E0236",
   },
   {
     prefix: "E03",

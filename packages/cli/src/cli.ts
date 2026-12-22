@@ -25,7 +25,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { isMainThread, Worker } from "node:worker_threads";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   checkProject,
@@ -116,6 +116,8 @@ import {
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "./cache.js";
+import { manifestTextOf, writeStandaloneDeclarations } from "./embed.js";
 import { wasiByteImports } from "./wasi.js";
 import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
@@ -1732,6 +1734,25 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
  * additionally puts the diagnostics on stdout as a JSON array (see
  * `projectDiagnosticsJson`).
  */
+/**
+ * The cache hit path carries the compile's input list, not full module
+ * records — the post-compile readers (the --web glue's source table, the
+ * report's unit paths) read path, base and source off it. The extra
+ * record fields (the AST, the imports) are compile-time-only and no
+ * reader past this point touches them.
+ */
+function unitsToModules(units: Array<{ path: string; base: number; source: string }>): ProjectModuleInfo[] {
+  return units.map((unit) => ({
+    name: "",
+    stem: "",
+    path: unit.path,
+    base: unit.base,
+    source: unit.source,
+    imports: [],
+    ast: undefined as never,
+  })) as unknown as ProjectModuleInfo[];
+}
+
 function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
@@ -2661,6 +2682,14 @@ function processEnvVars(): [string, string][] {
  * the rho_webgpu group answers creates with (an absent set is the empty
  * recorded farm: every create refuses with the no-such-adapter condition).
  */
+/** The lossy UTF-8 decode the text-mode host paths keep (one U+FFFD per
+ * maximal malformed subpart — the same law the compiler's own text shim). */
+const textDecoder = new TextDecoder("utf-8", { fatal: false });
+
+function textDecode(bytes: Uint8Array): string {
+  return textDecoder.decode(bytes);
+}
+
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
   write: (text: string, fd: number) => void,
@@ -2670,10 +2699,27 @@ async function runMainText(
   webcodecs?: EncoderTranscript[],
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
+  root?: string,
   env?: RhoEnvSnapshot,
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
+  // The file-system tier a test file may import: with a root, the byte
+  // shim's wasi_snapshot_preview1 replaces the text shim's wholesale (the
+  // same fd_write/fd_read/proc_exit trio — the bytes decode here — plus
+  // the path functions over the root). No root, no fs functions: a test
+  // file that opens a path cannot instantiate, the named-refusal law.
+  const fsHost =
+    root === undefined
+      ? undefined
+      : wasiByteImports(
+          (bytes, fd) => {
+            if (fd !== 2) printed = true;
+            write(textDecode(bytes), fd);
+          },
+          read,
+          { ...(oomHook ? { oomHook: true } : {}), ...(root === undefined ? {} : { root }) },
+        );
   // The built-in host groups bind under a test run exactly as they do
   // under `rho run`: the rho_clock pair std/clock wraps is the host's own
   // performance and epoch clocks, the rho_canvas group is the software
@@ -2740,6 +2786,21 @@ async function runMainText(
         }
       : {}),
   };
+  const effectiveHost =
+    fsHost === undefined
+      ? host
+      : ({
+          ...host,
+          imports: {
+            ...((host.imports ?? {}) as Record<string, unknown>),
+            ...(fsHost.imports.wasi_snapshot_preview1 !== undefined
+              ? { wasi_snapshot_preview1: fsHost.imports.wasi_snapshot_preview1 }
+              : {}),
+            ...(fsHost.imports.rho !== undefined
+              ? { rho: { ...(((host.imports ?? {}) as Record<string, Record<string, unknown>>).rho ?? {}), ...fsHost.imports.rho } }
+              : {}),
+          },
+        } as typeof host);
   try {
     instance = await instantiateRho(
       wasm,
@@ -2748,7 +2809,7 @@ async function runMainText(
         write(text, fd);
       },
       read,
-      host,
+      effectiveHost,
     );
     // The canvas, audio, serial, webcodecs, webgl and webgpu groups'
     // attach hands their functions the instance's memory views (the clock
@@ -2764,6 +2825,10 @@ async function runMainText(
     webcodecsGroup?.attach(instance);
     webglGroup?.attach(instance);
     webgpuGroup?.attach(instance);
+    // The fs host's own attach: its byte shim reads the instance's memory
+    // through views it binds here — without it every fd_write answers
+    // EBADF and the run's own prints trap.
+    fsHost?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2812,6 +2877,7 @@ async function runMainBytes(
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
   workers = 0,
+  root?: string,
 ): Promise<MainRun> {
   // The built-in canvas, audio, serial, webcodecs, webgl and webgpu
   // groups bind for exactly the modules that declare them; a caller's own
@@ -2891,7 +2957,7 @@ async function runMainBytes(
       write(bytes, fd);
     },
     read,
-    oomHook ? { oomHook: true } : undefined,
+    oomHook ? { oomHook: true, ...(root === undefined ? {} : { root }) } : root === undefined ? undefined : { root },
   );
   let instance: WebAssembly.Instance;
   // The threads tier's shared memory: the module imports it (`rho.memory`,
@@ -3411,6 +3477,7 @@ function runWithWasmtime(
   wasm: Uint8Array<ArrayBuffer>,
   capture: boolean,
   timeoutMs?: number,
+  root?: string,
   env?: WasmtimeEnvOptions,
 ): WasmtimeRun {
   const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
@@ -3418,6 +3485,12 @@ function runWithWasmtime(
   try {
     writeFileSync(wasmPath, wasm);
     const spawnArgs = ["run"];
+    if (root !== undefined) {
+      // The fs tier's root: wasmtime preopens the same directory the
+      // in-process engine resolves the paths against, so a std/fs program
+      // answers byte-identical under both engines.
+      spawnArgs.push("--dir", root);
+    }
     if (env?.envFields !== undefined && env.envFields.length > 0) {
       const bridgePath = join(dir, "env-bridge.wat");
       writeFileSync(bridgePath, envBridgeWat(env.envFields));
@@ -3838,7 +3911,9 @@ export async function runOneTest(
   }
   const name = parseTestTitle(source) ?? path;
   hooks?.onStart?.(name);
-  const testScopes = scopes ?? singleFileScopes(file);
+  const absFile = pathResolve(file).split(sep).join("/");
+  const testScopes = scopes ?? singleFileScopes(absFile);
+  if (process.env.RHO_DEBUG_LOAD !== undefined) console.error("[scopes]", JSON.stringify(testScopes));
 
   // The exit check (leaks fail by default) is on unless the build opted
   // out, and an on-check compiles the allocation log so its failing report
@@ -3857,7 +3932,7 @@ export async function runOneTest(
   const covOn = build.coverage === true;
   const project = stdRefusalGuard(() =>
     compileProject(source, {
-      path: file,
+      path: absFile,
       // The group manifest's `std = false` removal rides the same refusal
       // the build commands use: a std import names the key that removed it.
       resolve: resolve ?? diskResolver(),
@@ -3916,19 +3991,23 @@ export async function runOneTest(
     if (!hasMain) {
       return { name, passed: false, reason: "does not define a 'main' function" };
     }
+    // The fs tier's root and the program environment ride the external
+    // engine too: wasmtime preopens a temporary directory — the same root
+    // law the in-process leg keeps, removed when the run ends — and the
+    // suite's path is argv[0] with this process's environment behind it.
+    const wasmtimeRoot = mkdtempSync(join(tmpdir(), "rho-test-"));
     const run = runWithWasmtime(
       result.wasm.slice(),
       true,
       timeoutSec !== undefined && timeoutSec > 0 ? timeoutSec * 1000 : undefined,
-      // The suite's program environment rides the external engine too: its
-      // path as argv[0], this process's environment behind it, and the
-      // preloaded bridge when the suite reads std/env's group.
+      wasmtimeRoot,
       {
         argv: [path],
         inheritEnv: true,
         envFields: declaredEnvFields(result.wasm),
       },
     );
+    rmSync(wasmtimeRoot, { recursive: true, force: true });
     if (run.spawnError !== null) {
       return { name, passed: false, reason: `failed to run wasmtime: ${run.spawnError}` };
     }
@@ -3951,6 +4030,9 @@ export async function runOneTest(
 
   // A test does not read this process's stdin: every readLine() inside it
   // sees end-of-input, whatever the `rho test` invocation itself was fed.
+  // The file tests run in a temporary directory — the fs tier's root —
+  // removed when the run ends, whatever its verdict.
+  const fileRoot = mkdtempSync(join(tmpdir(), "rho-test-"));
   let stdout = "";
   let run: MainRun;
   try {
@@ -3968,6 +4050,7 @@ export async function runOneTest(
       webcodecsTranscripts,
       webglTranscripts,
       webgpuTranscripts,
+      fileRoot,
       // The suite's own program environment: its path as argv[0] — the
       // program's own name, the convention every host keeps (the file, never
       // the display title a `// title:` line carries) — and this process's
@@ -3976,9 +4059,11 @@ export async function runOneTest(
       { args: [path], vars: processEnvVars() },
     );
   } catch (err) {
+    rmSync(fileRoot, { recursive: true, force: true });
     // A trapped run is a failed test carrying the trap's message.
     return { name, passed: false, reason: err instanceof Error ? err.message : String(err) };
   }
+  rmSync(fileRoot, { recursive: true, force: true });
   // The coverage read, over the instance right after the run — the counters
   // live in the exported memory and survive a trap the way the leak report's
   // table does, so a failed test reports the coverage its partial run
@@ -4519,7 +4604,7 @@ async function runCommand(): Promise<void> {
         // the per-file tally, so a big project's failure says where the work
         // is and every code says where its explanation lives.
         printCheckCodeNotes(project.diagnostics);
-        printCheckTally(project.diagnostics, project.modules, checkPath);
+        printCheckTally(project.diagnostics, project.modules, displayPath(checkPath));
       }
       process.exit(1);
     }
@@ -4527,7 +4612,7 @@ async function runCommand(): Promise<void> {
       // A passing check with warnings still names where each code is explained.
       printCheckCodeNotes(project.diagnostics);
     }
-    console.log(`${checkPath}: ok`);
+    console.log(`${displayPath(checkPath)}: ok`);
     process.exit(0);
   }
 
@@ -4904,7 +4989,43 @@ async function runCommand(): Promise<void> {
         });
         process.exit(0);
       }
-      compiled = compileManifestEntry(manifest, buildOpts, json);
+      if (reportValue !== undefined || comparePath !== undefined) {
+        // A reporting build compares emission facts the cache does not
+        // carry — it always compiles.
+        compiled = compileManifestEntry(manifest, buildOpts, json);
+      } else {
+        // The shared compile cache: identity inputs (source, manifest,
+        // resolved build) hash into the key, the recorded import closure
+        // re-hashes on every lookup; a hit answers the same bytes the
+        // compile would have, from .rho-cache/ beside the manifest.
+        const entryAbs = resolve(manifest.dir, manifest.entry);
+        const outcome = rhoCachedProjectCompile({
+          file: entryAbs,
+          // The entry is read through its display spelling — the same words
+          // the compile arm's own refusal uses when the file is missing
+          // (`'src/gone.rho' does not exist`, relative to the caller).
+          source: readSource(displayPath(withManifestErrors(() => entryPath(manifest)))),
+          manifestPath: manifest.filePath,
+          manifestText: manifestTextOf(manifest.filePath),
+          mode: "build",
+          build: buildOpts,
+          compile: () => {
+            const project = compileManifestEntry(manifest, buildOpts, json);
+            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+          },
+        });
+        if (!outcome.ok) {
+          // compileManifestEntry exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the project build answered no module");
+          process.exit(1);
+        }
+        compiled = {
+          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          composite: "",
+          modules: unitsToModules(outcome.units),
+        };
+      }
       wasm = compiled.result.wasm!;
       wasm = wasmOptPass(wasm, {
         level: wasmOptLevelValue,
@@ -4940,7 +5061,7 @@ async function runCommand(): Promise<void> {
         // A single-file build with no manifest: --profile is a manifest
         // concept and says so, exactly like the other manifest-only settings.
         buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
-        buildScopes = singleFileScopes(input);
+        buildScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
       }
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
@@ -4960,21 +5081,53 @@ async function runCommand(): Promise<void> {
         libOut = values.get("--out") ?? "dist";
         singleFileLibReport = libReport;
       }
-      compiled = stdRefusalGuard(() =>
-        compileProject(source, {
-          path: input,
-          // File mode honors the manifest's `std = false` the same way the
-          // project commands do: the builtin steps aside and a std import
-          // names the key that removed it.
-          resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-          build: buildOpts,
-          // The scopes: the file's project when a manifest sits above it, the
-          // builtin-std single-file shape otherwise.
-          scopes: buildScopes,
-          // The std/dependency unit names, for the forgotten-import diagnostic.
-          dependencyUnits: dependencyUnitsFor(buildScopes),
-        }),
-      );
+      const runStandalone = (): ProjectCompileResult =>
+        stdRefusalGuard(() =>
+          compileProject(source, {
+            path: input,
+            // File mode honors the manifest's `std = false` the same way the
+            // project commands do: the builtin steps aside and a std import
+            // names the key that removed it.
+            resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
+            build: buildOpts,
+            // The scopes: the file's project when a manifest sits above it, the
+            // builtin-std single-file shape otherwise.
+            scopes: buildScopes,
+            // The std/dependency unit names, for the forgotten-import diagnostic.
+            dependencyUnits: dependencyUnitsFor(buildScopes),
+          }),
+        );
+      if (reportValue !== undefined || comparePath !== undefined || libMode) {
+        // A reporting or library build carries facts the cache does not
+        // hold (the report, the lib loader's heap constant) — it compiles.
+        compiled = runStandalone();
+      } else {
+        // The shared compile cache: a hit answers the same bytes from
+        // .rho-cache/ beside the file (or the manifest above it), a miss
+        // compiles and records.
+        const outcome = rhoCachedProjectCompile({
+          file: resolve(process.cwd(), input),
+          source,
+          manifestPath: fileManifestPath,
+          manifestText: manifestTextOf(fileManifestPath),
+          mode: "build",          build: buildOpts,
+          compile: () => {
+            const project = runStandalone();
+            return { ok: true, wasm: project.result.wasm, modules: project.modules };
+          },
+        });
+        if (!outcome.ok) {
+          // The standalone runner exits on every failure itself; the cache's
+          // ok:false spelling is unreachable here, spelled for the type.
+          console.error("error: the single-file build answered no module");
+          process.exit(1);
+        }
+        compiled = {
+          result: { ok: true, wasm: outcome.wasm, diagnostics: [] },
+          composite: "",
+          modules: unitsToModules(outcome.units),
+        };
+      }
       const result = compiled.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, compiled.modules, input);
@@ -5309,7 +5462,7 @@ async function runCommand(): Promise<void> {
         runScopes = compilerScopes(fileManifest);
       } else {
         baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
-        runScopes = singleFileScopes(input);
+        runScopes = singleFileScopes(resolve(process.cwd(), input).split(sep).join("/"));
       }
       leakCheckActive = baseOpts.allowLeaks !== true;
       const buildOpts = leakReport || leakCheckActive ? { ...baseOpts, allocLog: true } : baseOpts;
@@ -5323,7 +5476,7 @@ async function runCommand(): Promise<void> {
       const source = readSource(input);
       project = stdRefusalGuard(() =>
         compileProject(source, {
-          path: input,
+          path: resolve(process.cwd(), input).split(sep).join("/"),
           // File mode honors the manifest's `std = false` the same way the
           // project commands do: the builtin steps aside and a std import
           // names the key that removed it.
@@ -5381,9 +5534,13 @@ async function runCommand(): Promise<void> {
       // trap, so no located `error:` line is printed here: that precision is
       // the in-process engine's, and this limitation is deliberate until an
       // engine hands the memory back.
-      const run = runWithWasmtime(wasm.slice(), false, undefined, {
-        // The program's argv, the input file leading — the same snapshot the
-        // in-process engine answers `std/env`'s group from.
+      // The fs tier's root rides too: wasmtime preopens the same working
+      // directory the in-process engine resolves the paths against, so a
+      // std/fs program answers byte-identical under both engines. The
+      // program's argv (the input file leading) and this process's
+      // environment are the same snapshot the in-process engine answers
+      // `std/env`'s group from.
+      const run = runWithWasmtime(wasm.slice(), false, undefined, process.cwd(), {
         argv: [label, ...programArgs],
         inheritEnv: true,
         envFields: declaredEnvFields(wasm),
@@ -5492,6 +5649,9 @@ async function runCommand(): Promise<void> {
       webglTranscripts,
       webgpuTranscripts,
       workers,
+      // The fs tier's root is the process's working directory: the paths a
+      // std/fs program names resolve from where the run was launched.
+      process.cwd(),
     );
     if (!run.ok) {
       // `--leak-report` rides every failed run that left an instance — the
@@ -7292,6 +7452,80 @@ async function runCommand(): Promise<void> {
     console.log(
       `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
     );
+    process.exit(0);
+  }
+
+  if (cmd === "dts") {
+    // The declarations pass the bundler plugins run at build start, spelled
+    // for CI: every `.rho` under the project root compiles (through the
+    // shared `.rho-cache/`) and its declarations land beside it, so a fresh
+    // checkout type-checks before any build runs.
+    const { values } = parseArgs(
+      "dts",
+      args.slice(1),
+      ["--project"],
+      "accepted flags: --project <dir|rho.toml>",
+      ["--project"],
+      false,
+      true,
+    );
+    const projectValue = values.get("--project");
+    let manifest: ReturnType<typeof loadManifest> | undefined;
+    let root: string;
+    if (projectValue !== undefined) {
+      const target = resolve(process.cwd(), projectValue);
+      let targetStat;
+      try {
+        targetStat = statSync(target);
+      } catch {
+        console.error(`error: --project '${projectValue}' names nothing on disk`);
+        process.exit(1);
+      }
+      const manifestPath = targetStat.isDirectory()
+        ? findManifest(target)
+        : basename(target) === "rho.toml"
+          ? target
+          : null;
+      if (manifestPath === null) {
+        console.error(
+          `error: --project '${projectValue}' names no rho.toml — a directory with a rho.toml at or above it, or the rho.toml itself`,
+        );
+        process.exit(1);
+      }
+      manifest = withManifestErrors(() => loadManifest(manifestPath));
+      root = manifest.dir;
+    } else {
+      const found = findManifest(process.cwd());
+      manifest = found !== null ? withManifestErrors(() => loadManifest(found)) : undefined;
+      root = manifest !== undefined ? manifest.dir : process.cwd();
+    }
+    const files = rhoSourcesUnderRoot(root);
+    let written = 0;
+    let skipped = 0;
+    for (const file of files) {
+      const before = existsSync(`${file}.d.ts`);
+      writeStandaloneDeclarations(file, {
+        host: "cli",
+        mode: "release",
+        config: manifest !== undefined ? manifest.filePath : null,
+        stdSetting: "[dependencies] std = false in rho.toml",
+        generator: "@play-rho/cli",
+      });
+      if (existsSync(`${file}.d.ts`) || before) {
+        written++;
+        if (!before) console.log(`wrote ${displayPath(`${file}.d.ts`)}`);
+      } else {
+        skipped++;
+      }
+    }
+    const pluralW = written === 1 ? "" : "s";
+    console.log(`${written} declaration${pluralW} under ${displayPath(root)}`);
+    if (skipped > 0) {
+      const pluralS = skipped === 1 ? "" : "s";
+      console.log(
+        `note: ${skipped} file${pluralS} compile only inside their project's imports — no declarations beside them`,
+      );
+    }
     process.exit(0);
   }
 

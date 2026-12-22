@@ -12,7 +12,7 @@
 
 export const runtime = [
   // ---- input ----
-  ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
+  ["io/read-line", 'fn main() -> i32 {\n  match readLine() {\n    Option.None => return 0,\n    Option.Some(s) => return s.len(),\n  }\n}\n', "", 0],
 
   ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E.A(s) | E.B(s) => {\n      return s;\n    }\n    E.N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E.A("ab"));\n  let b = pick(E.B("cdef"));\n  return a.len() * 10 + b.len() + pick(E.N).len() - 2;\n}\n', "", 24],
   ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E.Pair("abcd", 2);\n  match e1 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  let e2 = E.Pair("zz", 3);\n  match e2 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  return total;\n}\n', "", 47],

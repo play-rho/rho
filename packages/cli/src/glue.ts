@@ -1163,7 +1163,10 @@ export function generateGlueDeclarations(
     const paramDefaults = method.paramDefaults ?? [];
     const paramsDeclared = params.map((t, i) => {
       const optional = paramDefaults[i] !== undefined ? "?" : "";
-      return `${paramNames[i]}${optional}: ${t}`;
+      // A variadic rest spells the JS rest parameter: the elements' type is
+      // the gathered array's own row (`...rest: number[]`).
+      const rest = method.variadicRest === true && i === params.length - 1 ? "..." : "";
+      return `${rest}${paramNames[i]}${optional}: ${t}`;
     });
     const viewInfo = opts?.views?.get(method.name);
     // A view-mode result keeps its copy-mode type's identity (a typed array
@@ -1585,6 +1588,16 @@ export function generateGlue(
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
     /**
+     * Expose the module's `main` entry through the glue's own wrapper —
+     * validated like every other method, and wrapped in the debug carry's
+     * try/catch so a debug build's trap inside the program body renders
+     * with its rho location. The CLI's `--web` flavor keeps `main` off the
+     * surface (a `rho run` host goes through `_start`); the embedding
+     * flavors (the register, the esbuild and webpack loaders, the vite
+     * plugin) spell it, because an app imports `main` to run its program.
+     */
+    includeMain?: boolean;
+    /**
      * The module's file name as it sits beside the glue (`app.wasm`), when
      * the glue is written next to it — `rho build --web` passes it, so the
      * generated `load(source, options?)` accepts a call WITHOUT the bytes:
@@ -1626,7 +1639,7 @@ export function generateGlue(
   // anything it skipped (not a safe identifier, reserved, taken, or outside
   // the boundary table) has no method here either.
   const skipped: string[] = [];
-  const walked = walkDeclarableMethods(wasm, skipped);
+  const walked = walkDeclarableMethods(wasm, skipped, { includeMain: opts?.includeMain === true });
   // Without a readable section there is no API; with no functions to declare
   // the glue still works (a main-only program), so the JS is always produced.
   const who = opts?.compilerVersion ?? abi.compilerVersion;
@@ -1638,6 +1651,10 @@ export function generateGlue(
   // plus its scalar slots — with the module's thunk door validating tags,
   // ranges and spans in wasm before the body runs.
   const flatWire = abi.capabilities.includes("canonical-flat");
+  // ABI v10's variadic exports: the names whose last parameter is the rest
+  // (`rest: T...`). The wrapper spells the JS rest parameter and packs the
+  // elements into the gathered array; the declarations spell `...rest: T[]`.
+  const variadicExports = new Set<string>(abi.variadicExports);
 
   // The char positions each export maps to strings, for the declarations.
   const charStrings = new Map<string, { params: number[]; result: boolean }>();
@@ -2645,6 +2662,10 @@ export function generateGlue(
     const conf = resolved.get(exp.name);
     const charString = (opts?.chars?.[exp.name] ?? "") === "string";
     const info = compositeInfo.get(exp.name);
+    // A variadic export's last parameter is the rest (ABI v10's list): the
+    // JS wrapper spells `...argN`, validates the elements, packs them into
+    // the gathered array, and calls. Zero on every other export.
+    const restParam = variadicExports.has(exp.name) ? exp.params.length - 1 : -1;
 
     // The TypeError labels name the ABI v2 source parameters (the same
     // spelling law the declarations use, `tsParamName`), computed ONCE per
@@ -2674,7 +2695,14 @@ export function generateGlue(
       return String(d.value);
     };
     const wrapperParams = exp.params
-      .map((_, i) => (expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`))
+      .map((_, i) => {
+        // A variadic export's last parameter is the rest: the JS wrapper
+        // spells `...argN` (a plain array of the elements), validates each
+        // element, packs them into the gathered array, and calls — the JS
+        // rest parameter the declaration names.
+        if (i === restParam) return `...arg${i}`;
+        return expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`;
+      })
       .join(", ");
     emit(`  const ${exp.name} = (${wrapperParams}) => {`);
     // The debug carry wraps every method body: a checked trap renders as
@@ -2707,6 +2735,15 @@ export function generateGlue(
         const kindInfo = ARRAY_ELEM_INFO[param.kind];
         const expected = JSON.stringify(expectedOf(param));
         emit(`    if (${arg} != null && ${arg}.length > ${kindInfo.bound}) fail(${JSON.stringify(exp.name)}, ${label}, ${JSON.stringify(`${expectedOf(param)} of at most ${kindInfo.bound} elements`)});`);
+        if (i === restParam) {
+          // The rest parameter IS a plain array by construction (a JS rest
+          // binding): the element law is all there is to check.
+          emit(`    for (let j = 0; j < ${arg}.length; j++) {`);
+          emit(`      const x = ${arg}[j];`);
+          emit(`      if (!(${SCALAR_CHECKS[kindInfo.scalar]!("x")})) fail(${JSON.stringify(exp.name)}, ${label} + "[" + j + "]", ${JSON.stringify(kindInfo.elemExpected)});`);
+          emit("    }");
+          return;
+        }
         const shapeCheck =
           kindInfo.ctor !== null ? `${arg} instanceof ${kindInfo.ctor} || Array.isArray(${arg})` : `Array.isArray(${arg})`;
         emit(`    if (!(${shapeCheck})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);
@@ -2797,6 +2834,9 @@ export function generateGlue(
         emit(
           `    const ${encoded} = Array.isArray(arg${i}) ? arg${i}.map((x) => typeof x === "bigint" ? x : BigInt(x)) : arg${i};`,
         );
+      } else if (i === restParam) {
+        // The rest array packs from the plain JS array the wrapper gathered.
+        emit(`    const ${encoded} = arg${i};`);
       } else {
         emit(`    const ${encoded} = arg${i};`);
       }

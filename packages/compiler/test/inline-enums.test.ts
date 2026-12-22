@@ -226,7 +226,11 @@ describe("inline enums: the two-layout law", () => {
     // then the memory statistics' helpers and getters in the runtime this
     // module's push/get/new/eq bodies pull, riding the OOM-site landing the
     // comment above names.
-    assert.equal(result.wasm!.length, 5708);
+    // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // export joins every module at ordinal 95 (its export entry, its
+    // name-section entry and body, and the entry-clear prologue stores
+    // main and _start carry).
+    assert.equal(result.wasm!.length, 5874);
     await runMain(src, 4);
   });
 

@@ -264,11 +264,12 @@ describe("diagnostics code census", () => {
     // light `=>` closure's wall), E0231 the Map/Set key-type law, E0232 the
     // type-less collection construction family (the ergonomics landing —
     // nothing defaults silently to i32), E0233 the build-time constant
-    // override family (the build-define landing's mismatch law), and E0234
+    // override family (the build-define landing's mismatch law), E0234
     // the float literal fit family (a literal that rounds to infinity, or a
-    // non-zero literal that rounds to zero, refuses naming the neighbors);
-    // the next new family takes E0235.
-    for (let n = 200; n <= 234; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // non-zero literal that rounds to zero, refuses naming the neighbors),
+    // and E0235 the panic hook's composite-only registration family; the
+    // next new family takes E0236.
+    for (let n = 200; n <= 235; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

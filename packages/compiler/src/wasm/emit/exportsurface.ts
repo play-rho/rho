@@ -337,6 +337,11 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       params: boundary.params.map((p) => boundaryAbiValue(p.type)!),
       paramNames: boundary.params.map((p) => p.name ?? ""),
       ...(boundary.paramDefaults !== undefined ? { paramDefaults: boundary.paramDefaults } : {}),
+      // The variadic marker rides the boundary signature too: the body is
+      // what carries the rest parameter (a canonical-flat thunk's own
+      // params are the flat wire), and the section spells the owning form
+      // — the host packs a real array the callee owns.
+      ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
     if (boundary.wasmRet !== "none") sig.result = boundaryAbiValue(boundary.retType)!;
     // The entry-export naming law: an `#[export("jsName")]` rename names the

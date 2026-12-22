@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0234 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0235` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0236` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -626,11 +626,11 @@ main.rho:2:21: error[E0204]: match on P is not exhaustive: no arm covers P { a: 
 
 `E0205` · type checker · calls & overloads
 
-call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls
+call errors: not-callable values, undefined functions, argument counts and types, overload resolution, variadic call sites, builtin and enum-constructor calls
 
-**Cause.** a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, or no overload (and no widening path) matches
+**Cause.** a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, a variadic call's gathered tail breaks its rest parameter's element law (every gathered argument carries one homogeneous element type; a spread source must be an Array or a Slice of it), or no overload (and no widening path) matches
 
-**Fix.** match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly
+**Fix.** match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly; at a variadic call make every gathered argument carry the rest's element type (annotate or convert the odd one out)
 
 **Example message.**
 
@@ -686,9 +686,9 @@ main.rho:3:1: error[E0206]: missing method 'area' in impl 'T' for 'C'
 
 `E0207` · type checker · type inference
 
-the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification
+the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification
 
-**Cause.** inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree
+**Cause.** inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree
 
 **Fix.** pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type
 
@@ -1530,6 +1530,37 @@ fn main() -> i64 { let x: f64 = 1e999; 0 }
 
 ```text
 main.rho:1:33: error[E0234]: float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'
+```
+
+<a id="E0235"></a>
+
+### E0235 — panic-hook-composite-only
+
+`E0235` · type checker · the panic hook's registration surface
+
+a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch
+
+**Cause.** the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the runtime's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the composite's core route (every project build; never the single-file path)
+
+**Fix.** move the sources into a project (a `rho.toml` naming the files) — every project build carries the core route and the registration resolves — or drop the registration
+
+**Example message.**
+
+```text
+`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 {
+  setPanicHook(fn(t: TrapInfo) { let _ = t.kind; });
+  0
+}
+```
+
+```text
+main.rho:2:3: error[E0235]: `setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
 ```
 
 <a id="E0900"></a>

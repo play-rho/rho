@@ -29,6 +29,7 @@
     "*.rho",
     "json",
     "iter",
+    "toml",
     "regex",
     "text",
     "README.md",

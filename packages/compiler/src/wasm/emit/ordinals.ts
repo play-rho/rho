@@ -210,6 +210,21 @@ export const FN_RHO_STATS_FREE = 88;
 export const FN_RHO_ABI_TRAP_READ = 95;
 
 /**
+ * The panic hook's pair (appended after the trap-record read, so the
+ * existing ordinals never move — the pair first rode 95/96 and moved behind
+ * rho_trap's 95 when the slices met).
+ * `__rho_panic_hook_set(ptr)` moves the registered closure into the hook
+ * slot (releasing the previous registration); included exactly when a
+ * module's reachable code contains a `setPanicHook` call, which is also the
+ * mark that switches `__rho_trap` to its hook-firing body.
+ * `__rho_panic_dispatch(hook, info)` reads the funcref-table slot word every
+ * closure object carries at +12 — the dispatch operand the fire path's
+ * call_indirect pushes.
+ */
+export const FN_RHO_PANIC_HOOK_SET = 96;
+export const FN_RHO_PANIC_DISPATCH = 97;
+
+/**
  * Imported functions come first in the function index space: up to the four
  * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
  * when it writes output, `fd_read` when it reads input, `proc_exit` when it

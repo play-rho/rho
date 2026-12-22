@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -10,6 +10,7 @@ import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diskResolver } from "./import-resolver.mjs";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -456,6 +457,113 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
+  // PANIC-HOOK probe: the trap hook's law through the real project pipeline
+  // ("PANIC-HOOK <source>" — the fire path rides the composite's core route,
+  // so a lone file cannot arm one). The hook runs before the exit, so a
+  // trapping main() never returns: the probe judges the hook's captured
+  // stdout (wantRet.template, with ${FILE} the compile path and ${OFFSET}
+  // the trap record's own offset word), the exit the hook chose
+  // (wantRet.exit — std/process.exit's code riding RhoExit), the trap
+  // record's final kind (wantRet.record, read after the throw), and — for
+  // the non-trapping shapes — the ABI section's hookPath byte
+  // (wantRet.hookPath) beside the ordinary return/stdout/leak checks
+  // (wantRet.ret / wantRet.out). wantRet.debug compiles with the shadow
+  // stack on, the frames' home.
+  if (src.startsWith("PANIC-HOOK ")) {
+    const source = src.slice("PANIC-HOOK ".length);
+    const path = join(claimDir, "panic-hook-src.rho");
+    const pc = compileProject(source, {
+      path,
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+      ...(wantRet.debug ? { build: { debug: true } } : {}),
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    const abi = readRhoAbi(pc.result.wasm);
+    if (wantRet.hookPath !== undefined && abi.hookPath !== wantRet.hookPath) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — ABI hookPath " + abi.hookPath + ", want " + wantRet.hookPath);
+      continue;
+    }
+    if (wantRet.ret !== undefined) {
+      try {
+        let pout = "";
+        const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+        const pret = pinst.exports.main();
+        const plive = pinst.exports.__rho_live_objects();
+        if (!typeEq(pret, wantRet.ret) || pout !== (wantRet.out ?? "") || plive !== 0) {
+          red++; reds.push(name);
+          console.log("RED " + name + " — main()=" + pret + " want " + wantRet.ret + ", stdout=" + JSON.stringify(pout) + ", live=" + plive);
+        } else {
+          green++;
+          console.log("OK  " + name + " -> " + pret + " (hookPath " + abi.hookPath + ")");
+        }
+      } catch (e) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+      }
+      continue;
+    }
+    try {
+      let pout = "";
+      const procGroup = rhoProcessGroupFor(pc.result.wasm);
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
+        procGroup !== undefined ? { imports: procGroup } : undefined);
+      let trapped = false;
+      let exitCode;
+      try {
+        pinst.exports.main();
+      } catch (err) {
+        if (err instanceof RhoExit) {
+          exitCode = err.code;
+        } else {
+          trapped = true;
+        }
+      }
+      if (exitCode === undefined && !trapped) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — ran clean, want the hook's run to end");
+        continue;
+      }
+      if (wantRet.exit !== undefined && exitCode !== wantRet.exit) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — exit " + exitCode + ", want " + wantRet.exit);
+        continue;
+      }
+      const view = new DataView(pinst.exports.memory.buffer);
+      const expected = wantRet.template
+        .replace("${FILE}", path)
+        .replace("${OFFSET}", String(view.getUint32(TRAP_RECORD_ADDR + 12, true)));
+      if (pout !== expected) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(expected));
+        continue;
+      }
+      if (wantRet.record !== undefined) {
+        const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+        if (kind !== wantRet.record) {
+          red++; reds.push(name);
+          console.log("RED " + name + " — record kind " + kind + ", want " + wantRet.record);
+          continue;
+        }
+      }
+      green++;
+      console.log("OK  " + name + " — " + JSON.stringify(pout) + (exitCode !== undefined ? " exit " + exitCode : " trapped"));
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // STDDEP probe: the first-class std import. The host — this probe, exactly
   // like the CLI — registers the builtin `std` dependency whose root is the
   // toolchain's std directory, so `import "std/json";` routes there; the
@@ -597,12 +705,36 @@ for (const [name, src, wantOut, wantRet] of P) {
           return parsed.transcript;
         });
       const webgpuGroup = rhoWebgpuGroupFor(pc.result.wasm.slice(), replayDeviceMakerForWebgpu(webgpuContexts));
+      // A module whose externs name preview1's fs-tier functions (std/fs)
+      // gets the probe host's byte shim over a root that does not exist:
+      // the fs functions are bound (a host binding none refuses at
+      // instantiate, the named-refusal law) but nothing preopens, so the
+      // prestat dance finds no root and every path call answers BadFd —
+      // the seam's declared no-root law, pinned right here.
+      const fsProbeHost = await (async () => {
+        const mod = await WebAssembly.compile(pc.result.wasm.slice());
+        let wants = false;
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.kind === "function" && imp.module === "wasi_snapshot_preview1" && wasiTierForFunction(imp.name) === "wasi-fs") {
+            wants = true;
+          }
+        }
+        if (!wants) return undefined;
+        return wasiByteImports(
+          (bytes, fd) => {
+            if (fd !== 2) pout += new TextDecoder().decode(bytes);
+          },
+          () => null,
+          { root: join(claimDir, "no-such-fs-root") },
+        );
+      })();
       const builtinImports = {
         ...(clockGroup ?? {}),
         ...(serialGroup === undefined ? {} : serialGroup.imports),
         ...(webcodecsGroup === undefined ? {} : webcodecsGroup.imports),
         ...(webglGroup === undefined ? {} : webglGroup.imports),
         ...(webgpuGroup === undefined ? {} : webgpuGroup.imports),
+        ...(fsProbeHost === undefined ? {} : { wasi_snapshot_preview1: fsProbeHost.imports.wasi_snapshot_preview1 }),
       };
       const opts = {
         ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
@@ -619,6 +751,7 @@ for (const [name, src, wantOut, wantRet] of P) {
       webcodecsGroup?.attach(pinst);
       webglGroup?.attach(pinst);
       webgpuGroup?.attach(pinst);
+      fsProbeHost?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
@@ -4024,6 +4157,117 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// VARIADICS — THE ZERO-ALLOC REFINEMENT: a callee that never stores `rest`
+// takes a borrowing view of the caller's storage, so a spread-only call
+// site files zero allocations — the module's whole allocation-call surface
+// is the source literal, the side table answers 1 (the literal's own
+// entry, tombstoned at main's exit drop) and the loop's 200 calls add
+// nothing. The storing control (the callee returns `rest`, the caller
+// keeps every build alive) records a live entry per call: 200 builds plus
+// the keeper array's own object and buffer.
+{
+  const name = "variadics/zero-alloc-refinement";
+  const refined = [
+    "fn maxOf(rest: T...) -> T {",
+    "  let mut best = rest[0];",
+    "  for v in rest {",
+    "    if v > best {",
+    "      best = v;",
+    "    }",
+    "  }",
+    "  best",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let xs: Array[i32] = [5, 9, 2];",
+    "  let mut acc = 0;",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    acc += maxOf(xs...);",
+    "    i += 1;",
+    "  }",
+    "  if acc != 1800 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const storing = [
+    "fn echo(rest: T...) -> Array[T] {",
+    "  rest",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut kept: Array[Array[i32]] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    kept.push(echo(i, 1));",
+    "    i += 1;",
+    "  }",
+    "  let mut acc = 0;",
+    "  let mut j = 0;",
+    "  while j < kept.len() {",
+    "    acc += kept.get(j).len();",
+    "    j += 1;",
+    "  }",
+    "  if acc != 400 { return 1; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const allocSites = (ir) => {
+    let n = 0;
+    const walk = (instrs) => {
+      for (const ins of instrs) {
+        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+        // An array build is its own IR call (the two array-news), not a bare
+        // rho_alloc — the rest array's build and the keeper both ride them.
+        if (ins.k === "call" && (ins.func === "rho_alloc" || ins.func === "rho_array_new" || ins.func === "rho_array_new_cap")) n++;
+        for (const key of ["then", "else", "body", "condInstrs"]) {
+          const sub = ins[key];
+          if (sub !== undefined) walk(sub);
+        }
+      }
+    };
+    for (const f of ir.funcs) {
+      if (f.extern !== undefined) continue;
+      walk(f.body);
+    }
+    return n;
+  };
+  const read = async (source) => {
+    const c = compile(source, { build: { allocLog: true } });
+    if (!c.ok) return { fail: "compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?") };
+    const instance = await instantiateRho(c.wasm.slice(), () => {});
+    if (instance.exports.main() !== 0) return { fail: "main()=" + instance.exports.main() + ", want 0" };
+    const view = new DataView(instance.exports.memory.buffer);
+    const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+    const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+    return {
+      sites: allocSites(c.ir),
+      used,
+      tombs,
+      live: instance.exports.__rho_live_objects(),
+    };
+  };
+  const why = [];
+  const rz = await read(refined);
+  if (rz.fail) why.push("refined " + rz.fail);
+  else if (rz.sites !== 1) why.push("refined module carries " + rz.sites + " array-build call sites, want exactly 1 (the `[5, 9, 2]` literal's own build — the 200 spread calls file nothing)");
+  else if (rz.tombs !== 1) why.push("refined run files " + rz.tombs + " allocations, want 1 (the literal's own build, tombstoned at the drop)");
+  else if (rz.used !== 0) why.push("refined run keeps " + rz.used + " live entries, want 0");
+  else if (rz.live !== 0) why.push("refined run leaves " + rz.live + " live objects");
+  const st = await read(storing);
+  if (st.fail) why.push("storing " + st.fail);
+  else if (st.sites !== 2) why.push("storing module carries " + st.sites + " array-build call sites, want 2 (the rest build at the call site plus the keeper)");
+  else if (st.used + st.tombs !== 201) why.push("storing run files " + (st.used + st.tombs) + " allocations, want 201 (200 rest builds + the keeper)");
+  else if (st.live !== 0) why.push("storing run leaves " + st.live + " live objects");
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the refined spread-only shape's whole run files exactly one allocation (the `[5, 9, 2]` literal's own build; the 200 calls ride the borrowing view and file nothing), the storing form files 201 (200 rest builds + the keeper), both leak-free at exit");
+  }
+}
+
 // AGGREGATE CONSTANTS — UNUSED EMITS NOTHING: a heap-shaped constant no
 // body mentions contributes no const-pool bytes (the report's
 // constPoolBytes is 0), the mentioned twin carries them, and heapStart
@@ -4141,6 +4385,46 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> N * 2 / -N / cast-chain constant expressions fold to exact values (0), division by zero refuses at compile time, a call initializer refuses with the E0217 law message");
+  }
+}
+
+// THE WASI SEAM'S ABI RECORD: a module whose sources declare preview1's
+// fd functions through std/stream records the `wasi-streams` tier, an
+// fs-tier program records `wasi-fs`, and a pure program records neither —
+// the capability list a host reads to refuse a tier by name.
+{
+  const name = "io/abi-tiers";
+  const fsSrc = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
+  const streamSrc = 'import "std/stream";\n\nfn main() -> i32 {\n  let mut w = stream.stdout();\n  w.write("x".intoBytes());\n  0\n}\n';
+  const pureSrc = "fn main() -> i32 { 0 }\n";
+  const why = [];
+  for (const [label, src, want] of [
+    ["fs", fsSrc, ["wasi-fs"]],
+    ["stream", streamSrc, ["wasi-streams"]],
+    ["pure", pureSrc, []],
+  ]) {
+    const pc = compileProject(src, {
+      path: join(claimDir, "tier-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+    });
+    if (!pc.result.ok) {
+      why.push(label + " compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+      continue;
+    }
+    const abi = readRhoAbi(pc.result.wasm);
+    const caps = abi?.capabilities ?? [];
+    const got = caps.filter((cap) => cap === "wasi-streams" || cap === "wasi-fs").sort();
+    if (JSON.stringify(got) !== JSON.stringify([...want].sort())) {
+      why.push(label + " tiers " + JSON.stringify(got) + ", want " + JSON.stringify(want));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> rho_abi records wasi-fs for an fs-tier program, wasi-streams for a stream-tier one, neither for a pure one");
   }
 }
 

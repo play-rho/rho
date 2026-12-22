@@ -90,6 +90,54 @@ export function isHostGroupName(name: string): name is HostGroupName {
 }
 
 /**
+ * The WASI seam tiers (the host surface): the capability names a
+ * module's `wasi_snapshot_preview1` externs declare, by preview1's own
+ * function names — `fd_read`/`fd_write` (fd 0/1/2, what print and
+ * readLine need) are the streams tier, every other preview1 function the
+ * seam units declare (the `path_*` set and the remaining `fd_*` file
+ * functions) is the fs tier. They ride the capability page and the
+ * playground's unit index beside the host groups; the `rho_abi` section's
+ * recording of the declared subset is the `[host]` table's work (in
+ * flight, spec/abi.md chapter 8).
+ */
+export const WASI_TIERS = ["wasi-streams", "wasi-fs"] as const;
+
+/** True for a name in the WASI seam tier vocabulary. */
+export function isWasiTierName(name: string): name is (typeof WASI_TIERS)[number] {
+  return (WASI_TIERS as readonly string[]).includes(name);
+}
+
+/** The preview1 functions the streams tier covers. */
+const WASI_STREAMS_FUNCTIONS: ReadonlySet<string> = new Set(["fd_read", "fd_write", "proc_exit"]);
+
+/** The WASI seam tier one preview1 function name rides in. */
+export function wasiTierForFunction(name: string): "wasi-streams" | "wasi-fs" | undefined {
+  if (!isWasiExternName(name)) return undefined;
+  return WASI_STREAMS_FUNCTIONS.has(name) ? "wasi-streams" : "wasi-fs";
+}
+
+/** Whether a name is one of preview1's functions the seam units declare. */
+export function isWasiExternName(name: string): boolean {
+  return (
+    name === "fd_read" ||
+    name === "fd_write" ||
+    name === "proc_exit" ||
+    name === "fd_close" ||
+    name === "fd_seek" ||
+    name === "fd_filestat_get" ||
+    name === "fd_prestat_get" ||
+    name === "fd_prestat_dir_name" ||
+    name === "fd_readdir" ||
+    name === "path_open" ||
+    name === "path_filestat_get" ||
+    name === "path_create_directory" ||
+    name === "path_remove_directory" ||
+    name === "path_unlink_file" ||
+    name === "path_rename"
+  );
+}
+
+/**
  * The build-policy names the `rho_abi` section records after the host
  * groups, with the build state each one carries. `allow-leaks`: the build
  * opted out of the hosts' exit-time live-objects check (`[build]
@@ -347,6 +395,11 @@ export function inferSourceCapabilities(
       if (typeof item.module === "string" && isHostGroupName(item.module)) {
         hostGroups.add(item.module);
       }
+      // The WASI seam's tiers, by the declared function's own name.
+      if (item.module === "wasi_snapshot_preview1" && typeof item.name === "string") {
+        const tier = wasiTierForFunction(item.name);
+        if (tier !== undefined) hostGroups.add(tier);
+      }
       continue;
     }
     if (item.kind === "FnDecl") {
@@ -382,32 +435,49 @@ export function inferSourceCapabilities(
   }
   return {
     features: [...features],
-    hostGroups: HOST_GROUP_NAMES.filter((g) => hostGroups.has(g)),
+    // The rho_* groups in canonical order, then the WASI seam tiers.
+    hostGroups: [
+      ...HOST_GROUP_NAMES.filter((g) => hostGroups.has(g)),
+      ...WASI_TIERS.filter((t) => hostGroups.has(t)),
+    ],
   };
 }
 
 /**
  * The `rho_abi` section's capability list for a build: the wasm tiers the
  * module needs (used, declared or stated — `features`, already canonical)
- * unioned with the KNOWN host groups among the import table's namespaces,
- * in canonical order (tiers first, then host groups), then any build-policy
- * names the build states (`policies` — the opt-outs a manifest spelled,
- * already validated). A baseline module with no externs records an empty
- * list — pure. Unknown namespaces ride the import table, never this list:
- * the list is the canonical vocabulary only.
+ * unioned with the KNOWN host groups among the import table's namespaces
+ * and the WASI seam tiers among the preview1 import functions' own names
+ * (`fd_read`/`fd_write` through std/stream are the `wasi-streams` tier,
+ * the path and file functions through std/fs the `wasi-fs` tier), in
+ * canonical order (wasm tiers, then host groups, then the seam tiers),
+ * then any build-policy names the build states (`policies` — the opt-outs
+ * a manifest spelled, already validated). A baseline module with no
+ * externs records an empty list — pure. Unknown namespaces ride the
+ * import table, never this list: the list is the canonical vocabulary
+ * only.
  */
 export function recordedCapabilities(
   features: readonly string[],
-  externNamespaces: readonly string[],
+  externs: readonly string[] | readonly { module: string; name: string }[],
   policies: readonly string[] = [],
 ): string[] {
   const set = new Set<string>(features);
-  for (const ns of externNamespaces) {
-    if (isHostGroupName(ns)) set.add(ns);
+  for (const entry of externs) {
+    if (typeof entry === "string") {
+      if (isHostGroupName(entry)) set.add(entry);
+      continue;
+    }
+    if (isHostGroupName(entry.module)) set.add(entry.module);
+    if (entry.module === "wasi_snapshot_preview1") {
+      const tier = wasiTierForFunction(entry.name);
+      if (tier !== undefined) set.add(tier);
+    }
   }
   const tiers = WASM_FEATURES.filter((f) => set.has(f));
   const groups = HOST_GROUP_NAMES.filter((g) => set.has(g));
-  return [...tiers, ...groups, ...policies];
+  const seamTiers = WASI_TIERS.filter((t) => set.has(t));
+  return [...tiers, ...groups, ...seamTiers, ...policies];
 }
 
 /** True for a name in the capability vocabulary (a wasm tier or a host group). */

@@ -163,6 +163,10 @@ return class extends Base {
             "E0206",
           );
         }
+        // A requirement dispatches through one fixed signature (static and
+        // dyn alike); the variadic parameter is the free function's trailing
+        // shape only.
+        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0206");
         // A requirement may spell `mut self`: static dispatch passes the
         // bound receiver as the borrowed place, and the dyn path dispatches
         // through the box as a borrowed view (the thunk reads the payload
@@ -881,6 +885,10 @@ return class extends Base {
         if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
         return { kind: "set", elem };
       }
+      if (typeExpr.name === "TrapInfo") {
+        this.error(`type 'TrapInfo' takes no type arguments`, typeExpr.span, "E0220");
+        return { kind: "error" };
+      }
       if (typeExpr.name === "Slice") {
         if (typeExpr.typeArgs.length !== 1) {
           this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
@@ -930,6 +938,13 @@ return class extends Base {
         "E0220",
       );
       return { kind: "error" };
+    }
+    // The panic hook's `TrapInfo` (bare — the struct takes no type arguments;
+    // a parameterized spelling falls through to the unknown-type voice): the
+    // compiler-provided struct materializes on first naming, the Option/Result
+    // law. A hook function's parameter is the spelling a program writes.
+    if (typeExpr.name === "TrapInfo") {
+      return this.ctx.getOrCreateTrapInfo();
     }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {

@@ -17,34 +17,34 @@ spec/internals/primitives.md, never on this page.
 ### `print`
 
 ```rho
-fn print(value) -> unit
+fn print(...values) -> unit
 ```
 
-Print a value to stdout without a trailing newline.
+Write every value to stdout, operands separated by one space, with no trailing newline. Heterogeneous and of any arity: each argument renders through its own law — a number, `bool`, `char` or `string` directly, anything else through its `Show` — and the pieces reach the output one by one, so nothing is packed and no joined string is built.
 
 ### `println`
 
 ```rho
-fn println(value) -> unit
+fn println(...values) -> unit
 ```
 
-Print a value to stdout followed by a newline.
+Write every value to stdout — each through its own rendering, separated by one space — followed by a newline. Of any arity and heterogeneous (`println("a", 1, 2.5)`); with no arguments it writes just the newline.
 
 ### `eprint`
 
 ```rho
-fn eprint(value) -> unit
+fn eprint(...values) -> unit
 ```
 
-Print a value to stderr without a trailing newline.
+Write every value to stderr, operands separated by one space, with no trailing newline — the heterogeneous any-arity law `print` carries, on stderr.
 
 ### `eprintln`
 
 ```rho
-fn eprintln(value) -> unit
+fn eprintln(...values) -> unit
 ```
 
-Print a value to stderr followed by a newline.
+Write every value to stderr, separated by one space, followed by a newline — the heterogeneous any-arity law `println` carries, on stderr.
 
 ### `readLine`
 
@@ -85,6 +85,14 @@ fn externBound(ns: string, name: string) -> bool
 ```
 
 Answer whether the module's OPTIONAL extern `ns.name` is bound: true when the host wrote the pair into the module's `rho_optional` table, false when it omitted the group. Probe before calling — a call to an unbound optional extern traps naming the extern — so the fallback is one `if` away. The module must declare the extern `optional` (`extern "env" optional fn ...;`); a probe in a module with no optional extern is a compile error.
+
+### `setPanicHook`
+
+```rho
+fn setPanicHook(hook: fn(TrapInfo)) -> unit
+```
+
+Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves only in a project build — the hook's fire path rides the composite's core route, and a lone file's compile refuses with the move-to-a-project voice (E0235). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.
 
 ## Types
 
@@ -1007,6 +1015,10 @@ fn upgrade() -> Option[T]
 ```
 
 Return `Some(value)` when the weak reference is still alive, `None` otherwise. User surface: `w.upgrade()`.
+
+### `TrapInfo`
+
+What a registered panic hook receives on every trap: `kind` (the trap record's kind word), `msg` (the rendered message, empty where the kind carries none), `file` (the entry source path), `offset` (the failing site's byte offset), and `frames` (a debug build's shadow-stack frames, innermost first; empty in a release build). Built by the runtime's fire path from the trap record and the shadow stack; handed to the hook `setPanicHook` registered.
 
 ## Traits
 

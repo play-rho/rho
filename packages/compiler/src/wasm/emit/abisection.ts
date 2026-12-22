@@ -32,6 +32,15 @@ export type ExportSig = {
   paramNames: string[];
   /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
   paramDefaults?: (ParamDefault | undefined)[];
+  /**
+   * True for a variadic export: the LAST parameter is the rest parameter the
+   * call sites gather into (`rest: T...`). The wasm signature stays fixed —
+   * the last row is the gathered `Array[T]` — and this mark is what makes
+   * the generated declarations spell the JS rest parameter (`...rest: T[]`)
+   * and the glue pack its rest arguments into that array. ABI v10 records
+   * the variadic exports' names as the payload's last field.
+   */
+  variadicRest?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -66,6 +75,16 @@ export interface AbiSectionInput {
    * before it parses anything.
    */
   coreVersion: { major: number; minor: number };
+  /**
+   * The panic-hook flag: true when the build's reachable code registered a
+   * hook (`setPanicHook`) — the module's trap path fires the registered
+   * closure with the record's contents before the `unreachable` ends the
+   * call. The panicHook record is emitted ONLY for a true flag, so a
+   * hook-less build's section is byte-identical to the shape without the
+   * record (the byte-identity default); a 1.0 host skips the record whole
+   * (the clear must-understand bit, the forward-compatibility law).
+   */
+  hookPath: boolean;
 }
 
 /**
@@ -85,7 +104,7 @@ export interface AbiSectionInput {
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.
@@ -301,7 +320,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
-    keptExterns.map((fn) => fn.extern!.module),
+    keptExterns.map((fn) => {
+      const ext = fn.extern!;
+      // The tier derives from the WASM field name — the name the import
+      // section carries (preview1 binds by the plain declared name).
+      return { module: ext.module, name: ext.wasmName ?? ext.name };
+    }),
     policies,
   );
   const capabilitiesRecord = new ByteWriter();
@@ -386,7 +410,10 @@ export function emitAbiSection(input: AbiSectionInput): void {
   importsRecord.u32(keptExterns.length);
   keptExterns.forEach((fn, k) => {
     const ext = fn.extern!;
-    importsRecord.name(ext.module).name(ext.name);
+    // The row's function name is the WASM field name (the name the import
+    // section carries — preview1 binds by the plain declared name), which
+    // an extern whose rho name differs spells through `wasmName`.
+    importsRecord.name(ext.module).name(ext.wasmName ?? ext.name);
     importsRecord.u32(fn.params.length);
     fn.params.forEach((_p, i) => {
       writeEdge(importsRecord, importEdges[k]!.params[i]!);
@@ -402,6 +429,40 @@ export function emitAbiSection(input: AbiSectionInput): void {
     }
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
+
+  // 11 panicHook, and only when the flag stands (a hook-less build records
+  // nothing — the section ends at the imports record, byte-identical to the
+  // shape without the hook): one byte, 1, with a CLEAR must-understand bit —
+  // the annotation a 1.0 host skips whole and a 1.1 host reads to know the
+  // module may run rho code inside its own trap path.
+  if (hookPath) {
+    const panicHookRecord = new ByteWriter();
+    panicHookRecord.byte(1);
+    abiPayload.byte(ABI_RECORD.panicHook).rawU32(panicHookRecord.bytes.length).raw(panicHookRecord.bytes);
+  }
+
+  // 12 variadic exports, optional: a u32 count, then that many export NAMES —
+  // the exports whose last parameter is a variadic rest (`rest: T...`). The
+  // wasm signature stays fixed (the last boundary row is the gathered
+  // `Array[T]`); the mark is what makes the generated declarations spell the
+  // JS rest parameter and the glue pack its rest arguments into one array.
+  // The record carries a CLEAR must-understand bit — a reader that does not
+  // know it skips the payload by the record's own length, the
+  // forward-compatibility law the grammar's walk runs on — and an empty list
+  // writes NO record at all: a module that exports no variadic function is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const variadicExports = exports
+    .filter((exp) => exp.sig?.variadicRest === true)
+    .map((exp) => exp.name);
+  if (variadicExports.length > 0) {
+    const variadicRecord = new ByteWriter();
+    variadicRecord.u32(variadicExports.length);
+    for (const name of variadicExports) variadicRecord.name(name);
+    abiPayload.byte(ABI_RECORD.variadicExports)
+      .rawU32(variadicRecord.bytes.length)
+      .raw(variadicRecord.bytes);
+  }
 
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);

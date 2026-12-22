@@ -157,6 +157,14 @@ export class Lowerer {
    * `IrModule.coverage`.
    */
   readonly coverageSites: { start: number; end: number }[] = [];
+
+  /**
+   * The IR name of the function currently lowering (the sig's mangled name
+   * for a top-level fn, the synthesized `$N` name for a closure). The
+   * coverage instrumentation reads it to leave the runtime layer's own
+   * bodies out of the statement map.
+   */
+  currentFnName = "";
   /**
    * The frame shadow blocks of the instrumented build, in creation order
    * (a frame is minted lazily at its function's first step site). Module
@@ -345,7 +353,24 @@ export class Lowerer {
   // ------------------------------------------------------------------
 
   typeOf(expr: Expr): RhoType {
-    return this.check.typeOf.get(expr) ?? { kind: "error" };
+    const t = this.check.typeOf.get(expr);
+    // The refined rest parameter IS the view: inside a refined variadic
+    // function's body, the rest ident reads as `Slice[elem]` — the
+    // parameter's own signature type — so every read path (indexing, the
+    // len method, the for walk) routes through the view's shapes without a
+    // per-site override. The checker proved the body only ever reads it.
+    if (
+      t !== undefined &&
+      t.kind === "array" &&
+      expr.kind === "IdentExpr" &&
+      this.currentSig?.variadic?.refined === true
+    ) {
+      const local = this.lookupLocal(expr.name);
+      if (local !== undefined && local.index === this.currentSig.variadic.paramIndex) {
+        return this.check.ctx.sliceType(this.currentSig.variadic.elem);
+      }
+    }
+    return t ?? { kind: "error" };
   }
 
   /**

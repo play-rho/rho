@@ -116,12 +116,14 @@ diagnostics while typing, with the fixes "add `#[export]` to 'T'" and
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 7
+  engines' crash reports) and rho's `rho_abi` section — format version 10
   (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
   the Option/Result slot offsets — the packed enum variant makes a payload
   slot's offset width-dependent, v4 the export parameters' trailing defaults,
   v5 the module's wasm feature set, v6 the capability set, v7 the
-  `#[export]`-annotated types' table) —
+  `#[export]`-annotated types' table, v8 the core version pair and the
+  global export kind, v9 the build identity, v10 the registered panic
+  hook's flag byte) —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
   and variants with absolute offsets, Option/Result their

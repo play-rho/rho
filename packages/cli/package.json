@@ -52,6 +52,10 @@
       "types": "./dist/embed.d.ts",
       "import": "./dist/embed.js"
     },
+    "./cache": {
+      "types": "./dist/cache.d.ts",
+      "import": "./dist/cache.js"
+    },
     "./browserslist": {
       "types": "./dist/browserslist.d.ts",
       "import": "./dist/browserslist.js"

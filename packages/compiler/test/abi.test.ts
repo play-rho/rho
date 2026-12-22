@@ -135,6 +135,8 @@ function abiPayload(parts: {
   omit?: number[];
   /** Replace the FIRST pool node's kind byte with this code (the unknown-node-kind probes). */
   poisonPoolKind?: number;
+  /** The panic-hook record (1.1's addition); the hand-built sections default to none. */
+  hookPath?: boolean;
   /** Duplicate this record kind (its bytes ride twice). */
   duplicate?: number;
 }): number[] {
@@ -289,6 +291,7 @@ function abiPayload(parts: {
     }
   }
   records.push(record(ABI_RECORD.imports, importsPayload));
+  if (parts.hookPath === true) records.push([ABI_RECORD.panicHook, ...rawU32Bytes(1), 1]);
   for (const extra of parts.extraRecords ?? []) records.push(extra);
   let ordered = records;
   if (parts.duplicate !== undefined) {
@@ -567,7 +570,40 @@ describe("abi: absent and synthetic sections", () => {
       imports: [],
       types: [],
       coreVersion: { major: 1, minor: 0 },
+      hookPath: false,
+      variadicExports: [],
     });
+  });
+
+  it("reads the panic-hook record: present reads true, absent reads false, and the misshapes refuse by number", () => {
+    // The record itself (kind 11, one byte): a registering build says so.
+    const withHook = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      hookPath: true,
+    })));
+    assert.equal(readRhoAbi(withHook)!.hookPath, true);
+    // No record: the default every pre-hook section spells.
+    const without = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+    })));
+    assert.equal(readRhoAbi(without)!.hookPath, false);
+    // A flag byte that is neither 0 nor 1 refuses, naming the value.
+    const bad = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      extraRecords: [[ABI_RECORD.panicHook, ...rawU32Bytes(1), 2]],
+    })));
+    const refusal: string[] = [];
+    assert.equal(readRhoAbi(bad, { refuse: (r) => refusal.push(r) }), undefined);
+    assert.match(refusal.join(""), /panic-hook flag reads 2/);
+    // A payload that is not consumed exactly refuses the same way the
+    // required records' payloads do.
+    const trailing = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      extraRecords: [[ABI_RECORD.panicHook, ...rawU32Bytes(2), 1, 9]],
+    })));
+    const trailingRefusal: string[] = [];
+    assert.equal(readRhoAbi(trailing, { refuse: (r) => trailingRefusal.push(r) }), undefined);
+    assert.match(trailingRefusal.join(""), /record 11's payload was not consumed exactly/);
   });
 
   it("parses the type table: one composite record per #[export]-annotated type", () => {
@@ -689,7 +725,7 @@ describe("abi: absent and synthetic sections", () => {
     const reason: string[] = [];
     const wasm = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR + 1, exports: [] })));
     assert.equal(readRhoAbi(wasm, { refuse: (r) => reason.push(r) }), undefined);
-    assert.match(reason.join(""), new RegExp(`module needs rho ABI ${RHO_ABI_MAJOR + 1}.0, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`));
+    assert.match(reason.join(""), new RegExp(`module needs rho ABI ${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`));
     // A lower major refuses the same way — the major is an identity, not an
     // ordering (one major is one contract).
     const older = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR - 1, exports: [] })));
@@ -1080,5 +1116,83 @@ describe("abi: the boundary mapping tables", () => {
       { kind: "bytes" },
       { kind: "array-byte" },
     ]);
+  });
+
+  it("the variadic record reads back; a module without one answers an empty list", () => {
+    // The compiled variadic module carries the record (the emitter writes it
+    // only when the list is non-empty), the compiled plain module answers
+    // the empty list with none.
+    const variadic = readRhoAbi(compileOk([
+      "#[export]",
+      "pub fn total(a: i32, rest: i32...) -> i32 {",
+      "  let mut acc = a;",
+      "  for v in rest {",
+      "    acc += v;",
+      "  }",
+      "  acc",
+      "}",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n")))!;
+    assert.deepEqual(variadic.variadicExports, ["total"]);
+    const plain = readRhoAbi(compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n"))!;
+    assert.deepEqual(plain.variadicExports, []);
+
+    // The hand-spelled record decodes (a clear must-understand bit, the
+    // names in order), a truncated payload refuses, and the record out of
+    // the fixed order refuses.
+    const variadicRecord = (names: string[]): number[] => {
+      const u32b = (value: number): number[] => {
+        const out: number[] = [];
+        for (;;) {
+          const byte = value & 0x7f;
+          value >>>= 7;
+          out.push(value === 0 ? byte : byte | 0x80);
+          if (value === 0) break;
+        }
+        return out;
+      };
+      const nameB = (text: string): number[] => {
+        const out: number[] = [text.length];
+        for (let i = 0; i < text.length; i++) out.push(text.charCodeAt(i));
+        return out;
+      };
+      const payload: number[] = [...u32b(names.length)];
+      for (const n of names) payload.push(...nameB(n));
+      return [ABI_RECORD.variadicExports, ...rawU32Bytes(payload.length), ...payload];
+    };
+    const spelled = readRhoAbi(module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "total", kind: KIND_FN, params: [] }],
+      extraRecords: [variadicRecord(["total", "best"])],
+    }))))!;
+    assert.deepEqual(spelled.variadicExports, ["total", "best"]);
+    const full = abiPayload({
+      exports: [{ name: "total", kind: KIND_FN, params: [] }],
+      extraRecords: [variadicRecord(["total", "best"])],
+    });
+    for (let cut = 1; cut <= 6; cut++) {
+      assert.equal(
+        readRhoAbi(module(customSection("rho_abi", full.slice(0, full.length - cut)))),
+        undefined,
+        `variadic record truncated by ${cut} byte(s)`,
+      );
+    }
+    // The record before the exports record: the next known kind then
+    // arrives out of the fixed order, and the walk refuses naming it.
+    const base = abiPayload({ exports: [{ name: "total", kind: KIND_FN, params: [] }] });
+    const record = variadicRecord(["total"]);
+    // Walk the framed records past the 8-byte prologue to the exports
+    // record's kind byte (a record's length is a fixed-width LE u32, the
+    // frame law the builder itself writes).
+    let q = 8;
+    for (;;) {
+      const kindByte = base[q]!;
+      const len =
+        base[q + 1]! | (base[q + 2]! << 8) | (base[q + 3]! << 16) | (base[q + 4]! << 24);
+      if ((kindByte & 0x7f) === ABI_RECORD.exports) break;
+      q += 5 + len;
+    }
+    const reordered = [...base.slice(0, q), ...record, ...base.slice(q)];
+    assert.equal(readRhoAbi(module(customSection("rho_abi", reordered))), undefined);
   });
 });

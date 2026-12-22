@@ -366,6 +366,10 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
 
 describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest", () => {
   it("[build] overflow = \"trap\" reaches the vite compiles in every mode; the wasm carries the checks and records the policy", async () => {
+    // Under the repo's scratch root, not the OS temp dir: the served dev
+    // module imports @play-rho/runtime (the glue's own imports), and a
+    // bare specifier resolves from the project's node_modules chain —
+    // which the OS temp dir has none of.
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-ovtrap-"));
     try {
       makeApp(dir, { manifest: '[build]\noverflow = "trap"\n' });

@@ -56,7 +56,7 @@ function build(dir, name, source, ...flags) {
 const HELLO = 'fn main() -> i32 {\n  println("hello from wasm");\n  0\n}\n';
 
 const ECHO_LINES =
-  'fn main() -> i32 {\n  let mut lines = 0;\n  while true {\n    let line = readLine();\n    if line == "" {\n      break;\n    }\n    lines += 1;\n    println(line);\n  }\n  println("echoed ${lines}");\n  0\n}\n';
+  'fn main() -> i32 {\n  let mut lines = 0;\n  while true {\n    let line = match readLine() {\n      Option.Some(l) => l,\n      Option.None => "",\n    };\n    if line == "" {\n      break;\n    }\n    lines += 1;\n    println(line);\n  }\n  println("echoed ${lines}");\n  0\n}\n';
 
 const EXTERN_PROG =
   'extern "env" fn scale(x: i32) -> i32;\nfn main() -> i32 {\n  println(scale(21));\n  0\n}\n';
