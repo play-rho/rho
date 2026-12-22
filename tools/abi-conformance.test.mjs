@@ -646,7 +646,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     for (let e = 0; e < count; e++) {
       const exportName = name();
       const kindByte = byte();
-      if (kindByte !== 0 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
+      if (kindByte !== 0 && kindByte !== 1 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
       const paramCount = u32();
       const params = [];
       const paramNames = [];
@@ -658,7 +658,7 @@ function parseRhoAbiPayload(wasm, start, end) {
       }
       const hasResult = boolByte();
       const result = hasResult ? materialize(readEdge()) : undefined;
-      const entry = { name: exportName, kind: kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
+      const entry = { name: exportName, kind: kindByte === 1 ? "table" : kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
       if (paramDefaults.some((d) => d !== undefined)) entry.paramDefaults = paramDefaults;
       if (result !== undefined) entry.result = result;
       rows.push(entry);
@@ -680,8 +680,15 @@ function parseRhoAbiPayload(wasm, start, end) {
       }
       const hasResult = boolByte();
       const result = hasResult ? materialize(readEdge()) : undefined;
+      // The optional cells: a 0 byte spells the hard import; a 1 byte
+      // spells an `optional` extern, followed by its slot in the module's
+      // exported `rho_optional` table.
+      const optionalByte = byte();
+      if (optionalByte !== 0 && optionalByte !== 1) fail(`unknown optional byte ${optionalByte}`);
+      const optional = optionalByte ? { slot: u32() } : undefined;
       const entry = { module, name: field, params, paramNames };
       if (result !== undefined) entry.result = result;
+      if (optional !== undefined) entry.optional = optional;
       rows.push(entry);
     }
     return rows;
@@ -931,15 +938,16 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // grammar and the artifact cannot drift apart silently.
     assert.deepStrictEqual(FIXTURE_ABI, readRhoAbi(FIXTURE_WASM));
     // The export map's fixed order (chapter 7): memory, the leak counter,
-    // its trap-law twin, the memory statistics' getters, the boundary
-    // allocators, the entry pair, then the source names verbatim in
-    // declaration order.
+    // its trap-law twin, the trap record's read side, the memory
+    // statistics' getters, the boundary allocators, the entry pair, then
+    // the source names verbatim in declaration order.
     assert.deepEqual(
       FIXTURE_ABI.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
         "__rho_trap_leaked",
+        "rho_trap",
         "__rho_stats_allocs",
         "__rho_stats_frees",
         "__rho_stats_live_bytes",
@@ -1395,6 +1403,8 @@ describe("abi conformance: the dynamic library (rho build --lib)", () => {
       "__rho_live_objects",
       // The trap law's leak answer: a specification name every module carries.
       "__rho_trap_leaked",
+      // The trap record's read side: a specification name every module carries.
+      "rho_trap",
       // The memory statistics' getters: specification names every module carries.
       "__rho_stats_allocs",
       "__rho_stats_frees",

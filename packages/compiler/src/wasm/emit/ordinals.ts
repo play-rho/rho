@@ -198,8 +198,21 @@ export const FN_RHO_STATS_ALLOC = 87;
 export const FN_RHO_STATS_FREE = 88;
 
 /**
- * The panic hook's pair (appended after the statistics block, 89..94 being
- * the getters' rows, so the existing ordinals never move).
+ * The trap record's read side (`rho_trap(ptr: i32, cap: i32) -> i32`,
+ * ordinal 95, appended so the existing ordinals never move): the frozen
+ * specification export every module carries beside `__rho_live_objects` and
+ * its trap-law twin — the host's one supported read of the trap record,
+ * copying the record's fixed 24 bytes (the six words the layout table
+ * documents) into the caller's buffer and answering 24, or answering 0 when
+ * no trap is pending. Reads one record and traps never; calls nothing (the
+ * getters at 89..94 carry no FN_ constants for the same reason).
+ */
+export const FN_RHO_ABI_TRAP_READ = 95;
+
+/**
+ * The panic hook's pair (appended after the trap-record read, so the
+ * existing ordinals never move — the pair first rode 95/96 and moved behind
+ * rho_trap's 95 when the slices met).
  * `__rho_panic_hook_set(ptr)` moves the registered closure into the hook
  * slot (releasing the previous registration); included exactly when a
  * module's reachable code contains a `setPanicHook` call, which is also the
@@ -208,8 +221,8 @@ export const FN_RHO_STATS_FREE = 88;
  * closure object carries at +12 — the dispatch operand the fire path's
  * call_indirect pushes.
  */
-export const FN_RHO_PANIC_HOOK_SET = 95;
-export const FN_RHO_PANIC_DISPATCH = 96;
+export const FN_RHO_PANIC_HOOK_SET = 96;
+export const FN_RHO_PANIC_DISPATCH = 97;
 
 /**
  * Imported functions come first in the function index space: up to the four

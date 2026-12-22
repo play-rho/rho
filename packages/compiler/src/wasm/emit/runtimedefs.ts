@@ -13,7 +13,7 @@ import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBod
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
-import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody } from "./traps.js";
+import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
@@ -230,13 +230,19 @@ export function buildRuntimeDefs() {
     ["__rho_stats_high_water", [], [J], true],
     ["__rho_stats_pages", [], [I], true],
     ["__rho_stats_hist", [I], [I], true],
-    // The panic hook's pair (ordinals 95/96, after the statistics getters):
-    // the registration store (moves the closure into the hook slot, releases
-    // the previous one) and the funcref-table slot read the fire path's
-    // call_indirect pushes. Included exactly when a module's reachable code
-    // contains a `setPanicHook` call — the same mark that switches
-    // `__rho_trap` to its hook-firing body — and the slot reader beside the
-    // fire path itself.
+    // The trap record's read side (ordinal 95, appended so the existing
+    // ordinals never move): the frozen specification export `rho_trap(ptr,
+    // cap) -> len` every module carries beside `__rho_live_objects` and its
+    // trap-law twin — the host's one supported read of the trap record (see
+    // FN_RHO_ABI_TRAP_READ and the seeding in emitWasm).
+    ["rho_trap", [I, I], [I], true],
+    // The panic hook's pair (ordinals 96/97, moved behind rho_trap's 95 when
+    // the slices met): the registration store (moves the closure into the
+    // hook slot, releases the previous one) and the funcref-table slot read
+    // the fire path's call_indirect pushes. Included exactly when a module's
+    // reachable code contains a `setPanicHook` call — the same mark that
+    // switches `__rho_trap` to its hook-firing body — and the slot reader
+    // beside the fire path itself.
     ["__rho_panic_hook_set", [I], [], false],
     ["__rho_panic_dispatch", [I, I], [], false],
   ];
@@ -829,7 +835,11 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitRhoStatsHighWaterBody,
     emitRhoStatsPagesBody,
     emitRhoStatsHistBody,
-    // The panic hook's pair (ordinals 95/96). The trap body's variant
+    // The trap record's read side (ordinal 95, order-matched with the
+    // runtimeDefs entry above): the specification export `rho_trap(ptr,
+    // cap) -> len` every module carries.
+    emitRhoTrapReadBody,
+    // The panic hook's pair (ordinals 96/97). The trap body's variant
     // reads the fire function's index through the same lazy resolver the
     // boundary allocators use — the IR functions' indices exist by the time
     // bodies build, and a module without a registration never emits the
@@ -961,8 +971,9 @@ export const RUNTIME_DEPS: number[][] = [
   /* 92 __rho_stats_high_water */ [],
   /* 93 __rho_stats_pages */ [],
   /* 94 __rho_stats_hist */ [],
-  /* 95 __rho_panic_hook_set */ [2], // the previous registration's release walks its captures
-  /* 96 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
+  /* 95 rho_trap */ [], // reads the fixed trap record and the caller's buffer; calls nothing
+  /* 96 __rho_panic_hook_set */ [2], // the previous registration's release walks its captures
+  /* 97 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

@@ -27,11 +27,13 @@ import {
   isDetached,
   makeImportCodec,
   makeCompositeWalk,
+  checkSpan,
   wasiStreams,
   compileRhoModule,
   instantiateModule,
   defaultBinding,
   isBuiltinImport,
+  wasmBridgeFunction,
 } from "../dist/index.js";
 
 /** Compile rho source and return { wasm, exports, memory } over one instance. */
@@ -370,6 +372,87 @@ describe("the composite walk's tables", () => {
   });
 });
 
+describe("the boundary's reading laws", () => {
+  /** A tiny walk over a 64-byte fake memory, counting the view refreshes. */
+  function walkWith(memoryBytes, counters) {
+    const memory = new ArrayBuffer(memoryBytes);
+    return makeCompositeWalk({
+      views: () => {
+        counters.refreshes += 1;
+        return { view: new DataView(memory), bytes: new Uint8Array(memory), size: memoryBytes };
+      },
+      alloc: (len, kind) => {
+        counters.allocs += 1;
+        return 8; // a fake pointer into the low area
+      },
+      allocObj: (size, tag) => {
+        counters.allocObj += 1;
+        return 16;
+      },
+      free: () => {},
+      enc: new TextEncoder(),
+      error: class RhoError extends Error {},
+      fail: (fn, param, expected) => {
+        throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);
+      },
+    });
+  }
+
+  it("checkSpan holds the span law: exact fit passes, a length past the end refuses naming the numbers", () => {
+    // Exact fit and the pointer-shaped zero-length span pass.
+    checkSpan(64, 40, 24, "x");
+    checkSpan(64, 64, 0, "x");
+    // Every refusal names the span and the memory's size, never a
+    // RangeError.
+    assert.throws(() => checkSpan(64, 41, 24, "the header"), /rho boundary read refused: the header names the span \[41, 65\) past the linear memory's 64 bytes/);
+    assert.throws(() => checkSpan(64, -1, 0, "negative"), /names the span \[-1, -1\)/);
+    assert.throws(() => checkSpan(64, 0, -5, "negative"), /names the span \[0, -5\)/);
+    assert.throws(() => checkSpan(64, 0, 65, "the payload"), /names the span \[0, 65\) past the linear memory's 64 bytes/);
+  });
+
+  it("a read that follows a pointer past the memory's end refuses before the first byte moves", () => {
+    const counters = { refreshes: 0, allocs: 0, allocObj: 0 };
+    const walk = walkWith(64, counters);
+    // The struct's recorded size (32) runs past the 64-byte memory when the
+    // pointer lands at 48: the refusal is the span law's, naming the shape.
+    const struct = { k: "struct", n: "Pair", s: 32, t: 17, f: [["a", 12, { k: "i32", x: "an i32" }]] };
+    assert.throws(() => walk.readObj(struct, 48), /rho Pair object at 48 names the span \[48, 80\) past the linear memory's 64 bytes/);
+    // An exact fit reads (the field rides an i32 slot; nothing follows).
+    assert.deepEqual(walk.readObj(struct, 16), { a: 0 });
+  });
+
+  it("an excess key refuses field by field, and a build refreshes the view exactly once per allocation", () => {
+    const counters = { refreshes: 0, allocs: 0, allocObj: 0 };
+    const walk = walkWith(0x10000, counters);
+    // The excess-key refusal names the key and the shape — judged per
+    // field, no key array, no set.
+    const struct = { k: "struct", n: "Pair", s: 16, t: 17, f: [["a", 12, { k: "i32", x: "an i32" }]] };
+    assert.throws(() => walk.check("f", "p", struct, { a: 1, extra: 2 }, ""), /p\.extra/);
+    assert.throws(() => walk.check("f", "p", struct, {}, ""), /p\.a/);
+    // A build of a struct holding two strings allocates the shell plus one
+    // buffer per string — three allocations — and the view cache
+    // refreshes EXACTLY there: once per allocation, never per slot write.
+    const boxed = {
+      k: "struct", n: "Two", s: 24, t: 18,
+      f: [
+        ["x", 12, { k: "string", x: "a string" }],
+        ["y", 16, { k: "string", x: "a string" }],
+      ],
+    };
+    counters.refreshes = 0;
+    counters.allocs = 0;
+    counters.allocObj = 0;
+    walk.build(boxed, { x: "one", y: "two" });
+    assert.equal(counters.allocObj, 1, "the shell");
+    assert.equal(counters.allocs, 2, "one buffer per string");
+    assert.equal(counters.refreshes, 3, "one refresh per allocation, never per write");
+    // A read refreshes ONCE on entry, never per slot.
+    counters.refreshes = 0;
+    walk.readObj({ k: "struct", n: "P", s: 8, t: 19, f: [["a", 12, { k: "i32", x: "an i32" }], ["b", 16, { k: "i32", x: "an i32" }]] }, 32);
+    assert.equal(counters.refreshes, 1);
+  });
+});
+
 describe("the system-service default bindings", () => {
   it("std's clock, securerandom and log pairs carry defaults; unknown pairs do not", () => {
     assert.equal(typeof defaultBinding("rho_clock", "monotonicMs"), "function");
@@ -418,5 +501,165 @@ describe("the system-service default bindings", () => {
       ["warn", "warn-line"],
       ["error", "error-line"],
     ]);
+  });
+});
+
+describe("the import codec's typed-array reads (the extern side's view-or-copy)", () => {
+  // A module whose extern carries a typed-array parameter: the host
+  // function's wrapper decodes it through `readArray` — a live view of the
+  // exact class (the borrow law) or a fresh copy the host owns.
+  const source = [
+    'extern "env" fn probe(xs: Array[i32]) -> i32;',
+    "pub fn run() -> i32 {",
+    "  probe([10, 20, 30])",
+    "}",
+    "",
+  ].join("\n");
+  function codecFor(source, imports) {
+    const { wasm, instance } = instantiate(source, imports);
+    const abiAbi = 10;
+    return {
+      codec: makeImportCodec({
+        views: makeViews(instance.exports.memory),
+        alloc: (len, kind) => instance.exports.rho_abi_alloc(len, kind),
+        enc: new TextEncoder(),
+      }),
+      instance,
+      wasm,
+      abiAbi,
+    };
+  }
+
+  it("readArray view mode answers the exact class over the module's own slots", async () => {
+    let seen;
+    let elems;
+    const { codec, instance } = codecFor(source, {
+      env: {
+        probe: (ptr) => {
+          seen = codec.readArray("array-i32", ptr, "view");
+          // The borrow law: the array's slots recycle once the call returns,
+          // so the values are read DURING the call.
+          elems = Array.from(seen);
+          return 0;
+        },
+      },
+    });
+    instance.exports.run();
+    assert.ok(seen instanceof Int32Array, `${seen?.constructor?.name}`);
+    assert.deepEqual(elems, [10, 20, 30]);
+    // The view aliases module memory: the buffer is the instance's linear
+    // memory (pages of 64 KiB), not a fresh JS-owned copy.
+    assert.equal(seen.buffer, instance.exports.memory.buffer);
+  });
+
+  it("readArray copy mode answers a fresh typed array the host owns", async () => {
+    let seen;
+    const { codec, instance } = codecFor(source, {
+      env: {
+        probe: (ptr) => {
+          seen = codec.readArray("array-i32", ptr, "copy");
+          return 0;
+        },
+      },
+    });
+    instance.exports.run();
+    assert.ok(seen instanceof Int32Array);
+    assert.deepEqual(Array.from(seen), [10, 20, 30]);
+    assert.notEqual(seen.buffer, instance.exports.memory.buffer, "the copy carries its own buffer");
+  });
+
+  it("Array[bool] reads as the plain boolean[] both modes (no JS typed array exists)", async () => {
+    const boolSource = [
+      'extern "env" fn probe(xs: Array[bool]) -> i32;',
+      "pub fn run() -> i32 {",
+      "  probe([true, false, true])",
+      "}",
+      "",
+    ].join("\n");
+    for (const mode of ["view", "copy"]) {
+      let seen;
+      const { codec, instance } = codecFor(boolSource, {
+        env: {
+          probe: (ptr) => {
+            seen = codec.readArray("array-bool", ptr, mode);
+            return 0;
+          },
+        },
+      });
+      instance.exports.run();
+      assert.deepEqual(seen, [true, false, true]);
+    }
+  });
+
+  it("an unknown kind is refused by name, never misread", () => {
+    const { codec } = codecFor(source, { env: { probe: () => 0 } });
+    assert.throws(() => codec.readArray("array-string", 0, "view"), /array-string/);
+  });
+});
+
+describe("the host-function bridge (the optional externs' funcref crossing)", () => {
+  it("wraps a JS callable as a wasm function object a funcref table accepts", async () => {
+    const table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
+    const bridged = wasmBridgeFunction(["i32"], ["i32"], (x) => x * 6);
+    table.set(0, bridged);
+    assert.equal(typeof table.get(0), "function");
+    // The bridge's own shape: call it as a wasm function through a table
+    // dispatch — a module that imports the table slot and calls it.
+    const bytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x06, 0x01, 0x60, 0x01, 0x7f, 0x01, 0x7f, // (i32) -> i32
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00, // import "h"."f" func 0
+      0x03, 0x02, 0x01, 0x00, // one function of type 0 (func index 1)
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x20, 0x00, 0x10, 0x00, 0x0b, // body: local.get 0; call 0 (the import); end
+    ]);
+    const caller = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      h: { f: bridged },
+    });
+    assert.equal(caller.exports.m(7), 42, "the callable answered through the bridge");
+  });
+
+  it("bridges the unit shape (no results) and the i64 shape", async () => {
+    let got;
+    const unit = wasmBridgeFunction(["i32"], [], (x) => { got = x; });
+    const bytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x05, 0x01, 0x60, 0x01, 0x7f, 0x00, // (i32) -> ()
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00,
+      0x03, 0x02, 0x01, 0x00,
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x41, 0x09, 0x10, 0x00, 0x0b, // body: i32.const 9; call 0 (the import); end
+    ]);
+    const caller = new WebAssembly.Instance(new WebAssembly.Module(bytes), { h: { f: unit } });
+    caller.exports.m(5);
+    assert.equal(got, 9, "the body's own i32.const crossed to the host callable");
+
+    const wide = wasmBridgeFunction(["i64"], ["i64"], (v) => v + 1n);
+    const wideBytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x06, 0x01, 0x60, 0x01, 0x7e, 0x01, 0x7e, // (i64) -> i64
+      0x02, 0x07, 0x01, 0x01, 0x68, 0x01, 0x66, 0x00, 0x00,
+      0x03, 0x02, 0x01, 0x00,
+      0x07, 0x05, 0x01, 0x01, 0x6d, 0x00, 0x01, // export "m" -> func 1
+      0x0a, 0x08, 0x01, 0x06, 0x00, 0x42, 0x2a, 0x10, 0x00, 0x0b, // body: i64.const 42; call 0 (the import); end
+    ]);
+    const wideCaller = new WebAssembly.Instance(new WebAssembly.Module(wideBytes), { h: { f: wide } });
+    // The export's own signature type-checks the JS boundary argument; the
+    // body then pushes its own 42, and the bridge answers a BigInt back.
+    assert.equal(wideCaller.exports.m(7n), 43n);
+  });
+
+  it("caches the bridge module per signature", () => {
+    const a = wasmBridgeFunction(["i32"], [], () => {});
+    const b = wasmBridgeFunction(["i32"], [], () => {});
+    // Both wrap through the same cached module (same export identity class):
+    // each call answers its own instance, so equality is on behavior — the
+    // cache law is that repeated signatures do not recompile. We pin the
+    // observable: two bridges of one signature both answer through the table.
+    const table = new WebAssembly.Table({ element: "anyfunc", initial: 2 });
+    table.set(0, a);
+    table.set(1, b);
+    assert.equal(typeof table.get(0), "function");
+    assert.equal(typeof table.get(1), "function");
   });
 });

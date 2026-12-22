@@ -202,6 +202,9 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
           visitExpr(stmt.init);
         }
         break;
+      case "DeferStmt":
+        visitStmt(stmt.stmt);
+        break;
       case "ExprStmt":
         visitExpr(stmt.expr);
         break;

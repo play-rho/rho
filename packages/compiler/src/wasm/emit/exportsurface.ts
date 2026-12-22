@@ -1,6 +1,7 @@
 // The export section's surface assembly: every entry the wasm export
 // section and the `rho_abi` section both record, in one order — memory,
-// the leak counter and its trap-law twin `__rho_trap_leaked`, the boundary
+// the leak counter and its trap-law twin `__rho_trap_leaked`, the trap
+// record's read side `rho_trap`, the boundary
 // allocators, the gc pair, the core provider's surface, main and its
 // `_start` wrapper, then every `pub fn` export under its entry name. Each entry carries the boundary signature
 // the `rho_abi` section records; a library build — no main — exports only
@@ -54,12 +55,22 @@ export interface ExportSurfaceInput {
   keptFuncs: IrFunc[];
   /** The `_start` wrapper's absolute function index (fidx(startOrd)). */
   startIdx: number;
+  /** The kept optional externs' count — their dispatch table exports when nonzero. */
+  optionalExternCount: number;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
 function wasmScalarName(byte: number): string {
   return byte === ValType.I64 ? "i64" : byte === ValType.F64 ? "f64" : byte === ValType.F32 ? "f32" : "i32";
 }
+
+/**
+ * The export name the optional externs' dispatch table carries:
+ * table 1 of a module whose reachable externs include an `optional` one. The
+ * spec's host-extern chapter names it; a loader writes each bound pair's
+ * slot after instantiation and leaves the rest null.
+ */
+export const OPTIONAL_TABLE_EXPORT = "rho_optional";
 
 /**
  * Every export entry, in the section's fixed order. The same array feeds
@@ -73,6 +84,15 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Memory,
       index: 0,
     },
+    // The optional externs' dispatch table: one nullable funcref
+    // slot per kept optional extern, in the declaration order the section's
+    // import rows record. Exported only when the module carries optional
+    // externs — a loader that binds the group writes the slots after
+    // instantiation; an absent table means the module has nothing optional
+    // to bind. No signature row: a table exports no boundary signature.
+    ...(input.optionalExternCount > 0
+      ? [{ name: OPTIONAL_TABLE_EXPORT, kind: ExportKind.Table, index: 1 } as AbiExportEntry]
+      : []),
     {
       name: "__rho_live_objects",
       kind: ExportKind.Func,
@@ -88,6 +108,21 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Func,
       index: funcIndices.get("__rho_trap_leaked")!,
       sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+    {
+      // The trap record's read side (`rho_trap(ptr, cap) -> len`): the
+      // frozen specification export the host's one supported record read
+      // goes through — 0 for nothing pending, otherwise the record's fixed
+      // 24-byte length with the six words copied when `cap` holds them.
+      // A specification export, in every module, beside its trap-law twin.
+      name: "rho_trap",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_trap")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
     },
     // The memory statistics' specification exports (every module, beside the
     // leak counter and its twin): the counters answer i64 (BigInt across the
@@ -211,15 +246,17 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // spec's, not API).
   if (input.coreProvider) {
     const surfaceExport = (name: string, params: number[], results: number[]): void => {
-      // `__rho_live_objects`, its trap-law twin `__rho_trap_leaked` and the
-      // six statistics getters are already in the standard export list above
-      // (every module exports them); the surface walk skips exactly those.
-      // The two counting helpers (`__rho_stats_alloc`/`__rho_stats_free`)
-      // are not in it — they ride the allocator's inclusion edge and a
-      // dynamic module imports them like any other non-module-shaped helper.
+      // `__rho_live_objects`, its trap-law twin `__rho_trap_leaked`, the
+      // trap record's read side `rho_trap` and the six statistics getters
+      // are already in the standard export list above (every module exports
+      // them); the surface walk skips exactly those. The two counting
+      // helpers (`__rho_stats_alloc`/`__rho_stats_free`) are not in it —
+      // they ride the allocator's inclusion edge and a dynamic module
+      // imports them like any other non-module-shaped helper.
       if (
         name === "__rho_live_objects" ||
         name === "__rho_trap_leaked" ||
+        name === "rho_trap" ||
         (name.startsWith("__rho_stats_") && name !== "__rho_stats_alloc" && name !== "__rho_stats_free")
       ) {
         return;

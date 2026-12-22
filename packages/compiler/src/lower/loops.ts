@@ -1021,6 +1021,14 @@ return class extends Base {
         this.scanExprForPlainBreak(s.init, visitStmt, found);
       } else if (s.kind === "AssignStmt") {
         this.scanExprForPlainBreak(s.value, visitStmt, found);
+      } else if (s.kind === "DeferStmt") {
+        // The capture runs when the `defer` line does, so a break inside its
+        // operands breaks the loop exactly here.
+        this.scanExprForPlainBreak(
+          s.stmt.kind === "ExprStmt" ? s.stmt.expr : s.stmt.value,
+          visitStmt,
+          found,
+        );
       } else if (s.kind === "ExprStmt") {
         this.scanExprForPlainBreak(s.expr, visitStmt, found);
       } else if (s.kind === "ReturnStmt" && s.value !== undefined) {

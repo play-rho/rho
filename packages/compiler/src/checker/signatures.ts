@@ -390,23 +390,30 @@ export function exportSignatureDiagnostics(
 
 /**
  * The checks every extern declaration must pass before its call sites compile
- * to a wasm import: the signature stays inside the FLAT boundary value set
- * (`boundaryAbiValue` — scalars plus `string`, `Bytes` and `Array[byte]`),
- * plus `unit` as a result. A rich value crosses as ONE wasm i32 — the heap
- * object's pointer, its length in the header at +12 — so the import keeps
- * the flat scalar shape an import section spells; the ownership law is the
- * export side's read backwards: a rich parameter is a BORROW (the module
- * owns the object, releases it through its own reference counting after the
- * call, and the host must not retain the pointer past the call), and a rich
- * result is a pointer the host allocated through the module's exported
- * `rho_abi_alloc` (0 reports allocation failure and the call site traps —
- * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
- * `enum`, `Option`, `Result`) and the typed scalar arrays (`Array[i32]` and
- * friends) cross on the EXPORT side (rho_abi v1 / collections by copy) but
- * stay rejected here: an extern's composite or array parameter would
- * hand the host a borrow of a whole object tree (or of a slot-strided
- * element buffer) and its result would ask the host to build one — both
- * valid future mappings, not yet wired through the glue's import wrappers.
+ * to a wasm import: a PARAMETER stays inside the boundary value set
+ * (`boundaryAbiValue`) — scalars plus `string`, `Bytes`, `Array[byte]`, the
+ * typed scalar arrays (`Array[i32]` and friends) and the composite kinds
+ * `struct`/`enum`/`Option` — plus `unit` as a result, whose set stays FLAT
+ * (scalars, `string`, `Bytes`, `Array[byte]`). Every value crosses as ONE
+ * wasm i32 — the heap object's pointer, its length in the header at +12 — so
+ * the import keeps the flat scalar shape an import section spells; the
+ * ownership law is the export side's read backwards: a rich parameter is a
+ * BORROW (the module owns the object, releases it through its own reference
+ * counting after the call, and the host must not retain a borrowed view past
+ * the call), and a rich result is a pointer the host allocated through the
+ * module's exported `rho_abi_alloc` (0 reports allocation failure and the
+ * call site traps — see wasm/abiwrappers.ts, wasm/emit.ts).
+ *
+ * The composite kinds and the typed scalar arrays ride the SAME closure law
+ * the export side runs (`exportClosureWalk`): every type the signature
+ * reaches must be `pub` (E0227) and carry no member outside the boundary set
+ * (E0228, the path spelled `fn → Type.field → Member`), because the section's
+ * import row spells the shape inline and the host decodes the borrowed tree
+ * through it. A top-level `Result` stays refused on this side: the
+ * error-throwing mapping lives at a signature's own result position, and an
+ * extern has no result position the host answers — its Err arm has no
+ * receiver.
+ *
  * Anything richer still (a tuple, an Array[string], a closure/fn-typed
  * parameter) has no mapping layer to travel by.
  * Each diagnostic names the offending parameter (unlike the export wording,
@@ -427,15 +434,38 @@ export function externSignatureDiagnostics(
     if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "extern boundary")) {
       continue;
     }
+    // A top-level Result refuses before the closure walk runs: the walk would
+    // accept its arms (the export law lets a Result through at a signature's
+    // own result position), but an extern parameter has no throwing mapping
+    // to ride — the host RECEIVES the value, nothing hands an Err arm back.
+    if (param.type.kind === "enum" && param.type.def.genericBase === "Result") {
+      checker.error(
+        externRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter ('${param.name}') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct`,
+        ),
+        param.nameSpan,
+        "E0202",
+      );
+      continue;
+    }
+    // The composite kinds and the typed scalar arrays run the export
+    // closure's walk (the same privacy and member laws — the section spells
+    // the shape either way); a composite the walk judged — refused OR clean —
+    // skips the flat set's message below, exactly like the export side.
+    if (isClosureComposite(param.type)) {
+      exportClosureWalk(checker, externClosureVoice(checker, name, param.type, param.nameSpan), param.type);
+      continue;
+    }
     const value = boundaryAbiValue(param.type);
-    const ok = value !== undefined && !isObjectValue(value) && !isArrayValue(value);
+    const ok = value !== undefined;
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(param.type)
             ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
+            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far`,
         ),
         param.nameSpan,
         "E0202",
@@ -443,9 +473,10 @@ export function externSignatureDiagnostics(
     }
   }
   if (returnType.kind !== "error") {
-    // A result may be any boundary value, or unit (nothing comes back — the
-    // section simply omits it, which `boundaryAbiValue` does not cover).
-    // A value struct refuses first with its own E0214 wording.
+    // A result stays in the FLAT set: scalars, string, Bytes, Array[byte] —
+    // or unit (nothing comes back — the section simply omits it, which
+    // `boundaryAbiValue` does not cover). A value struct refuses first with
+    // its own E0214 wording.
     if (!checker.refuseValueStructPlacement(returnType, returnSpan, "extern boundary")) {
       return;
     }
@@ -461,12 +492,52 @@ export function externSignatureDiagnostics(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)`,
         ),
         returnSpan,
         "E0202",
       );
     }
   }
+}
+
+/**
+ * The extern side's voice for the closure walk: the same path-spelled
+ * diagnostics the export voice carries, headed by the extern's own noun —
+ * the section's import row spells the shape exactly like an export's does,
+ * so the law (pub in public, members inside the boundary set) is one law.
+ */
+function externClosureVoice(
+  checker: Checker,
+  fnName: string,
+  root: RhoType,
+  span: Span,
+): ClosureVoice {
+  return {
+    member(path, member, code, clause) {
+      const pathText = [...path, typeName(member)].join(" → ");
+      checker.error(
+        externRestriction(
+          fnName,
+          `takes a '${typeName(root)}' parameter whose boundary closure carries a member that cannot cross the host boundary: ${pathText} — ${clause}`,
+        ),
+        span,
+        code,
+      );
+    },
+    privacy(path, type) {
+      const name = typeName(type);
+      const pathText = [...path, name].join(" → ");
+      checker.error(
+        externRestriction(
+          fnName,
+          `takes a '${typeName(root)}' parameter whose boundary closure reaches '${name}', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub`,
+        ),
+        span,
+        "E0227",
+        { data: { fix: "make-pub", name } },
+      );
+    },
+  };
 }
 

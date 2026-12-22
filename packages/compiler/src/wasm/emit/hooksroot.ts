@@ -6,7 +6,7 @@ import { IrFunc, IrInstr, IrModule } from "../../ir.js";
 import { setHookFireName } from "./state.js";
 
 /** The keptVia edge kinds the rooting records. */
-type HookVia = { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" | "panic hook" };
+type HookVia = { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" | "externbound probe" | "panic hook" };
 
 /** The reach walk's context, as the rooting fragments read it. */
 export interface HookRootContext {

@@ -273,8 +273,8 @@ export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiVal
 export interface RhoAbiExport {
   /** The wasm export's name. */
   name: string;
-  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (the core provider's surface). */
-  kind: "fn" | "memory" | "global";
+  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (the core provider's surface), `"table"` for the optional externs' dispatch table — `rho_optional`, no signature row. */
+  kind: "fn" | "memory" | "global" | "table";
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
   /**
@@ -333,6 +333,16 @@ export interface RhoAbiImport {
   paramNames: string[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
+  /**
+   * The optional cells: an `optional` extern's row carries the 1 byte and
+   * the slot's index in the module's exported `rho_optional` table — the
+   * cell a loader reads to bind the pair's host function after
+   * instantiation. An optional extern contributes NO wasm import (the host
+   * may omit it — that is the point) and binds through the table instead.
+   * Absent for a required extern: its row spells a hard import the engine
+   * refuses to instantiate without.
+   */
+  optional?: { slot: number };
   /**
    * Present only when the import's signature cannot be decoded for this
    * reader (an unknown pool kind on its edge): the named reason, with the
@@ -717,6 +727,8 @@ function extendActive(active: Set<object>, def: object): Set<object> {
 
 /** Export kind bytes, as the wasm export section spells them. */
 const KIND_FN = 0x00;
+/** A table export (the optional externs' `rho_optional` dispatch table). */
+const KIND_TABLE = 0x01;
 const KIND_MEMORY = 0x02;
 /** A global export (v8: the core provider's runtime globals ride the export table too). */
 const KIND_GLOBAL = 0x03;
@@ -1341,8 +1353,8 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     for (let k = 0; k < count; k++) {
       const name = readName();
       const kindByte = readByte();
-      if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) {
-        refuse(`export '${name}' carries export-kind byte ${kindByte} (0 fn, 2 memory, 3 global)`);
+      if (kindByte !== KIND_FN && kindByte !== KIND_TABLE && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) {
+        refuse(`export '${name}' carries export-kind byte ${kindByte} (0 fn, 1 table, 2 memory, 3 global)`);
       }
       const paramCount = readU32();
       const paramNames: string[] = [];
@@ -1373,7 +1385,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       }));
       rows.push({
         name,
-        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : "fn",
+        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : kindByte === KIND_TABLE ? "table" : "fn",
         ...sig,
         ...(anyDefault ? { paramDefaults } : {}),
       });
@@ -1398,6 +1410,14 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) refuse(`a has-result byte reads ${hasResult} (0 or 1)`);
       if (hasResult === 1) rawResult.push(readSignatureEdge());
+      // The optional cells: a 0 byte spells the hard import every earlier
+      // row carried; a 1 byte spells the `optional` extern, whose row then
+      // carries the slot's index in the module's exported `rho_optional`
+      // table — the loader binds the pair by writing that slot after
+      // instantiation, and leaves it null when the host omits the group.
+      const optionalByte = readByte();
+      if (optionalByte !== 0 && optionalByte !== 1) refuse(`an optional byte reads ${optionalByte} (0 or 1)`);
+      const optional = optionalByte === 1 ? { slot: readU32() } : undefined;
       // The row is consumed whole before the pool references resolve, so an
       // uncallable import cannot leave the cursor mid-row.
       const at = `import '${impModule}.${impName}'`;
@@ -1416,6 +1436,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
         module: impModule,
         name: impName,
         ...sig,
+        ...(optional !== undefined ? { optional } : {}),
       });
     }
     return rows;

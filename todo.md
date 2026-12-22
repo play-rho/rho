@@ -72,12 +72,11 @@ column is the memory of the alternative, for the implementer only.
 | IO seams | four layers: the host surface (WASI preview1 `fd_*`/`path_*` declared only in `std/stream` and `std/fs` — 52's `streams`/`fs` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`), and later `std/net`; a virtual, in-memory or network file system is a host shim of the same functions, never a language change (item 90) | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
 | The JS boundary | `#[export]` on items, the export closure automatic, explicit mode per module (item 51); the generated glue imports its types from `@play-rho/runtime` (item 78) | a manifest `[exports]` table — the name belongs to the thing it names; per-module inline converters — every export re-implements the same wire protocol |
 | The ABI | a versioned specification, `spec/abi.md`; artifacts are plain wasm loadable without rho (item 52) | the emitted runtime as an undocumented detail; a rho-specific loading protocol |
-| ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78, 114) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
+| ABI versioning | three numbers, never one: every npm package wears the toolchain's version (`@play-rho/runtime` included); `abiMajor.abiMinor` versions the `rho_abi` section and `coreMajor.coreMinor` the runtime core; the numbering restarts at 1.0 / 1.0 when the section gains its record grammar, an addition bumps a minor and never refuses at run time, a break bumps a major and refuses naming both numbers; the build-time check is the one place a minor refuses (items 125, 78; the plugins' gate stands) | one integer for the compiler, the section and the core — every addition refused every reader; a package major per ABI major — a toolchain patch would force a major release of every package |
 | One reader | `readRhoAbi` is written once, in `@play-rho/runtime`; the compiler, the glue, the declarations, the LSP, the capability page and a consuming compiler import it; the conformance test's spec-only parser is the one duplicate (items 125, 78) | a walker per consumer — six already disagreed in their words |
 | Binary dependencies | a package ships `*.wasm` and its section, never an intermediate form; its surface holds **concrete types only — generics do not cross a binary interface**; a package lists the instantiations it offers (`[lib.instantiate]`), each a `$name` door keyed by structural hash, and an unlisted one is refused naming the two fixes; the consumer's link prunes what it does not reach (the body of every function the program does not reach is replaced with `unreachable`, unreferenced data segments are dropped) from callee lists the section carries; source stays the default — a package whose value is generic ships source (items 125, 52) | shipping compiler IR — a second format to version, verify and keep safe, for a code-size win the pruning gives without it; instantiating generics from a binary — no format does it without shipping the IR; no pruning — a dependency's whole body ships inside every consumer, and item 104's law would stop at the package edge |
 | Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
 | Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
-| std's boundary | the default set holds what a rho project itself needs or every program reads: `toml` (the manifest's format; the self-hosting set reads `rho.toml`) and the ordered map join std (items 105–106); the other codecs stay where the catalog put them or in the backlog | TOML in `@rho-libs/toml` — a project that reads its own manifest would depend on an extra package |
 | core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
 | Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 90, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
 | Export names | specification names fixed; `#[export]` names verbatim; link exports `$a…` (item 52) | one rule for all three — either the spec breaks or the user's API shrinks |
@@ -299,8 +298,7 @@ records are unchanged.
 
 **Why.** With `abort` as the only panic mode a trap leaks every resource a
 local holds — an open file, a lock, a host handle — in every host, and
-`defer` (item 74) cannot keep its promise on the one path that needs it
-most.
+`defer` cannot keep its promise on the one path that needs it most.
 
 **Change.** `[build] panic = "unwind" | "abort"`. The default follows the
 build's browser floors: `unwind` where every target engine carries the
@@ -640,29 +638,6 @@ the formatter and the syntax index carry the forms.
 variant's alloc-log reads zero; the exported form's `.d.ts` and glue
 round-trip through the Chrome leg.
 
-### 74. `defer`
-
-**Why.** `impl Drop` ties cleanup to a type; a stack-scoped resource — a
-counter rolled back on early return, a lock released on every exit path,
-a temporary file removed whether the body returns, breaks or propagates
-with `?` — has no expression, and the pattern is `let result = body();
-cleanup(); return result;` three times over.
-
-**Change.** `defer <statement>;` and `defer <expr>;` register a
-deferred action for the enclosing block; the arguments are evaluated at
-the `defer` (Go's law); the actions run in reverse order on every exit of
-the block — natural end, `break`, `continue`, `return`, a `?` that leaves
-the function — through the same exit walks `Drop` uses; a loop body's
-`defer` runs per iteration; a trap runs no defers under the default
-panic mode (as it runs no `Drop` today — the reference states it), and
-under item 129's `unwind` mode, as on item 127's `exit` path, they run in
-reverse order up to the export boundary. The keyword is reserved now.
-
-**Acceptance.** `tests/syntax` pins reverse order, the three exit kinds
-and the `?` exit, per-iteration semantics and evaluation-at-defer; the RC
-balance checker holds every fixture; the example suite gains a file
-cleanup written with `defer`.
-
 ### 75. Associated types and constants
 
 **Why.** `std/iter`'s `Lazy[T, U]` carries two parameters because a trait
@@ -987,30 +962,6 @@ edits and commits.
 that compile against item 80's test host and round-trip its members;
 an unsupported member is listed; the generated file is formatted.
 
-### 87. Optional externs with a fallback; extern-side composite and typed-array parameters
-
-**Why.** A declared extern the host does not bind fails at instantiate —
-a module cannot run with a reduced host (a clock-less embedder, a
-browser without a device). And an extern's parameters may be scalars,
-strings and `Bytes` only: a composite or a typed array cannot be passed
-to a host function (`checker/signatures.ts`: "valid future mappings, not
-yet wired through the glue's import wrappers").
-
-**Change.** (1) `extern "ns" optional fn …;` declares an extern the host
-may omit; the module checks the import object at start and a call to an
-unbound optional extern is a compile-time-known trap with a located
-record, or the program tests `externBound("ns", "name")` and takes a
-rho fallback — the capability page marks optional externs. (2) The
-extern side gains the export side's kinds: structs, enums, `Option` and
-the typed arrays (`Array[i32]` as a view or copy), through the runtime
-package's converters in the import wrapper.
-
-**Acceptance.** A module with an optional extern instantiates and runs
-on a host that binds none of its group, taking the fallback; the
-unbound-call trap names the extern; a host function receives a struct
-and an `Int32Array` view and reads them correctly in the extern tests;
-`spec/abi.md` chapter 7 gains the cells.
-
 ### 88. The boundary security review rides every new kind
 
 **Why.** `docs/security-review.md` states what reopens it — "a new
@@ -1311,27 +1262,6 @@ output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
 
-### 105. `std/toml`
-
-**Why.** The project's own manifest is TOML and rho cannot read one: a rho
-tool that reads a `rho.toml` — a package's own build step, a config
-reader — cannot be written, and a program falls back to a hand-rolled
-parser.
-
-**Change.** `std/toml` in the std package beside `json`: `parse(text)
--> Result[TomlValue, ParseErr]` (the document model: tables, arrays,
-inline tables, the four scalar types with their literal forms, dotted
-keys, multi-line strings), `TomlValue.get(path)`, `format(value)` and
-`format(table)` in the canonical style `rho fmt` writes manifests in,
-`encode[T]`/`decode[T]` through the synthesized `ToJson`/`FromJson`
-shapes where the types fit. It parses the repository's own `rho.toml`
-files as its conformance corpus.
-
-**Acceptance.** The TOML corpus (the official `toml-test` cases pinned as
-fixtures) passes; every `rho.toml` in this repository parses and
-re-formats to the formatter's output; the `.d.ts` and the site's unit
-page exist; a claimcheck probe reads a manifest's `[dependencies]`.
-
 ### 106. The ordered map joins std; `ini`'s section index
 
 **Why.** `Map` and `Set` iterate in an order unspecified across toolchain
@@ -1463,46 +1393,6 @@ change re-publishing, completion with an import edit, a `relatedInformation`
 note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
-
-### 114. The bundler plugins: locations, HMR, a compile cache, declarations before type-checking
-
-**Why.** esbuild carries a `.rho` error's `file:line:column` only inside
-its text — `errors[].location` is missing — so the editor never points at
-the `.rho` line;
-the vite plugin has no `handleHotUpdate` — a `.rho` edit reloads the
-page and loses the wasm state — and no error overlay; every plugin
-recompiles on every cold start, and the vite plugin compiles each
-imported unit once more standalone just to write its `.d.ts`, so an
-n-file project compiles n+1 times per load; `.d.ts` files are written
-only when vite touches a `.rho` file, so `tsc --noEmit` on a fresh
-checkout fails before the first `vite build`; a glue/ABI mismatch is
-found only at runtime in the page although `package.json#rho.abi` names
-it; dev mode inlines the wasm as base64 with a per-byte decode loop;
-and the plugin's injected `main()` bypasses the glue wrapper, so a
-debug build's trap in `main` has no rho location.
-
-**Change.** Error locations (esbuild `errors[].location`, webpack
-`loc`); `handleHotUpdate` with a decline-and-reload or a state-preserving
-re-instantiate plus an overlay event; a shared compile cache keyed on
-(source hash, manifest, mode, features, `define`) under `.rho-cache/`,
-used by the CLI and all four plugins, with `.d.ts` derived from the
-project compile's ABI instead of a second compile; declarations written
-at `buildStart` for every `.rho` under the root (and `rho dts --project`
-for CI); the build-time ABI check — a module whose `abiMajor` differs from
-the runtime package's, or whose `abiMinor` exceeds it, fails the build
-naming both numbers and the fix (the package's `rho.abi` field carries
-them; the toolchain version is no part of it; the check is stricter than
-the reader's law on purpose — a build controls both sides, and a reader
-never refuses a minor); dev mode serving the wasm as a URL asset;
-`main` routed through the wrapper.
-
-**Acceptance.** The esbuild/vite tests show the `.rho` line in the
-reported location; an HMR test edits a `.rho` file and asserts the
-overlay or the reload law; the cache test counts compiles per load (one
-for the project) and proves the hit path byte-identical; `tsc --noEmit`
-passes on a fresh clone before `vite build`; a runtime package of another
-`abiMajor`, and one whose `abiMinor` is lower than the module's, each
-fail the build naming both numbers; the dev bundle carries no base64.
 
 ### 115. Source maps — the DevTools layer
 
@@ -2118,14 +2008,13 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94's SPSC ring ·
-  113 prettier ·
-  114 bundler plugins with the ABI check
+  113 prettier
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
-  83 async/await · 85 TS → rho · 87 optional externs · 88 the review ·
+  83 async/await · 85 TS → rho · 88 the review ·
   115 source maps · 126 the component face (after 79 and 81 settle the
   kinds)
 
@@ -2146,7 +2035,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
-  55 the site follows the placement · 105 toml · 106 omap and ini ·
+  55 the site follows the placement · 106 omap and ini ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site · 122 examples ·
   123's document pass · 51 the libraries' module pages

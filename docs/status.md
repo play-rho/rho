@@ -443,6 +443,23 @@ registry disagree, so the page cannot drift from the probes.
 - `drop/redeclare-refused`
 - `drop/dyn-drop-borrowed-dispatch`
 
+## defer
+
+- `defer/reverse-order`
+- `defer/exit-kinds`
+- `defer/per-iteration`
+- `defer/trap-still-traps`
+- `defer/eval-at-defer`
+- `defer/use-before-assign`
+- `defer/if-join-unassigned`
+- `defer/while-body-never-counts`
+- `defer/double-init-immutable`
+- `defer/compound-is-a-read`
+- `defer/branch-both-assigned-runs`
+- `defer/early-return-path-runs`
+- `defer/heap-aggregates-leak-clean`
+- `defer/one-assignment-non-mut`
+
 ## range
 
 - `range/i64-bottom-edge`
@@ -881,6 +898,10 @@ registry disagree, so the page cannot drift from the probes.
 - `extern/rich-string-result-alloc`
 - `extern/rich-zero-result-trap`
 - `extern/rich-dead-no-helpers`
+- `extern/optional-unbound-fallback`
+- `extern/optional-bound-crosses`
+- `extern/optional-unbound-trap`
+- `extern/composite-typed-param-roundtrip`
 
 ## clock
 
@@ -979,18 +1000,6 @@ registry disagree, so the page cannot drift from the probes.
 - `mem/enum-tag-pack`
 - `mem/enum-tag-weak-retire`
 
-## defer
-
-- `defer/use-before-assign`
-- `defer/if-join-unassigned`
-- `defer/while-body-never-counts`
-- `defer/double-init-immutable`
-- `defer/compound-is-a-read`
-- `defer/branch-both-assigned-runs`
-- `defer/early-return-path-runs`
-- `defer/heap-aggregates-leak-clean`
-- `defer/one-assignment-non-mut`
-
 ## cov
 
 - `cov/lit/empty-array-sites`
@@ -1053,6 +1062,7 @@ registry disagree, so the page cannot drift from the probes.
 - `opt/signfix-fires`
 - `opt/accfuse-fires`
 - `opt/acc-transfer-refused`
+- `opt/alloc-field-read-fresh`
 - `opt/acc-interleave-refused`
 - `opt/condinvert-fires`
 - `opt/condinvert-nan-refused`
@@ -1109,6 +1119,10 @@ registry disagree, so the page cannot drift from the probes.
 - `imgkit/pipeline-law`
 - `imgkit/pipeline-law`
 - `imgkit/site-art-no-leak`
+
+## toml
+
+- `toml/manifest-dependencies`
 
 ## evalorder
 

@@ -1,0 +1,402 @@
+// The writer: canonical text from the value. `format` renders any value
+// — tables inline; `formatDoc` renders a table as the document the
+// canonical style writes: scalar entries first in key order, then one
+// section per table-valued key (`[a.b]` headers), one `[[a]]` header
+// per element of an array of tables. Both walk explicit stacks, so
+// document depth is bounded by memory, not by the wasm call stack; both
+// are deterministic and reparse to an equal value, and
+// formatDoc(parse(text)) is a fixed point.
+
+/// The value's text: strings quoted with the escapes the basic string
+/// form reads, floats in the compiler's shortest round-trip spelling, a
+/// table inline `{ k = v }`, an array one line. `Null` has no TOML form
+/// (parse never produces one — the getOr stand-in's law) and answers the
+/// empty string.
+pub fn format(v: TomlValue) -> string {
+  let mut out = Bytes.new();
+  writeValue(v, out);
+  string.fromBytes(out).unwrapOr("")
+}
+
+/// The document form: the canonical style the manifests are written in —
+/// scalar entries of each table first in key order, then the sections.
+/// A non-table value formats as a value (the same text `format`
+/// answers).
+pub fn formatDoc(v: TomlValue) -> string {
+  let mut out = Bytes.new();
+  match v {
+    TomlValue.Table(entries) => {
+      writeDocTable(entries, Array.new(), out);
+    },
+    _ => {
+      writeValue(v, out);
+    },
+  }
+  string.fromBytes(out).unwrapOr("")
+}
+
+// One open container in the value writer.
+struct VFrame {
+  v: TomlValue,
+  idx: i32,
+}
+
+// Write v in the value form. Like the parser, this walks an explicit
+// stack of containers, so depth cannot overflow the call stack.
+fn writeValue(v: TomlValue, mut out: Bytes) {
+  let mut stack: Array[VFrame] = Array.new();
+  stack.push(VFrame { v: v, idx: 0 });
+  while stack.len() > 0 {
+    let f = stack.pop();
+    match f.v {
+      TomlValue.Null => {},
+      TomlValue.Bool(p) => {
+        if p {
+          appendText(out, "true");
+        } else {
+          appendText(out, "false");
+        }
+      },
+      TomlValue.Int(n) => {
+        appendText(out, "${n}");
+      },
+      TomlValue.Float(x) => {
+        appendText(out, "${x}");
+      },
+      TomlValue.Str(s) => {
+        writeQuoted(s, out);
+      },
+      TomlValue.Datetime(s) => {
+        let mut i = 0;
+        while i < s.len() {
+          out.push(s.getUnchecked(i));
+          i += 1;
+        }
+      },
+      TomlValue.Arr(items) => {
+        if f.idx == 0 {
+          appendText(out, "[");
+        }
+        if f.idx == items.len() {
+          appendText(out, "]");
+        } else {
+          if f.idx > 0 {
+            appendText(out, ", ");
+          }
+          let child = items[f.idx];
+          if isContainer(child) {
+            stack.push(VFrame { v: f.v, idx: f.idx + 1 });
+            stack.push(VFrame { v: child, idx: 0 });
+            continue;
+          }
+          writeScalar(child, out);
+          stack.push(VFrame { v: f.v, idx: f.idx + 1 });
+          continue;
+        }
+      },
+      TomlValue.Table(entries) => {
+        if f.idx == 0 {
+          appendText(out, "{ ");
+        }
+        if f.idx == entries.len() {
+          if entries.len() > 0 {
+            appendText(out, " }");
+          } else {
+            appendText(out, "{}");
+          }
+        } else {
+          if f.idx > 0 {
+            appendText(out, ", ");
+          }
+          let e = entries[f.idx];
+          writeKey(e.key, out);
+          appendText(out, " = ");
+          let child = e.val;
+          if isContainer(child) {
+            stack.push(VFrame { v: f.v, idx: f.idx + 1 });
+            stack.push(VFrame { v: child, idx: 0 });
+            continue;
+          }
+          writeScalar(child, out);
+          stack.push(VFrame { v: f.v, idx: f.idx + 1 });
+          continue;
+        }
+      },
+    }
+  }
+}
+
+// A scalar (anything the value form finishes in one call) to `out`.
+fn writeScalar(v: TomlValue, mut out: Bytes) {
+  match v {
+    TomlValue.Null => {},
+    TomlValue.Bool(p) => {
+      if p {
+        appendText(out, "true");
+      } else {
+        appendText(out, "false");
+      }
+    },
+    TomlValue.Int(n) => {
+      appendText(out, "${n}");
+    },
+    TomlValue.Float(x) => {
+      appendText(out, "${x}");
+    },
+    TomlValue.Str(s) => {
+      writeQuoted(s, out);
+    },
+    TomlValue.Datetime(s) => {
+      let mut i = 0;
+      while i < s.len() {
+        out.push(s.getUnchecked(i));
+        i += 1;
+      }
+    },
+    _ => {},
+  }
+}
+
+fn isContainer(v: TomlValue) -> bool {
+  match v {
+    TomlValue.Arr(_) => true,
+    TomlValue.Table(_) => true,
+    _ => false,
+  }
+}
+
+// The bytes of `s` appended to `out`.
+fn appendText(mut out: Bytes, s: string) {
+  let b = s.intoBytes();
+  let mut i = 0;
+  while i < b.len() {
+    out.push(b.getUnchecked(i));
+    i += 1;
+  }
+}
+
+// The basic-quoted form of `s`: the escapes the grammar reads, other
+// control characters as \u00XX, non-ASCII bytes raw (the storage law's
+// UTF-8 contract — parse only stores well-formed bytes).
+fn writeQuoted(mut s: Bytes, mut out: Bytes) {
+  out.push(0x22);
+  let n = s.len();
+  let mut i = 0;
+  while i < n {
+    let c = s.getUnchecked(i);
+    if c == 0x22 {
+      appendText(out, "\\\"");
+    } else {
+      if c == 0x5C {
+        appendText(out, "\\\\");
+      } else {
+        if c == 0x08 {
+          appendText(out, "\\b");
+        } else {
+          if c == 0x09 {
+            appendText(out, "\\t");
+          } else {
+            if c == 0x0A {
+              appendText(out, "\\n");
+            } else {
+              if c == 0x0C {
+                appendText(out, "\\f");
+              } else {
+                if c == 0x0D {
+                  appendText(out, "\\r");
+                } else {
+                  if c < 0x20 || c == 0x7F {
+                    appendText(out, "\\u00");
+                    out.push(hexHi(c));
+                    out.push(hexLo(c));
+                  } else {
+                    out.push(c);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i += 1;
+  }
+  out.push(0x22);
+}
+
+fn hexHi(c: i32) -> i32 {
+  let d = c >> 4 & 0xF;
+  if d < 10 {
+    0x30 + d
+  } else {
+    0x37 + d
+  }
+}
+
+fn hexLo(c: i32) -> i32 {
+  let d = c & 0xF;
+  if d < 10 {
+    0x30 + d
+  } else {
+    0x37 + d
+  }
+}
+
+// The spelling of one key: bare when every byte is a bare-key byte and
+// the key is not empty, the quoted form otherwise.
+fn writeKey(mut key: Bytes, mut out: Bytes) {
+  let n = key.len();
+  let mut bare = n > 0;
+  let mut i = 0;
+  while i < n {
+    if !isBareKeyByte(key.getUnchecked(i)) {
+      bare = false;
+      i = n;
+    } else {
+      i += 1;
+    }
+  }
+  if bare {
+    let mut j = 0;
+    while j < n {
+      out.push(key.getUnchecked(j));
+      j += 1;
+    }
+  } else {
+    writeQuoted(key, out);
+  }
+}
+
+// Is the entry's value one the document form writes as a section (a
+// table, or an array whose every element is a table — the array of
+// tables the [[header]] form spells)?
+fn entryIsSection(e: Entry) -> bool {
+  match e.val {
+    TomlValue.Table(_) => true,
+    TomlValue.Arr(items) => {
+      if items.len() == 0 {
+        false
+      } else {
+        let mut all = true;
+        for i in 0..items.len() {
+          match items[i] {
+            TomlValue.Table(_) => {},
+            _ => {
+              all = false;
+            },
+          }
+        }
+        all
+      }
+    },
+    _ => false,
+  }
+}
+
+// The document walk's task: one table's entries, the section path it
+// sits at, and — for an array-of-tables element — which element.
+struct DTask {
+  path: Array[Bytes],
+  entries: Array[Entry],
+  idx: i32,
+  isElem: i32,
+}
+
+// One table's document body: every scalar line first (the entries'
+// order), then each section key's header and its own body, sections in
+// key order, depth-first — the canonical style's layout.
+fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
+  let mut stack: Array[DTask] = Array.new();
+  stack.push(DTask { path: pathCopy(path), entries: entries, idx: 0, isElem: 0 });
+  while stack.len() > 0 {
+    let mut t = stack[stack.len() - 1];
+    // An array-of-tables element opens with its own [[header]].
+    if t.isElem == 1 && t.idx == 0 {
+      writeHeader(t.path, true, out);
+    }
+    // The scalar run: every non-section entry from the cursor.
+    let mut advanced = false;
+    while t.idx < t.entries.len() && !entryIsSection(t.entries[t.idx]) {
+      let e = t.entries[t.idx];
+      writeKey(e.key, out);
+      appendText(out, " = ");
+      writeValue(e.val, out);
+      out.push(0x0A);
+      t.idx += 1;
+      advanced = true;
+    }
+    if advanced {
+      let mut t2 = stack.pop();
+      t2.idx = t.idx;
+      stack.push(t2);
+      continue;
+    }
+    if t.idx >= t.entries.len() {
+      stack.pop();
+      continue;
+    }
+    // The section at the cursor: its header, then its body as a task.
+    let e = t.entries[t.idx];
+    let mut childPath: Array[Bytes] = pathCopy(t.path);
+    childPath.push(e.key);
+    match e.val {
+      TomlValue.Table(childEntries) => {
+        // The parent resumes UNDER the child: a table's whole subtree
+        // precedes its next sibling (the document layout's law).
+        let mut t2 = stack.pop();
+        t2.idx = t.idx + 1;
+        writeHeader(childPath, false, out);
+        stack.push(t2);
+        stack.push(DTask { path: childPath, entries: childEntries, idx: 0, isElem: 0 });
+      },
+      TomlValue.Arr(items) => {
+        // One [[header]] per element, each element's body under its own
+        // header. The parent resumes under the whole run, and the tasks
+        // push in reverse so the elements come out in order.
+        let mut t2 = stack.pop();
+        t2.idx = t.idx + 1;
+        stack.push(t2);
+        let n = items.len();
+        let mut i = n;
+        while i > 0 {
+          i -= 1;
+          let elem = items[i];
+          match elem {
+            TomlValue.Table(childEntries) => {
+              stack.push(DTask { path: childPath, entries: childEntries, idx: 0, isElem: 1 });
+            },
+            _ => {},
+          }
+        }
+      },
+      _ => {
+        let mut t2 = stack.pop();
+        t2.idx = t.idx + 1;
+        stack.push(t2);
+      },
+    }
+  }
+}
+
+// The section header line: [a.b] or [[a.b]] over the dotted path.
+fn writeHeader(path: Array[Bytes], isArr: bool, mut out: Bytes) {
+  if isArr {
+    appendText(out, "[[");
+  } else {
+    appendText(out, "[");
+  }
+  let n = path.len();
+  let mut i = 0;
+  while i < n {
+    if i > 0 {
+      appendText(out, ".");
+    }
+    writeKey(path[i], out);
+    i += 1;
+  }
+  if isArr {
+    appendText(out, "]]\n");
+  } else {
+    appendText(out, "]\n");
+  }
+}

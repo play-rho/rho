@@ -226,7 +226,7 @@ describe("inline enums: the two-layout law", () => {
     // then the memory statistics' helpers and getters in the runtime this
     // module's push/get/new/eq bodies pull, riding the OOM-site landing the
     // comment above names.
-    assert.equal(result.wasm!.length, 5708);
+    assert.equal(result.wasm!.length, 5874); // +166 over the statistics composite: the rho_trap export surface (master's abi125s2 mover, re-recorded on the union)
     await runMain(src, 4);
   });
 

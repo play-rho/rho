@@ -24,6 +24,8 @@ export {
   ARRAY_INFO,
   ELEM_CHECK,
   descPhrase,
+  checkSpan,
+  spanRefused,
   MAX_BYTES,
   type CompositeEnv,
   type ArrayRow,
@@ -31,3 +33,4 @@ export {
 export { wasiStreams, type WasiStreams, type WasiStreamsOptions, type WasiWrite, type WasiRead } from "./wasi.js";
 export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
 export { defaultBinding, isBuiltinImport } from "./bindings.js";
+export { wasmBridgeFunction, bridgeValType, type BridgeValType } from "./bridges.js";

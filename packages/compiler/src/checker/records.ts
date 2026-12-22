@@ -238,6 +238,7 @@ export interface BuiltinCallInfo {
   | "assert"
   | "debug_assert"
   | "unreachable"
+  | "extern_bound"
   | "enum_method";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;

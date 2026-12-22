@@ -791,8 +791,31 @@ export interface IrFunc {
    * signature), which none of them can misbehave on. The field name is the
    * extern's (module-qualified) name, so two declarations never share one
    * import pair.
+   *
+   * An OPTIONAL extern (`extern "ns" optional fn …;`) contributes NO import:
+   * its call sites dispatch through the module's exported optional-extern
+   * table, whose slot the loader fills when the host's import object names
+   * the pair. The stub then carries the table payload the emitter and the
+   * generated helper read: the static pool addresses of the namespace and
+   * field literals (`__rho_extern_bound` compares arguments against them by
+   * content), the unbound-trap message's pool words ("unbound optional
+   * extern 'ns.name'"), and — assigned at emit time, after the reachability
+   * walk fixed the kept set — the slot's index in that table.
    */
-  extern?: { module: string; name: string };
+  extern?: {
+    module: string;
+    name: string;
+    optional?: {
+      nsPtr: number;
+      nsLen: number;
+      namePtr: number;
+      nameLen: number;
+      msgPtr: number;
+      msgLen: number;
+      /** The slot in the module's exported optional-extern table (table 1). */
+      slot: number;
+    };
+  };
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
@@ -1083,12 +1106,20 @@ export const STRING_POOL_BASE = 4096;
  *               kind
  *  +20  msgLen: u32 — for kind 5, the message's byte length; 0 otherwise
  *
- * The record is write-on-trap: nothing resets it during a run. `main`'s
- * prologue stores kind 0 at entry, so a host that calls main again never sees
- * a stale record, and a host that inspects the record after a trap sees the
- * trap that ended that call. A host resolves the offset to a file:line:col
- * against the source it compiled (the compiler has no source text at emit
- * time, so line/col are the host's job — `offsetToLineCol` in span.ts).
+ * The record is write-on-trap: within a call nothing resets it, and the
+ * bytes survive the trap for the host to read. Every EXPORT ENTRY's
+ * prologue stores kind 0 at entry — `main` and every `pub fn` export, the
+ * instance-entry set (the trap law's entry recording rides the same set) —
+ * so a clean call after a trap clears the record at its door: a host that
+ * re-runs main, or makes its recovery call after reading the record, never
+ * sees a stale one, and a host that inspects the record after a trap sees
+ * the trap that ended that call. The boundary plumbing (`rho_abi_alloc`,
+ * `rho_abi_alloc_obj`, `rho_abi_free`, `rho_abi_reset`) is not in the set:
+ * a raw host may read the record through `rho_trap` after the trap and
+ * before the recovery entry, which is the pair `trapState()` reports. A
+ * host resolves the offset to a file:line:col against the source it
+ * compiled (the compiler has no source text at emit time, so line/col are
+ * the host's job — `offsetToLineCol` in span.ts).
  */
 export const TRAP_RECORD_ADDR = 3840;
 /** Record size in bytes (six u32 words: kind, index, length, offset, msgPtr, msgLen). */
@@ -1249,6 +1280,41 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
 export const TRAP_KIND_MAP_MUTATED = 11;
 /** The fixed message a Map/Set iteration trap puts in the record's pool words. */
 export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
+/**
+ * Call of an UNBOUND optional extern: the module's exported optional-extern
+ * table slot was still null when a call site dispatched through it — the
+ * host never bound the pair (the loader found no import object entry for it,
+ * or the host bound no loader at all). The compile knew the trap was
+ * possible: an optional extern contributes no import, every call site
+ * guards the slot's nullness first, and the guard is the trap. The record is
+ * the assertion family's shape — `index` and `length` stay 0, `offset` names
+ * the call site (staged into the trap-offset global before the guard, so a
+ * host resolves it to `file:line:col` like any located record), and
+ * `msgPtr`/`msgLen` carry the pool words of the extern's own fixed message
+ * ("unbound optional extern 'ns.name'", one immortal literal per optional
+ * extern), so the record names the extern the program missed. The instance
+ * stays usable: binding the slot after the trap and re-entering is legal.
+ */
+export const TRAP_KIND_EXTERN_BOUND = 12;
+/**
+ * Invalid boundary span: a boundary crossing handed the module a pointer
+ * and a length whose span does not lie inside linear memory — the
+ * deterministic refusal the flat boundary's checks report (spec/abi.md,
+ * the boundary laws of chapter 5). The check runs BEFORE the first byte of
+ * the span moves, so a corrupt length never truncates silently and never
+ * faults with the engine's bare out-of-bounds trap: the record names the
+ * span instead. `index` carries the span's start address exactly as the
+ * crossing handed it over, `length` the span's byte length (the value the
+ * check refused), `offset` the boundary site's source offset (the export
+ * or extern declaration the crossing rode; a generated thunk carries the
+ * export's declaration), and `msgPtr`/`msgLen` stay 0. The JavaScript
+ * path reports the same refusal as a thrown error naming the numbers
+ * (the glue's span law, @play-rho/runtime's `checkSpan`) — the two spell
+ * one law over the two hosts. No emitter writes the kind yet: it lands
+ * with the flat thunks of item 125 slice 2's canonical form, which are
+ * the first wasm-side code that validates a host-handed span.
+ */
+export const TRAP_KIND_BOUNDARY_SPAN = 13;
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

@@ -6,6 +6,8 @@ import { WasmVal } from "../../types.js";
 // Wasm opcodes
 export const OP_UNREACHABLE = 0x00;
 export const OP_BLOCK = 0x02;
+/** `ref.is_null`: 1 when the popped funcref is the null reference (reference-types proposal). */
+export const OP_REF_IS_NULL = 0xd1;
 export const OP_LOOP = 0x03;
 export const OP_NOP = 0x01;
 export const OP_IF = 0x04;
@@ -35,6 +37,8 @@ export const OP_LOCAL_SET = 0x21;
 export const OP_LOCAL_TEE = 0x22;
 export const OP_GLOBAL_GET = 0x23;
 export const OP_GLOBAL_SET = 0x24;
+/** `table.get tableidx`: push the table element at the popped index (null when unset). */
+export const OP_TABLE_GET = 0x25;
 
 export const OP_I32_LOAD = 0x28;
 export const OP_I64_LOAD = 0x29;

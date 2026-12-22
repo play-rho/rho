@@ -6,10 +6,15 @@
  * only, a growth detaches it); a rich result is validated, allocated through
  * the module's own `rho_abi_alloc`, filled, and handed over as the pointer
  * the module owns from the call on — with `null`/`undefined` crossing as 0,
- * the allocation-failure report.
+ * the allocation-failure report. The typed scalar arrays join the same law
+ * through `readArray`: a VIEW (the exact class over the data region, the
+ * borrow the buffer views live by) or a COPY (a fresh typed array the host
+ * owns), per the wrapper's mode.
  */
 
+import { checkSpan } from "./walk.js";
 import { isDetached, type RhoMemoryViews } from "./views.js";
+import { ARRAY_INFO } from "./walk.js";
 
 export interface ImportCodecEnv {
   /** The view cache over the instance's linear memory. */
@@ -25,6 +30,14 @@ export interface ImportCodec {
   readString(who: string, ptr: number): string;
   /** Borrow the buffer an import parameter carries (byte-packed behind the data pointer at obj+20). */
   readBytes(who: string, ptr: number): Uint8Array;
+  /**
+   * Read the typed scalar array an import parameter carries: a live view of
+   * the exact class over the data region (`mode: "view"` — the borrow the
+   * buffer views live by, detached by a growth), or a fresh typed array the
+   * host owns (`mode: "copy"`). `Array[bool]` has no JS typed array, so
+   * both modes answer a plain `boolean[]`.
+   */
+  readArray(kind: string, ptr: number, mode: "view" | "copy"): unknown;
   /** Validate and store a host string as the module's object; null/undefined crosses as 0. */
   storeString(who: string, value: unknown): number;
   /** Validate and store a host buffer as the module's object; null/undefined crosses as 0. */
@@ -44,14 +57,41 @@ const DECODER = new TextDecoder();
 export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
   const { views, alloc, enc } = env;
   return {
-    readString(_who: string, ptr: number): string {
-      const { view, bytes } = views();
-      return DECODER.decode(bytes.subarray(ptr + 20, ptr + 20 + view.getUint32(ptr + 12, true)));
+    readString(who: string, ptr: number): string {
+      const { view, bytes, size } = views();
+      // The span law: the object header and the payload span it names are
+      // checked against the memory's size before the first byte moves — a
+      // corrupt length refuses naming the import, never truncates silently.
+      checkSpan(size, ptr, 20, who + ": the borrowed string at " + ptr);
+      const len = view.getUint32(ptr + 12, true);
+      checkSpan(size, ptr + 20, len, who + ": the borrowed string at " + ptr);
+      return DECODER.decode(bytes.subarray(ptr + 20, ptr + 20 + len));
     },
-    readBytes(_who: string, ptr: number): Uint8Array {
-      const { view, bytes } = views();
+    readBytes(who: string, ptr: number): Uint8Array {
+      const { view, bytes, size } = views();
+      checkSpan(size, ptr, 24, who + ": the borrowed buffer at " + ptr);
+      const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
-      return bytes.subarray(data, data + view.getUint32(ptr + 12, true));
+      checkSpan(size, data, len, who + ": the borrowed buffer at " + ptr);
+      return bytes.subarray(data, data + len);
+    },
+    readArray(kind: string, ptr: number, mode: "view" | "copy"): unknown {
+      const row = ARRAY_INFO[kind];
+      if (row === undefined) {
+        throw new TypeError(`${kind}: the section names no typed-array kind this codec maps`);
+      }
+      const { view, bytes } = views();
+      const len = view.getUint32(ptr + 12, true);
+      const data = view.getUint32(ptr + 20, true);
+      // No boolean typed array exists in JS: both modes answer the plain
+      // array, reading the module's 0/1 word slots.
+      if (row.c === null) {
+        const out = new Array(len);
+        for (let j = 0; j < len; j++) out[j] = view.getUint32(data + 4 * j, true) !== 0;
+        return out;
+      }
+      const exact = new (row.c as any)(bytes.buffer, data, len);
+      return mode === "view" ? exact : exact.slice();
     },
     storeString(who: string, value: unknown): number {
       if (value === null || value === undefined) return 0;

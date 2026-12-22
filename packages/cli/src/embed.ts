@@ -46,6 +46,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, type Dirent } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import type {
@@ -57,6 +58,7 @@ import type {
   RhoAbiValueType,
 } from "@play-rho/compiler";
 import {
+  compileProject,
   formatDiagnostic,
   locateDiagnostic,
   RHO_ABI_MAJOR,
@@ -70,8 +72,9 @@ import {
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "./glue.js";
+import { rhoCachedProjectCompile } from "./cache.js";
 import { findManifest, loadDependencyScopes, loadManifest, type BuildConfig, type WebConfig } from "./manifest.js";
-import type { HostLogLine, ModeDecision } from "./hostmode.js";
+import type { HostLogLine, HostMode, ModeDecision } from "./hostmode.js";
 import { resolveHostBuild } from "./hostmode.js";
 import { builtinStdRoot, dependencyUnitsFor, withBuiltinStd, withBuiltinPackages } from "./std.js";
 
@@ -419,6 +422,150 @@ export function rhoDiagnosticsMessage(file: string, diagnostics: Diagnostic[], m
 }
 
 /**
+ * The structured location of one diagnostic, for the build tools that
+ * carry one beside the message — esbuild's `errors[].location`, webpack's
+ * `loc`, the vite overlay's `loc`. Resolved the way the formatted message
+ * is: the diagnostic's span lands in its own module (an imported unit's
+ * error points into that unit's file, not the root's), the line is
+ * 1-based and the column 0-based — esbuild's spelling, and webpack's
+ * loc follows the same convention its own parser positions use. `length`
+ * and `endLine`/`endColumn` carry the span's extent; `lineText` is the
+ * offending line's text.
+ */
+export function rhoDiagnosticLocation(
+  diag: Diagnostic,
+  modules: ProjectModuleInfo[],
+): {
+  file: string;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  length: number;
+  lineText: string;
+} {
+  const { module, local } = locateDiagnostic(diag, modules);
+  const starts = lineStartsOf(module.source);
+  const lineOf = (offset: number): { line: number; column: number } => {
+    const clamped = Math.max(0, Math.min(offset, module.source.length));
+    let line = 0;
+    while (line + 1 < starts.length && starts[line + 1]! <= clamped) line++;
+    return { line: line + 1, column: clamped - starts[line]! };
+  };
+  const start = lineOf(local.start);
+  const end = lineOf(Math.max(local.start, local.end));
+  const lineStart = starts[start.line - 1]!;
+  const lineEnd = start.line < starts.length ? starts[start.line]! - 1 : module.source.length;
+  return {
+    file: module.path,
+    line: start.line,
+    column: start.column,
+    endLine: end.line,
+    endColumn: end.column,
+    length: Math.max(0, local.end - local.start),
+    lineText: module.source.slice(lineStart, lineEnd),
+  };
+}
+
+/**
+ * The FIRST meaningful diagnostic's location for a failed compile — the
+ * line a build tool's editor surfaces — preferring a root-cause error
+ * over the downstream failures it spawned.
+ */
+export function rhoFirstDiagnosticLocation(
+  diagnostics: Diagnostic[],
+  modules: ProjectModuleInfo[],
+): ReturnType<typeof rhoDiagnosticLocation> | undefined {
+  const primary = diagnostics.find((diag) => diag.downstream !== true) ?? diagnostics[0];
+  return primary === undefined ? undefined : rhoDiagnosticLocation(primary, modules);
+}
+
+/** An ABI version pair, as `package.json#rho.abi` spells it. */
+export interface RhoAbiPair {
+  major: number;
+  minor: number;
+}
+
+/**
+ * Parse a package marker's `rho.abi` field into its pair: the string shape
+ * the lib build writes (`"major.minor"`), the object shape (`{ "major": N,
+ * "minor": M }`), or a bare number — an older marker's single format
+ * version, read as `N.0`. Anything else is undefined: the caller refuses
+ * naming the field, never guesses.
+ */
+export function rhoAbiPairOf(field: unknown): RhoAbiPair | undefined {
+  if (typeof field === "string") {
+    const match = /^(\d+)\.(\d+)$/.exec(field);
+    if (match !== null) return { major: Number(match[1]), minor: Number(match[2]) };
+    return undefined;
+  }
+  if (typeof field === "number" && Number.isInteger(field) && field >= 0) {
+    return { major: field, minor: 0 };
+  }
+  if (
+    typeof field === "object" &&
+    field !== null &&
+    typeof (field as { major?: unknown }).major === "number" &&
+    typeof (field as { minor?: unknown }).minor === "number" &&
+    Number.isInteger((field as { major: number }).major) &&
+    Number.isInteger((field as { minor: number }).minor)
+  ) {
+    return { major: (field as { major: number }).major, minor: (field as { minor: number }).minor };
+  }
+  return undefined;
+}
+
+let cachedRuntimeAbiPair: RhoAbiPair | undefined;
+
+/**
+ * The ABI pair THIS build's `@play-rho/runtime` declares, read once from
+ * the runtime package's own `package.json#rho.abi` — the field the one
+ * ABI-version law carries so the pair moves independently of the npm
+ * version (which follows the toolchain). Missing or unreadable field: a
+ * thrown refusal naming the file, never a guessed pair.
+ */
+export function runtimeAbiPair(): RhoAbiPair {
+  if (cachedRuntimeAbiPair !== undefined) return cachedRuntimeAbiPair;
+  const pkgJson = createRequire(import.meta.url).resolve("@play-rho/runtime/package.json");
+  const parsed = JSON.parse(readFileSync(pkgJson, "utf8")) as { rho?: { abi?: unknown } };
+  const pair = rhoAbiPairOf(parsed?.rho?.abi);
+  if (pair === undefined) {
+    throw new RhoEmbedError(
+      `${displayPathOf(pkgJson)} carries no rho.abi version pair — the runtime package's ` +
+        `"rho": { "abi": "major.minor" } field names the ABI this build serves; reinstall @play-rho/runtime`,
+    );
+  }
+  cachedRuntimeAbiPair = pair;
+  return pair;
+}
+
+/**
+ * The build-time ABI check a bundler build runs on a PREBUILT module
+ * (an installed `rho build --lib` package) before serving it: the
+ * module's ABI pair — its package marker's `rho.abi` — must sit within
+ * what this build's `@play-rho/runtime` provides. A different major, or
+ * a minor the runtime does not reach yet, fails the build naming both
+ * pairs and the fix. The check is deliberately stricter than the
+ * reader's law — a build controls both sides and can refuse a minor a
+ * reader would load; the point is to catch a stale package at build
+ * time, not at instantiation in the page.
+ */
+export function checkAbiWithinRuntime(moduleAbi: RhoAbiPair, runtime: RhoAbiPair, what: string): void {
+  if (moduleAbi.major !== runtime.major || moduleAbi.minor > runtime.minor) {
+    const relation =
+      moduleAbi.major !== runtime.major
+        ? "its ABI major differs from the runtime's"
+        : "its ABI minor is newer than the runtime's";
+    throw new RhoEmbedError(
+      `${what} was built for rho ABI ${moduleAbi.major}.${moduleAbi.minor}, and ${relation} — ` +
+        `this build's @play-rho/runtime provides ABI ${runtime.major}.${runtime.minor}. ` +
+        `Rebuild the package with the current rho (its glue and the runtime must serve one ABI), ` +
+        `or update @play-rho/runtime to at least ${moduleAbi.major}.${moduleAbi.minor}`,
+    );
+  }
+}
+
+/**
  * The disk resolver the loaders compile with: an import candidate — always a
  * file path (`x.rho`, or a directory module's entry `x/mod.rho`) — resolved
  * against the importing file's directory; the file's located answer (source
@@ -512,10 +659,9 @@ function readFileOrNull(candidate: string): string | null {
 
 /**
  * The exact member line the generated glue's returned object ends with (the
- * CLI glue exposes its methods plus the leak counter). `main` is injected
- * right after it, still inside the object; a glue whose shape moved must
- * fail the build loudly instead of shipping without `main`. The vite plugin
- * pins the same anchor.
+ * CLI glue exposes its methods plus the leak counter), pinned here so a
+ * glue whose shape moved fails the build loudly instead of shipping an
+ * object the epilogue cannot bind. The vite plugin pins the same line.
  */
 const GLUE_RETURN_ANCHOR = "    liveObjects: () => M.__rho_live_objects(),";
 
@@ -592,6 +738,10 @@ export interface EmbedGlueOptions {
 export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[], options: EmbedGlueOptions): string {
   const glue = generateGlue(wasm, declaredImports, {
     moduleName: options.moduleName,
+    // `main` rides the glue's own wrapper (validated, and inside the debug
+    // carry's try/catch, so a debug build's trap in the program body renders
+    // with its rho location) — never a raw wasm export reached around it.
+    ...(options.hasMain ? { includeMain: true } : {}),
     ...(options.views !== undefined ? { views: options.views } : {}),
     ...(options.chars !== undefined ? { chars: options.chars } : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
@@ -612,11 +762,10 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
   // compiles another.
   const compileName = rhoTsNames(options.moduleName).compile;
   js = js.replace(`export function ${compileName}(source)`, `function ${compileName}(source)`);
-  if (options.hasMain) {
-    if (!js.includes(GLUE_RETURN_ANCHOR)) {
-      throw new RhoEmbedError("the generated glue's shape moved: no return-object anchor — update the embedding");
-    }
-    js = js.replace(GLUE_RETURN_ANCHOR, `${GLUE_RETURN_ANCHOR}\n    main: () => M.main(),`);
+  if (options.hasMain && !js.includes(GLUE_RETURN_ANCHOR)) {
+    // The object's tail the epilogue's bindings assume is still the glue's:
+    // a shape move must fail the build loudly, not ship a half-bound module.
+    throw new RhoEmbedError("the generated glue's shape moved: no return-object anchor — update the embedding");
   }
 
   const externsImport =
@@ -875,5 +1024,105 @@ export function writeModuleDeclarations(file: string, wasm: Uint8Array, generato
   if (existing !== dts) {
     mkdirSync(path.dirname(dtsPath), { recursive: true });
     writeFileSync(dtsPath, dts);
+  }
+}
+
+/** What a standalone declaration compile runs with — one host's shape. */
+export interface StandaloneDeclarationsOptions {
+  /** The host spelling the context's decision lines name ("vite", "webpack", …). */
+  host: string;
+  /** The resolved mode (the host's `modeDecision.mode`). */
+  mode: HostMode;
+  /** The pinned `rho.toml`, as the host spelled it (path or null). */
+  config?: string | null;
+  /** The host's std option (default true). */
+  std?: boolean;
+  /** The setting a std-import refusal names. */
+  stdSetting: string;
+  /** The host's feature gate, when it has an opinion. */
+  features?: string[];
+  /** The host's define table, when it has one. */
+  define?: Record<string, string>;
+  /** The generator name the written file's header carries. */
+  generator: string;
+}
+
+/**
+ * The `.d.ts` beside one .rho file, from its own standalone compile —
+ * through the shared compile cache, so a warm session writes no compile
+ * at all. A file whose context refuses (a strict error line), a file
+ * whose standalone compile fails (an only-in-project unit), or a std
+ * unit gets nothing; a broken context never throws out of here. This is
+ * the build-start declaration pass's body: every `.rho` under a host's
+ * root gets its declarations before anything imports it, so a fresh
+ * checkout type-checks before the first build.
+ */
+export function writeStandaloneDeclarations(file: string, opts: StandaloneDeclarationsOptions): void {
+  let context;
+  try {
+    context = rhoHostContextForFile(file, {
+      host: opts.host,
+      modeDecision: { mode: opts.mode, signal: "the declaration pass" },
+      ...(opts.config !== undefined ? { config: opts.config } : {}),
+      ...(opts.std !== undefined ? { std: opts.std } : {}),
+      stdSetting: opts.stdSetting,
+      ...(opts.features !== undefined ? { features: opts.features } : {}),
+      ...(opts.define !== undefined ? { define: opts.define } : {}),
+    });
+  } catch {
+    return; // a bad manifest above the file: the file stays declaration-less
+  }
+  if (context.lines.some((line) => line.level === "error")) return;
+  const source = (() => {
+    try {
+      return readFileSync(file, "utf8");
+    } catch {
+      return undefined;
+    }
+  })();
+  if (source === undefined) return;
+  let outcome: ReturnType<typeof rhoCachedProjectCompile>;
+  try {
+    outcome = rhoCachedProjectCompile({
+      file,
+      source,
+      manifestPath: context.manifestPath,
+      manifestText: manifestTextOf(context.manifestPath),
+      mode: opts.mode,
+      build: context.projectOptions.build,
+      stdDisabled: opts.std === false || context.stdRefusal !== undefined,
+      compile: () => {
+        const project = compileProject(source, {
+          path: file,
+          resolve:
+            opts.std === false || context.stdRefusal !== undefined
+              ? refusingStdResolver(context.stdRefusal ?? opts.stdSetting, rhoDiskResolver())
+              : rhoDiskResolver(),
+          ...context.projectOptions,
+        });
+        return {
+          ok: project.result.ok && project.result.wasm !== undefined,
+          wasm: project.result.wasm,
+          modules: project.modules,
+        };
+      },
+    });
+  } catch {
+    // A file whose compile refuses outright (a std import under the
+    // removal, a resolver answer that throws) gets no declarations here —
+    // the pass never fails a build; the importing build surfaces its own
+    // pointed refusal when it serves the file.
+    return;
+  }
+  if (outcome.ok) writeModuleDeclarations(file, outcome.wasm, opts.generator);
+}
+
+/** The manifest's text, read fresh for the cache key; null without one. */
+export function manifestTextOf(manifestPath: string | null): string | null {
+  if (manifestPath === null) return null;
+  try {
+    return readFileSync(manifestPath, "utf8");
+  } catch {
+    return null;
   }
 }

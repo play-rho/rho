@@ -54,7 +54,7 @@ const MODULE_SHAPED_FIXED_ORDS = new Set<number>([
   36, // __rho_drop_child — the dying-marker write is conditional on the module's own hooks
   ...range(62, 78), // the composite-key family — the eq-closure dispatch interns a per-module type and calls into the module's funcref table
   ...range(78, 86), // the cycle-registry family — per-module shape tables (and refused outright in a dynamic build by the flag law)
-  96, // __rho_panic_dispatch — the registered hook's call_indirect targets the module's own funcref table (95 stays importable in principle, but rides beside its twin: the pair joins a module together or not at all)
+  97, // __rho_panic_dispatch — the registered hook's call_indirect targets the module's own funcref table (96 stays importable in principle, but rides beside its twin: the pair joins a module together or not at all)
 ]);
 
 function range(from: number, to: number): number[] {

@@ -12,6 +12,7 @@ import {
   CastExpr,
   ClosureExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   Expr,
@@ -81,6 +82,8 @@ import {
 import {
   CaptureSlot,
   CellSlot,
+  DeferFrame,
+  DeferReg,
   IMMORTAL_RC,
   LabelFlags,
   LabeledJumpSite,
@@ -207,6 +210,23 @@ export class Lowerer {
   tempCount = 0;
   /** Innermost first: the loops whose bodies are being lowered. */
   loopStack: LoopCtx[] = [];
+  /**
+   * The open blocks' defer frames, innermost last: one frame per block whose
+   * statement list is being lowered (`lowerStmtList` pushes and pops). A
+   * `defer` statement registers into the innermost frame; the exits — the
+   * block's natural end, `break`, `continue`, `return` and `?` — replay the
+   * registrations innermost frame first, each frame last-registered first.
+   * Cleared with the per-function state (a closure body carries its own).
+   */
+  deferFrames: DeferFrame[] = [];
+  /**
+   * The operand substitutions while a defer action replays at an exit:
+   * operand expression -> the frame local holding the value the `defer`
+   * captured. `evalExpr` answers a substituted operand by loading the local,
+   * so the replayed statement reads exactly the captured values and nothing
+   * re-evaluates. Undefined everywhere else.
+   */
+  deferReplay: Map<Expr, IrLocal> | undefined;
   /** Signature of the function currently being lowered. */
   currentSig: FnSignature | undefined;
   /**
@@ -544,7 +564,8 @@ export interface Lowerer {
   devirtTarget(name: string): { local: IrLocal; hoisted: string } | undefined;
   lowerFnBody(block: BlockExpr): void;
   lowerStmtBlock(block: BlockExpr): void;
-  lowerStmtList(stmts: Stmt[], tail: Expr | undefined, lowerTail: (t: Expr) => void): void;
+  lowerStmtList(stmts: Stmt[], tail: Expr | undefined, lowerTail: (t: Expr, after: () => void) => void): void;
+  emitDeferFrameNatural(frame: DeferFrame): void;
   emitStepSite(stmt: Stmt): void;
   stepSlotFor(frame: DebugFrameInfo, info: Omit<DebugStepLocal, "slot">): DebugStepLocal;
   emitCovSite(stmt: Stmt): void;
@@ -559,6 +580,10 @@ export interface Lowerer {
   emitEscapeGuard(flags: IrLocal[], rest: () => void): void;
   emitLoopJumpExits(stmt: WhileStmt | LoopExpr | ForStmt, ctx: LoopCtx, sites: LabeledJumpSite[]): void;
   lowerStmt(stmt: Stmt): void;
+  lowerDefer(stmt: DeferStmt): void;
+  emitDefersUpTo(stopIndex: number): void;
+  emitDefersAll(): void;
+  emitDeferAction(reg: DeferReg): void;
   lowerBreak(stmt: BreakStmt): void;
   lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void;
   lowerContinue(stmt: ContinueStmt): void;
@@ -600,7 +625,7 @@ export interface Lowerer {
   emitForStep(ctx: LoopCtx): void;
   emitIntStepBy(local: IrLocal, n: number): void;
   lowerReturn(stmt: ReturnStmt): void;
-  emitResultMainReturn(value: Expr, site: Span): void;
+  emitResultMainReturn(value: Expr, site: Span, after: () => void): void;
   emitResultMainErr(res: IrLocal, errVariant: VariantLayout, errType: RhoType, site: Span): void;
   emitResultMainErrPayload(payload: IrLocal, errType: RhoType, site: Span): void;
   emitResultMainErrDiagnose(payload: IrLocal | undefined, errType: RhoType, site: Span): void;

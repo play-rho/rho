@@ -3,10 +3,14 @@
  *
  * Every `.rho` import is compiled with @play-rho/compiler during the build
  * (multi-file projects included: `import "lib";` resolves through the
- * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
- * a build asset, and the import resolves to generated ES-module glue that
- * instantiates the module once at import time (top-level await) and exports
- * one function per `pub fn` plus `main`, `trapState`, `liveObjects` and
+ * filesystem exactly as the CLI resolves it) through the shared compile
+ * cache (`.rho-cache/` beside the project's manifest, keyed on the
+ * compile's identity inputs and validated against the whole import
+ * closure's content — a warm session answers an unchanged import from the
+ * cache, byte-identically), the wasm binary is emitted as a build asset,
+ * and the import resolves to generated ES-module glue that instantiates
+ * the module once at import time (top-level await) and exports one
+ * function per `pub fn` plus `main`, `trapState`, `liveObjects` and
  * `setWrite`.
  *
  *   import { twice, main } from "./app.rho";
@@ -21,10 +25,12 @@
  * validation — a wrong call raises TypeError naming the parameter, never a
  * trap. Two additions ride on top:
  *
- * - `main` is injected into the glue's returned module object, because an
- *   app imports `main` to run its program and reads the status it returns
- *   (the CLI's flavor keeps `main` off the surface — a `rho run` host goes
- *   through `_start` instead).
+ * - `main` is exposed through the glue's own wrapper (the embedding flavor
+ *   opts the entry into the glue's method walk), because an app imports
+ *   `main` to run its program and reads the status it returns — and a
+ *   debug build's trap inside the program body renders with its rho
+ *   location, exactly like any other method's (the CLI's `--web` flavor
+ *   keeps `main` off the surface — a `rho run` host goes through `_start`).
  * - Program output (`fd_write`) lands on `process.stdout`/`stderr` in Node
  *   and the `console` in the browser; `setWrite` points it anywhere. Nothing
  *   runs at import time — instantiation is silent — so registering a writer
@@ -34,7 +40,22 @@
  * `import { twice } from "./app.rho"` type-checks in TypeScript with no
  * editor plugin), generated from the module's `rho_abi` section — the same
  * section reader the CLI's declarations use, spelled for this module shape.
- * Gitignore `*.rho.d.ts` in the app.
+ * Every `.rho` under the vite root gets its declarations at buildStart
+ * (dev serve or build), from its own cached compile — a fresh checkout
+ * type-checks before the first import compiles, and `rho dts --project`
+ * covers CI without vite. Gitignore `*.rho.d.ts` in the app.
+ *
+ * Hot reload: the served dev module accepts its own updates. A `.rho` edit
+ * (the edited file or any unit the project pulled in) recompiles at
+ * `handleHotUpdate` — a failure sends the compile refusal to vite's error
+ * overlay (file, line, the compiler's own words) and declines the update,
+ * so the page keeps its running module until the error is fixed; a success
+ * invalidates the affected glue modules, vite re-runs them, and the fresh
+ * instance swaps into a shared hot cell the page's held export bindings
+ * dispatch through — the page never reloads, the wasm state starts over in
+ * the fresh instance, the last registered writer carries over, and a
+ * `rho:hot` window event (plus the `rho:hot` dev-server WS event) announces
+ * the swap to an app that wants to re-render.
  *
  * First-class std imports work exactly as under the CLI: `import
  * "std/json";` routes into the std dependency — an npm-installed
@@ -44,10 +65,10 @@
  * `std: false` option removes the builtin and refuses `import "std/…"`
  * naming the setting).
  *
- * The host's mode decides debug (item 53): NODE_ENV first ("production" →
- * release, "development" → dev), then config.command ("build" → release,
- * serve → dev); a config.mode naming a `[profiles.<mode>]` table (staging)
- * selects that profile instead of the dev/release mapping. The mode maps the
+ * The host's mode decides debug: NODE_ENV first ("production" → release,
+ * "development" → dev), then config.command ("build" → release, serve →
+ * dev); a config.mode naming a `[profiles.<mode>]` table (staging) selects
+ * that profile instead of the dev/release mapping. The mode maps the
  * manifest's `[profiles.dev]`/`[profiles.release]` table over `[build]`; an
  * explicit `rhoPlugin({ debug })` beats every layer. A release build with
  * debug (or alloc-log, or coverage) on warns — naming the cost and the fix —
@@ -76,14 +97,26 @@
  *
  * A `rho build --lib` package is consumed the same way, compile-free: when
  * an import resolves into a package whose package.json carries the lib
- * build's `rho` marker (`{ "module": "./<name>.wasm", "abi": <n> }`), the
- * plugin serves that package's PREBUILT wasm through the same glue
- * machinery — one validated method per export, dev inline or build asset —
- * instead of letting the bundler chew on the glue loader's Node/fetch
- * branch. Two installed rho libraries import side by side with no
+ * build's `rho` marker (`{ "module": "./<name>.wasm", "abi":
+ * "major.minor" }`), the plugin serves that package's PREBUILT wasm
+ * through the same glue machinery — one validated method per export, dev
+ * URL asset or build asset — instead of letting the bundler chew on the
+ * glue loader's Node/fetch branch. The build-time ABI gate reads the
+ * marker: a package whose `rho.abi` major differs from this build's
+ * `@play-rho/runtime`, or whose minor is newer than the runtime's, fails
+ * the build naming both pairs and the fix — stricter than the reader's
+ * law on purpose (a build controls both sides; a reader never refuses a
+ * minor). Two installed rho libraries import side by side with no
  * collision (every generated name carries the module's name, which is the
  * .wasm's own); the TypeScript side needs no plugin at all, because the
  * package's `exports.types` entry points at the shipped .d.ts.
+ *
+ * In dev the wasm never rides the served source: the client environment
+ * fetches it from the plugin's own dev-server middleware
+ * (`/@rho/asset/<module>-<content-hash>.wasm`, served from memory with
+ * `application/wasm`), the SSR environment reads the cache's on-disk
+ * copy by `file://` URL — no base64 anywhere. In a build it rides the
+ * emitted asset exactly as before.
  *
  * Escapes that need no plugin support: `import src from "./app.rho?raw"`
  * (vite core serves the source text), and plain-Node hosting through
@@ -96,8 +129,10 @@
  */
 
 import { isBuiltinImport } from "@play-rho/runtime";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   compileProject,
@@ -113,11 +148,19 @@ import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
   generateModuleDeclarations as generateModuleDeclarationsShared,
   lineStartsOf,
+  manifestTextOf,
   rhoDiskResolver,
+  rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
   refusingStdResolver,
+  rhoAbiPairOf,
+  runtimeAbiPair,
+  checkAbiWithinRuntime,
   writeModuleDeclarations,
+  writeStandaloneDeclarations,
 } from "@play-rho/cli/embed";
+import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "@play-rho/cli/cache";
+import type { RhoCacheUnit } from "@play-rho/cli/cache";
 import { resolveHostBuild, viteMode } from "@play-rho/cli/hostmode";
 import { generateGlue } from "@play-rho/cli/glue";
 import type { GlueDynamicSpec } from "@play-rho/cli/glue";
@@ -126,7 +169,7 @@ import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifes
 import { ProfileError } from "@play-rho/cli/profiles";
 import { browserslistFeatureDecision, browserslistForRoot, browserslistSimdDecision } from "@play-rho/cli/browserslist";
 import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
-import type { Plugin, ResolvedConfig } from "vite";
+import type { HmrContext, ModuleNode, Plugin, ResolvedConfig } from "vite";
 
 /** One import of a compiled module as the wasm import section names it. */
 type DeclaredImport = ModuleImport;
@@ -291,11 +334,30 @@ const KNOWN_KEYS = [
   "strict",
 ];
 
-/** A `.rho` module failed to compile; `message` carries file + line:col. */
+/**
+ * A `.rho` module failed to compile; `message` carries file + line:col and
+ * the compiler's own words. When the failure points at a source position
+ * (every diagnostics refusal does), `loc` names the .rho file and the
+ * 1-based line / 0-based column, `frame` carries the offending line's text
+ * and `id` the file — rollup's error conventions, so a vite build failure
+ * and the dev overlay point at the rho source, not at the plugin.
+ */
 export class RhoCompileError extends Error {
+  loc?: { file: string; line: number; column: number };
+  frame?: string;
+  id?: string;
+
   constructor(message: string) {
     super(message);
     this.name = "RhoCompileError";
+  }
+
+  /** Attach the structured location a compile refusal resolved to. */
+  at(located: NonNullable<ReturnType<typeof rhoFirstDiagnosticLocation>>, file: string): this {
+    this.loc = { file: located.file, line: located.line, column: located.column };
+    this.frame = located.lineText;
+    this.id = file;
+    return this;
   }
 }
 
@@ -376,23 +438,46 @@ const LOAD_BYTES_JS = [
   `}`,
 ].join("\n");
 
-/** Base64 decoding for a dev module: the wasm rides the served source. */
-const FROM_BASE64_JS = [
-  `function __fromBase64(text) {`,
-  `  const binary = atob(text);`,
-  `  const bytes = new Uint8Array(binary.length);`,
-  `  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);`,
-  `  return bytes;`,
-  `}`,
-].join("\n");
-
 /**
  * The exact member line the generated glue's returned object ends with (the
- * CLI glue exposes its methods plus the leak counter). `main` is injected
- * right after it, still inside the object; a glue whose shape moved must
- * fail the build loudly instead of shipping without `main`.
+ * CLI glue exposes its methods plus the leak counter), pinned so a glue
+ * whose shape moved fails the build loudly instead of shipping an object
+ * whose surface the epilogue assumed.
  */
 const GLUE_RETURN_ANCHOR = "    liveObjects: () => M.__rho_live_objects(),";
+
+/**
+ * The shared hot cell a dev module's instances read and write: the first
+ * load creates the state, every HMR re-run swaps the fresh instance into
+ * it, and the page's held export bindings — the wrapper exports that
+ * dispatch through the cell — answer the freshest instance without a page
+ * reload. The writer registered on a previous instance carries over (a
+ * fresh instance must not lose the app's `setWrite`).
+ */
+function hotStateJs(file: string): string {
+  return [
+    `const __rhoHot = (globalThis.__rhoHotModules ??= new Map()).get(${JSON.stringify(file)}) ??`,
+    `  { module: null, write: undefined, announced: false };`,
+    `(globalThis.__rhoHotModules ??= new Map()).set(${JSON.stringify(file)}, __rhoHot);`,
+  ].join("\n");
+}
+
+/**
+ * The dev write shim: like the build one, but the registration rides the
+ * shared hot cell so a re-instantiation restores it.
+ */
+const DEFAULT_WRITE_DEV_JS = [
+  `let __write = (text, fd) => {`,
+  `  if (typeof process !== "undefined" && process.versions?.node) {`,
+  `    (fd === 2 ? process.stderr : process.stdout).write(text);`,
+  `  } else if (fd === 2) {`,
+  `    console.error(text);`,
+  `  } else {`,
+  `    console.log(text);`,
+  `  }`,
+  `};`,
+  `export function setWrite(write) { __write = write; __rhoHot.write = write; }`,
+].join("\n");
 
 /**
  * The load export the CLI glue declares (`export async function loadApp(` —
@@ -419,6 +504,11 @@ function embedGlue(
 ): { js: string; loadName: string } {
   const glue = generateGlue(wasm, declaredImports, {
     moduleName,
+    // `main` rides the glue's own wrapper — validated like every other
+    // method and inside the debug carry's try/catch, so a debug build's
+    // trap in the program body renders with its rho location. No raw
+    // `M.main()` call reaches around the wrapper.
+    ...(hasMain ? { includeMain: true } : {}),
     ...(glueOpts?.views !== undefined ? { views: glueOpts.views } : {}),
     ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
     ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
@@ -440,20 +530,21 @@ function embedGlue(
   // The compile() entry joins the load entry on the un-export list (the
   // embedded module instantiates once at import; nothing compiles again).
   js = js.replace(`export function ${rhoTsNames(moduleName).compile}(source)`, `function ${rhoTsNames(moduleName).compile}(source)`);
-  if (hasMain) {
-    if (!js.includes(GLUE_RETURN_ANCHOR)) {
-      throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
-    }
-    js = js.replace(GLUE_RETURN_ANCHOR, `${GLUE_RETURN_ANCHOR}\n    main: () => M.main(),`);
+  if (hasMain && !js.includes(GLUE_RETURN_ANCHOR)) {
+    // The object's tail the epilogue's bindings assume is still the glue's:
+    // a shape move must fail the build loudly, not ship a half-bound module.
+    throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
   }
   return { js, loadName };
 }
 
 /**
- * The epilogue a generated module ends with: instantiate once, then bind
- * the module's exports. `sourceExpr` produces the wasm bytes (an asset URL
- * expression in a build, a base64 literal in dev); `optionsExpr` is the glue's
- * load options; `loadName` is the embedded glue's load function.
+ * The epilogue a BUILD module ends with: instantiate once, then bind the
+ * module's exports — direct bindings, no hot plumbing (a build serves one
+ * frozen instance and `import.meta.hot` does not exist there).
+ * `sourceExpr` produces the wasm bytes (the emitted asset's URL);
+ * `optionsExpr` is the glue's load options; `loadName` is the embedded
+ * glue's load function.
  */
 function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], loadName: string): string {
   const lines = [
@@ -474,6 +565,72 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
   lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The epilogue a DEV module ends with: the shared hot cell, the
+ * writer-carrying write shim, the instantiation, and wrapper exports that
+ * dispatch through the cell — so a `.rho` edit re-instantiates in place
+ * (the page's held bindings follow the fresh instance, the last writer
+ * carries over) instead of reloading it away. Ends with the self-accept:
+ * vite re-runs this module on an accepted update, the fresh instance
+ * swaps itself into the cell, and the `rho:hot` window event announces
+ * the swap (the first instantiation is silent). The tail runs only on the
+ * client — the SSR flavor skips it, and with it every `import.meta.hot`
+ * trace in the served text.
+ */
+function devEpilogueJs(
+  sourceExpr: string,
+  optionsExpr: string,
+  methods: string[],
+  loadName: string,
+  file: string,
+): string {
+  const lines = [
+    ``,
+    hotStateJs(file),
+    ``,
+    DEFAULT_WRITE_DEV_JS,
+    ``,
+    LOAD_BYTES_JS,
+    ``,
+    `const __module = await ${loadName}(await __loadBytes(${sourceExpr}), ${optionsExpr});`,
+    `if (__rhoHot.write) __write = __rhoHot.write;`,
+    `__rhoHot.module = __module;`,
+    `if (__rhoHot.announced && typeof window !== "undefined") {`,
+    `  window.dispatchEvent(new CustomEvent("rho:hot", { detail: { file: ${JSON.stringify(file)} } }));`,
+    `}`,
+    `__rhoHot.announced = true;`,
+    `if (import.meta.hot) import.meta.hot.accept(() => {});`,
+    ``,
+  ];
+  // Wrapper exports, not direct bindings: ESM export bindings cannot be
+  // reassigned, so the swap lands in the cell the wrappers read.
+  for (const method of methods) {
+    lines.push(`export const ${method} = (...args) => __rhoHot.module.${method}(...args);`);
+  }
+  lines.push(`export const trapState = (...args) => __rhoHot.module.trapState(...args);`);
+  lines.push(`export const liveObjects = (...args) => __rhoHot.module.liveObjects(...args);`);
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The bare .rho path of a vite MODULE query (`?import`, `?t=…`, `?v=…`,
+ * `?direct`, or a chain of those), or undefined when the query names
+ * something else (`?raw`, `?url` — a content type, not vite's module
+ * plumbing) or the file is not a .rho.
+ */
+function stripViteModuleQuery(id: string): string | undefined {
+  const qIndex = id.indexOf("?");
+  if (qIndex === -1) return undefined;
+  const bare = id.slice(0, qIndex);
+  if (!bare.endsWith(".rho")) return undefined;
+  for (const part of id.slice(qIndex + 1).split("?")) {
+    if (part === "") continue;
+    if (part === "import" || part === "direct" || /^t=\d+/.test(part) || /^v=[^&]+$/.test(part)) continue;
+    return undefined;
+  }
+  return bare;
 }
 
 /**
@@ -542,6 +699,25 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // has an opinion, so the manifest's [build] features (or the compiler's
   // default) stands.
   let featureDecision: string[] | undefined;
+  // Dev-mode wasm assets: the bytes served from the plugin's own dev-server
+  // middleware, keyed by `<module>-<content-hash>.wasm`. Content-addressed,
+  // so a recompile that answers the same bytes reuses the URL and a changed
+  // module gets a fresh one (no stale cache in sight).
+  const assetBytes = new Map<string, Uint8Array>();
+  // The hot-update reverse graph: every imported unit -> the served roots
+  // that pulled it in (recorded while serving). An edit to a unit lands on
+  // its roots' glue modules, not on the unit (which no served module is).
+  const rootsByUnit = new Map<string, Set<string>>();
+  // The .rho roots this session has served — a changed root file updates
+  // its own glue module; a changed unit updates every root that imports it.
+  const servedRoots = new Set<string>();
+
+  /** The dev middleware URL for one module's wasm bytes. */
+  function devAssetUrl(moduleName: string, wasm: Uint8Array): string {
+    const name = `${moduleName}-${createHash("sha256").update(wasm).digest("hex").slice(0, 16)}.wasm`;
+    assetBytes.set(name, wasm);
+    return `/@rho/asset/${name}`;
+  }
 
   /**
    * The project context one compile runs with — the shared per-file
@@ -575,15 +751,171 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     writeModuleDeclarations(file, wasm, "@play-rho/vite-plugin");
   }
 
+  /** The standalone declaration pass's options, spelled from the plugin's own. */
+  function standaloneOptions() {
+    return {
+      host: "vite",
+      mode: modeDecision.mode,
+      ...(options.config !== undefined ? { config: options.config } : {}),
+      ...(options.std !== undefined ? { std: options.std } : {}),
+      stdSetting: "rhoPlugin({ std: false })",
+      ...(featureDecision !== undefined ? { features: featureDecision } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
+      generator: "@play-rho/vite-plugin",
+    };
+  }
+
+  /**
+   * The one compile path every served `.rho` import (and every hot-update
+   * validation) runs through: the shared compile cache — identity inputs
+   * (source, manifest, mode, resolved build, std setting) hash into the
+   * key, the recorded import closure re-hashes on every lookup — feeding
+   * the surface walk and the context the glue embeds. Throws
+   * RhoCompileError (with the structured location attached) for a
+   * diagnostics refusal, an externs refusal, or a module without a
+   * readable `rho_abi` section; returns the compiled facts otherwise.
+   */
+  function compileAt(
+    file: string,
+    source: string,
+  ): {
+    wasm: Uint8Array;
+    units: RhoCacheUnit[];
+    hit: boolean;
+    wasmPath: string;
+    context: ReturnType<typeof hostContext>;
+    declaredImports: DeclaredImport[];
+    hasMain: boolean;
+    methods: string[];
+  } {
+    let context: ReturnType<typeof hostContext>;
+    try {
+      context = hostContext(file);
+    } catch (err) {
+      // A manifest problem above the file, or a profile that conflicts
+      // with [build] across layers: a clean build failure carrying the
+      // message, never a raw crash.
+      if (err instanceof ManifestError || err instanceof ProfileError) {
+        throw new RhoCompileError(err.message);
+      }
+      throw err;
+    }
+    let failure: { diagnostics: Diagnostic[]; modules: ProjectModuleInfo[] } | undefined;
+    const outcome = rhoCachedProjectCompile({
+      file,
+      source,
+      manifestPath: context.manifestPath,
+      manifestText: manifestTextOf(context.manifestPath),
+      mode: modeDecision.mode + (rawModeName !== undefined ? `:${rawModeName}` : ""),
+      build: context.projectOptions.build,
+      stdDisabled: options.std === false || context.stdRefusal !== undefined,
+      compile: () => {
+        const watched: string[] = [];
+        // The CLI's disk resolver — the module law's answer: a located source
+        // for a file module, the whole directory module (entry, siblings,
+        // sub-modules) for an entry probe. A bare string read here would take
+        // a split unit's `mod.rho` as the whole module and drop its siblings
+        // from the namespace.
+        const diskResolver = rhoDiskResolver();
+        const resolveImport: ProjectOptions["resolve"] = (imported, importingFile) => {
+          const answer = diskResolver(imported, importingFile);
+          if (typeof answer === "string") {
+            watched.push(imported);
+          } else if (answer !== null) {
+            if ("entry" in answer) {
+              for (const unit of answer.files) watched.push(unit.path);
+            } else {
+              watched.push(answer.display);
+            }
+          }
+          return answer;
+        };
+        const project = compileProject(source, {
+          path: file,
+          // std: false refuses a std import naming the setting, before the
+          // compiler can report a bare unresolved import — the host's own
+          // option spelling, or the manifest's `[dependencies] std = false`
+          // key when the manifest removed std.
+          resolve:
+            options.std === false || context.stdRefusal !== undefined
+              ? refusingStdResolver(context.stdRefusal ?? "rhoPlugin({ std: false })", resolveImport)
+              : resolveImport,
+          onPath(importingFile, imported) {
+            watched.push(path.resolve(path.dirname(importingFile), imported));
+          },
+          ...context.projectOptions,
+        });
+        if (!project.result.ok || project.result.wasm === undefined) {
+          failure = { diagnostics: project.result.diagnostics, modules: project.modules };
+        }
+        return {
+          ok: project.result.ok && project.result.wasm !== undefined,
+          wasm: project.result.wasm,
+          modules: project.modules,
+        };
+      },
+    });
+    if (!outcome.ok) {
+      const located = rhoFirstDiagnosticLocation(failure!.diagnostics, failure!.modules);
+      const error = new RhoCompileError(diagnosticsMessage(file, failure!.diagnostics, failure!.modules, root));
+      if (located !== undefined) error.at(located, located.file);
+      throw error;
+    }
+    const wasm = outcome.wasm;
+    const abi = readRhoAbi(wasm);
+    if (abi === undefined) {
+      throw new RhoCompileError("the compiled module carries no rho_abi section");
+    }
+    const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice()));
+    // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+    // exemption: the generated glue answers the built-in program environment
+    // itself (the process argv and environment on Node, the playground
+    // answers in a browser) and the built-in process surface (the exit and
+    // cancelled laws), so a module whose externs are std/env's or
+    // std/process's alone needs no externs module.
+    const externPairs = declaredImports.filter(
+      (imp) =>
+        imp.module !== "wasi_snapshot_preview1" &&
+        imp.module !== "rho_env" &&
+        imp.module !== "rho_process",
+    );
+    if (externPairs.length > 0 && options.externs === undefined) {
+      const first = externPairs[0]!;
+      throw new RhoCompileError(
+        `${displayPath(file, root)} imports "${first.module}.${first.name}" from the host — ` +
+          `declare the externs module: rhoPlugin({ externs: "./src/rho-env" })`,
+      );
+    }
+    const hasMain = abi.exports.some((exp) => exp.name === "main" && exp.kind === "fn");
+    // The exposed names: exactly what the declaration walk declares —
+    // `main` included (`includeMain`: the glue's object carries it) — so
+    // the .d.ts spells the same set and the module's surface and its
+    // types cannot drift.
+    const skipped: string[] = [];
+    const walked = walkDeclarableMethods(wasm, skipped, { includeMain: true });
+    const methods = walked?.methods.map((method) => method.name) ?? [];
+    return {
+      wasm,
+      units: outcome.units,
+      hit: outcome.hit,
+      wasmPath: outcome.wasmPath,
+      context,
+      declaredImports,
+      hasMain,
+      methods,
+    };
+  }
+
   /**
    * The `rho build --lib` package a resolved file belongs to, when it is
    * one: walk up from the file to the nearest package.json and return its
-   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": <n> }`, the
+   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": … }`, the
    * skeleton `rho build --lib` writes) resolved against the package
    * directory — undefined for anything else, so ordinary JS packages fall
-   * through to vite untouched.
+   * through to vite untouched. `abiField` rides along for the build-time
+   * ABI gate.
    */
-  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string } | undefined {
+  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string; abiField: unknown } | undefined {
     let dir = path.dirname(file);
     for (;;) {
       let raw: string;
@@ -595,11 +927,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         dir = parent;
         continue;
       }
-      const manifest = JSON.parse(raw) as { rho?: { module?: string } };
+      const manifest = JSON.parse(raw) as { rho?: { module?: string; abi?: unknown } };
       const modulePath = manifest.rho?.module;
       if (modulePath !== undefined) {
         const wasmPath = path.resolve(dir, modulePath);
-        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm") };
+        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm"), abiField: manifest.rho?.abi };
       }
       // The marker could sit higher (a workspace hoist); keep walking, but a
       // node_modules boundary means the package is an ordinary one.
@@ -609,17 +941,50 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     }
   }
 
+/**
+ * The load hook's `this`, spelled for the two things the serving helpers
+ * use: asset emission (a build) and the serving environment (dev — the
+ * client flavor gets the hot wrappers and the middleware URL, SSR the
+ * file URL). Structural, so vite's own plugin context answers it.
+ */
+interface LoadContext {
+  emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string;
+  environment?: { name?: string };
+}
+
   /** Virtual module id prefix for an installed rho package's wasm. */
   const PKG_PREFIX = "\0rho-pkg:";
+
+
+  /** The load environment a dev module serves into (client or SSR). */
+  function devEnvironment(ctx: { environment?: { name?: string } }): "client" | "ssr" {
+    return ctx.environment?.name === "ssr" ? "ssr" : "client";
+  }
+
+  /**
+   * The dev bytes source: a URL, never inline bytes. The client
+   * environment fetches from the plugin's own middleware
+   * (`/@rho/asset/<module>-<content-hash>.wasm`, served from memory); the
+   * SSR environment reads the on-disk copy by `file://` URL (the compile
+   * cache already wrote the bytes). `__loadBytes` already speaks both.
+   */
+  function devBytesSource(ctx: { environment?: { name?: string } }, moduleName: string, wasm: Uint8Array, wasmPath: string): string {
+    if (devEnvironment(ctx) === "ssr") {
+      return JSON.stringify(pathToFileURL(wasmPath).href);
+    }
+    return JSON.stringify(devAssetUrl(moduleName, wasm));
+  }
 
   /**
    * The module source the .rho serving path uses: the embedded CLI glue for
    * one compiled module plus the epilogue that instantiates it — a build
-   * asset + URL loader in a build, inline base64 in dev. `ctx` is the load
-   * hook's `this` (asset emission).
+   * asset + URL loader in a build, a URL asset in dev (the plugin's own
+   * middleware for the client, the cache's on-disk copy for SSR). `ctx` is
+   * the load hook's `this` (asset emission in a build, the environment in
+   * dev).
    */
   function wasmModuleSource(
-    ctx: { emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string },
+    ctx: LoadContext,
     wasm: Uint8Array,
     declaredImports: DeclaredImport[],
     moduleName: string,
@@ -627,6 +992,8 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     methods: string[],
     header: string,
     externsSpecifier: string | undefined,
+    file: string,
+    wasmPath: string,
     glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
   ): string {
     const externsImport =
@@ -651,17 +1018,23 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         epilogueJs(`import.meta.ROLLUP_FILE_URL_${referenceId}`, optionsExpr, methods, embedded.loadName)
       );
     }
-    // Dev: the bytes ride along and the same glue instantiates them — no
-    // asset plumbing, one code path.
-    const base64 = Buffer.from(wasm).toString("base64");
+    // Dev: the bytes are a URL asset and the same glue instantiates them.
+    const bytesExpr = devBytesSource(ctx, moduleName, wasm, wasmPath);
+    if (devEnvironment(ctx) === "ssr") {
+      return (
+        header +
+        externsImport +
+        embedded.js +
+        "\n" +
+        epilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName)
+      );
+    }
     return (
       header +
       externsImport +
       embedded.js +
       "\n" +
-      FROM_BASE64_JS +
-      "\n" +
-      epilogueJs(`__fromBase64(${JSON.stringify(base64)})`, optionsExpr, methods, embedded.loadName)
+      devEpilogueJs(bytesExpr, optionsExpr, methods, embedded.loadName, file)
     );
   }
 
@@ -678,12 +1051,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
    * package module is a loader, not a running program.
    */
   function packageModuleSource(
-    ctx: { emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string },
+    ctx: LoadContext,
     wasm: Uint8Array,
     declaredImports: DeclaredImport[],
     moduleName: string,
     header: string,
     externsSpecifier: string | undefined,
+    wasmPath: string,
     dynamic?: GlueDynamicSpec,
   ): string {
     const loadName = rhoTsNames(moduleName).load;
@@ -705,29 +1079,20 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         source: wasm,
       });
       bytesExpr = `import.meta.ROLLUP_FILE_URL_${referenceId}`;
-      return [
-        header,
-        externsImport,
-        embedded.js,
-        "",
-        LOAD_BYTES_JS,
-        "",
-        `export default async function ${loaderName}(options) {`,
-        `  return ${loadName}(await __loadBytes(${bytesExpr}), ${optionsExpr});`,
-        `}`,
-        "",
-      ].join("\n");
+    } else {
+      // Dev: a URL asset — the plugin's middleware for the client, the
+      // package's own on-disk wasm for SSR. No base64 either way.
+      bytesExpr = devBytesSource(ctx, moduleName, wasm, wasmPath);
     }
-    const base64 = Buffer.from(wasm).toString("base64");
     return [
       header,
       externsImport,
       embedded.js,
       "",
-      FROM_BASE64_JS,
+      LOAD_BYTES_JS,
       "",
       `export default async function ${loaderName}(options) {`,
-      `  return ${loadName}(__fromBase64(${JSON.stringify(base64)}), ${optionsExpr});`,
+      `  return ${loadName}(await __loadBytes(${bytesExpr}), ${optionsExpr});`,
       `}`,
       "",
     ].join("\n");
@@ -736,6 +1101,93 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   return {
     name: "@play-rho/vite-plugin",
     enforce: "pre",
+
+    // Declarations before type-checking: every `.rho` under the vite root
+    // gets its `.d.ts` at build start, from its own cached compile — a
+    // fresh checkout type-checks before the first build touches a .rho
+    // import (`rho dts --project` is the CI spelling of the same pass).
+    // A file that does not compile standalone stays declaration-less,
+    // exactly as when it is imported; nothing here fails the build.
+    buildStart(): void {
+      if (options.dts === false) return;
+      for (const file of rhoSourcesUnderRoot(root)) {
+        writeStandaloneDeclarations(file, standaloneOptions());
+      }
+    },
+
+    // The dev-mode wasm asset middleware: `/@rho/asset/<name>` answers the
+    // bytes a served module registered (content-addressed names, so a
+    // recompile that answers the same bytes reuses the URL). Registered
+    // ahead of vite's own middlewares — the URL is unknown to vite core.
+    configureServer(server): void {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? "").split("?")[0] ?? "";
+        const prefix = "/@rho/asset/";
+        if (!url.startsWith(prefix)) {
+          next();
+          return;
+        }
+        const name = decodeURIComponent(url.slice(prefix.length));
+        const bytes = assetBytes.get(name);
+        if (bytes === undefined) {
+          res.statusCode = 404;
+          res.end("no such rho asset");
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/wasm");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      });
+    },
+
+    // Hot reload: a `.rho` edit (the edited root or an imported unit)
+    // recompiles through the cache. A failure sends the compile refusal to
+    // vite's error overlay — file, line, the compiler's own words — and
+    // declines the update, so the page keeps its running module until the
+    // error is fixed; a success clears any overlay, announces the update on
+    // the dev server's event channel, and hands vite the affected glue
+    // modules, whose self-accept re-runs them (the fresh instance swaps
+    // into the shared hot cell; the page never reloads).
+    handleHotUpdate(ctx: HmrContext): ModuleNode[] | undefined {
+      const { file, server } = ctx;
+      if (!file.endsWith(".rho")) return undefined;
+      const roots = new Set<string>();
+      if (servedRoots.has(file)) roots.add(file);
+      const importers = rootsByUnit.get(file);
+      if (importers !== undefined) {
+        for (const served of importers) roots.add(served);
+      }
+      if (roots.size === 0) return undefined; // not ours: vite's default law stands
+      try {
+        const source = readFileSync(file, "utf8");
+        compileAt(file, source);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const loc = err instanceof RhoCompileError ? err.loc : undefined;
+        server.ws.send({
+          type: "error",
+          err: {
+            message,
+            stack: err instanceof Error && err.stack ? err.stack : message,
+            id: file,
+            ...(loc !== undefined ? { loc: { file: loc.file, line: loc.line, column: loc.column } } : {}),
+            ...(err instanceof RhoCompileError && err.frame !== undefined ? { frame: err.frame } : {}),
+          },
+        });
+        // Decline: no module update, no reload — the overlay carries the
+        // refusal and the page keeps serving from the last good module.
+        return [];
+      }
+      // Clear a refusal overlay a previous edit left up, announce on the
+      // event channel, and let vite re-run the affected glue modules.
+      server.ws.send({ type: "error", err: null } as unknown as Parameters<typeof server.ws.send>[0]);
+      server.ws.send({ type: "custom", event: "rho:hot", data: { file: displayPath(file, root) } });
+      const nodes = [...roots]
+        .map((served) => server.moduleGraph.getModuleById(served))
+        .filter((node): node is NonNullable<typeof node> => node !== null);
+      return nodes;
+    },
 
     configResolved(config: ResolvedConfig): void {
       root = config.root;
@@ -850,10 +1302,22 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     },
 
     async resolveId(source, importer): Promise<string | undefined> {
-      // A plain .rho file has its own load path; queries belong to vite
-      // core. Anything else may name an installed rho package: resolve it
-      // the way vite would, and intercept only when the target carries the
-      // lib marker. Nothing resolves (a virtual id, a URL) — fall through.
+      // vite's own module queries (the HTML script module's `?import`, an
+      // HMR re-fetch's `?t=…`/`?v=…`, `?direct`) land on .rho files too:
+      // strip them, so the .rho resolves to its served module — a plain
+      // id, which the load hook answers with the glue. A query naming a
+      // content type (`?raw`, `?url`) is NOT vite's module plumbing; it
+      // stays for vite core.
+      const moduleQuery = stripViteModuleQuery(source);
+      if (moduleQuery !== undefined && importer !== undefined) {
+        const resolved = await this.resolve(moduleQuery, importer, { skipSelf: true });
+        if (resolved?.id !== undefined && !resolved.id.includes("?")) return resolved.id;
+      }
+      // A plain .rho file has its own load path; other queries belong to
+      // vite core. Anything else may name an installed rho package: resolve
+      // it the way vite would, and intercept only when the target carries
+      // the lib marker. Nothing resolves (a virtual id, a URL) — fall
+      // through.
       if (source.endsWith(".rho") || source.includes("?") || importer === undefined) {
         return undefined;
       }
@@ -887,6 +1351,21 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             `the installed package module '${displayPath(wasmPath, root)}' carries no rho_abi section`,
           );
         }
+        // The build-time ABI gate: the package marker's `rho.abi` pair must
+        // sit within what this build's @play-rho/runtime provides — a
+        // different major, or a minor newer than the runtime's, fails the
+        // build naming both pairs and the fix, before any glue is served.
+        const pkg = rhoPackageOf(wasmPath);
+        const marker = pkg?.abiField;
+        const pair = rhoAbiPairOf(marker);
+        if (pair === undefined) {
+          throw new RhoCompileError(
+            `the installed package '${moduleName}' carries no rho.abi version pair in its package.json — ` +
+              `the lib build's marker ("rho": { "abi": "major.minor", "module": … }) names the ABI ` +
+              `the package was built for; reinstall the package`,
+          );
+        }
+        checkAbiWithinRuntime(pair, runtimeAbiPair(), `the installed package module '${displayPath(wasmPath, root)}'`);
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
@@ -959,7 +1438,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           : options.externs.startsWith(".")
             ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
             : options.externs;
-        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier, dynamicSpec);
+        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier, wasmPath, dynamicSpec);
       }
 
       // Queries (`?raw`, `?url`, ...) belong to vite core; only a plain .rho
@@ -969,149 +1448,40 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const file = path.resolve(id);
       const source = readFileSync(file, "utf8");
       const moduleName = path.basename(file, ".rho");
+      servedRoots.add(file);
 
-      // The project context: the mode-resolved [build] (the mode-mapped
-      // profile layered over it, the explicit debug option applied), the
-      // [dependencies] scopes with the builtin std (or the std: false
-      // refusal), and the manifest's [web] glue configuration. `import
-      // "lib";` names a module and resolves as the CLI resolves it — the
-      // importing file's directory, then the enclosing package's root, then
-      // the named dependency's root — and `import "std/json";` routes into
-      // the std dependency. Every imported file joins the watch graph; the
-      // flattening (qualify, merge, check together) is the compiler's own.
-      // The feature gates ride the build options — an omitted tier is
-      // rejected at its use sites ('simd' omitted rejects every SIMD call
-      // with E0213).
-      let context;
-      try {
-        context = hostContext(file);
-      } catch (err) {
-        // A manifest problem above the file, or a profile that conflicts
-        // with [build] across layers: a clean build failure carrying the
-        // message, never a raw crash.
-        if (err instanceof ManifestError || err instanceof ProfileError) {
-          throw new RhoCompileError(err.message);
+      // The one compile path: the shared cache (source, manifest, mode,
+      // resolved build, std setting — the whole import closure re-hashed)
+      // answers a warm session byte-identically and compiles a cold one
+      // once. Refusals carry the structured .rho location for the build
+      // failure and the dev overlay.
+      const compiled = compileAt(file, source);
+      const { wasm, units } = compiled;
+
+      // The watch graph and the hot-update reverse map ride the compile's
+      // input list — every unit (the root, each imported file) joins the
+      // watcher, and each imported unit records the roots that pull it in.
+      for (const unit of units) {
+        this.addWatchFile(unit.path);
+        if (!unit.isRoot) {
+          const roots = rootsByUnit.get(unit.path) ?? new Set<string>();
+          roots.add(file);
+          rootsByUnit.set(unit.path, roots);
         }
-        throw err;
       }
-      const watched: string[] = [];
-      // The CLI's disk resolver — the module law's answer: a located source
-      // for a file module, the whole directory module (entry, siblings,
-      // sub-modules) for an entry probe. A bare string read here would take
-      // a split unit's `mod.rho` as the whole module and drop its siblings
-      // from the namespace. Every file the answer carries joins the watch
-      // graph, so a directory module's tree rebuilds the import on change.
-      const diskResolver = rhoDiskResolver();
-      const resolveImport: ProjectOptions["resolve"] = (imported, importingFile) => {
-        const answer = diskResolver(imported, importingFile);
-        if (typeof answer === "string") {
-          watched.push(imported);
-        } else if (answer !== null) {
-          if ("entry" in answer) {
-            for (const file of answer.files) watched.push(file.path);
-          } else {
-            watched.push(answer.display);
-          }
-        }
-        return answer;
-      };
-      const project = compileProject(source, {
-        path: file,
-        // std: false refuses a std import naming the setting, before the
-        // compiler can report a bare unresolved import — the host's own
-        // option spelling, or the manifest's `[dependencies] std = false`
-        // key when the manifest removed std.
-        resolve:
-          options.std === false || context.stdRefusal !== undefined
-            ? refusingStdResolver(context.stdRefusal ?? "rhoPlugin({ std: false })", resolveImport)
-            : resolveImport,
-        onPath(importingFile, imported) {
-          watched.push(path.resolve(path.dirname(importingFile), imported));
-        },
-        ...context.projectOptions,
-      });
-      if (!project.result.ok || project.result.wasm === undefined) {
-        throw new RhoCompileError(
-          diagnosticsMessage(file, project.result.diagnostics, project.modules, root),
-        );
-      }
-      for (const watchedFile of new Set(watched)) {
-        this.addWatchFile(watchedFile);
-      }
-
-      const wasm = project.result.wasm;
-      const abi = readRhoAbi(wasm);
-      if (abi === undefined) {
-        throw new RhoCompileError("the compiled module carries no rho_abi section");
-      }
-      const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
-        new WebAssembly.Module(wasm.slice()),
-      );
-      // The `rho_env` and `rho_process` namespaces join the WASI shims in the
-      // exemption: the generated glue answers the built-in program environment
-      // itself (the process argv and environment on Node, the playground
-      // answers in a browser) and the built-in process surface (the exit and
-      // cancelled laws), so a module whose externs are std/env's or
-      // std/process's alone needs no externs module.
-      const externPairs = declaredImports.filter(
-        (imp) =>
-          imp.module !== "wasi_snapshot_preview1" &&
-          imp.module !== "rho_env" &&
-          imp.module !== "rho_process",
-      );
-      if (externPairs.length > 0 && options.externs === undefined) {
-        const first = externPairs[0]!;
-        throw new RhoCompileError(
-          `${displayPath(file, root)} imports "${first.module}.${first.name}" from the host — ` +
-            `declare the externs module: rhoPlugin({ externs: "./src/rho-env" })`,
-        );
-      }
-      const hasMain = abi.exports.some((exp) => exp.name === "main" && exp.kind === "fn");
-
-      // The exposed names: exactly what the declaration walk declares —
-      // `main` included (`includeMain`: the glue's object carries it,
-      // injected after the walk) — so the .d.ts spells the same set and the
-      // module's surface and its types cannot drift.
-      const skipped: string[] = [];
-      const walked = walkDeclarableMethods(wasm, skipped, { includeMain: true });
-      const methods = walked?.methods.map((method) => method.name) ?? [];
 
       // Declarations beside each source, so TypeScript resolves the import
       // without a build running. Written only when the text changes. The
       // root's declarations come from the compiled module; an imported file
-      // is compiled standalone for its own declarations, because the
-      // project's wasm exports only the root's surface.
+      // is compiled standalone for its own declarations — through the same
+      // cache, so a warm session writes no compile for it (the project's
+      // wasm exports only the root's surface, which is why the standalone
+      // compile exists at all).
       if (options.dts !== false) {
         writeDts(file, wasm);
-        for (const module of project.modules) {
-          if (module.base === 0) continue; // the root, already written
-          const importedFile = path.resolve(module.path);
-          try {
-            const importedContext = hostContext(importedFile);
-            const standalone = compileProject(readFileSync(importedFile, "utf8"), {
-              path: importedFile,
-              // An imported unit importing std itself gets the same
-              // builtin for its own standalone declarations — the same
-              // module law (a directory unit's entry probe answers its
-              // whole tree) and the same feature gates and std refusal
-              // (the host's own option, or the manifest's `std = false`
-              // removal), so a disabled tier is disabled everywhere.
-              resolve:
-                options.std === false || importedContext.stdRefusal !== undefined
-                  ? refusingStdResolver(
-                      importedContext.stdRefusal ?? "rhoPlugin({ std: false })",
-                      diskResolver,
-                    )
-                  : diskResolver,
-              ...importedContext.projectOptions,
-            });
-            if (standalone.result.ok && standalone.result.wasm !== undefined) {
-              writeDts(importedFile, standalone.result.wasm);
-            }
-          } catch {
-            // A file that only compiles inside the project gets no
-            // declarations; importing it directly would not compile either.
-          }
+        for (const unit of units) {
+          if (unit.isRoot) continue; // the root, already written
+          writeStandaloneDeclarations(path.resolve(unit.path), standaloneOptions());
         }
       }
 
@@ -1119,7 +1489,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         `// Generated by @play-rho/vite-plugin ${VERSION} from ` +
         `${displayPath(file, root)} — do not edit.\n` +
         `// Importing this module instantiates the compiled module once\n` +
-        `// (top-level await) and binds its pub fns${hasMain ? ", main" : ""} as exports.\n`;
+        `// (top-level await) and binds its pub fns${compiled.hasMain ? ", main" : ""} as exports.\n`;
 
       const externsSpecifier = options.externs === undefined
         ? undefined
@@ -1127,22 +1497,24 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
           : options.externs;
 
-      // What debug carries in the browser (item 53): a build with the debug
+      // What debug carries in the browser: a build with the debug
       // instruments on embeds the compile's source table, so a runtime
       // error renders the trap record and the shadow call stack; a dev
       // build additionally prints the leak report to the console on page
       // unload. "full" is never a mode's choice — the option that spells it
-      // warned at config time.
+      // warned at config time. The table rides the compile's unit list —
+      // the hit path re-reads the recorded files, so a served module
+      // carries the same table a fresh compile would.
       const glueOpts: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry } = {
-        ...(context.web.views !== undefined ? { views: context.web.views } : {}),
-        ...(context.web.chars !== undefined ? { chars: context.web.chars } : {}),
-        ...(context.debugCarry
+        ...(compiled.context.web.views !== undefined ? { views: compiled.context.web.views } : {}),
+        ...(compiled.context.web.chars !== undefined ? { chars: compiled.context.web.chars } : {}),
+        ...(compiled.context.debugCarry
           ? {
               debug: {
-                modules: project.modules.map((module) => ({
-                  name: displayPath(module.path, root),
-                  base: module.base,
-                  lines: lineStartsOf(module.source),
+                modules: units.map((unit) => ({
+                  name: displayPath(unit.path, root),
+                  base: unit.base,
+                  lines: lineStartsOf(unit.source),
                 })),
                 ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
               },
@@ -1151,16 +1523,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       };
 
       // Build and dev share one code path from here: the helper branches on
-      // isBuild (build asset + URL loader vs inline base64).
+      // isBuild (build asset + URL loader vs URL asset + hot wrappers).
       return wasmModuleSource(
         this,
         wasm,
-        declaredImports,
+        compiled.declaredImports,
         moduleName,
-        hasMain,
-        methods,
+        compiled.hasMain,
+        compiled.methods,
         header,
         externsSpecifier,
+        file,
+        compiled.wasmPath,
         glueOpts,
       );
     },

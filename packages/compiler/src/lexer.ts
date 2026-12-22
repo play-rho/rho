@@ -31,11 +31,11 @@ export type TokenKind =
   | "As"
   | "Dyn"
   | "Extern"
+  | "Defer"
   // Reserved for the roadmap's unwired constructs: keywords of the lexer,
   // refused in every position an identifier is expected (the parser names
   // each word's pin).
   | "Derive"
-  | "Defer"
   | "Use"
   | "Ext"
   | "Async"
@@ -149,19 +149,18 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     as: "As",
     dyn: "Dyn",
     extern: "Extern",
+    defer: "Defer",
     // Reserved, not yet wired: one keyword per roadmap construct the tree
     // has not grown yet, each carried by the lexer so the word cannot
     // drift into use as an identifier before its construct lands — the
     // parser refuses every other position with the reserved-word message
     // naming the pin. `derive` pins the future `#[derive]` attribute (the
     // spelling that will pin a synthesized impl — `Eq`, `Cmp`, `Show`, the
-    // json pair — to its type); `defer` the future `defer` statement (a
-    // deferred action run on every exit of the enclosing block); `use` the
-    // future `use` declaration binding a module path to an alias; `ext`
-    // the future `ext` extension impl (methods added to a type another
-    // module owns); `async` and `await` the future asynchronous-call forms.
+    // json pair — to its type); `use` the future `use` declaration binding
+    // a module path to an alias; `ext` the future `ext` extension impl
+    // (methods added to a type another module owns); `async` and `await`
+    // the future asynchronous-call forms.
     derive: "Derive",
-    defer: "Defer",
     use: "Use",
     ext: "Ext",
     async: "Async",

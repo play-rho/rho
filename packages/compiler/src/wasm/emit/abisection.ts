@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -299,6 +299,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const policies: string[] = [];
   if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
   if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
+  // An `optional` extern in the kept set states the policy itself (the
+  // source spelled it — no manifest knob): the module declares host
+  // functions the loader MAY bind through the `rho_optional` table, and a
+  // reduced host is a supported shape, not a load failure.
+  if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),
@@ -375,6 +380,13 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // the runtime's plumbing, never recorded). Each parameter's source name
   // rides along; a rich value reads back by its kind, spelling the same
   // borrow/alloc contract the exports' rich rows do (wasm/abiwrappers.ts).
+  // The row ends with the optional cells: a 0 byte for the ordinary
+  // import, and — for an `optional` one — the 1 byte plus the slot's index
+  // in the module's exported `rho_optional` table (the loader writes the
+  // bound host functions there after instantiation; a slot the loader
+  // leaves null traps the call with the kind-12 record). An optional
+  // extern contributes no wasm import — this record is where a host still
+  // sees its declaration.
   const importsRecord = new ByteWriter();
   importsRecord.u32(keptExterns.length);
   keptExterns.forEach((fn, k) => {
@@ -387,6 +399,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
     });
     importsRecord.byte(importEdges[k]!.result !== undefined ? 1 : 0);
     if (importEdges[k]!.result !== undefined) writeEdge(importsRecord, importEdges[k]!.result!);
+    const optional = ext.optional;
+    if (optional !== undefined) {
+      importsRecord.byte(1).u32(optional.slot);
+    } else {
+      importsRecord.byte(0);
+    }
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
 

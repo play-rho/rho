@@ -150,8 +150,12 @@ export function rhoFloat(v) {
     const digits = m[2].replace(".", "");
     const dotAt = m[2].indexOf(".");
     const frac = dotAt < 0 ? 0 : m[2].length - dotAt - 1;
-    const exp = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
-    const body = exp >= 0 ? digits + "0".repeat(exp) : "0." + "0".repeat(-exp - 1) + digits;
+    // The value is `digits` × 10^k: the mantissa's own point rides in
+    // the exponent, and the plain spelling places all -k digits after
+    // the point when k is negative (the old spelling dropped the
+    // mantissa's width here — 6.626e-34 spelled as 6.626e-37).
+    const k = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
+    const body = k >= 0 ? digits + "0".repeat(k) : "0." + "0".repeat(-k - digits.length) + digits;
     s = m[1] + body;
   }
   const neg = s.startsWith("-");

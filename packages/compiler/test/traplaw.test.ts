@@ -25,6 +25,7 @@ import {
   TRAP_ENTRY_LIVE,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
+  TRAP_RECORD_ADDR,
   type RhoTrapState,
 } from "../src/index.js";
 
@@ -89,12 +90,11 @@ describe("trap law: the leak is the live difference", () => {
     assert.equal(probe(5), 20);
     assert.equal(probe(3), 6);
     assert.equal(mem.live(), state.leaked, "the survivors are the only live objects after the calls return");
-    // The record stays pending across clean calls (write-on-trap; only
-    // main's re-entry clears it), so the host reads the pair right after
-    // the trap; the leaked difference now reads against the probe's own
-    // entry — its net allocation, zero.
+    // The record stays pending until the next export ENTRY: the probe's
+    // prologue stored kind 0 (the entry law), so the pair was readable only
+    // between the trap and the recovery call — exactly what the host reads.
     assert.equal(mem.entry(), state.leaked, "the probe's entry re-recorded the live count");
-    assert.deepEqual(trapState(instance), { kind: TRAP_KIND_OOM, leaked: 0 });
+    assert.deepEqual(trapState(instance), { kind: TRAP_KIND_NONE, leaked: 0 });
   });
 
   it("a second trapping call reports only its own allocations", async () => {
@@ -286,5 +286,169 @@ describe("trap law: the specification export is everywhere", () => {
     // The name is the module's, not a user function's.
     const refused = compile("pub fn __rho_trap_leaked() -> i32 { 0 }\nfn main() { }");
     assert.equal(refused.ok, false);
+  });
+
+  it("every module exports rho_trap(ptr, cap) -> len, reserved as a name", async () => {
+    const { instance, mem } = await build("fn main() -> i32 { 7 }");
+    assert.equal(typeof instance.exports["rho_trap"], "function");
+    assert.equal(mem.live(), 0);
+    // The name is the module's, not a user function's (the frozen
+    // specification exports refuse a user definition outright).
+    const refused = compile("pub fn rho_trap(ptr: i32, cap: i32) -> i32 { 0 }\nfn main() { }");
+    assert.equal(refused.ok, false);
+  });
+});
+
+describe("trap law: the record's read side (rho_trap)", () => {
+  it("a fresh module answers 0 and writes nothing; a pending record answers 24 with the six words", async () => {
+    const { instance, mem } = await build("fn main() -> i32 { 7 }");
+    const read = instance.exports["rho_trap"] as (ptr: number, cap: number) => number;
+    // The scratch rides the memory's top page-aligned 64 bytes — inside
+    // every build's initial memory, above the static data and the heap.
+    const scratch = mem.view.buffer.byteLength - 64;
+    const words = () => {
+      const out: number[] = [];
+      for (let i = 0; i < 6; i++) out.push(mem.view.getUint32(scratch + 4 * i, true));
+      return out;
+    };
+    // Nothing pending: the answer is 0 and the scratch stays untouched.
+    mem.view.setUint32(scratch, 0xdeadbeef, true);
+    assert.equal(read(scratch, 24), 0);
+    assert.deepEqual(words(), [0xdeadbeef, 0, 0, 0, 0, 0]);
+    // A pending record (written the way __rho_trap writes it — the words
+    // staged first, the kind last): the answer is 24 and the copy carries
+    // the six words in the record's own order.
+    mem.view.setInt32(TRAP_RECORD_ADDR + 4, -3, true);
+    mem.view.setUint32(TRAP_RECORD_ADDR + 8, 5, true);
+    mem.view.setUint32(TRAP_RECORD_ADDR + 12, 777, true);
+    mem.view.setUint32(TRAP_RECORD_ADDR + 16, 64, true);
+    mem.view.setUint32(TRAP_RECORD_ADDR + 20, 4, true);
+    mem.view.setUint32(TRAP_RECORD_ADDR, TRAP_KIND_OOM, true);
+    assert.equal(read(scratch, 24), 24);
+    assert.deepEqual(words(), [TRAP_KIND_OOM, 0xfffffffd, 5, 777, 64, 4]);
+    // A sizing probe (cap < 24) answers the record's length and writes
+    // nothing; the record is read, never cleared.
+    mem.view.setUint32(scratch, 0xdeadbeef, true);
+    assert.equal(read(scratch, 8), 24);
+    assert.equal(mem.view.getUint32(scratch, true), 0xdeadbeef);
+    assert.equal(trapState(instance).kind, TRAP_KIND_OOM, "the read never clears");
+  });
+
+  it("every export entry clears the record at its door; the plumbing does not", async () => {
+    const { instance, mem } = await build(
+      [
+        "fn main() {",
+        "  let mut a: Array[i32] = Array.new();",
+        "  let mut i = 0;",
+        "  while i < 100000000 { a.push(i); i = i + 1; }",
+        "}",
+        "pub fn clean() -> i32 { 11 }",
+        // A rich signature puts the boundary allocators on the export
+        // surface, which the plumbing leg below drives.
+        "pub fn shout(s: string) -> string { s }",
+        "pub fn probe(n: i32) -> i32 {",
+        "  let mut b: Array[i32] = Array.new();",
+        "  let mut i = 0;",
+        "  while i < n { b.push(i * 2); i = i + 1; }",
+        "  b.len()",
+        "}",
+      ].join("\n"),
+    );
+    const state = runTrappingMain(instance);
+    assert.equal(state.kind, TRAP_KIND_OOM);
+    const read = instance.exports["rho_trap"] as (ptr: number, cap: number) => number;
+    assert.equal(read(0, 0), 24, "the record is pending right after the trap");
+    // A clean export entry clears the record at its door: the pair was
+    // readable between the trap and this call, never after.
+    assert.equal((instance.exports["clean"] as () => number)(), 11);
+    assert.equal(read(0, 0), 0, "the clean entry's prologue stored kind 0");
+    assert.deepEqual(trapState(instance), { kind: TRAP_KIND_NONE, leaked: 0 });
+    // The trap-law plumbing is not an entry: `rho_abi_alloc` (a boundary
+    // allocator a raw host may call) leaves a re-staged record alone, so a
+    // host can read through rho_trap after staging one by hand.
+    mem.view.setUint32(TRAP_RECORD_ADDR, TRAP_KIND_OOM, true);
+    const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+    const live = instance.exports["__rho_live_objects"] as () => number;
+    const liveNow = live();
+    assert.ok(alloc(4, 1) > 0);
+    assert.equal(read(0, 0), 24, "the boundary plumbing is not an export entry");
+    assert.equal(live(), liveNow + 1, "the allocation is the raw host's to free");
+    // Re-entering main (or any export) clears it again.
+    assert.equal((instance.exports["clean"] as () => number)(), 11);
+    assert.equal(read(0, 0), 0);
+  });
+});
+
+describe("trap law: reset requires an outstanding count of zero", () => {
+  it("a pending trap with surviving objects refuses the reset with 0; a clean entry's clear lets it through", async () => {
+    const result = compile(
+      [
+        "fn main() {",
+        "  let mut a: Array[i32] = Array.new();",
+        "  let mut i = 0;",
+        "  while i < 100000000 { a.push(i); i = i + 1; }",
+        "}",
+        "pub fn clean() -> i32 { 11 }",
+        "pub fn probe(n: i32) -> i32 {",
+        "  let mut b: Array[i32] = Array.new();",
+        "  let mut i = 0;",
+        "  while i < n { b.push(i * 2); i = i + 1; }",
+        "  b.len()",
+        "}",
+      ].join("\n"),
+      { build: { fixedMemory: true, heapReset: true } },
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    const live = () => (instance.exports["__rho_live_objects"] as () => number)();
+    const reset = instance.exports["rho_abi_reset"] as () => number;
+    // A clean reset on a clean heap answers 0 (nothing to drop).
+    assert.equal(reset(), 0);
+    // The trap leaves survivors; the outstanding pair is pending.
+    assert.throws(() => (instance.exports["main"] as () => void)(), WebAssembly.RuntimeError);
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_OOM);
+    assert.ok(state.leaked >= 1, `the trapped call left its array behind (${state.leaked})`);
+    const before = live();
+    // The reset refuses: 0, nothing dropped, the record and survivors intact.
+    assert.equal(reset(), 0);
+    assert.equal(live(), before, "the survivors are untouched");
+    assert.equal((view.getUint32(TRAP_RECORD_ADDR, true)), TRAP_KIND_OOM, "the record stays pending");
+    assert.deepEqual(trapState(instance), state, "the pair is exactly what the trap wrote");
+    // A clean export call clears the record at its door (its own net
+    // allocation is zero), and the reset goes through: it drops the
+    // survivors and rewinds to zero.
+    assert.equal((instance.exports["clean"] as () => number)(), 11);
+    assert.equal(trapState(instance).kind, TRAP_KIND_NONE);
+    const dropped = reset();
+    assert.equal(dropped, state.leaked, "the reset drops exactly the survivors");
+    assert.equal(live(), 0);
+    // The heap keeps working after the rewind: a fresh probe allocates and
+    // returns exactly, and the counter reads zero again.
+    assert.equal((instance.exports["probe"] as (n: number) => number)(5), 5);
+    assert.equal(live(), 0);
+  });
+
+  it("a net allocation with no pending record never blocks the reset (the count alone is not the law)", async () => {
+    // The rich signature (`shout`) puts the boundary allocators on the
+    // export surface, which the leg below drives.
+    const ok = compile("fn main() -> i32 { 0 }\npub fn clean() -> i32 { 11 }\npub fn shout(s: string) -> string { s }", {
+      build: { fixedMemory: true, heapReset: true },
+    });
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+    const instance = await instantiateRho(ok.wasm!.slice(), () => {}, () => null);
+    const live = () => (instance.exports["__rho_live_objects"] as () => number)();
+    const reset = instance.exports["rho_abi_reset"] as () => number;
+    const alloc = instance.exports["rho_abi_alloc"] as (len: number, kind: number) => number;
+    // A raw host allocates through the boundary and keeps the object — a
+    // nonzero live count with NO trap record pending. The reset proceeds:
+    // the outstanding-count law guards a pending trap's survivors, not a
+    // clean heap the host still holds, and the rewind reclaims it.
+    assert.ok(alloc(16, 2) > 0, "the raw host's Bytes allocation");
+    assert.equal(live(), 1);
+    assert.equal(reset(), 1, "the reset drops the host-held allocation");
+    assert.equal(live(), 0);
   });
 });

@@ -1689,6 +1689,9 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
     case "ReturnStmt":
       if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed);
       return;
+    case "DeferStmt":
+      rewriteStmt(stmt.stmt, ctx, shadowed);
+      return;
     case "ExprStmt":
       rewriteExpr(stmt.expr, ctx, shadowed);
       return;

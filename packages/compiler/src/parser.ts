@@ -13,11 +13,13 @@ import {
   BreakStmt,
   CallExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   EnumDecl,
   EnumVariant,
   Expr,
+  ExprStmt,
   FieldExpr,
   ExternDecl,
   FnDecl,
@@ -142,6 +144,7 @@ const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Return",
   "Break",
   "Continue",
+  "Defer",
 ]);
 
 /**
@@ -199,7 +202,6 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
  */
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
-  ["Defer", { word: "defer", pin: "a future 'defer' statement", what: "'defer' statement", example: "deferred" }],
   ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
   ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
   ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
@@ -879,8 +881,9 @@ class Parser {
   /**
    * `extern "env" fn now() -> f64;` — a host function the compiled module
    * imports. The module name is a string literal (dots and any content are
-   * allowed); the rest mirrors a function declaration's header, but there is
-   * no body: the declaration ends at `;`. A `{` where the `;` belongs is the
+   * allowed); the contextual `optional` mark may sit between it and `fn`;
+   * the rest mirrors a function declaration's header, but there is no body:
+   * the declaration ends at `;`. A `{` where the `;` belongs is the
    * natural grammar outcome (an extern cannot have a body) and its recovery
    * is bounded: everything up to the next top-level `;` or item keyword is
    * skipped, so the misspelling reports once.
@@ -898,6 +901,19 @@ class Parser {
         `expected the extern's module name as a string literal (for example "env"), found ${this.tokenDesc(modTok)}`,
         modTok.span,
       );
+    }
+
+    // The optional mark: `extern "env" optional fn now();` — the host may
+    // omit the function (no wasm import exists; the loader binds the
+    // exported optional-extern table instead). The word is a contextual
+    // identifier exactly here: between the module name and `fn`, spelled
+    // `optional`, it is the mark; anything else falls through to the `fn`
+    // expectation's own error, so `extern "env" optionall fn` reports once.
+    let optional: boolean | undefined;
+    const optTok = this.peek();
+    if (optTok.kind === "Ident" && optTok.text === "optional") {
+      this.advance();
+      optional = true;
     }
 
     this.expect("Fn", "'fn' after the extern's module name");
@@ -933,6 +949,7 @@ class Parser {
       span: mergeSpans(start, end),
     };
     if (attributes.length > 0) decl.attributes = attributes;
+    if (optional) decl.optional = true;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -1760,6 +1777,10 @@ class Parser {
         stmts.push(this.parseContinueStmt());
         continue;
       }
+      if (this.at("Defer")) {
+        stmts.push(this.parseDeferStmt());
+        continue;
+      }
 
       // Skip stray semicolons
       if (this.eat("Semi")) {
@@ -2585,6 +2606,49 @@ class Parser {
       stmt.labelSpan = labelSpan;
     }
     return stmt;
+  }
+
+  /**
+   * `defer <statement>;` — the deferred action for the enclosing block. The
+   * parser accepts exactly one statement after the keyword: an assignment
+   * (any target shape, any assignment operator) or a single expression
+   * statement. The statement-form laws (the action must be a call or an
+   * assignment; every other spelling has no action the block's exits could
+   * replay) belong to the checker, which names the two forms it admits.
+   */
+  private parseDeferStmt(): DeferStmt {
+    const start = this.advance().span; // 'defer'
+    const expr = this.parseExpr(true, 1, false, true);
+    const assignOp = ASSIGN_OPS[this.peek().kind];
+    let inner: ExprStmt | AssignStmt;
+    if (assignOp !== undefined) {
+      this.advance();
+      const value = this.parseExpr(true);
+      const semi = this.expect("Semi", "';' after deferred assignment");
+      const endSpan = semi?.span ?? value.span;
+      const target = this.exprToAssignTarget(expr);
+      if (target === undefined) {
+        // Not a writable place (a call, a literal, ...): the checker's
+        // target law would repeat it; one honest parse report instead.
+        this.error("the left side of a deferred assignment must be a variable, a field or an index", expr.span);
+      }
+      inner = {
+        kind: "AssignStmt",
+        target: target ?? { kind: "VarTarget", name: "", span: expr.span },
+        op: assignOp,
+        value,
+        span: mergeSpans(expr.span, endSpan),
+      };
+    } else {
+      const semi = this.expect("Semi", "';' after deferred statement");
+      inner = {
+        kind: "ExprStmt",
+        expr,
+        hasSemi: true,
+        span: mergeSpans(expr.span, semi?.span ?? expr.span),
+      };
+    }
+    return { kind: "DeferStmt", stmt: inner, span: mergeSpans(start, inner.span) };
   }
 
   /**

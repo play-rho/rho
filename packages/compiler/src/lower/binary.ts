@@ -912,6 +912,9 @@ return class extends Base {
           retEnumTemp,
           [],
         );
+        // The `?` is an exit of the function: the defers run, last
+        // registered first, before the frame actually returns.
+        this.emitDefersAll();
         this.emit({ k: "return", src: retEnumTemp.index });
         return;
       }
@@ -950,7 +953,7 @@ return class extends Base {
       // `?` inside the program's Result-returning main short-circuits
       // straight to the failure epilogue: the diagnostic prints here, with
       // the `?` site as the position, and the run ends — no Result object is
-      // built to return.
+      // built to return. The ending is a trap, and a trap runs no defers.
       if (this.resultMain !== undefined) {
         this.emitResultMainErrPayload(errPayload, errPayloadType, expr.span);
         return;
@@ -961,6 +964,10 @@ return class extends Base {
         retEnumTemp,
         [errPayload],
       );
+      // The `?` is an exit of the function: the defers run, last registered
+      // first, after the Err return value exists and before the frame
+      // actually returns.
+      this.emitDefersAll();
       this.emit({ k: "return", src: retEnumTemp.index });
     });
 

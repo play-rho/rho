@@ -1781,7 +1781,7 @@ export interface FnSignature {
    * with different signatures. The function has no body: the host provides
    * one at instantiation, and call sites compile to the wasm import.
    */
-  extern?: { module: string; name: string; ordinal: number };
+  extern?: { module: string; name: string; ordinal: number; optional?: boolean };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). Set ONLY where the signature
