@@ -2670,8 +2670,8 @@ pub fn toI32Round(x: f64, m: RoundMode) -> i32 {
   }
   let t0 = x as i32;
   let frac = x - t0 as f64;
-  let bump = convBump(t0 as i64, frac, m);
-  let out = t0 as i64 + bump;
+  let bump = convBump(t0, frac, m);
+  let out = t0 + bump;
   if out > 2147483647 {
     return 2147483647;
   }
