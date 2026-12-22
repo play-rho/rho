@@ -9,6 +9,7 @@ import {
   IntLitExpr,
   PathExpr,
   SliceExpr,
+  TypeExpr,
 } from "../ast.js";
 import { RhoType, isFixArray, isSlice, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -38,6 +39,15 @@ return class extends Base {
    * accessor to write instead.
    */
   checkIndexExpr(expr: IndexExpr): RhoType {
+    // `id[i32]` with no call after the brackets: the brackets may be the
+    // generic function's explicit type arguments naming the instantiation
+    // to take as a value. The parser cannot tell this from an index (both
+    // spell `[expr]`), so the checker decides by resolution: the object
+    // names a generic function, the single bracket entry names no binding
+    // but resolves as a type — the typed fn reference. Anything else falls
+    // through to the ordinary index laws below.
+    const typedRef = this.tryTypedFnReference(expr);
+    if (typedRef !== undefined) return typedRef;
     // The index read is one of the observing reads a slice view's root still
     // allows (`b[i]` on the moved-from binding): the guard wraps only the
     // object's use check, and only here — index WRITES flow through
@@ -124,6 +134,54 @@ return class extends Base {
     this.checkExpr(expr.index, undefined);
     this.maybeTypeArgsHint(expr);
     return { kind: "error" };
+  }
+
+  /**
+   * The typed fn reference: `id[i32]` (or `mod.id[i32]`) where the object
+   * names a generic function and the single bracket entry resolves as a
+   * type. The instantiation materializes like a call's (bounds re-checked),
+   * and the site records the fn value — the instance's zero-capture closure
+   * object. `undefined` answers "not this shape"; the caller's index laws
+   * take over unchanged.
+   */
+  tryTypedFnReference(expr: IndexExpr): RhoType | undefined {
+    const obj = expr.object;
+    let name: string | undefined;
+    if (obj.kind === "IdentExpr") {
+      name = obj.name;
+      if (this.lookupLocal(name) !== undefined) return undefined;
+    } else if (obj.kind === "PathExpr") {
+      name = obj.segments.join(".");
+      if (this.lookupLocal(obj.segments[0]!) !== undefined) return undefined;
+    } else {
+      return undefined;
+    }
+    if (name === undefined || !this.genericFns.has(name)) return undefined;
+    const decl = this.genericFns.get(name)!;
+    if (decl.typeParams === undefined || decl.typeParams.length !== 1) return undefined;
+    const index = expr.index;
+    if (index.kind !== "IdentExpr" && index.kind !== "PathExpr") return undefined;
+    const te: TypeExpr =
+      index.kind === "IdentExpr"
+        ? { kind: "NamedType", name: index.name, typeArgs: [], span: index.span }
+        : { kind: "NamedType", name: index.segments.join("."), typeArgs: [], span: index.span };
+    // The entry must be a real type and name no binding: probe with the
+    // diagnostics rolled back, so a wrong spelling keeps the ordinary index
+    // error as the one report.
+    const before = this.diagnostics.length;
+    const resolved = this.resolveTypeExpr(te);
+    if (resolved.kind === "error" || this.diagnostics.length > before) {
+      this.diagnostics.length = before;
+      return undefined;
+    }
+    const bindings = new Map<string, RhoType>([[decl.typeParams[0]!, resolved]]);
+    const beforeBounds = this.diagnostics.length;
+    this.checkBoundsSatisfied(decl.typeParamBounds, bindings, expr.span, name);
+    if (this.diagnostics.length > beforeBounds) return { kind: "error" };
+    const sig = this.instantiateGenericFn(decl, bindings, this.instanceDepth + 1);
+    const fnType = this.ctx.internFn(sig.params.map((p) => p.type), sig.returnType);
+    this.fnValues.set(expr, { fnName: sig.name, fnType });
+    return fnType;
   }
 
   /**

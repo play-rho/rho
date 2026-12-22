@@ -207,7 +207,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       }
     } else {
       for (const item of parsed.module.items) {
-        if (item.kind === "ImplDecl") {
+        if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
           // The impl's own run decides first: a cfg'd-out impl is the
           // dropped variant of the whole block, and every method it carries

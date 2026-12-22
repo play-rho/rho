@@ -1423,10 +1423,10 @@ describe("checker: expression diagnostics are pinned", () => {
     );
   });
 
-  it("a bare reference to a generic function must be a call", () => {
+  it("a bare reference to a generic function must be a call or name its instantiation", () => {
     expectCheckerError(
       "fn id[T](x: T) -> T { x } fn main() { let f = id; }",
-      "function 'id' must be called; its type arguments are inferred at the call site", "E0220",
+      "function 'id' is generic and has no single type as a bare name — call it (the arguments infer its parameters) or name the instantiation to take the value ('id[<type>]')", "E0220",
     );
   });
 
@@ -1579,17 +1579,16 @@ describe("checker: expression diagnostics are pinned", () => {
 
 describe("checker: generic impl and runaway instantiation laws are pinned", () => {
   it("generic impls and their methods follow the parameterization rules", () => {
+    // The own-parameter form is legal on an inherent generic impl since the
+    // generic-method law; a TRAIT impl method still refuses it (the trait's
+    // requirement signature is concrete).
     expectCheckerError(
-      "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
-      "methods of a generic impl cannot declare their own type parameters", "E0229",
-    );
-    expectCheckerError(
-      "struct Box[T] { v: T } impl Box[i32] { fn get(self) -> i32 { self.v } } fn main() {}",
-      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'", "E0206",
+      "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Get for Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
+      "method 'get' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl Box[...]' method or an 'ext' block", "E0229",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[i32, string] { fn get(self) -> i32 { 1 } } fn main() {}",
-      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'", "E0206",
+      "impl blocks for generic type 'Box' spell every parameter position: write 'impl Box[T]', fixing any subset of the parameters with concrete types ('impl Box[i32, U]')", "E0206",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[T] { fn get(self) -> i32 { 1 } fn get(self) -> i32 { 2 } } fn main() {}",
@@ -1767,7 +1766,7 @@ describe("checker: duplicate and unknown declarations are named at their span", 
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S { x: i32 }\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
-      "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type", "E0206",
+      "two impls of trait 'T' for 'S' overlap — coherence: one trait has one impl per type, so the second block never dispatches and the bound reads twice", "E0200",
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self, a: i32, a: i32) -> i32 { 1 } }\nfn main() -> i32 { 0 }",

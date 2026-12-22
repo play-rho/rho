@@ -380,15 +380,15 @@ fn censusEx83() -> (i32, string) {
   let doc = "The census counts what a page carries: words by length, the letters they spend, and the share a reader walks before the first rare specimen. Deterministic counts keep the report honest. The same page answers the same census on every host, with no clock in sight and no intermediate array watching the walk. Through that window the readability of the vocabulary surfaces: punctuation drops, substrings stay whole, and the frequency of the everyday three-letter words grounds the average.";
   let tokens = wordsEx83(doc);
   let total = tokens.len();
-  let letters = iter.lazyMap(iter.lazy(tokens), fn(w: string) -> i32 {
+  let letters = iter.lazy(tokens).map(fn(w: string) -> i32 {
     w.len()
   }).sum();
   let rare = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }).count();
-  let rareLetters = iter.lazyMap(iter.lazy(tokens).filter(fn(w: string) -> bool {
+  let rareLetters = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
-  }), fn(w: string) -> i32 {
+  }).map(fn(w: string) -> i32 {
     w.len()
   }).sum();
   let avg = letters as f64 / total as f64;

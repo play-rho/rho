@@ -140,20 +140,6 @@ return class extends Base {
       if (stat !== undefined) return stat;
     }
 
-    // A method call never takes explicit type arguments (`d.pushBack[T](x)`):
-    // the receiver's type fixes every method's parameters, and the one typed
-    // call surface is the constructor sugar above (plus generic free fns).
-    if (expr.typeArgs !== undefined) {
-      this.error(
-        `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
-        this.typeArgsSpan(expr),
-        "E0220",
-        { data: { fix: "remove-type-args" } },
-      );
-      for (const a of expr.args) this.checkExpr(a, undefined);
-      return { kind: "error" };
-    }
-
     const methodName = callee.field;
     // An observing read of a slice view's root (`b.len()`, `b.get(i)`,
     // `b.getUnchecked(i)`, the SIMD window loads on the moved-from
@@ -181,11 +167,35 @@ return class extends Base {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return recvType;
     }
+
     if (recvFrozen !== undefined && !this.isObservingReadCall(recvType, methodName)) {
       this.error(
         `cannot call '${methodName}' on '${this.fieldPathSpelling(callee.object)}': a slice view is live over this region — the call may rewrite or reallocate what the view borrows; read in place or wait for the view's scope to end`,
         expr.span,
         "E0216",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    // Explicit type arguments on a method call are legal exactly when the
+    // resolved method declares type parameters of its own — the one place
+    // the receiver's type does not fix every parameter (`v.map[V](...)`).
+    // The probe runs before the builtin dispatch, so a list on a builtin
+    // surface (`arr.push[T](x)`) still refuses; everywhere else the law is
+    // the one the early gate carried: the receiver's type fixes every
+    // parameter, and the list misfits (E0220).
+    if (expr.typeArgs !== undefined && (recvType.kind === "struct" || recvType.kind === "enum")) {
+      const template = this.findMethodTemplate(recvType, methodName, this.typeArgsSpan(expr));
+      if (template !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
+      }
+    }
+    if (expr.typeArgs !== undefined) {
+      this.error(
+        `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
+        this.typeArgsSpan(expr),
+        "E0220",
+        { data: { fix: "remove-type-args" } },
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -1035,8 +1045,18 @@ return class extends Base {
       // imported-unit sugar, then the plain no-method error.
     }
 
-    // User-defined impl / trait method
+    // User-defined impl / trait method. A method with type parameters of
+    // its own probes FIRST — the eager table caches the LAST
+    // materialization of the name (one methods-table row per type), and a
+    // second call binding different type arguments must resolve a fresh
+    // instance, not the cached one.
     const tName = typeName(recvType);
+    if (recvType.kind === "struct" || recvType.kind === "enum") {
+      const template = this.findMethodTemplate(recvType, methodName, callee.fieldSpan);
+      if (template !== undefined) {
+        return this.materializeGenericMethodCall(expr, callee, recvType, template, expected);
+      }
+    }
     let sig = this.methods.get(tName)?.get(methodName);
     if (
       sig === undefined &&
@@ -1048,6 +1068,11 @@ return class extends Base {
       sig = this.instantiateGenericMethod(recvType, methodName, callee.fieldSpan);
       if (sig === undefined) {
         sig = this.instantiateGenericTraitMethod(recvType, methodName, callee.fieldSpan);
+      }
+      // The ext blocks last: an ext method joins the type's surface only
+      // where the type's own misses (the ordinary method lookup's order).
+      if (sig === undefined) {
+        sig = this.instantiateExtMethod(recvType, methodName, callee.fieldSpan);
       }
     }
     if (sig === undefined) {

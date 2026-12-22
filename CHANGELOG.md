@@ -156,6 +156,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+
+- **generic methods, partial impls, ext blocks and generic fns as values**
+  (item 58) — the four surfaces that close the lazy-view note's walls: a
+  method of a generic impl (inherent or ext) may declare type parameters of
+  its own — the instance binds the impl's parameters, the call's arguments
+  bind the method's own (an explicit list `xs.project[string](...)` pins a
+  prefix), and each call site materializes its own instance under the
+  monomorphizer's depth budget, the mangled name carrying the method's
+  bindings (`Lazy[i32,string]__map__f64`); an inherent impl may fix some of
+  the type's parameters (`impl Box[T]` beside `impl Box[i32]`) and a call
+  resolves to the most specific matching impl — a fixed position must
+  dominate every rival, two incomparable winners are the coherence error
+  E0200 naming both; the `ext` block adds methods to a type from any module
+  (`ext[T] List[T] { fn sum() -> T {...} }` — the header's parameters bind
+  the target's positionally, `ext List[i32]` is refused because
+  specialization belongs to the inherent impls, which only the type's own
+  module writes; impl ownership is now law: an inherent impl only in its
+  type's module, a user trait's impl only in the trait's or the type's
+  module (builtin traits exempt), E0237 naming the offender); and a generic
+  function spelled with its type arguments is a fn value (`idOf[i32]` passes
+  as `(i32) -> i32`), with an expected fn type inferring the instantiation
+  where it binds every parameter. std/iter's lazy view spells the fluent
+  cross-type `.map[V]` and `.andThen[W]` again — `iter.lazyMap` is retired
+  (the composed stage's dormant identity call rides along, the unit's block
+  comment owns the cost) — and the syntax-index gains the two composite
+  rows (generic methods, ext blocks). The editor surfaces move with the
+  language: hovers spell a method's own parameter list, dot completions
+  list ext methods beside the type's own and spell `[V]`, the tree-sitter
+  grammar and both highlighters know `ext`, `rho doc` lists impl and ext
+  blocks under Implementations.
 - **associated types and consts** — a trait names its own members and the
   impls bind them. `trait Iter { type Item; fn next(mut self) ->
   Option[Item]; }` declares an associated type (an associated const,

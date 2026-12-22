@@ -1,0 +1,93 @@
+// title: extension methods — ext[T] List[T] adds methods to a type from any module
+
+import "std/test";
+
+// The type under extension lives in its own "module" shape here (one file,
+// so the module law is pinned by tests/examples and the multi-file leg);
+// the ext block is the openness surface: methods added to a type this file
+// does not own, dispatched statically through the ordinary method lookup.
+pub struct Seq[T] {
+  items: Array[T],
+}
+
+fn seqOf[T](xs: Array[T]) -> Seq[T] {
+  Seq[T] { items: xs }
+}
+
+impl Seq[T] {
+  fn len(self) -> i32 {
+    self.items.len()
+  }
+}
+
+// The ext block: the header's parameters bind the target's positionally,
+// so `sum` sees the element type as `T`. An ext of a parameterized
+// instance (`ext Seq[i32]`) is refused — specialization belongs to the
+// inherent impls, which only the type's own module writes.
+ext[T] Seq[T] {
+  fn total(self, weight: (T) -> i32) -> i32 {
+    let mut acc = 0;
+    for v in self.items {
+      acc += weight(v);
+    }
+    acc
+  }
+
+  fn first(self) -> Option[T] {
+    if self.items.len() > 0 {
+      Option.Some(self.items[0])
+    } else {
+      Option.None
+    }
+  }
+
+  // An ext method may declare type parameters of its own, like an inherent
+  // method's: the call site infers them from the arguments.
+  fn pairsWith[U](self, other: Seq[U]) -> i32 {
+    self.len() * 100 + other.len()
+  }
+}
+
+// A non-generic target takes no block parameters: `ext Pt { ... }`.
+pub struct Pt {
+  x: i32,
+}
+
+impl Pt {
+  fn x2(self) -> i32 {
+    self.x * 2
+  }
+}
+
+ext Pt {
+  fn x3(self) -> i32 {
+    self.x * 3
+  }
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let xs = seqOf([3, 1, 4]);
+  // The ext methods sit beside the type's own in the ordinary lookup.
+  let s = test.eqI32(s, "the type's own method answers", 3, xs.len());
+  let s = test.eqI32(s, "the ext method dispatches", 8, xs.total(fn(v: i32) -> i32 {
+    v
+  }));
+  let s = test.eqI32(s, "the ext method sees the element type", 3, xs.total(fn(v: i32) -> i32 {
+    1
+  }));
+  let first = xs.first();
+  let s = test.eqI32(s, "the ext method answers the type's Option", 3, first.unwrapOr(0));
+
+  // An ext method with its own type parameter: inferred from the argument.
+  let ys = seqOf(["a", "b"]);
+  let s = test.eqI32(s, "the own-parameter ext method infers", 302, xs.pairsWith(ys));
+
+  // A concrete-target ext beside the type's own impl.
+  let p = Pt { x: 5 };
+  let s = test.eqI32(s, "the concrete ext method runs beside the impl", 25, p.x2() + p.x3());
+
+  println(test.report(s));
+  test.exitCode(s)
+}

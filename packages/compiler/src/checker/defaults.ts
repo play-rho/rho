@@ -83,6 +83,21 @@ return class extends Base {
             this.checkDeclParamDefaults(method);
           }
         }
+      } else if (item.kind === "ExtDecl") {
+        // An ext method carries defaults like an inherent method's (the call
+        // site fills them; the receiver never takes one). The block's own
+        // type parameters join the method's for the offender walk: a default
+        // is one fixed constant across every instantiation, and the target's
+        // parameter is exactly as un-concrete at the declaration as the
+        // method's own.
+        const blockParams = item.typeParams ?? [];
+        for (const method of item.methods) {
+          const decl =
+            blockParams.length === 0
+              ? method
+              : { ...method, typeParams: [...blockParams, ...(method.typeParams ?? [])] };
+          this.checkDeclParamDefaults(decl);
+        }
       } else if (item.kind === "TraitDecl") {
         for (const method of item.methods) {
           this.refuseParamDefaults(
