@@ -1915,3 +1915,76 @@ describe("formatter: the \\${ escape in string literals", () => {
     assert.equal(fromOut.live, 0);
   });
 });
+
+
+describe("formatter: raw triple-quoted strings", () => {
+  // A raw literal's own lines, indentation and `\"""` guard are the value's
+  // own spelling: the printer keeps the token exactly as written, so the
+  // value survives fmt byte for byte and fmt∘fmt is a fixed point.
+  const document = [
+    "fn payload() -> string {",
+    '  """',
+    "    {",
+    '      "tool": "rho",',
+    '      "note": "a \\""" inside, spelled with the guard"',
+    "    }",
+    '  """',
+    "}",
+  ].join("\n") + "\n";
+
+  it("a raw literal prints as written, byte for byte (fmt∘fmt idempotence with a `\"\"\"` inside)", () => {
+    assertWellFormatted(document, document);
+  });
+
+  it("the printed source still compiles and the raw value equals the escaped spelling", async () => {
+    const program = [
+      "fn payload() -> string {",
+      '  """',
+      "    {",
+      '      "a": "b\\"c",',
+      '      "re": "^\\d{3}$"',
+      "    }",
+      '  """',
+      "}",
+      "fn main() -> i32 {",
+      "  let raw = payload();",
+      '  let expect = "  {\\n    \\"a\\": \\"b\\\\\\"c\\",\\n    \\"re\\": \\"^\\\\d{3}$\\"\\n  }";',
+      "  if raw != expect { return 1; }",
+      "  0",
+      "}",
+    ].join("\n") + "\n";
+    const formatted = format(program);
+    const compiled = compile(formatted);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    let stdout = "";
+    const instance = await instantiateRho(compiled.wasm!.slice(), (chunk) => {
+      stdout += chunk;
+    });
+    assert.equal((instance.exports.main as () => number)(), 0, "the raw value must round-trip through the formatter");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    assert.equal(stdout, "");
+  });
+
+  it("a comment around a raw literal is kept, in order", () => {
+    const source = [
+      "// leading",
+      "fn payload() -> string {",
+      "  // inner",
+      '  """',
+      "    text",
+      '  """',
+      "}",
+    ].join("\n") + "\n";
+    assertWellFormatted(source, source);
+  });
+
+  it("a raw literal inside an interpolation prints as written", () => {
+    const source = [
+      "fn main() -> i32 {",
+      '  println("doc: ${ """x}y""" } end");',
+      "  0",
+      "}",
+    ].join("\n") + "\n";
+    assertWellFormatted(source, source);
+  });
+});

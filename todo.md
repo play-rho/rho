@@ -453,24 +453,6 @@ for the 0.1.x line (documented).
 with a fixed-array field print; the types reference's "literal index"
 sentence changes.
 
-### 68. Raw triple-quoted strings
-
-**Why.** There is no raw or multiline string: embedding WAT, JSON, WGSL,
-regex or SQL in a rho program means escaping every backslash and
-quote, and the site's own examples hand-stitch them.
-
-**Change.** `"""…"""` — verbatim: no escapes decoded, a line terminator
-inside is kept, a common leading indentation is stripped (the C#/Kotlin
-law — a product choice stated in the reference), and `"""` inside is
-written `\"""` — the single exception to verbatim (so a raw string can end
-next to a quote). The lexer gains the token; the string pool, the formatter
-and the syntax highlighter treat it as one token.
-
-**Acceptance.** The lexer/formatter pins (idempotence, a `"""` inside,
-blank lines, indentation stripping); a `tests/syntax` fixture embeds a
-JSON document and a regex and reads them back byte-exact; the VS Code
-grammar and the site's highlighter color it as a string.
-
 ### 69. Path aliases and `#[cfg(target(…))]`
 
 **Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
@@ -1899,7 +1881,7 @@ Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
   collections · 64 char access · 66 slices · 67 fixed
-  arrays · 68 raw strings · 69 aliases and cfg(target) · 70 closure
+  arrays · 69 aliases and cfg(target) · 70 closure
   inference · 73 variadics · 129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
   (after 67 and 75) · 132 dynamic (after 80 and 85)

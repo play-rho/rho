@@ -143,6 +143,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   note carry the re-measured row, and the site's std pages, capabilities
   row and FAQ answer the new home (the examples' leaderboard imports it
   from std).
+- **raw triple-quoted strings** — `"""…"""` spells verbatim text: no escape is decoded,
+  a line terminator inside is kept, and `${...}` carries no interpolation, so WAT, JSON,
+  WGSL, regex and SQL embed without escaping. The one exception to verbatim: a `"""`
+  inside is written `\"""` (a backslash directly before the quote that would open the
+  closing delimiter stands for that quote alone), which also lets the value end next to a
+  quote. Multi-line literals follow the C#/Kotlin indentation law — the closing `"""`'s
+  own line carries the indentation whitespace stripped from every content line, blank
+  lines exempt — with E0011 (raw-string-layout) refusing a line that breaks it. The
+  formatter prints a raw literal as written, the site's highlighter and the VS Code
+  grammar color it as a string, and the tree-sitter grammar parses it. A
+  `tests/syntax/raw-strings.rho` fixture embeds a JSON document and a regex and reads
+  them back byte-exact.
+
 
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
