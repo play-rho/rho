@@ -120,6 +120,8 @@ export const STD_COPY: Copy = {
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.memory":
       "the heap's statistics: what the allocator has counted since the module started, answered through the same specification exports the hosts read.",
+    "std.unit.net":
+      "the socket seam: a Socket is a Reader, a Writer and a Closer over one live connection the host carries — the trait layer unchanged; a host binds the rho_net group or refuses the module by name.",
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
     "std.unit.parallel":
@@ -256,6 +258,7 @@ export const STD_COPY: Copy = {
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.memory":
       "堆的统计：分配与回收次数、存活字节与对象数、高水位与分配器自带的按大小类直方图，经宿主可读的同一批规范导出作答——不依赖任何宿主组，标量读取本身零分配。",
+    "std.unit.net": "套接字接缝：Socket 在主机承载的一条活跃连接上实现 Reader、Writer 与 Closer——trait 层不变；由主机绑定 rho_net 组，或按名拒绝该模块。",
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
     "std.unit.parallel":

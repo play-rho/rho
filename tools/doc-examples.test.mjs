@@ -146,13 +146,13 @@ const EXAMPLE_FILES = [
 function recordedNetBinding(wasm) {
   const netImports = WebAssembly.Module.imports(
     // The same ArrayBuffer-backed re-wrap instantiateRho does.
-    new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength),
+    new WebAssembly.Module(new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength)),
   ).filter((imp) => imp.kind === "function" && imp.module === "rho_net");
   if (netImports.length === 0) return null;
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  let instance = null;
-  const memory = () => instance.exports.memory;
+  let instance_ = null;
+  const memory = () => instance_.exports.memory;
   let stage = encoder.encode("first reply line\n");
   const table = {
     netConnectHost: (addrPtr, addrLen, _port) => {
@@ -173,7 +173,12 @@ function recordedNetBinding(wasm) {
     const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
     if (Object.hasOwn(table, plain)) group[imp.name] = table[plain];
   }
-  return { imports: { rho_net: group } };
+  return {
+    imports: { rho_net: group },
+    attach(instance) {
+      instance_ = instance;
+    },
+  };
 }
 
 /** One compile+run of a doc block: the block must work as written, ending leak-free. */
@@ -259,8 +264,9 @@ async function runDocBlock(file, block) {
     ...(webgpuBinding?.imports ?? {}),
     ...(streamBinding?.imports ?? {}),
     ...(wasiBinding?.imports ?? {}),
-    ...(recordedNetBinding(compiled.wasm)?.imports ?? {}),
   };
+  const netBinding = recordedNetBinding(compiled.wasm);
+  if (netBinding !== null) groups.rho_net = netBinding.imports.rho_net;
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     compiled.wasm.slice(),
@@ -268,6 +274,7 @@ async function runDocBlock(file, block) {
     undefined,
     imports,
   );
+  netBinding?.attach(instance);
   canvasBinding?.attach(instance);
   audioBinding?.attach(instance);
   serialBinding?.attach(instance);
@@ -442,9 +449,12 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       // The poll tier's wait binds the way the process host does (the
       // time suite's clock.sleep check blocks on it); the memory box
       // fills between instantiate and main, the only moment the wait's
-      // calls can arrive.
+      // calls can arrive. The clock group binds the same way the drivers'
+      // runner binds it — the time suite's monotonic laws read the host
+      // clock.
       const pollMemory = { memory: undefined };
       const groups = {
+        ...(rhoClockGroupFor(project.result.wasm) ?? {}),
         ...(serialBinding?.imports ?? {}),
         ...(webcodecsBinding?.imports ?? {}),
         ...(webglBinding?.imports ?? {}),
@@ -642,7 +652,7 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
     };
     const group = {};
     for (const imp of WebAssembly.Module.imports(
-      new Uint8Array(compiled.wasm.buffer, compiled.wasm.byteOffset, compiled.wasm.byteLength),
+      new WebAssembly.Module(new Uint8Array(compiled.wasm.buffer, compiled.wasm.byteOffset, compiled.wasm.byteLength)),
     )) {
       if (imp.kind !== "function" || imp.module !== "rho_net") continue;
       const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);

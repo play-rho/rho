@@ -1666,11 +1666,11 @@ main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in t
 
 `E0238` · type checker · the host surface's wasi-tier gate
 
-a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting
+a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, the blocking wait under `fs`, a status-returning `main` under `none` — refused at its site, naming the setting
 
-**Cause.** the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written
+**Cause.** the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs, and the blocking wait (`poll_oneoff`, std/clock's sleep) is the poll tier, declared in exactly std/clock; the poll tier rides `full` alone, the setting whose surface names the whole of preview1's seam. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written
 
-**Fix.** raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)
+**Fix.** raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions, 'full' for the blocking wait — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)
 
 **Example message.**
 

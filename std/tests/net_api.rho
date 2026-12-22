@@ -29,8 +29,9 @@ fn main() -> i32 {
       return 1;
     },
   };
-  // The write count: one send the peer took whole.
-  match io.writeAll(s, "hello\n".intoBytes()) {
+  // The write count: one send the peer took whole — the Socket's own
+  // write answers the count the connection took.
+  match s.write("hello\n".intoBytes()) {
     Result.Ok(n) => println("send=${n}"),
     Result.Err(e) => println("send ERR ${showErr(e)}"),
   }
@@ -51,10 +52,11 @@ fn main() -> i32 {
     Result.Err(e) => println("tail ERR ${showErr(e)}"),
   }
   // The partial send is ordinary: the peer takes 3 bytes per call and
-  // writeAll loops until the payload lands whole (the runner counts the
-  // peer's sends and pins the loop).
+  // writeAll loops until the payload lands whole — its answer is the
+  // unit Ok (the whole payload landed), and the runner counts the peer's
+  // sends and pins the loop.
   match io.writeAll(s, "PARTIAL\n".intoBytes()) {
-    Result.Ok(n) => println("partial=${n}"),
+    Result.Ok(_) => println("partial=ok"),
     Result.Err(e) => println("partial ERR ${showErr(e)}"),
   }
   // The close laws: one close, then every door refuses BadFd — position 0.

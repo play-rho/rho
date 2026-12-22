@@ -213,14 +213,17 @@ extern "wasi_snapshot_preview1" fn poll_oneoff(in_ptr: i32, out_ptr: i32, nsubsc
 ///   let start = clock.now();
 ///   let waited = clock.sleep(20);
 ///   let ran = clock.sinceMs(start);
-///   println(waited);
-///   println(ran >= 20.0);
+///   let answered = match waited {
+///     Result.Ok(_) => true,
+///     Result.Err(_) => false,
+///   };
+///   println("${answered} ${ran >= 20.0}");
 ///   0
 /// }
 /// ```
 ///
-/// Prints `Ok(())`, then `true` — the wait answered and the measured span
-/// never dipped under its floor.
+/// Prints `true true` — the wait answered Ok and the measured span never
+/// dipped under its floor.
 pub fn sleep(ms: i64) -> Result[unit, io.IoError] {
   // One scratch block carries the subscription, the event and the count
   // cell: 48 + 32 + 8 bytes, the records the wait reads and writes. The

@@ -82,7 +82,7 @@ describe("the rho_net group: std/net's socket seam", () => {
 
   it("the import section names exactly the group's four functions, spelled the imported-file way", () => {
     const project = compileNet();
-    const pairs = WebAssembly.Module.imports(new WebAssembly.Module(project.result.wasm!))
+    const pairs = WebAssembly.Module.imports(new WebAssembly.Module(project.result.wasm!.slice()))
       .filter((imp) => imp.kind === "function" && imp.module === "rho_net")
       .map((imp) => imp.name);
     const plains = pairs.map((name) => name.slice(name.lastIndexOf(".") + 1)).sort();
@@ -151,7 +151,7 @@ describe("the rho_net group: std/net's socket seam", () => {
       },
     };
     const group: Record<string, unknown> = {};
-    for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(project.result.wasm!))) {
+    for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(project.result.wasm!.slice()))) {
       if (imp.kind !== "function" || imp.module !== "rho_net") continue;
       const plain = imp.name.slice(imp.name.lastIndexOf(".") + 1);
       assert.ok(plain in table, `the module's rho_net import '${imp.name}' has a scripted peer`);

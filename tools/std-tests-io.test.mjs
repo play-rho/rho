@@ -1766,7 +1766,7 @@ gatedDescribe("std/net", () => {
         "lines=2:first line:second line",
         "after end=END",
         "tail=0",
-        "partial=8",
+        "partial=ok",
         "close=ok",
         "close twice=ERR bad file descriptor@0",
         "read closed=ERR bad file descriptor@0",
@@ -1778,7 +1778,8 @@ gatedDescribe("std/net", () => {
       "the socket walk's exact stdout",
     );
     // The partial send really looped: "PARTIAL\n" is 8 bytes, taken 3 per
-    // send — 3, 3, 2 — and writeAll kept asking until the count landed.
+    // send — 3, 3, 2 — and writeAll kept asking until the payload landed
+    // whole. The one-call write's count (send=6) rode the first record.
     assert.deepEqual(sendCalls, [6, 3, 3, 2], "the peer's send record");
     assert.equal(instance.exports.__rho_live_objects(), 0, "the socket walk must end leak-free");
   });

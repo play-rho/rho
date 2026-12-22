@@ -963,8 +963,11 @@ order the capability list records them:
 `rho_serial` (serial ports), `rho_securerandom` (crypto), `rho_log`
 (console), `rho_stream` (stream input), `rho_env` (the program's
 arguments and environment), `rho_process` (the process surface — the
-exit handoff, the cancellation poll and the interrupt registration) and
-`rho_debug` (the instrumented
+exit handoff, the cancellation poll and the interrupt registration),
+`rho_net` (sockets — the group std/net wraps; a socket is a live
+connection no host invents, so there is no default binding: a host that
+serves the group binds it, a host that binds none refuses the module
+naming it) and `rho_debug` (the instrumented
 build's step hook).
 
 A user-chosen namespace (`extern "env" fn ...`) is a raw import the section's
@@ -1063,17 +1066,19 @@ build's host offers: `wasi = "none" | "streams" | "fs" | "full"` (an
 absent table or key is `full` — byte-identical to the shape before the
 key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
 that plus the file functions; `full` everything the seam declares —
-today the fs set, the spelling naming the whole surface so a future
-tier lands without a new word. The compiler enforces the named surface
-at every need (E0238): `print`/`println`/`eprint`/`eprintln` and
-`readLine` refuse at their call sites under `none` (their emitted
-`fd_write`/`fd_read`), a status-returning `main` refuses at the entry
-point under `none` (its `_start` wrapper imports `proc_exit`; a unit
-main's wrapper imports nothing and compiles, and a library build — no
-wrapper at all — keeps its main), and a `wasi_snapshot_preview1` extern
-declaration refuses at the declaration when its tier is withheld — the
-file functions under `streams`, any preview1 function under `none`. A
-module built under `none` instantiates from the empty import object.
+today the fs set and the blocking wait, the spelling naming the whole
+surface so a future tier lands without a new word. The compiler
+enforces the named surface at every need (E0238):
+`print`/`println`/`eprint`/`eprintln` and `readLine` refuse at their
+call sites under `none` (their emitted `fd_write`/`fd_read`), a
+status-returning `main` refuses at the entry point under `none` (its
+`_start` wrapper imports `proc_exit`; a unit main's wrapper imports
+nothing and compiles, and a library build — no wrapper at all — keeps
+its main), and a `wasi_snapshot_preview1` extern declaration refuses at
+the declaration when its tier is withheld — the file functions under
+`streams`, the blocking wait under `fs` (the wait rides `full` alone),
+any preview1 function under `none`. A module built under `none`
+instantiates from the empty import object.
 The section's capability list records the tiers the import section
 carries, fixed imports included (print's `fd_write` records
 `wasi-streams` in a module that declares no extern at all; a status
@@ -1083,10 +1088,15 @@ functions and the cure (bind a shim over `wasi_snapshot_preview1`:
 node:fs on Node, the Origin-Private File System or an in-memory map on
 a page) — on `rho run`'s own load path and on the shared loader's
 (`@play-rho/runtime`'s `instantiateModule`) alike, and never as a bare
-missing-import trap. The glue's wasi shims are generated for exactly
-the declared subset (the streams trio, each emitted only when the
-module imports it), and extern groups stay declared in source in every
-tier.
+missing-import trap. The blocking wait refuses the same way —
+`RhoPollUnavailable`, naming the wait, the `wasi-poll` tier and the
+alternative: a blocking host binds a real wait through its import
+object (the CLI's own does), and a browser page, which cannot block its
+thread at all, answers the refusal and names the language's `await`
+(the async seam) as the door that fits it. The glue's wasi shims are
+generated for exactly the declared subset (the streams trio, each
+emitted only when the module imports it), and extern groups stay
+declared in source in every tier.
 
 ## 9 · Loading paths {#loading}
 

@@ -66,6 +66,7 @@ import {
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { diskModuleResolver } from "../packages/compiler/dist/test/disk-module-resolver.js";
+import { readFileSync } from "node:fs";
 import { opfsFileRootImports, wasiFileRootImports } from "../packages/runtime/dist/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
@@ -1677,7 +1678,7 @@ describe("engine matrix: the Chrome row of the feature grid", () => {
 });
 
 // ---------------------------------------------------------------------
-// The page faces of the seams (item 90's slices b-c): the browser's stdio
+// The page faces of the seams: the browser's stdio
 // and file system are shims of the same preview1 functions the CLI's shim
 // serves, the runtime package carries them beside its text shim, and the
 // playground's run path binds them. The acceptance law: a rho-written
@@ -1720,31 +1721,6 @@ function compileWithStd(source) {
  * judges identical work.
  */
 const PAGE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
-
-const CAT_SOURCE = [
-  'import "std/fs";',
-  'import "std/io";',
-  'import "std/stream";',
-  "",
-  "fn main() -> i32 {",
-  '  let mut f = match fs.openRead("input.txt") {',
-  "    Result.Ok(f) => f,",
-  "    Result.Err(e) => {",
-  '      eprintln("cat: ${io.errMsg(e)}");',
-  "      return 1;",
-  "    },",
-  "  };",
-  "  let n = match io.copy(stream.stdout(), f, -1) {",
-  "    Result.Ok(n) => n,",
-  "    Result.Err(_) => {",
-  "      f.close();",
-  "      return 1;",
-  "    },",
-  "  };",
-  "  f.close();",
-  "  0",
-  "}",
-].join("\n");
 
 const FS_EXISTS_SOURCE = [
   'import "std/fs";',
@@ -1883,28 +1859,43 @@ describe("browser contract: the page faces — the playground's shims in Chrome"
     }
   `;
 
-  it("cat prints byte-identical output through the page's in-memory root as under Node", { skip }, async () => {
-    const wasm = compileWithStd(CAT_SOURCE);
-    const seeds = { "input.txt": PAGE_FS_INPUT };
-    // The Node twin: the SAME shim code over the SAME wasm and seed.
-    const printed = { text: "" };
-    const host = wasiFileRootImports(seeds, (text) => {
-      printed.text += text;
-    });
-    const instance = await instantiateRho(wasm.slice(), (t) => {
-      printed.text += t;
-    }, null, { imports: host.imports });
-    host.attach(instance);
-    const exit = instance.exports.main();
-    assert.equal(exit, 0, `the Node twin ran clean (stdout:\n${printed.text})`);
-    assert.equal(printed.text, PAGE_FS_INPUT, "cat echoed the seed file whole");
-    assert.equal(instance.exports.__rho_live_objects(), 0);
+  it("the file tools print byte-identical output through the page's in-memory root as under Node (cat, wc, grep)", { skip }, async () => {
+    // The acceptance law over the real examples: the same compiled bytes,
+    // the same seed, the page's shim against Node's — byte-identical
+    // stdout, clean exits, no leaks. cat's echo is pinned absolutely (the
+    // whole seed); wc and grep judge by the Node twin (the exact bytes on
+    // the command line are examples.test.mjs's pins).
+    const tools = [
+      ["cat", "87-cat.rho"],
+      ["wc", "88-wc.rho"],
+      ["grep", "89-grep.rho"],
+    ];
+    for (const [label, file] of tools) {
+      const source = readFileSync(fileURLToPath(new URL(`../examples/${file}`, import.meta.url)), "utf8");
+      const wasm = compileWithStd(source);
+      const seeds = { "input.txt": PAGE_FS_INPUT };
+      // The Node twin: the SAME shim code over the SAME wasm and seed.
+      const printed = { text: "" };
+      const host = wasiFileRootImports(seeds, (text) => {
+        printed.text += text;
+      });
+      const instance = await instantiateRho(wasm.slice(), (t) => {
+        printed.text += t;
+      }, null, { imports: host.imports });
+      host.attach(instance);
+      const exit = instance.exports.main();
+      assert.equal(exit, 0, `${label}: the Node twin ran clean (stdout:\n${printed.text})`);
+      assert.equal(instance.exports.__rho_live_objects(), 0);
 
-    const chrome = await runPageShim(wasm, seeds, new Uint8Array(0));
-    assert.equal(chrome.trap, null, `the page run trapped: ${chrome.trap}`);
-    assert.equal(chrome.exit, 0, "the page run's exit status");
-    assert.equal(chrome.live, 0, "the page run ends leak-free");
-    assert.equal(chrome.printed, printed.text, "byte-identical output: the page against Node");
+      const chrome = await runPageShim(wasm, seeds, new Uint8Array(0));
+      assert.equal(chrome.trap, null, `${label}: the page run trapped: ${chrome.trap}`);
+      assert.equal(chrome.exit, 0, `${label}: the page run's exit status`);
+      assert.equal(chrome.live, 0, `${label}: the page run ends leak-free`);
+      assert.equal(chrome.printed, printed.text, `${label}: byte-identical output, the page against Node`);
+      if (label === "cat") {
+        assert.equal(printed.text, PAGE_FS_INPUT, "cat echoed the seed file whole");
+      }
+    }
   });
 
   it("a page host binding no fs shim refuses by name, and the sleep refusal names the await door", { skip }, async () => {

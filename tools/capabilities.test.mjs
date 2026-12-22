@@ -544,22 +544,28 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
-    // console and crypto units — and the two WASI seam units, whose
-    // preview1 shims no page host answers yet — are exactly the ones the
-    // browser playground refuses at instantiate, and the badge names the
-    // group the refusal names. `std/io` itself went pure with the trait
-    // seam: its programs run here against the in-memory
-    // adapters. The serial unit moved to @rho-libs/web (item 55's
-    // catalog), whose modules the playground serves none of — the
-    // cannot-resolve diagnostic names the package instead. The simd rows
-    // run: the committed browser row answers yes to the tier, so no unit
-    // is refused by tier today.
+    // console and crypto units — and the WASI seam units, whose preview1
+    // tiers no page host answers — are exactly the ones the browser
+    // playground refuses at instantiate, and the badge names the group
+    // the refusal names. `std/io` itself went pure with the trait seam:
+    // its programs run here against the in-memory adapters. The serial
+    // unit moved to @rho-libs/web (item 55's catalog), whose modules the
+    // playground serves none of — the cannot-resolve diagnostic names the
+    // package instead. The simd rows run: the committed browser row
+    // answers yes to the tier, so no unit is refused by tier today. The
+    // socket group binds nothing on a page — a socket is a live
+    // connection no host invents — and clock's blocking wait rides the
+    // poll tier a page refuses by name (a page cannot block its thread;
+    // the door that fits it is the language's await), so clock's badge
+    // names wasi-poll since sleep landed.
     assert.deepEqual(MARKING.io, []);
     assert.deepEqual(MARKING.stream, ["wasi-streams"]);
     assert.deepEqual(MARKING.fs, ["wasi-fs"]);
+    assert.deepEqual(MARKING.net, ["net"]);
+    assert.deepEqual(MARKING.clock, ["wasi-poll"]);
     assert.deepEqual(MARKING.log, ["console"]);
     assert.deepEqual(MARKING.securerandom, ["crypto"]);
-    for (const unit of ["simd", "clock", "arrays", "json"]) {
+    for (const unit of ["simd", "arrays", "json"]) {
       assert.deepEqual(MARKING[unit], [], `${unit} must read runnable-here`);
     }
   });
