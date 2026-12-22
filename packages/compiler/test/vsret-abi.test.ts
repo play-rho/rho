@@ -49,8 +49,8 @@ function readS32(b: Uint8Array, p: number): [number, number] {
 
 const VALTYPE_NAME: Record<number, string> = { 0x7f: "i32", 0x7e: "i64", 0x7d: "f32", 0x7c: "f64" };
 
-function compileOk(source: string, path: string): Uint8Array {
-  const result = compile(source, { path });
+function compileOk(source: string, path: string, opts?: { devirtInterOpt?: boolean }): Uint8Array {
+  const result = compile(source, { path, ...opts });
   assert.equal(result.ok, true, `compile failed: ${result.diagnostics.map((d) => d.message).join("; ")}`);
   assert.ok(result.wasm, "expected wasm bytes");
   assert.equal(result.rcVerify?.ok, true, "RC balance must hold");
@@ -449,6 +449,12 @@ describe("vsret ABI: the call and return byte streams", () => {
   });
 
   it("a value-struct call_indirect collects the members, last slot first", () => {
+    // The off build: this pin's law is the INDIRECT site's byte order, and
+    // the interprocedural devirtualization pass proves g's identity at the
+    // apply call, specializes apply, and the second inline round splices the
+    // closure body in — no call_indirect remains in the reachable module.
+    // The off switch (devirtInterOpt: false) holds the indirect form so the
+    // ABI bytes stay pinned; the on build's answers ride the devirt suite.
     const wasm = compileOk(
       `value struct T { i: i32, f: f64 }
        fn apply(f: (i32) -> T, v: i32) -> T {
@@ -465,6 +471,7 @@ describe("vsret ABI: the call and return byte streams", () => {
          t.i
        }`,
       "vsret-abi-indirect-streams.rho",
+      { devirtInterOpt: false },
     );
     const applyBody = decode(bodyOf(wasm, "apply"));
     const ind = applyBody.findIndex((ins) => ins.op === 0x11);

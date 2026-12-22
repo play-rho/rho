@@ -4175,7 +4175,10 @@ for (const [name, src, wantOut, wantRet] of P) {
     const indirect = [];
     let directFnref = 0;
     // main is the reachable root here (apply's pre-inline copy stays in the
-    // IR but the emitter's reachability walk drops it from the module).
+    // IR but the emitter's reachability walk drops it from the module). The
+    // rewritten dispatch is ordinary inlining fuel for the second inline
+    // round: the hoisted body splices into main's loop, so not even a direct
+    // fnref call remains — the per-element work rides main inline, call-free.
     const stack = [main.body];
     while (stack.length > 0) {
       for (const ins of stack.pop()) {
@@ -4187,7 +4190,9 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
     }
     if (indirect.length > 0) why.push("callIndirect survived in " + indirect.join(", "));
-    if (directFnref !== 1) why.push("direct fnref$twice$ sites " + directFnref + ", want exactly 1");
+    if (directFnref !== 0) {
+      why.push("fnref$twice$ calls survived the splice: " + directFnref + ", want 0");
+    }
   }
   // The refusal twin: the same shape with the callee reassigned inside the
   // loop keeps its dispatch indirect (the back-edge can put a different
@@ -4209,7 +4214,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct inside the loop (20, one fnref$twice$ site, zero callIndirect in the module), leak counter 0; the mixed-reassignment twin stays correct (23)");
+    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct and the hoisted body splices into the loop (20, zero callIndirect and zero fnref calls left in main), leak counter 0; the mixed-reassignment twin stays correct (23)");
   }
 }
 

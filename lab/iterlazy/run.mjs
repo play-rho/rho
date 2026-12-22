@@ -26,6 +26,7 @@
  */
 
 import { compileProject, instantiateRho } from "../../packages/compiler/dist/src/index.js";
+import { diskResolver } from "../../tools/import-resolver.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
@@ -50,13 +51,12 @@ const compiled = new Map();
 for (const p of PROGRAMS) {
   const pc = compileProject(readFileSync(p.file, "utf8"), {
     path: p.file,
-    resolve: (path, importingFile) => {
-      try {
-        return readFileSync(join(dirname(importingFile), path), "utf8");
-      } catch {
-        return null;
-      }
-    },
+    // The shared disk resolver plus the builtin `std` dependency scope: the
+    // route every host registers (the CLI's own) — `std/iter` resolves into
+    // the toolchain's std directory, the routed unit's own relative imports
+    // ride its directory.
+    resolve: diskResolver(),
+    scopes: [{ dir: DIR, dependencies: [{ name: "std", root: join(ROOT, "std") }] }],
   });
   if (!pc.result.ok) {
     console.log(`COMPILE FAILED for ${p.name}:`);
