@@ -973,6 +973,8 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
 const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--stack-budget"];
+/** The build-family value flags plus the optimization level: the compile commands. */
+const COMPILE_VALUE_FLAGS = ["--opt", ...BUILD_VALUE_FLAGS];
 
 /**
  * Run the offline `wasm-opt` pass over a compiled module when the build
@@ -1065,6 +1067,8 @@ interface BuildFlagOverrides {
   define?: Record<string, string>;
   /** `--build-id <none|content|hash|string>`, mapped onto the compiler's EmitOptions.buildId. */
   buildId?: string;
+  /** `--opt <none|size|speed>`, mapped onto the compiler's ProjectOptions.opt. */
+  opt?: "none" | "size" | "speed";
 }
 
 /**
@@ -1116,6 +1120,22 @@ function buildIdFlagValue(values: Map<string, string>): string | undefined {
   return raw;
 }
 
+/**
+ * The `--opt` spelling, mapped onto the compiler's `ProjectOptions.opt`:
+ * `none` skips every optimizing IR pass (the level a compiler bug is
+ * debugged against), `size` runs the shrink passes with the unrolls off and
+ * the inline budgets at half, `speed` (the default when the flag is absent)
+ * is today's release pipeline. Orthogonal to `--profile`/`--debug`, which
+ * shape what the passes emit, not which of them run.
+ */
+function optLevelFlagValue(values: Map<string, string>): "none" | "size" | "speed" | undefined {
+  const raw = values.get("--opt");
+  if (raw === undefined) return undefined;
+  if (raw === "none" || raw === "size" || raw === "speed") return raw;
+  console.error(`error: --opt expects none, size, or speed, found '${raw === "" ? "no value" : raw}'`);
+  process.exit(1);
+}
+
 /** Read the command's build-option flags out of a parsed argument set. */
 function buildFlagOverrides(
   flags: Set<string>,
@@ -1135,6 +1155,8 @@ function buildFlagOverrides(
   if (define !== undefined) overrides.define = define;
   const buildId = buildIdFlagValue(values);
   if (buildId !== undefined) overrides.buildId = buildId;
+  const opt = optLevelFlagValue(values);
+  if (opt !== undefined) overrides.opt = opt;
   return overrides;
 }
 
@@ -1753,7 +1775,12 @@ function unitsToModules(units: Array<{ path: string; base: number; source: strin
   })) as unknown as ProjectModuleInfo[];
 }
 
-function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
+function compileManifestEntry(
+  manifest: Manifest,
+  build: EmitOptions,
+  json?: "json",
+  opt?: "none" | "size" | "speed",
+): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
   const manifestScopes = compilerScopes(manifest);
@@ -1775,6 +1802,7 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
       modulePath: manifest.entry,
       resolve,
       build,
+      ...(opt !== undefined ? { opt } : {}),
       // The `[dependencies]` graph, walked and validated: a bad dependency
       // (missing directory, bad nested manifest) is a manifest error here.
       scopes: manifestScopes,
@@ -4857,13 +4885,13 @@ async function runCommand(): Promise<void> {
       "--build-id",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
-      ...BUILD_VALUE_FLAGS,
+      ...COMPILE_VALUE_FLAGS,
     ];
     const { input, flags, values, multiValues } = parseArgs(
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -4874,7 +4902,7 @@ async function runCommand(): Promise<void> {
         "--wasm-opt",
         "--set",
         "--build-id",
-        ...BUILD_VALUE_FLAGS,
+        ...COMPILE_VALUE_FLAGS,
       ],
       false,
       true,
@@ -4973,7 +5001,7 @@ async function runCommand(): Promise<void> {
           names: flags.has("--names"),
           onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
         };
-        const project = compileManifestEntry(manifest, buildOpts, json);
+        const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
         wasm = project.result.wasm!;
         wasm = wasmOptPass(wasm, {
           level: wasmOptLevelValue,
@@ -4992,7 +5020,7 @@ async function runCommand(): Promise<void> {
       if (reportValue !== undefined || comparePath !== undefined) {
         // A reporting build compares emission facts the cache does not
         // carry — it always compiles.
-        compiled = compileManifestEntry(manifest, buildOpts, json);
+        compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
         // resolved build) hash into the key, the recorded import closure
@@ -5010,7 +5038,7 @@ async function runCommand(): Promise<void> {
           mode: "build",
           build: buildOpts,
           compile: () => {
-            const project = compileManifestEntry(manifest, buildOpts, json);
+            const project = compileManifestEntry(manifest, buildOpts, json, overrides.opt);
             return { ok: true, wasm: project.result.wasm, modules: project.modules };
           },
         });
@@ -5090,6 +5118,7 @@ async function runCommand(): Promise<void> {
             // names the key that removed it.
             resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
             build: buildOpts,
+            ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
             // The scopes: the file's project when a manifest sits above it, the
             // builtin-std single-file shape otherwise.
             scopes: buildScopes,
@@ -5237,9 +5266,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...COMPILE_VALUE_FLAGS],
       false,
       true,
       ["--extern", "--set"],
@@ -5406,7 +5435,7 @@ async function runCommand(): Promise<void> {
       if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
-      project = compileManifestEntry(manifest, buildOpts);
+      project = compileManifestEntry(manifest, buildOpts, undefined, overrides.opt);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
       const out = buildArtifactPath(manifest);
@@ -5482,6 +5511,7 @@ async function runCommand(): Promise<void> {
           // names the key that removed it.
           resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
           build: runBuildOpts,
+          ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
           // The scopes: the file's project when a manifest sits above it, the
           // builtin-std single-file shape otherwise.
           scopes: runScopes,
@@ -7311,9 +7341,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "package",
       args.slice(1),
-      ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      ["--profile", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
       "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--profile", ...BUILD_VALUE_FLAGS],
+      ["--profile", ...COMPILE_VALUE_FLAGS],
       false,
       true,
     );
@@ -7329,7 +7359,7 @@ async function runCommand(): Promise<void> {
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
-    const project = compileManifestEntry(manifest, buildOpts);
+    const project = compileManifestEntry(manifest, buildOpts, undefined, buildFlagOverrides(flags, values).opt);
     // `[build] wasm-opt = true` ships the archive's module optimized, the
     // same pass `rho build` runs — the artifact-producing commands honor the
     // key; run and test are dev loops and build plain.

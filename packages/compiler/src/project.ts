@@ -229,6 +229,21 @@ export interface ProjectOptions {
    */
   build?: EmitOptions;
   /**
+   * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
+   * (the default) is today's release pipeline, byte for byte; `"size"` runs
+   * the same pipeline with the unroll passes off and the inline budgets at
+   * half; `"none"` skips every optimizing IR pass and keeps only the
+   * semantically required shape (lowering, the tail-call rewrite behind the
+   * language's constant-stack recursion law, the deterministic RC
+   * insertion, the balance verifier) — the level a compiler bug is
+   * debugged against.
+   * The levels decide only which passes run: a program's observable result
+   * is the same at every level (the corpus identity pins hold it), and the
+   * level is orthogonal to the debug/release profile (item 53's build
+   * configuration), which decides what the passes emit, not which run.
+   */
+  opt?: "none" | "size" | "speed";
+  /**
    * The lint voice (see LintOptions): which modules the documentation and
    * style lints run over. `rho lint` names its per-file targets; the LSP
    * names the open buffer; a std-unit root carries the doc lints by itself.
