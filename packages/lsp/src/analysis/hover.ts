@@ -1208,12 +1208,17 @@ function hoverForQualifiedItem(
     if (sig !== undefined) {
       // An overload set lists every member, one line each, the qualified
       // plain name spelled on every line (a later member's own signature
-      // carries the mangled internal name).
+      // carries the mangled internal name). A variadic rest spells the
+      // element it gathers (`rest: i32...`), the shape the source wrote.
+      const paramSpell = (p: { name: string; type: RhoType }, i: number, v?: { paramIndex: number; elem: RhoType }): string =>
+        v !== undefined && i === v.paramIndex
+          ? `${p.name}: ${formatRhoType(v.elem)}...`
+          : `${p.name}: ${formatRhoType(p.type)}`;
       const set = project.overloads.get(qualified);
       const lines =
         set !== undefined && set.length > 0
-          ? set.map((member) => `(function) fn ${display}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
-          : [`(function) fn ${display}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
+          ? set.map((member) => `(function) fn ${display}(${member.params.map((p, i) => paramSpell(p as { name: string; type: RhoType }, i, member.variadic)).join(", ")}) -> ${formatRhoType(member.returnType)}`)
+          : [`(function) fn ${display}(${sig.params.map((p, i) => paramSpell(p, i, sig.variadic)).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
       // The declaration's doc comment (a std unit's `///` block, a project
       // module's `//` run): the same module-source scan the generic path
       // answers with, read off the imported module's own AST.

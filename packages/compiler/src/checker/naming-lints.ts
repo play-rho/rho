@@ -119,6 +119,11 @@ export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
   "raw_store8",
   "raw_mem_size",
   "raw_mem_grow",
+  // The WASI seam's address primitive: a heap byte buffer's payload
+  // address (the data pointer at +20). The seam units compose preview1's
+  // iovecs and result cells over scratch buffers they own, and this is how
+  // the raw load/store group above aims at them.
+  "raw_bytes_ptr",
   // The trap vocabulary: stage a checked-failure record with the caller's
   // kind and operands, then trap. The record's shape is the runtime's own.
   "raw_trap",

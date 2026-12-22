@@ -1,0 +1,63 @@
+// title: variadic functions — a trailing rest parameter, the spread call, the overload window
+
+import "std/test";
+
+fn sum(rest: T...) -> T {
+  let mut total = 0;
+  for v in rest {
+    total += v;
+  }
+  total
+}
+
+fn count(rest: i32...) -> i32 {
+  rest.len()
+}
+
+fn maxOf(rest: T...) -> T {
+  let mut best = rest[0];
+  for v in rest {
+    if v > best {
+      best = v;
+    }
+  }
+  best
+}
+
+fn join(prefix: i32, rest: T...) -> T {
+  let mut acc = prefix;
+  for v in rest {
+    acc += v;
+  }
+  acc
+}
+
+fn tag(a: i32) -> i32 {
+  a * 100
+}
+
+fn tag(a: i32, rest: i32...) -> i32 {
+  let mut acc = a;
+  for v in rest {
+    acc += v;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let s = test.eqI32(s, "sum gathers three", 6, sum(1, 2, 3));
+  let s = test.eqI32(s, "the elements infer one homogeneous T", 15, sum(1, 2, 3, 4, 5));
+  let s = test.eqI32(s, "an empty tail is an empty rest", 0, count());
+  let xs: Array[i32] = [5, 9, 2];
+  let s = test.eqI32(s, "a spread rides the source's own region", 9, maxOf(xs...));
+  let s = test.eqI32(s, "prefix and spread gather into one array", 17, join(1, xs...));
+  // Slicing a binding moves it: the slice spread is xs's last use.
+  let s = test.eqI32(s, "a slice spreads too", 9, maxOf(xs[0..3]...));
+  let s = test.eqI32(s, "the fixed member wins at its own arity", 700, tag(7));
+  let s = test.eqI32(s, "the variadic member takes the wider window", 106, tag(100, 2, 4));
+
+  println(test.report(s));
+  test.exitCode(s)
+}

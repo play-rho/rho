@@ -298,9 +298,9 @@ export function buildTextHelpers() {
     { name: "rho_print_char", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintCharBody() },
     {
       name: "rho_read_line",
-      params: [],
+      params: [I, I],
       results: [I],
-      calls: ["rho_str_concat", "rho_alloc_string"],
+      calls: ["rho_str_concat", "rho_alloc_string", "rho_alloc"],
       body: (indexOf) => emitRhoReadLineBody(indexOf("rho_str_concat")),
     },
     // String decoding: chars()/charAt()/charsCount() share one UTF-8 decode

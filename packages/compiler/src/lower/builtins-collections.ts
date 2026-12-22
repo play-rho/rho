@@ -316,6 +316,19 @@ return class extends Base {
         return;
       }
       case "array_len": {
+        // The refined rest parameter IS the view: its length is the view's
+        // own word, read member-wise — no array header call.
+        if (info.isMethod && expr.callee.kind === "FieldExpr") {
+          const recvType = this.typeOf((expr.callee as FieldExpr).object);
+          if (recvType.kind === "struct" && recvType.def.slice !== undefined) {
+            const view = this.evalToTemp((expr.callee as FieldExpr).object, "restView");
+            if (view !== undefined) {
+              const len = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(I32_TYPE, "restLen");
+              this.emit({ k: "groupGet", dst: len.index, src: view.index, member: 2, wasm: "i32" });
+              return;
+            }
+          }
+        }
         const args = evalArgs();
         emitCall("rho_array_len", args.map((a) => a.index));
         return;

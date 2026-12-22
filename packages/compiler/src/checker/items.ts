@@ -163,6 +163,10 @@ return class extends Base {
             "E0206",
           );
         }
+        // A requirement dispatches through one fixed signature (static and
+        // dyn alike); the variadic parameter is the free function's trailing
+        // shape only.
+        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0206");
         // A requirement may spell `mut self`: static dispatch passes the
         // bound receiver as the borrowed place, and the dyn path dispatches
         // through the box as a borrowed view (the thunk reads the payload

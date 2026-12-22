@@ -245,7 +245,11 @@ return class extends Base {
       (instr as Extract<IrInstr, { k: "call" }>).span = expr.span;
       this.emit(instr);
     };
-    if (info.kind === "array_get") {
+    // The refined rest parameter was CHECKED as the array it gathers, but it
+    // LOWERS as the view it is: an element read rides the view's own check
+    // over (owner, start + i) — the same shape a slice read takes.
+    const loweredKind = info.kind === "array_get" && isSlice(this.typeOf(expr.object)) ? "slice_get" : info.kind;
+    if (info.kind === "array_get" && loweredKind === "array_get") {
       const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap").index;
       call(`rho_array_get${arrayElemSuffix(elem)}`, [heapFlag], undefined, this.f32ResultConv(elem));
@@ -255,7 +259,7 @@ return class extends Base {
       call("rho_bytes_get", []);
       return;
     }
-    if (info.kind === "slice_get") {
+    if (loweredKind === "slice_get") {
       // The view's own check (0 <= i < s.len, the kind-1 record), then the
       // read through (owner, start + i) with the existing unchecked helper —
       // no new runtime function: the helper performs no check of its own,

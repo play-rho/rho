@@ -762,6 +762,16 @@ export interface IrFunc {
    */
   exportName?: string;
   /**
+   * True for a variadic function: the last parameter is the rest parameter
+   * the call sites gather into. The `rho_abi` section reads it off the kept
+   * functions to mark the variadic exports (ABI v10's export-name list), so
+   * the generated declarations spell the JS rest parameter and the glue
+   * packs the rest arguments into one array. An export never refines — the
+   * host packs a real array the callee owns — so the boundary always sees
+   * the owning form.
+   */
+  variadicRest?: boolean;
+  /**
    * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
    * (each row `undefined` for an ordinary required parameter): the folded
    * constant VALUE the `rho_abi` section spells per defaulted parameter, so
@@ -805,6 +815,14 @@ export interface IrFunc {
   extern?: {
     module: string;
     name: string;
+    /**
+     * The wasm import's field name when it differs from the rho name: an
+     * extern of a prefixed module spells the plain declared name here (the
+     * qualification pass captured it before the mangle), because preview1's
+     * namespace binds by the fixed vocabulary the engines carry natively —
+     * the import section and the section's import row read this name.
+     */
+    wasmName?: string;
     optional?: {
       nsPtr: number;
       nsLen: number;

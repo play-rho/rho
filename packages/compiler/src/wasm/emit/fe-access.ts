@@ -21,10 +21,15 @@ import { rt, sharedRegionEmit } from "./state.js";
  * core route's own law); this type carries only the emission.
  */
 export type RawInlineOp =
-  | { op: "load" | "store"; width: "i32" | "i64" | "byte" }
+  | { op: "load" | "store"; width: "i32" | "i64" | "byte"; offset?: number }
   | { op: "size" | "grow" };
 
-/** The raw group's lowered names and their one instruction, in emit order. */
+/**
+ * The raw group's lowered names and their one instruction, in emit order.
+ * `rho_raw_bytes_ptr` — the WASI seam's address primitive — is the load of
+ * the object's own data pointer at +20 (the heap chapter's byte-kind
+ * layout), spelled as the load shape's fixed offset.
+ */
 export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
   ["rho_raw_load32", { op: "load", width: "i32" }],
   ["rho_raw_load64", { op: "load", width: "i64" }],
@@ -34,6 +39,10 @@ export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
   ["rho_raw_store8", { op: "store", width: "byte" }],
   ["rho_raw_mem_size", { op: "size", width: "i32" }],
   ["rho_raw_mem_grow", { op: "grow", width: "i32" }],
+  ["rho_raw_bytes_ptr", { op: "load", width: "i32", offset: 20 }],
+  // The borrowed twin the RC receiver law rewrites the call to — the same
+  // one load (the primitive never owned the buffer).
+  ["rho_raw_bytes_ptr_b", { op: "load", width: "i32", offset: 20 }],
 ]);
 
 export function WithAccess<TBase extends FuncEmitterCtor>(Base: TBase) {
@@ -190,12 +199,13 @@ return class extends Base {
     switch (op.op) {
       case "load": {
         pushArg(0);
+        const at = op.offset ?? 0;
         if (op.width === "byte") {
-          w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+          w.byte(OP_I32_LOAD8_U).u32(0).u32(at);
         } else if (op.width === "i64") {
-          w.byte(OP_I64_LOAD).u32(3).u32(0);
+          w.byte(OP_I64_LOAD).u32(3).u32(at);
         } else {
-          w.byte(OP_I32_LOAD).u32(2).u32(0);
+          w.byte(OP_I32_LOAD).u32(2).u32(at);
         }
         deferOrSet();
         return;

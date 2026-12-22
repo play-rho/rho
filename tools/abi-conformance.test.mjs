@@ -115,7 +115,10 @@ pub fn flags() -> Array[byte] {
 
 fn main() -> i32 {
   print("hello abi\\n");
-  let line = readLine();
+  let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => "",
+    };
   println("len=\${line.len()}");
   0
 }
@@ -695,6 +698,17 @@ function parseRhoAbiPayload(wasm, start, end) {
   });
   // The panic-hook record (11), when the build wrote it: one bool byte.
   const hookPath = records.has(11) ? inRecord(11, () => boolByte()) : false;
+  // The variadic-exports record (12), when the build wrote it: a u32 count,
+  // then that many export names. The fixture registers no variadic export,
+  // so the default is the empty list.
+  const variadicExports = records.has(12)
+    ? inRecord(12, () => {
+        const n = u32();
+        const names = [];
+        for (let i = 0; i < n; i++) names.push(name());
+        return names;
+      })
+    : [];
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
   return {
     abiVersion,
@@ -707,6 +721,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     types,
     coreVersion,
     hookPath,
+    variadicExports,
   };
 }
 

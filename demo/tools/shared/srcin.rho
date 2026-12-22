@@ -14,39 +14,26 @@
 // Printing is the callers' business; when a tool needs a document as a
 // string it converts the serializer's Bytes with string.fromBytes.
 
-// How many consecutive empty readLine() results the reader tolerates
-// while deciding whether the empties were blank lines or end of input.
-// rho's readLine protocol returns "" for a blank line AND for end
-// of input, so the two are indistinguishable at the moment of the call;
-// a non-empty line later proves the empties were blank lines, while at
-// true end of input every further call returns "" forever. The bound is
-// what lets the loop terminate: an input whose mid-file blank-line run
-// exceeds this length truncates there (no real source does).
-fn blankRunMax() -> i32 {
-  64
-}
-
 // Read stdin to end of input as lines, blank lines preserved as "".
 //
-// The look-ahead: "" is ambiguous (blank line or end of input), so the
-// reader does not act on it at once — it counts the empty results and
-// keeps reading. A non-empty line flushes the count as that many blank
-// lines before itself; at true end of input the empties never stop, the
-// count climbs to blankRunMax() and the read ends. Trailing blank lines
-// are therefore dropped (they carry no tokens or records), and a
-// mid-input blank run longer than blankRunMax() would truncate there.
+// The readLine builtin answers the line protocol: Some("") is a blank
+// line, None is exactly end of input — the two the old string protocol
+// could not tell apart. The loop pushes every Some line (blank ones
+// included) and stops at the first None; a blank run never truncates,
+// and trailing blank lines ride along like any other line (they carry
+// no tokens or records, and the parsers skip them).
 pub fn readAllLines() -> Array[string] {
   let mut lines: Array[string] = Array.new();
-  let mut blanks = 0;
-  while blanks < blankRunMax() {
-    let line = readLine();
-    if line == "" {
-      blanks += 1;
-    } else {
-      for _ in 0..blanks {
-        lines.push("");
-      }
-      blanks = 0;
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
+      },
+    };
+    if done == false {
       lines.push(line);
     }
   }

@@ -215,9 +215,10 @@ function paramsText(params: Param[]): string {
       // spelled value — the same text the compiler's formatter prints
       // (formatConstDefault is the law; the twin-drift harness pins both
       // printers to it).
+      const variadic = p.variadic === true ? "..." : "";
       const type = p.mutBinding === true
-        ? `mut ${p.name}: ${typeText(p.type)}`
-        : `${p.name}: ${typeText(p.type)}`;
+        ? `mut ${p.name}: ${typeText(p.type)}${variadic}`
+        : `${p.name}: ${typeText(p.type)}${variadic}`;
       return p.defaultValue !== undefined ? `${type} = ${formatConstDefault(p.defaultValue)}` : type;
     })
     .join(", ");
