@@ -615,7 +615,12 @@ export class FuncEmitter {
             if (this.plan.skipInstr.has(instr)) break;
             const cond = this.wIdx(instr.cond);
             if (cond === undefined) break;
-            this.w.byte(OP_LOCAL_GET).u32(cond);
+            // The temp-IR diet's fold: the adjacent condition producer rides
+            // the operand stack (its trailing `local.set` planned away), so
+            // the `local.get` disappears and `if` pops the producer's value
+            // directly — the same suppression `pushOperand` applies to the
+            // store/return shapes (see the plan's skipGet pairing).
+            if (this.folds(instr).first !== cond) this.w.byte(OP_LOCAL_GET).u32(cond);
             this.w.byte(OP_IF).byte(BLOCK_VOID);
             this.depth++;
             // Top of stack runs first: then-list, else marker, else list, end.

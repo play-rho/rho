@@ -1642,6 +1642,78 @@ export function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // The temp-IR diet's straight-line shapes (item 96): a producer whose sole
+  // read is the ADJACENT next instruction's condition, store source or
+  // return source loses its trailing `local.set`, and the consumer loses its
+  // `local.get` — the producer's bytes push and the consumer pops, the same
+  // stack ride the while-condition fold above spells (a `local.tee`-shaped
+  // pair gone entirely: the value never round-trips through the temp's
+  // slot). The branch shapes were the diet's target: an `if` after its
+  // condition producer emitted `local.set T; local.get T; if` — the adjacenct
+  // 73-against-ten shape the item's probe counted. The laws are the while
+  // fold's: one write, one read, the value on the stack exactly between the
+  // two instructions, and every other fold's claim refused.
+  for (const instrs of lists) {
+    for (let i = 0; i + 1 < instrs.length; i++) {
+      const consumer = instrs[i + 1]!;
+      const operand =
+        consumer.k === "if"
+          ? consumer.cond
+          : consumer.k === "storeLocal"
+            ? consumer.src
+            : consumer.k === "return"
+              ? consumer.src
+              : undefined;
+      if (operand === undefined) continue;
+      if ((reads.get(operand) ?? 0) !== 1 || (writes.get(operand) ?? 0) !== 1) continue;
+      if (!wasmOf.has(operand)) continue;
+      // This fold's own claim must be the operand's only suppressed read:
+      // a const-at-use byte spill or a member-chain entry on the same
+      // operand would push twice.
+      if ((plan.constUse.get(consumer) ?? []).some((e) => e.local === operand)) continue;
+      if ((plan.skipGet.get(consumer) ?? []).some((e) => e.local === operand)) continue;
+      if (consumer.k === "storeLocal" && plan.skipStore.has(consumer)) continue;
+      if (plan.skipInstr.has(consumer)) continue;
+      const producer = instrs[i]!;
+      if (producerDst(producer) !== operand) continue;
+      if (isSaturatedByteCast(producer)) continue;
+      if (plan.deferSet.has(producer) || plan.skipInstr.has(producer) || plan.pairFold.has(producer)) continue;
+      const inline = plan.elementInline.get(producer);
+      if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
+      // The producer's case must run and push exactly its value (the same
+      // emission law the while fold checks: a producer whose case bails
+      // would leave the consumer popping nothing).
+      let emits = true;
+      switch (producer.k) {
+        case "loadLocal":
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+          emits = wasmOf.has(producer.src);
+          break;
+        case "binop":
+          emits = wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          break;
+        case "enumTag":
+        case "loadField":
+        case "loadPayload":
+          emits = wasmOf.has(producer.local);
+          break;
+        case "concatN":
+          emits = producer.pieces.every((p) => wasmOf.has(p));
+          break;
+        default:
+          emits = true;
+      }
+      if (!emits) continue;
+      plan.deferSet.add(producer);
+      const entries = plan.skipGet.get(consumer) ?? [];
+      entries.push({ producer, local: operand, second: false });
+      plan.skipGet.set(consumer, entries);
+    }
+  }
+
   // Sign-fix fold: the source idiom `b = x as i64; if x < 0 { b += 2^32 }`
   // spells the zero extension the long way — sext plus the conditional 2^32
   // add IS `i64.extend_i32_u`. Rewritten, the convert goes branchless and the
