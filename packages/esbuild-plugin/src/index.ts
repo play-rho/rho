@@ -70,10 +70,11 @@
  * it generates is browser-safe.
  */
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { compileProject } from "@play-rho/compiler";
+import { parseWasmSourceMap } from "@play-rho/runtime";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
 import {
   displayPathOf,
@@ -170,6 +171,15 @@ export interface RhoEsbuildPluginOptions {
    * table grows; a `[link]` section today has nothing to override.
    */
   link?: { separate?: string[] };
+  /**
+   * The source map (`build.sourcemap`, default on): every `.rho` compile
+   * carries its Source Map v3 in the wasm debugging dialect, the module's
+   * `sourceMappingURL` section names the side file (`<module>.wasm.map`)
+   * the build writes beside the bundle's output, and the release glue
+   * embeds the compiled offset table so a trap's `RhoError.stack` names the
+   * `.rho` lines. `sourcemap: false` compiles exactly the plain shape.
+   */
+  sourcemap?: boolean;
   /**
    * Build-time constant overrides, applied to every `.rho` compile in this
    * build — the same seam the vite plugin's `define` and the CLI's `--set`
@@ -295,6 +305,13 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
       // (an only-in-project unit) or whose context refuses stays
       // declaration-less, exactly as when it is imported; nothing here
       // fails the build.
+      // The source maps the build's .rho compiles produced, keyed by the
+      // side file name the module's sourceMappingURL section spells: the
+      // onEnd pass writes each beside the bundle's output (the outfile's
+      // directory, or the outdir), so a host that loads the module from a
+      // file or URL finds the map the section names. A memory build (no
+      // outfile or outdir) writes nothing — the map still rides the module.
+      const emittedMaps = new Map<string, string>();
       build.onStart?.(() => {
         if (options.dts === false) return;
         const root = build.initialOptions?.absWorkingDir ?? process.cwd();
@@ -331,6 +348,25 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
         };
       });
 
+      // Optional because the Rollup wrapper's shim (examples/rollup-wrapper.
+      // mjs) carries only the hooks the compile path needs — the side file
+      // write is an esbuild-shape affordance, and a shim without the hook
+      // just skips it (the map rides the module either way).
+      build.onEnd?.(() => {
+        if (emittedMaps.size === 0) return;
+        const outdir = build.initialOptions?.outdir ?? (build.initialOptions?.outfile !== undefined ? path.dirname(build.initialOptions.outfile) : undefined);
+        if (outdir === undefined) return;
+        for (const [name, map] of emittedMaps) {
+          try {
+            mkdirSync(outdir, { recursive: true });
+            writeFileSync(path.join(outdir, name), map, "utf8");
+          } catch {
+            // An unwritable output directory is not a build failure — the
+            // map rides the module and the cache either way.
+          }
+        }
+      });
+
       build.onLoad({ filter: /\.rho$/ }, (args) => {
         const file = args.path;
         try {
@@ -359,13 +395,29 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           // from `.rho-cache/` (the identity inputs — source, manifest,
           // mode, resolved build, std setting — unchanged, every recorded
           // input re-hashed), a miss compiles and records.
+          // The source map (the item's DevTools layer): every compile
+          // carries one unless the option opted out — the build options gain
+          // the spelling and the section's stable `<module>.wasm.map` URL,
+          // and the map text rides the cache outcome both ways. The esbuild
+          // embedding inlines the wasm as base64 (no URL to resolve the
+          // section against), so the side file the onEnd pass writes is the
+          // artifact the URL names for a host that loads the module from
+          // disk or serves it.
+          const buildOptions =
+            options.sourcemap === false
+              ? context.projectOptions.build
+              : {
+                  ...context.projectOptions.build,
+                  sourcemap: "external" as const,
+                  sourcemapUrl: `${moduleName}.wasm.map`,
+                };
           const outcome = rhoCachedProjectCompile({
             file,
             source,
             manifestPath: context.manifestPath,
             manifestText: manifestTextOf(context.manifestPath),
             mode: modeDecision.mode,
-            build: context.projectOptions.build,
+            build: buildOptions,
             stdDisabled: options.std === false || context.stdRefusal !== undefined,
             compile: () => {
               const disk = rhoDiskResolver();
@@ -389,6 +441,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 ok: project.result.ok && project.result.wasm !== undefined,
                 wasm: project.result.wasm,
                 modules: project.modules,
+                ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
               };
             },
           });
@@ -440,6 +493,23 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
               }
             : undefined;
+          if (outcome.sourceMap !== undefined) {
+            emittedMaps.set(`${moduleName}.wasm.map`, outcome.sourceMap);
+          }
+          const glueTable =
+            outcome.sourceMap !== undefined && debug === undefined
+              ? {
+                  sources: parseWasmSourceMap(outcome.sourceMap).sources,
+                  frames: parseWasmSourceMap(outcome.sourceMap).frames.map(
+                    (row) => {
+                      const [offset, source, line, column] = Array.isArray(row)
+                        ? row
+                        : [row.offset, row.source, row.line, row.column];
+                      return [offset, source, line, column] as [number, number, number, number];
+                    },
+                  ),
+                }
+              : undefined;
           const js = embedGlueModule(wasm, declaredImports, {
             moduleName,
             hasMain,
@@ -448,6 +518,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             ...(context.web.chars !== undefined ? { chars: context.web.chars } : {}),
             ...(externs !== undefined ? { externsSpecifier: externs } : {}),
             ...(debug !== undefined ? { debug } : {}),
+            ...(glueTable !== undefined ? { sourceMap: glueTable } : {}),
             header:
               `// Generated by @play-rho/esbuild-plugin from ${displayPathOf(file)} — do not edit.\n` +
               `// Importing this module instantiates the compiled module once\n` +

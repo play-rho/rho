@@ -69,7 +69,8 @@
     "std",
     "rho-libs",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/.rho-cache"
   ],
   "dependencies": {
     "@play-rho/compiler": "workspace:^",

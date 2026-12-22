@@ -20,12 +20,13 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
 import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
+import { buildWasmSourceMap, embeddedSourceMapUrl } from "./sourcemap.js";
 import { buildGlobalSectionPayload } from "./runtimeglobals.js";
 import { buildExportSurface, serializeExportSection } from "./exportsurface.js";
 import { buildNameSection } from "./namesection.js";
@@ -267,6 +268,21 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (threadsOn) maxPages = threadsMaxPages(maxPages, initialPages);
   setOomEmit(oom);
   setFixedMemoryEmit(opts?.fixedMemory === true);
+  // The source map (`EmitOptions.sourcemap`): the collection-side switch.
+  // The lowering's statement stamps were emitted only when the build asked
+  // for a map (the two sides key off the same option), so the flag here and
+  // the stamps in the IR agree; every other build collects nothing and emits
+  // byte-identical code. The section and the JSON build after the code
+  // section below, once the bodies' module offsets exist.
+  const smSpec = opts?.sourcemap !== undefined
+    ? {
+        mode: opts.sourcemap,
+        ...(opts.sourcemapUrl !== undefined ? { url: opts.sourcemapUrl } : {}),
+        sourceFiles: opts.sourceFiles ?? [],
+        ...(opts.onSourceMap !== undefined ? { onMap: opts.onSourceMap } : {}),
+      }
+    : undefined;
+  setSmEmit(smSpec !== undefined);
   // The debug build's overflow checks (`EmitOptions.debug`), plus the
   // release opt-in (`EmitOptions.overflow = "trap"`): the sites the
   // lowering stamped carry their per-op test and the kind-9 record; a plain
@@ -1653,6 +1669,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // prologue/epilogue placeholders are patched in place. The runtime helpers
   // carry no check of their own (they are leaf calls — the budget counts the
   // user frames, exactly what the old call counter counted).
+  // The source map's per-body sites, keyed by function: each emitter
+  // collected its own body-relative marks while emitting (statement
+  // boundaries, span-carrying instructions, the entry, the hand-emitted
+  // trap calls); the map section turns them into module byte offsets once
+  // the code section's layout is known. Empty on every non-source-map
+  // build — nothing records into a body's list.
+  const smEmitterSites = new Map<IrFunc, { at: number; src: number }[]>();
   keptFuncs.forEach((fn, ordinal) => {
     const emitter = new FuncEmitterFull(
       fn,
@@ -1680,6 +1703,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitter.concatNArities = concatNArities;
     emitter.slotRemap = slotRemap;
     const body = emitter.emit();
+    if (smSpec !== undefined && emitter.mapSites.length > 0) {
+      smEmitterSites.set(fn, emitter.mapSites);
+    }
     if (emitter.usesV128) usedV128 = true;
     if (emitter.usesReturnCall) usedTailCall = true;
     if (stackEmit.on) {
@@ -1782,6 +1808,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // Assemble module. Sections sit in the order the specification requires.
   const out = new ByteWriter();
   out.raw(WASM_MAGIC).raw(WASM_VERSION);
+  // Every code-section body's start as a MODULE byte offset, filled in
+  // below the section writes (the source map's generated columns).
+  let smBodyStarts: number[] = [];
   out.section(SectionId.Type, typePayload.bytes);
   if (imports.length > 0) {
     out.section(SectionId.Import, importPayload.bytes);
@@ -1802,6 +1831,20 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   out.section(SectionId.Export, exportPayloadBytes);
   if (elemPayload !== undefined) {
     out.section(SectionId.Elem, elemPayload.bytes);
+  }
+  {
+    // The code section's layout facts, for the source map's generated
+    // columns: the section's payload begins after the id byte and the size
+    // prefix, and body i begins after the bodies' count prefix and the
+    // (LEB size prefix + bytes) of every body before it. A source-map build
+    // adds each kept user body's start to its body-relative sites below.
+    const payloadStart = out.length + 1 + u32LebLength(codePayload.bytes.length);
+    smBodyStarts = [];
+    let cursor = payloadStart + u32LebLength(bodies.length);
+    for (const body of bodies) {
+      smBodyStarts.push(cursor);
+      cursor += u32LebLength(body.length) + body.length;
+    }
   }
   out.section(SectionId.Code, codePayload.bytes);
 
@@ -1996,6 +2039,38 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     coreVersion,
     hookPath: panicHookSite,
   });
+
+  // Custom section `sourceMappingURL` — the source map's pointer (the map
+  // builder lives in sourcemap.ts, beside the runtime's reader). The
+  // mappings are the kept user bodies' collected sites turned into MODULE
+  // byte offsets; every other body (the runtime helpers, the `_start`
+  // wrapper) collected none. The section rides LAST — custom sections are
+  // legal anywhere, and appending keeps every byte the map's offsets name
+  // exactly where they were. The JSON reaches `onSourceMap` before the
+  // report reads the finished bytes, so a reporting build's moduleBytes
+  // count the section too.
+  if (smSpec !== undefined) {
+    const sites: { at: number; src: number }[] = [];
+    for (let i = 0; i < keptFuncs.length; i++) {
+      const emitterSites = keptFuncs[i] === undefined ? undefined : smEmitterSites.get(keptFuncs[i]!);
+      if (emitterSites === undefined) continue;
+      const bodyStart = smBodyStarts[runtimeCount + i]!;
+      for (const site of emitterSites) {
+        sites.push({ at: bodyStart + site.at, src: site.src });
+      }
+    }
+    const map = buildWasmSourceMap(sites, smSpec.sourceFiles);
+    const url =
+      smSpec.mode === "embedded"
+        ? embeddedSourceMapUrl(map)
+        : (smSpec.url ??
+          `${opts?.moduleName !== undefined ? opts.moduleName : "module"}.wasm.map`);
+    const payload = new ByteWriter();
+    payload.name("sourceMappingURL");
+    payload.raw(new TextEncoder().encode(url));
+    out.section(SectionId.Custom, payload.bytes);
+    smSpec.onMap?.(map);
+  }
 
   // The report leaves last, over finished bytes: every number in it was
   // read off the section payloads above.

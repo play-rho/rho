@@ -1188,6 +1188,72 @@ no rho package on the page.
 imports against (chapter 6's in-flight note) — `<package>/<module>`
 entries carrying another rho instance's exports.
 
+## Source maps (optional) {#source-maps}
+
+A build may carry a **source map** — the DevTools layer over the same
+compile, independent of the `debug` instruments (a release build can carry
+one; a debug build can carry both layers, and the debug instruments change
+no mapping). `rho build --sourcemap[=embedded|external]` emits
+`<name>.wasm.map` and the `sourceMappingURL` custom section;
+`rhoPlugin`/`rhoEsbuildPlugin`/`rhoWebpackPlugin` do the same for a bundler
+build. Code generation is UNCHANGED: the build without the flag is
+byte-identical to the plain shape, the build with one differs by the
+appended custom section alone. The map cannot show a rho value — the
+rho-native debugger stays primary; this layer exists so a browser's DevTools
+sees the `.rho` files.
+
+**The section.** A custom section (id 0) named `sourceMappingURL` — the name
+a plain LEB-prefixed UTF-8 string, no NUL — whose payload is the map's URL:
+the side file's name (`out.wasm.map` beside `out.wasm`) for the external
+spelling, or a `data:application/json;base64,…` URL for the embedded one.
+The section rides LAST; custom sections are legal anywhere, and appending
+keeps every byte the map's offsets name exactly where they were. The
+engines' debuggers read the module's custom sections and resolve the URL
+against the wasm script's own.
+
+**The map.** Source Map v3 in the wasm debugging dialect:
+
+- ONE map per module; every mapping sits on generated **line 0** — the
+  module is one "line" to the debugger — so the `mappings` string carries no
+  `;` at all.
+- A mapping's generated **column is the instruction's module byte offset** —
+  the same number the engines report: `Error.stack`'s
+  `wasm-function[N]:0x…` frames are module-relative, and the debugger's
+  `Location` for a wasm script spells `{ lineNumber: 0, columnNumber:
+  moduleOffset }` (both read off a real engine, and pinned by the
+  source-map suite's engine leg). A breakpoint set on a mapped `.rho` line
+  resolves through the map to the instruction offsets that line mapped.
+- The original side names the site's file, line and column — the mapping
+  site's own source position, resolved from the compile's composite
+  coordinates against the file table. `sourcesContent` embeds every source's
+  text by default, so the Sources panel shows the `.rho` file without a
+  fetch.
+- The mapped sites: every instruction that carries a source span (the
+  checked operations' trap calls, the user call and allocation sites, the
+  division and overflow operators), every statement boundary, and each
+  function's entry (the declaration's line — a closure body carries only its
+  statements' sites). A runtime helper's body carries no mappings, so a
+  frame inside one stays as the engine spelled it.
+
+**The release rendering.** The same table rides the generated glue: a
+release build's runtime error rethrows as the runtime's `RhoError`, whose
+message is the trap record's kind words and whose `stack` has every wasm
+frame that maps through the table rewritten to its `.rho` line:column
+(`at boom (src/main.rho:3:12)`). The mapping chosen for a frame is the last
+one at or before the frame's offset — a frame's offset is the instruction
+that faulted or the return address just past a call, and both belong to the
+code the nearest preceding mapping describes. A build without the flag
+throws the raw engine error, exactly as before. The site's playground rides
+the same law: a release run's error panel marks the trapping line and, when
+the compile carried a map, the translated frames under it.
+
+**Determinism.** The map is a pure function of the compile's inputs: two
+builds of one source and flags produce byte-identical maps, and the
+`--sourcemap` spelling rides the build cache's key. The optional offline
+`wasm-opt` pass does not compose — it rewrites the code section and every
+offset the map names, so a build asking for both is refused naming the two
+fixes.
+
 ## 10 · Conformance {#conformance}
 
 A conforming implementation of rho-abi-1 satisfies the rows below. All

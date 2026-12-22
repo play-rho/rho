@@ -15,7 +15,13 @@ export {
   RhoFeatureUnsupported,
   RhoFsUnavailable,
   RhoRuntimeError,
+  RhoError,
 } from "./errors.js";
+export {
+  parseWasmSourceMap,
+  translateWasmStack,
+  type WasmStackFrameTable,
+} from "./sourcemap.js";
 export { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion, type AbiIdentity } from "./gate.js";
 export { makeViews, isDetached, type RhoMemoryViews } from "./views.js";
 export { makeImportCodec, type ImportCodec, type ImportCodecEnv } from "./codec.js";

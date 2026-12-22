@@ -244,6 +244,16 @@ async function openPage(
   return {
     /** Uncaught exceptions, console errors and failed resource loads, in order. */
     problems,
+    /** A raw CDP send on this page's session — for the domains the page
+     * helpers don't wrap (the DevTools-layer tests drive Debugger directly). */
+    send,
+    /** Subscribe to this page's raw CDP events (filtered to the session):
+     * Debugger.paused, scriptParsed and friends. */
+    on(listener) {
+      connection.on((message) => {
+        if (message.sessionId === sessionId) listener(message);
+      });
+    },
     async evaluate(expression) {
       const reply = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
       if (reply.exceptionDetails !== undefined) {

@@ -1012,12 +1012,11 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // string literals the emitter retains module-wide, so an unused case
     // import pays for the tables while text — which would otherwise drag
     // them for every importer — stays at its own bound above. The bound
-    // moved 2200 -> 5400 on the string-representation union (the side
-    // index and the Show synthesis wave grew the retained literal
-    // machinery an unused import drags through its text edge; measured
-    // 5207, identical on master's own tip — master drift this battery
-    // caught, re-recorded, no mover in this tree).
-    ["case", "case.upper(\"a\").charsCount()", 5400, 3000],
+    // moved 2200 -> 6000 when the aggregate-constants landing (1e728a9e)
+    // turned the per-call table rebuilders into static pool objects: an
+    // unused import edge now retains the tables as pool data, not the
+    // rebuilding code (measured 1988 -> 5207).
+    ["case", "case.upper(\"a\").charsCount()", 6000, 3000],
     // crypto's tables are all COMPUTED (the crc-table trade), so an
     // unused import pays only the import machinery (measured 344); the
     // K tables, both compressors and the UTF-8 encoder ride the call.
