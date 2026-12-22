@@ -178,8 +178,11 @@ export const pipeline = [
     "EXTERN-RUN", { env: { used: () => 42 }, expectImports: ["env.used"], want: undefined }],
   // Negative: a signature past the boundary set is rejected with the E0202
   // diagnostic (the rich kinds cross now — the same set the exports take —
-  // but a map has no row in the boundary table on either surface).
-  ["extern/map-param-reject", 'extern "env" fn shout(m: Map[string, i32]);\nfn main() {\n  0;\n}\n',
+  // a scalar-keyed Map[string, i32] parameter compiles clean since item 79's
+  // collection rows joined the shared table, so the refusal case is the
+  // Result parameter: an Err arm has no receiving mapping on the extern
+  // side).
+  ["extern/map-param-reject", 'extern "env" fn shout(m: Result[i32, string]);\nfn main() {\n  0;\n}\n',
     "COMPILE-REJECT", 0],
   // The tree-shaking law crossing the clock namespace: a `rho_clock`
   // extern declared but never CALLED contributes no import at all, so a
