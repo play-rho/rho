@@ -832,11 +832,13 @@ describe("built website", () => {
     // the gallery with their own group's two card payloads (+2), and the
     // 394 recording had already drifted to 398 on master's tip before
     // them (the sweep's link set moved without the pin at the last two
-    // landings) — 400 unique payloads, 35 ?std= arrivals, 37 multi-file
-    // arrivals (2 project cards + the 35 unit arrivals).
-    assert.equal(stdPayloads, 35, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 400, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 37, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // landings); the union's std/omap unit then joined the shipped set —
+    // 39 units, its ?std= arrival and its fences riding the same sweep —
+    // so the union carries 418 unique payloads, 39 ?std= arrivals and 41
+    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 418, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
