@@ -79,6 +79,10 @@ return class extends Base {
         attrs = item.attributes;
         span = item.targetType.span;
         what = `impl block for '${item.targetType.kind === "NamedType" ? item.targetType.name : "<type>"}'`;
+      } else if (item.kind === "ExtDecl") {
+        attrs = item.attributes;
+        span = item.targetType.span;
+        what = `ext block for '${item.targetType.kind === "NamedType" ? item.targetType.name : "<type>"}'`;
       } else {
         continue;
       }
@@ -179,6 +183,11 @@ return class extends Base {
       // like the methods: names, uniqueness, the const's integer law.
       this.validateTraitAssocMembers(item);
       this.traits.set(item.name, item);
+      // The orphan rule's registry: a user trait impl is written in the
+      // trait's module or the implementing type's. The compiler-provided
+      // traits above never enter this table, so their impls keep the
+      // module-free law they have always had.
+      this.userTraitModules.set(item.name, moduleOfName(item.name));
     }
 
     // Pass 1: register every type name — concrete structs/enums in the

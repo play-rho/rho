@@ -520,8 +520,9 @@ the same value `.get(i)` and `.getUnchecked(i)` answer); writes on both — a `B
 compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
 needs no `mut` on the binding holding the collection: the array or buffer object itself
 is what mutates. Maps, sets and strings take no index: the diagnostics name their
-accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
-`s.charAt(i)`), and indexing any other type is rejected outright.
+accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in`,
+`s.charAt(i)` for one character or `s.byteAt(i)` for one byte), and indexing any other
+type is rejected outright.
 
 *Landed 2026-12-18 (the indexed place): a field write through an index path
 compiles. `items[0].n = 5` over a `let mut items: Array[Item]` is a real

@@ -9,7 +9,7 @@
 
 import { IrModule, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY } from "../../ir.js";
 import { ByteWriter } from "../encoder.js";
-import { STR_CAP, STR_DATA } from "./layout.js";
+import { STR_CAP, STR_DATA, STR_IDX } from "./layout.js";
 import { OP_END, OP_I32_CONST } from "./ops.js";
 
 /** One active data segment: its linear-memory address and its bytes. */
@@ -52,7 +52,11 @@ export function buildDataSegments(input: DataSectionInput): DataSegment[] {
     // rewrite is idempotent, so a second emission of the same module
     // produces the same bytes. Heap copies of literals re-scan in
     // `rho_alloc_string`; the immortals themselves are what interpolation
-    // pieces and direct references see.
+    // pieces and direct references see. A non-ASCII literal's side-index
+    // slot is patched here too: the lowerer stored the pool-relative offset
+    // of the literal's build-time index in the entry, and only this pass
+    // knows poolBase — the slot reads the absolute address, so nothing
+    // builds at run time for a literal. Both rewrites are idempotent.
     for (const entry of input.stringPool.entries.values()) {
       let ascii = true;
       const data = entry.offset + STR_DATA;
@@ -64,6 +68,14 @@ export function buildDataSegments(input: DataSectionInput): DataSegment[] {
       }
       if (ascii) {
         input.stringPool.bytes[entry.offset + STR_CAP + 3]! |= 0x80;
+      }
+      if (entry.idxOff !== undefined) {
+        const addr = input.poolBase + entry.idxOff;
+        const slot = entry.offset + STR_IDX;
+        input.stringPool.bytes[slot] = addr & 0xff;
+        input.stringPool.bytes[slot + 1] = (addr >>> 8) & 0xff;
+        input.stringPool.bytes[slot + 2] = (addr >>> 16) & 0xff;
+        input.stringPool.bytes[slot + 3] = (addr >>> 24) & 0xff;
       }
     }
     segments.push({ addr: input.poolBase, bytes: input.stringPool.bytes });

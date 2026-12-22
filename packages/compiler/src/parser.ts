@@ -18,6 +18,7 @@ import {
   DestructurePattern,
   EnumDecl,
   EnumVariant,
+  ExtDecl,
   Expr,
   ExprStmt,
   FieldExpr,
@@ -210,7 +211,6 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
 const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
   ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
-  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
   ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
   ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
 ]);
@@ -756,6 +756,20 @@ class Parser {
     }
     if (kind === "Impl" && !isPub) {
       return this.parseImplDecl(startTok.span, attributes);
+    }
+    if (kind === "Ext") {
+      // `pub` has no meaning on an ext block: the methods it adds are the
+      // type's surface at every call site that sees both modules, so the
+      // per-method `pub fn` spelling (the impl blocks' own) is the only
+      // visibility the form carries. The refusal keeps the parsed block, so
+      // the methods still check and the report stays one line.
+      if (isPub) {
+        this.error(
+          "an ext block cannot be 'pub' — its methods join the target type's surface through the ordinary method lookup; spell 'pub' on each method instead",
+          this.prev().span,
+        );
+      }
+      return this.parseExtDecl(startTok.span, attributes);
     }
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl(attributes);
@@ -1494,6 +1508,68 @@ class Parser {
       decl.traitName = traitName;
       if (traitNameSpan !== undefined) decl.traitNameSpan = traitNameSpan;
       if (traitTypeArgs !== undefined) decl.traitTypeArgs = traitTypeArgs;
+    }
+    return decl;
+  }
+
+  /**
+   * `ext[T] List[T] { pub fn sum() -> T { ... } }`: the extension block's
+   * grammar. The optional bracketed parameter list is the block's own type
+   * parameters (the same grammar a fn's or struct's takes, bounds included);
+   * the target type parses like an impl header's; the body carries the
+   * methods, spelled exactly like impl methods (`pub fn` with a `self`
+   * first parameter and a body — an ext method is a body the dispatch
+   * materializes, so the bare-requirement `;` form a trait carries has no
+   * meaning here and the missing-body case reports through the ordinary
+   * block parse's error).
+   */
+  private parseExtDecl(startSpan: Span, attributes: Attribute[]): ExtDecl {
+    this.expect("Ext", "'ext'");
+    const typeParams = this.parseTypeParams();
+    const targetType = this.parseTypeExpr();
+    this.expect("LBrace", "'{'");
+    const methods: FnDecl[] = [];
+    while (!this.at("RBrace") && !this.atEof()) {
+      const before = this.pos;
+      const mStart = this.peek().span;
+      const methodAttributes = this.parseAttributeList(false);
+      const isPub = this.eat("Pub") !== undefined;
+      if (this.at("Fn")) {
+        methods.push(this.parseFnDecl(isPub, mStart, methodAttributes));
+      } else if (this.at("Mut")) {
+        // The impl blocks' near-miss lesson, carried over: `mut fn f(...)`
+        // reads as intent to write a mutating method, and the language
+        // spells the mutability on the receiver.
+        const methodName = this.peek(2);
+        this.error(
+          `expected 'fn' in ext block, found 'mut' — a mutating method is spelled on its receiver: write 'fn ${methodName.kind === "Ident" ? methodName.text : "name"}(mut self)'`,
+          this.peek().span,
+        );
+        this.advance();
+        if (this.at("Fn")) {
+          const method = this.parseFnDecl(isPub, mStart, methodAttributes);
+          const receiver = method.params.find((p) => p.isSelf && p.mutSelf !== true);
+          if (receiver !== undefined) receiver.mutSelf = true;
+          methods.push(method);
+        }
+      } else {
+        this.error(`expected 'fn' in ext block, found ${this.tokenDesc(this.peek())}`, this.peek().span);
+        this.advance();
+      }
+      if (this.pos === before) this.advance();
+    }
+    const rbrace = this.expect("RBrace", "'}'");
+    const endSpan = rbrace ? rbrace.span : this.prev().span;
+    const decl: ExtDecl = {
+      kind: "ExtDecl",
+      targetType,
+      methods,
+      span: mergeSpans(startSpan, endSpan),
+    };
+    if (attributes.length > 0) decl.attributes = attributes;
+    if (typeParams !== undefined) {
+      decl.typeParams = typeParams.names;
+      if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
     }
     return decl;
   }

@@ -218,7 +218,7 @@ export function emitRhoTrapReadBody(): Uint8Array {
  * formatted exactly as an ordinary `"${...}"` prints them — and this helper
  * hands it to the same record the pool path writes: kind 5, zero operands,
  * the call site's offset, and msgPtr/msgLen pointed at `s`'s inline bytes
- * (data at +20, length at +12 — the string object layout). The bytes stay
+ * (data at +24, length at +12 — the string object layout). The bytes stay
  * readable after the trap because the trap abandons the object the way it
  * abandons every frame; the record contract ("absolute message address plus
  * byte length") is unchanged, so every host prints the formatted text
@@ -233,7 +233,7 @@ export function emitRhoAssertTemplateBody(indexOfTrap: number): Uint8Array {
   w.byte(OP_I32_CONST).s32(0); // index: the assertion family carries no operands
   w.byte(OP_I32_CONST).s32(0); // length
   w.byte(OP_LOCAL_GET).u32(1); // offset: the assert call site
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(20).byte(OP_I32_ADD); // msgPtr: the inline data
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(24).byte(OP_I32_ADD); // msgPtr: the inline data
   w.byte(OP_LOCAL_GET).u32(2); // msgLen
   w.byte(OP_CALL).u32(indexOfTrap);
   w.byte(OP_END);

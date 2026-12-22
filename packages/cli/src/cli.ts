@@ -2599,12 +2599,13 @@ function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string
     trap.index + 24 <= memory.buffer.byteLength
   ) {
     const view = new DataView(memory.buffer);
-    // A rho string keeps its bytes INLINE: len at +12, data at +20.
+    // A rho string keeps its bytes INLINE: len at +12, data at +24 (the
+    // header carries the side-index slot at +20).
     const len = view.getUint32(trap.index + 12, true);
-    if (trap.index + 20 + len <= memory.buffer.byteLength) {
+    if (trap.index + 24 + len <= memory.buffer.byteLength) {
       try {
         payload = new TextDecoder("utf-8", { fatal: false }).decode(
-          new Uint8Array(memory.buffer, trap.index + 20, len),
+          new Uint8Array(memory.buffer, trap.index + 24, len),
         );
       } catch {
         payload = undefined;

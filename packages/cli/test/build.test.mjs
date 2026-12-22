@@ -802,3 +802,51 @@ describe("rho build options", () => {
       assert.ok(!bare.some((e) => e.name.endsWith(".d.ts")), "no declarations without dts = true");
     }));
 });
+
+describe("rho build on a failing program", () => {
+  // The compile cache's failure contract: a failing compile exits with the
+  // compiler's own positioned words, never the cache's bare ok:false
+  // spelling ("answered no module"). The single-file path once answered no
+  // module instead of the diagnostic (the cache's compile callback returned
+  // the failed result as data and nothing printed it); the exit lives in
+  // the callback now, and these pins hold both cache hosts — the
+  // single-file build and the manifest project's entry build — to the
+  // contract, so the regression cannot return silently.
+  const BAD = 'fn main() {\n  let x: i32 = "nope";\n}\n';
+
+  it("a single-file build prints the positioned diagnostic, exit 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, BAD);
+      const result = rho("build", file, "-o", join(dir, "out.wasm"));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /bad\.rho:2:16: error\[E0200\]: initializing 'x': expected 'i32', found 'string'/);
+      assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
+      assert.ok(!existsSync(join(dir, "out.wasm")), "a failed build writes no module");
+    }));
+
+  it("a project build prints the positioned diagnostic, exit 1", () =>
+    inScratch((dir) => {
+      const project = join(dir, "proj");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\n');
+      writeFileSync(join(project, "src", "main.rho"), BAD);
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /main\.rho:2:16: error\[E0200\]/);
+      assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
+    }));
+
+  it("--diagnostics=json answers the compile's diagnostics through the cache path", () =>
+    inScratch((dir) => {
+      const file = join(dir, "bad.rho");
+      writeFileSync(file, BAD);
+      const result = rho("build", file, "-o", join(dir, "out.wasm"), "--diagnostics=json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.equal(list.length, 1);
+      assert.equal(list[0].code, "E0200");
+      assert.equal(list[0].line, 2);
+      assert.equal(list[0].col, 16);
+    }));
+});

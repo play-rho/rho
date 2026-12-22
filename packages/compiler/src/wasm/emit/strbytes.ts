@@ -1,14 +1,36 @@
-// The string/bytes boundary bodies (decodeAt, charAt, charsCount, fromBytes, intoBytes), moved verbatim from wasm/emit.ts.
+// The string/bytes boundary bodies (decodeAt, charAt, charsCount, the side
+// index's build and readers, byteAt, sliceBytes, fromBytes, intoBytes), moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_LE_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_OFFSET } from "../../types.js";
+import { TRAP_KIND_INDEX_OOB } from "../../ir.js";
 import { ByteWriter, ValType } from "../encoder.js";
-import { FN_RHO_ALLOC, FN_RHO_BYTES_NEW, FN_RHO_BYTES_PUSH, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
-import { STR_ASCII_FLAG, STR_CAP, STR_DATA, STR_LEN } from "./layout.js";
+import { FN_RHO_ALLOC, FN_RHO_BYTES_NEW, FN_RHO_BYTES_PUSH, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC, FN_RHO_TRAP } from "./ordinals.js";
+import { GLOBAL_TRAP_OFFSET, STR_ASCII_FLAG, STR_CAP, STR_DATA, STR_IDX, STR_LEN } from "./layout.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitUtf8DecodeStep } from "./strings.js";
 import { encodeLocals } from "./typetable.js";
 import { rt } from "./state.js";
+
+/**
+ * Read a string's side-index slot into `idxL`, building the index when the
+ * slot answers "not built" (0): the one call every constant-time character
+ * reader shares before it consults the offsets. The build is
+ * `rho_str_index_build`'s own body — one count walk, one raw allocation, one
+ * fill walk, the slot store — so this site stays a load, a compare, a call.
+ * The write into the slot is a benign memoization (the bytes are immutable,
+ * so the index is their pure function); a string whose slot already holds an
+ * address — a heap string that indexed once before, or a non-ASCII literal
+ * whose index is pool bytes patched at build time — skips the call.
+ */
+function emitEnsureStrIndex(w: ByteWriter, sL: number, idxL: number, buildIdx: number): void {
+  w.byte(OP_LOCAL_GET).u32(sL).byte(OP_I32_LOAD).u32(2).u32(STR_IDX).byte(OP_LOCAL_SET).u32(idxL);
+  w.byte(OP_LOCAL_GET).u32(idxL).byte(OP_IF).byte(ValType.I32);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(sL).byte(OP_CALL).u32(buildIdx);
+  w.byte(OP_END).byte(OP_LOCAL_SET).u32(idxL);
+}
 
 /**
  * Emit `rho_str_decode_at(s: i32, i: i32) -> i32`: decode ONE Unicode scalar
@@ -39,16 +61,22 @@ export function emitRhoStrDecodeAtBody(dropReceiver: boolean): Uint8Array {
 }
 
 /** Emit `rho_str_char_at(s: i32, idx: i32, optTypeId: i32, optSize: i32) ->
- * i32`: walks CHARACTER indexes (the positions chars() yields) and builds the
- * Option[char] the map-get path builds; a negative or past-the-end index stays
- * None. Never traps. An ASCII-flagged string (bit 31 of the capacity word,
- * see STR_CAP) skips the walk: the character index is the byte index, one
- * load answers the call. */
-export function emitRhoStrCharAtBody(): Uint8Array {
+ * i32`: answers CHARACTER indexes (the positions chars() yields) and builds
+ * the Option[char] the map-get path builds; a negative or past-the-end index
+ * stays None. Never traps. Three shapes, in order: an ASCII-flagged string
+ * (bit 31 of the capacity word, see STR_CAP) answers from the byte itself —
+ * the character index is the byte index, one load; anything else consults
+ * the side index (STR_IDX), building it on this call when the slot is empty
+ * (`rho_str_index_build` — the build pays once, every later read is one
+ * offset load plus one decode step), and answers None when the index is past
+ * the scalar count. A literal's slot is already populated — its index is
+ * pool bytes patched at build time — so the build never fires for one. */
+export function emitRhoStrCharAtBody(buildIdx: number): Uint8Array {
   // params: 0 = s, 1 = idx, 2 = optTypeId, 3 = optSize
-  // locals: 4 = opt, 5 = len, 6 = i, 7 = cp, 8 = step, 9 = b, 10 = ok
+  // locals: 4 = opt, 5 = len, 6 = cursor, 7 = cp, 8 = step, 9 = b, 10 = ok,
+  //         11 = idx ptr, 12 = scalar count, 13 = byte offset of the char
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(12).fill(ValType.I32)));
   // The Option is allocated up front under the None packing (variant 1 in
   // the tag word's high half, see ENUM_VARIANT_SHIFT in types.ts).
   w.byte(OP_LOCAL_GET).u32(3);
@@ -59,9 +87,9 @@ export function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
   // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
-  // huge unsigned and stays None, exactly what the walk yields), the byte at
-  // STR_DATA + idx is the character. The decode walk reaches the same value:
-  // every byte below 0x80 is a well-formed one-byte sequence for itself.
+  // huge unsigned and stays None), the byte at STR_DATA + idx is the
+  // character. The indexed path reaches the same value: every byte below
+  // 0x80 is a well-formed one-byte sequence for itself.
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
   w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
   w.byte(OP_I32_AND);
@@ -82,22 +110,30 @@ export function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_RETURN);
   w.byte(OP_END);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(6);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // Non-ASCII: the side index carries the character's byte offset. A past-
+  // the-end index (a negative one is a huge unsigned) leaves the Option as
+  // allocated — the None packing — exactly what the old walk answered.
+  emitEnsureStrIndex(w, 0, 11, buildIdx);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(12);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_BR_IF).u32(0); // out of range: the None packing stands
+  w.byte(OP_LOCAL_GET).u32(11);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(13);
+  // Decode the ONE scalar at its offset: the decode law (emitUtf8DecodeStep)
+  // is the chars() law, so the answer is exactly the walk's.
+  w.byte(OP_LOCAL_GET).u32(13).byte(OP_LOCAL_SET).u32(6);
   emitUtf8DecodeStep(w, { s: 0, i: 6, len: 5, cp: 7, step: 8, b: 9, ok: 10 });
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
   // Some(cp): tag word = optTypeId (variant 0), the scalar payload at +12.
-  // The `br 2` leaves the charAt block: depth 0 would exit the if, depth 1
-  // would jump to the loop head (a `continue`), only depth 2 ends the walk.
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(12);
-  w.byte(OP_BR).u32(2);
   w.byte(OP_END);
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
-  w.byte(OP_BR).u32(0);
-  w.byte(OP_END).byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_END);
   return w.bytes;
@@ -106,24 +142,25 @@ export function emitRhoStrCharAtBody(): Uint8Array {
 /**
  * Emit `rho_str_char_at_o(s: i32, idx: i32) -> (tag, cp)` — the INLINE
  * Option[char] flavor of `charAt` (see emitRhoStrCharAtBody's boxed twin for
- * the decode law): the found/not-found answer is the flat tag word (0 =
+ * the whole law): the found/not-found answer is the flat tag word (0 =
  * Some, 1 = None) followed by the code point, with no allocation anywhere.
- * The ASCII fast path and the full walk answer (0, cp); a negative or
- * past-the-end index answers (1, 0).
+ * The ASCII fast path and the side-index read answer (0, cp); a negative or
+ * past-the-end index answers (1, 0). The side index is built on this call
+ * when the slot is empty, exactly like the boxed flavor's.
  */
-export function emitRhoStrCharAtInlineBody(): Uint8Array {
+export function emitRhoStrCharAtInlineBody(buildIdx: number): Uint8Array {
   // params: 0 = s, 1 = idx
-  // locals: 2 = tag, 3 = cp, 4 = len, 5 = i, 6 = step, 7 = b, 8 = ok
+  // locals: 2 = tag, 3 = cp, 4 = len, 5 = cursor, 6 = step, 7 = b, 8 = ok,
+  //         9 = idx ptr, 10 = scalar count, 11 = byte offset of the char
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
   // None first (locals start zeroed — the dead payload 0 is already in).
   w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
   // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
-  // huge unsigned and stays None, exactly what the walk yields), the byte at
-  // STR_DATA + idx is the character. A non-ASCII string takes the walk's
-  // else branch — the two arms are exclusive, so the answer locals carry
-  // whichever arm decided.
+  // huge unsigned and stays None), the byte at STR_DATA + idx is the
+  // character.
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
   w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
   w.byte(OP_I32_AND);
@@ -138,22 +175,26 @@ export function emitRhoStrCharAtInlineBody(): Uint8Array {
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
   w.byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_END).byte(OP_ELSE);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  emitUtf8DecodeStep(w, { s: 0, i: 5, len: 4, cp: 3, step: 6, b: 7, ok: 8 });
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  // Some(cp): the flat (0, cp) answer. The `br 2` leaves the charAt block:
-  // depth 0 would exit the hit-if, depth 1 would jump to the loop head (a
-  // `continue`), only depth 2 ends the walk.
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_BR).u32(2);
   w.byte(OP_END);
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
-  w.byte(OP_BR).u32(0);
-  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_BR).u32(1); // the answer is decided: leave the block
+  w.byte(OP_END);
+  // Non-ASCII: the side index carries the character's byte offset; a
+  // past-the-end index leaves the None answer standing.
+  emitEnsureStrIndex(w, 0, 9, buildIdx);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(10);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(10);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_BR_IF).u32(0); // out of range: None stands
+  w.byte(OP_LOCAL_GET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(11);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_LOCAL_SET).u32(5);
+  emitUtf8DecodeStep(w, { s: 0, i: 5, len: 4, cp: 3, step: 6, b: 7, ok: 8 });
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(2);
@@ -165,13 +206,18 @@ export function emitRhoStrCharAtInlineBody(): Uint8Array {
 /** Emit `rho_str_chars_count(s: i32) -> i32`: counts the string's Unicode
  * scalar values with the same decode law chars() applies, and consumes `s`.
  * This, not `rho_str_len`'s byte count, is what a `for` over the string
- * yields. An ASCII-flagged string (see STR_CAP) answers with the byte count:
- * for bytes below 0x80 the two counts are the same number. */
+ * yields. Two one-load answers come first: an ASCII-flagged string (see
+ * STR_CAP) answers with the byte count — for bytes below 0x80 the two counts
+ * are the same number — and a string whose side index is already built
+ * answers its count word. A count alone never BUILDS the index (one pass is
+ * the same work without the 4-bytes-per-scalar buffer); only an indexed read
+ * does. Otherwise the walk below counts with the decode law. */
 export function emitRhoStrCharsCountBody(): Uint8Array {
   // params: 0 = s
-  // locals: 1 = len, 2 = i, 3 = cp, 4 = step, 5 = count, 6 = b, 7 = ok
+  // locals: 1 = len, 2 = i, 3 = cp, 4 = step, 5 = count, 6 = b, 7 = ok,
+  //         8 = idx ptr
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(8).fill(ValType.I32)));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(1);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
   w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
@@ -180,6 +226,17 @@ export function emitRhoStrCharsCountBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_RETURN);
   w.byte(OP_END);
+  // The index's count word, when a reader built the index before this
+  // call — loaded BEFORE the receiver's release: the drop may dispose the
+  // string (and its slot's buffer with it), and a load through a disposed
+  // block reads recycled memory.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_IDX).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_IDX).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_RETURN);
+  w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
@@ -187,6 +244,292 @@ export function emitRhoStrCharsCountBody(): Uint8Array {
   emitUtf8DecodeStep(w, { s: 0, i: 2, len: 1, cp: 3, step: 4, b: 6, ok: 7 });
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_index_build(s: i32) -> i32`: the side index's one builder —
+ * the constant-time character access's cold path, called only from a reader
+ * whose slot answered "not built". Two decode walks (the chars() law, see
+ * emitUtf8DecodeStep) bracket one exact raw allocation: the first pass
+ * counts the scalars, `rho_raw_alloc` reserves `align8(4 * (n + 1))` bytes
+ * — the count word plus one offset word per scalar, the recorded memory
+ * cost — and the second pass fills each scalar's byte offset (strictly
+ * increasing). The pointer is stored into the slot and returned, so the
+ * caller never re-reads it; every later reader of this string is one load
+ * plus one decode step. The receiver is NOT consumed — the caller owns it
+ * across the call and drops it at its own end.
+ */
+export function emitRhoStrIndexBuildBody(): Uint8Array {
+  // params: 0 = s
+  // locals: 1 = len, 2 = cursor, 3 = cp, 4 = step, 5 = b, 6 = ok, 7 = n,
+  //         8 = buf, 9 = offset word index
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(9).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(1);
+  // Pass 1: count the scalars.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  emitUtf8DecodeStep(w, { s: 0, i: 2, len: 1, cp: 3, step: 4, b: 5, ok: 6 });
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // buf = rho_raw_alloc(align8((n + 1) * 4)); the count rides word 0.
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(7).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(-8).byte(OP_I32_AND);
+  w.byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(0);
+  // Pass 2: fill the offsets. The decode is deterministic, so the offsets
+  // recomputed here are exactly the sequence pass 1 counted.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(9);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  emitUtf8DecodeStep(w, { s: 0, i: 2, len: 1, cp: 3, step: 4, b: 5, ok: 6 });
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // Publish: *(s + STR_IDX) = buf; return buf (the caller reads through the
+  // returned pointer without re-loading the slot).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_STORE).u32(2).u32(STR_IDX);
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_byte_at(s: i32, i: i32) -> i32`: one UTF-8 byte read —
+ * `s.byteAt(i)`, the byte-level read a string never had. The bounds check is
+ * the element-access law (emitBoundsCheck): unsigned compare against the
+ * byte length, so a negative index traps too, and the cold path calls
+ * `__rho_trap` with the kind-1 record and the call site the caller staged in
+ * g_trap_offset. The receiver's release closes the body.
+ */
+export function emitRhoStrByteAtBody(): Uint8Array {
+  // params: 0 = s, 1 = i; locals: 2 = len, 3 = byte
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_slice_bytes(s: i32, a: i32, b: i32) -> i32`: `s.sliceBytes(a,
+ * b)` — the byte window [a, b) copied verbatim into a fresh string, validated
+ * at creation: the slice law's all-signed shape (trap unless `a >= 0 && b >=
+ * 0 && a <= b && b <= len`), the kind-1 record carrying the lower bound and
+ * the source length with the call site the caller staged. The bytes are NOT
+ * boundary-checked against the character grid — this is the byte-level API,
+ * and the decode law makes any byte string readable (each stray fragment
+ * decodes as U+FFFD) — but the ASCII flag is recomputed in the copy's one
+ * pass, so a slice of an ASCII string is ASCII and a slice across a
+ * multi-byte scalar is not. The receiver is consumed.
+ */
+export function emitRhoStrSliceBytesBody(): Uint8Array {
+  // params: 0 = s, 1 = a, 2 = b
+  // locals: 3 = len, 4 = bad, 5 = n, 6 = out, 7 = i, 8 = ascii, 9 = byte
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(3);
+  // bad = (a < 0) | (b < 0) | (a > b) | (b > len) — the slice sugar's exact
+  // shape (see the indexing lowerer), every compare signed so the negative
+  // bounds are their own case.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_I32_OR);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_I32_OR);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_I32_OR);
+  w.byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+  // n = b - a; out = rho_alloc(STR_DATA + n, STRING_TYPE_TAG) — the header's
+  // side-index slot zeroes with the payload, so the fresh slice answers an
+  // unbuilt slot.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  // One copy pass: the bytes move and the ASCII fact is recomputed (a slice
+  // of ASCII is ASCII; crossing a multi-byte scalar clears the flag).
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(9);
+  w.byte(OP_I32_STORE8).u32(0).u32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(9);
+  w.byte(OP_I32_CONST).s32(0x80);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_IF).byte(ValType.I32);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_char_index_at(s: i32, bOff: i32) -> i32`: `s.charIndexAt(b)`
+ * — the byte offset's character index, the reverse of the side index's own
+ * mapping. The offset is bounds-checked against the byte length INCLUSIVE
+ * (b == len answers the scalar count, the end position every slice law
+ * names a valid bound); past it the kind-1 record traps with the call site
+ * the caller staged. An ASCII string answers the offset itself. Anything
+ * else consults the side index (built on this call when the slot is empty)
+ * and answers the index of the scalar CONTAINING the offset — the floor:
+ * an offset on a boundary names that boundary's scalar, an offset inside a
+ * multi-byte scalar names the scalar it landed in. The search is binary over
+ * the strictly increasing offsets.
+ */
+export function emitRhoStrCharIndexAtBody(buildIdx: number): Uint8Array {
+  // params: 0 = s, 1 = bOff
+  // locals: 2 = len, 3 = idx ptr, 4 = n, 5 = lo, 6 = hi, 7 = mid, 8 = offset
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
+  // bOff > len (unsigned — a negative offset is a huge unsigned): trap.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+  // ASCII: the character index IS the byte offset.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_RETURN);
+  w.byte(OP_END);
+  emitEnsureStrIndex(w, 0, 3, buildIdx);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(4);
+  // b == len: the end position answers the count.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_RETURN);
+  w.byte(OP_END);
+  // Binary search: the largest i in [0, n) with offset(i) <= bOff. The
+  // invariant holds at lo = 0 (offset(0) = 0 <= bOff), and bOff < len means
+  // n >= 1 (every byte belongs to some scalar's decode), so the answer is a
+  // real index.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SHR_U).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_LE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_END);
   w.byte(OP_BR).u32(0);
   w.byte(OP_END).byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));

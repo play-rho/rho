@@ -37,6 +37,7 @@ import {
   EnumDecl,
   ExternDecl,
   Expr,
+  ExtDecl,
   FnDecl,
   IfExpr,
   ImplDecl,
@@ -1446,6 +1447,41 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   );
 }
 
+/**
+ * An extension block prints like an impl block with the `ext` header: the
+ * block's own type parameters ride the keyword (`ext[T, U]`), the target
+ * type follows, and the methods print exactly like impl methods (their
+ * attributes above them, bodies whole). The formatter never loses a comment:
+ * the printUnits walk places each method's lead comments by span, same as an
+ * impl's.
+ */
+function formatExtDecl(ctx: FormatContext, ex: ExtDecl): string {
+  const target = formatTypeExpr(ex.targetType);
+  const methods: Printable[] = ex.methods.map((m) => ({
+    span: m.span,
+    print: (level: number) => {
+      const attrs = m.attributes ?? [];
+      if (attrs.length === 0) return fnText(ctx, m, level);
+      const attrLines = attrs.map((a) => formatAttributes([a]).trimEnd());
+      return [
+        attrLines[0]!,
+        ...attrLines.slice(1).map((line) => `${ind(level)}${line}`),
+        `${ind(level)}${fnText(ctx, m, level)}`,
+      ].join("\n");
+    },
+  }));
+  const params = ex.typeParams !== undefined && ex.typeParams.length > 0 ? `[${ex.typeParams.join(", ")}]` : "";
+  return printBraced(
+    ctx,
+    `ext${params} ${target} `,
+    methods,
+    ex.targetType.span.end,
+    ex.span.end,
+    0,
+    "blank",
+  );
+}
+
 /** One printed import of a run: its path, its placed comments, its alias. */
 interface ImportEntry {
   path: string;
@@ -1543,6 +1579,8 @@ function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): st
       return formatTraitDecl(ctx, item);
     case "ImplDecl":
       return formatImplDecl(ctx, item);
+    case "ExtDecl":
+      return formatExtDecl(ctx, item);
     case "ExternDecl":
       return formatExternDecl(item);
     case "ConstDecl":

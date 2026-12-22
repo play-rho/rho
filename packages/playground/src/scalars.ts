@@ -35,6 +35,9 @@ const INTERNAL_EXPORT_NAMES = [
   "memory",
   "__rho_live_objects",
   "__rho_trap_leaked",
+  // The trap record's read side (`rho_trap(ptr, cap) -> len`) — a frozen
+  // specification export of every module, beside its trap-law twin.
+  "rho_trap",
   // The memory statistics' specification exports — every module carries
   // them beside the leak counter; a panel row is the module's own API.
   "__rho_stats_allocs",

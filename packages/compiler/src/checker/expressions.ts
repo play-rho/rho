@@ -403,8 +403,46 @@ return class extends Base {
       return fnType;
     }
     if (this.genericFns.has(expr.name)) {
+      const decl = this.genericFns.get(expr.name)!;
+      // The expected fn type infers the instantiation where it binds every
+      // parameter: `let f: fn(i32) -> i32 = id;` takes the `id[i32]`
+      // instance. Structural inference only — nothing binds from an impl's
+      // existence; a parameter the expectation leaves open refuses naming
+      // the instantiation to write.
+      if (expected !== undefined && expected.kind === "fn" && decl.typeParams !== undefined) {
+        const bindings = new Map<string, RhoType | undefined>(decl.typeParams.map((p) => [p, undefined]));
+        const paramCount = Math.min(decl.params.length, expected.params.length);
+        for (let i = 0; i < paramCount; i++) {
+          const te = decl.params[i]?.type;
+          if (te !== undefined) {
+            this.inferFromArg(te, expected.params[i], bindings, expr.span, `the expected fn type of '${expr.name}'`);
+          }
+        }
+        if (decl.returnType !== undefined) {
+          this.inferFromArg(decl.returnType, expected.ret, bindings, expr.span, `the expected fn type of '${expr.name}'`);
+        }
+        const unbound = decl.typeParams.filter((p) => bindings.get(p) === undefined);
+        if (unbound.length === 0) {
+          const beforeBounds = this.diagnostics.length;
+          this.checkBoundsSatisfied(decl.typeParamBounds, bindings as Map<string, RhoType>, expr.span, expr.name);
+          if (this.diagnostics.length === beforeBounds) {
+            const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1);
+            const fnType = this.ctx.internFn(sig.params.map((p) => p.type), sig.returnType);
+            this.fnValues.set(expr, { fnName: sig.name, fnType });
+            return fnType;
+          }
+          return { kind: "error" };
+        }
+        this.error(
+          `function '${expr.name}' is generic — the expected fn type leaves ${unbound.map((p) => `'${p}'`).join(" and ")} unbound, so no single instantiation fits; name it explicitly: '${expr.name}[${decl.typeParams.join(", ")}]'`,
+          expr.span,
+          "E0220",
+        );
+        return { kind: "error" };
+      }
+      const paramNames = decl.typeParams ?? [];
       this.error(
-        `function '${expr.name}' must be called; its type arguments are inferred at the call site`,
+        `function '${expr.name}' is generic and has no single type as a bare name — call it (the arguments infer its parameters) or name the instantiation to take the value ('${expr.name}[${paramNames.length > 0 ? paramNames.map(() => "<type>").join(", ") : "T"}]')`,
         expr.span,
         "E0220",
       );

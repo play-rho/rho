@@ -145,6 +145,7 @@ module.exports = grammar({
         $.enum_declaration,
         $.trait_declaration,
         $.impl_declaration,
+        $.ext_declaration,
       ),
 
     // `#[cfg(simd)]`, `#[cfg(not(simd))]`, `#[requires(threads)]` — the
@@ -340,6 +341,19 @@ module.exports = grammar({
         ),
         "{",
         repeat(choice($.method_declaration, $.associated_type_binding, $.associated_const_binding)),
+        "}",
+      ),
+
+    // `ext[T] Seq[T] { ... }` — an extension block: methods added to a
+    // type from any module, the block's own parameters binding the target's
+    // positionally. The body carries the impl blocks' method shape.
+    ext_declaration: ($) =>
+      seq(
+        "ext",
+        optional($.type_parameters),
+        field("type", $._type_expression),
+        "{",
+        repeat($.method_declaration),
         "}",
       ),
 
@@ -800,6 +814,11 @@ module.exports = grammar({
         PREC.CALL,
         seq(field("function", $._simple_expression), field("arguments", $.arguments)),
       ),
+
+    // The call-site spread: `maxOf(xs...)` — the last argument gathers into
+    // the callee's rest parameter (the variadics section owns the law).
+    spread_argument: ($) =>
+      prec.left(PREC.CALL, seq(field("source", $._expression), "...")),
 
     // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
     typed_call_expression: ($) =>

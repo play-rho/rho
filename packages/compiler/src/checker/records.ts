@@ -1,6 +1,7 @@
 // The checker's result records: diagnostics container state, per-site info payloads and value-flow types read by the lowerer and the project driver — moved verbatim from checker.ts.
 
 import {
+  ImplDecl,
   AssignStmt,
   BinaryExpr,
   BoolLitExpr,
@@ -176,6 +177,9 @@ export interface BuiltinCallInfo {
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
+    | "str_byte_at"
+    | "str_slice_bytes"
+    | "str_char_index_at"
     | "str_from_bytes"
     | "str_into_bytes"
   | "float_math"
@@ -358,6 +362,48 @@ export interface ClosureInfo {
 }
 
 /** A top-level function referenced as a first-class value (without calling it). */
+/**
+ * One inherent impl of a generic type with the argument pattern its header
+ * spells: `freeParam[i]` is the type's own parameter index the argument
+ * leaves open (`impl List[T]`'s `[T]`), `fixed[i]` the concrete type a
+ * fixed argument resolves to (`impl List[i32]`'s `i32`). A call on an
+ * instance matches an entry when every free position matches by being free
+ * and every fixed position typesEqual's the instance's argument; the
+ * most-specific matching entry (the one whose fixed positions are a
+ * superset of every other match's) owns the method materialization.
+ */
+export interface GenericImplEntry {
+  decl: ImplDecl;
+  /** True at position i when the argument leaves the type's own parameter i free (`impl List[T]`). */
+  free: boolean[];
+  /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
+  fixed: (RhoType | undefined)[];
+}
+
+/**
+ * A generic method found at a call site with its own type parameters still
+ * open: the call infers them from its arguments (explicit type arguments
+ * pinning the head), then materializes the instance. `ownerBindings` are
+ * the receiver-derived bindings (the type's own parameters at the
+ * instance's arguments); `ownParams` the method's own parameters; the
+ * mangled instance appends the own bindings' spellings
+ * (`Lazy[i32, string]__map__f64`).
+ */
+export interface MethodTemplate {
+  method: FnDecl;
+  ownerParams: string[];
+  ownerBindings: Map<string, RhoType>;
+  ownParams: string[];
+  /** The concrete receiver type (`self`'s type at this call). */
+  instanceType: RhoType;
+  /** The mangled prefix (`Lazy[i32, string]__map`) before the own bindings. */
+  mangleBase: string;
+  /** The methods-table key the materialized signature registers under. */
+  displayKey: string;
+  /** Where the template was found, spelled for the diagnostics. */
+  originLabel: string;
+}
+
 export interface FnValueInfo {
   /** Mangled name of the referenced function. */
   fnName: string;
@@ -650,8 +696,9 @@ export interface CheckResult {
   variadicCalls: Map<CallExpr, VariadicCallInfo>;
   /** Closure expression sites with their captures (in env layout order). */
   closureSites: Map<ClosureExpr, ClosureInfo>;
-  /** Identifiers used as first-class function values. */
-  fnValues: Map<IdentExpr, FnValueInfo>;
+  /** Expressions used as first-class function values: a bare non-generic
+   * function name, or a generic function named with its type arguments. */
+  fnValues: Map<Expr, FnValueInfo>;
   /** Calls dispatched through a function-typed value. */
   fnCalls: Map<CallExpr, FnCallInfo>;
   /** Method accesses used as values (`h.op` without calling it). */

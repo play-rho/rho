@@ -207,7 +207,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       }
     } else {
       for (const item of parsed.module.items) {
-        if (item.kind === "ImplDecl") {
+        if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
           const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
           // The impl's own run decides first: a cfg'd-out impl is the
           // dropped variant of the whole block, and every method it carries
@@ -867,8 +867,8 @@ function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): strin
   const mem = runMemory(instance);
   if (mem === undefined) return undefined;
   const len = mem.view.getUint32(ptr + 12, true);
-  if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
-  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+  if (len <= 0 || ptr + 24 + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 24, ptr + 24 + len));
 }
 
 /** One shadow-stack frame a debug build left behind: the calling function's name and the call site's source offset. */

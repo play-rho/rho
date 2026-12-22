@@ -196,8 +196,10 @@ const ITER_OUT = [
   "lazyfilter-expressed=6 8 10 16", // the expressible spelling: the transform inside the predicate, then the map
   "lazycapture=3 3 4 5 100", // stage closures capture their own locals; the closure PARAMETER shadows the outer x
   "lazycapture-map=23", // a captured offset rides the map stage
-  "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
-  "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
+  "lazymap-two=7|5", // TWO `.map` stages: row -> key -> text, the filter still on the raw row
+  "lazymap-onto=2:6", // a `.map` composed onto a `.map`'d view: double then stringify
+  "lazyandthen=4 8", // the `.andThen[W]` bind: the Some answers kept, the None dropped
+  "lazyandthen-join=2,4", // the bind's answer type changes through the Option stage
   // the lazy producers (1.5): the same fused walk with the answer shaped
   // at the exit, every one beside an eager twin (the JS slice/pair oracle
   // in tools/std-tests-core.test.mjs recomputes the chunk/window/zip/enum/flat lines)

@@ -11,6 +11,7 @@ import {
   rhoProcessGroupFor,
   rhoWebAudioGroupFor,
   softwareCanvasMaker,
+  wasiTierForFunction,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
@@ -26,6 +27,8 @@ import {
 } from "@play-rho/compiler";
 import type { Diagnostic, EmitOptions } from "@play-rho/compiler";
 import { browserCanvasSurfaceMaker } from "./canvas.js";
+import { wasiFileRootImports, type FsSeedFiles } from "./fs.js";
+export type { FsSeedFiles };
 
 /** A diagnostic with a 1-based line and column for display. */
 export interface LocatedDiagnostic {
@@ -247,6 +250,30 @@ function describeTrap(
 }
 
 /**
+/**
+ * Whether the module's import section declares a preview1 FS-TIER function
+ * (the path and file functions — anything wasiTierForFunction answers
+ * `wasi-fs` for). The streams tier's fd_read/fd_write/proc_exit ride every
+ * run's own shim; the fs tier is what the seeded in-memory root binds.
+ * The scan reads the compiled module's own import section, the same judge
+ * the compiler's fs-refusal law applies at instantiation.
+ */
+function declaresWasiFsTier(wasm: Uint8Array): boolean {
+  let mod: WebAssembly.Module;
+  try {
+    // The re-wrap is the ArrayBuffer-backed view the engine accepts (the
+    // same shape `instantiateRho` documents for its own bytes); the copy is
+    // nothing next to a run, and the path is only taken for a seeded root.
+    mod = new WebAssembly.Module(new Uint8Array(wasm));
+  } catch {
+    return false;
+  }
+  return WebAssembly.Module.imports(mod).some(
+    (imp) => imp.module === "wasi_snapshot_preview1" && wasiTierForFunction(imp.name) === "wasi-fs",
+  );
+}
+
+/**
  * The host groups this package's run path binds: `hostRunOptions` below
  * answers the clock, canvas, audio and env groups — and no others — so a
  * module declaring any further built-in group (`rho_securerandom`,
@@ -333,14 +360,22 @@ function hostRunOptions(wasm: Uint8Array): {
  * given, is the whole of the program's stdin, served as one chunk followed by
  * end of input — `readLine()` hands it out line by line. `source`, when
  * given, is the program text the wasm was compiled from; a trap's record
- * offset resolves against it so the failure names its `line:col`. A program
- * that never returns blocks the caller; pages that run untrusted edits should
- * execute in a worker instead.
+ * offset resolves against it so the failure names its `line:col`. `fsFiles`,
+ * when given, seeds the in-memory preview1 file root the run binds (the
+ * playground's fs shim, fs.ts): a module reading the file system runs
+ * against the seeded names exactly as it runs under `rho run` over the same
+ * bytes. A module that declares the fs tier with `fsFiles` left undefined
+ * instantiates with no fs shim, and the compiler's named fs refusal
+ * (`RhoFsUnavailable`) surfaces as the run's runtime error — the page
+ * reports it like any other refusal. A program that never returns blocks
+ * the caller; pages that run untrusted edits should execute in a worker
+ * instead.
  */
 export async function executeProgram(
   wasm: Uint8Array,
   input?: Uint8Array,
   source?: string,
+  fsFiles?: FsSeedFiles,
 ): Promise<ExecutionResult> {
   const runStart = performance.now();
   let printed = "";
@@ -352,15 +387,35 @@ export async function executeProgram(
   };
   let instance: WebAssembly.Instance | undefined;
   try {
+    // The fs host, bound only when the module reads the file system AND the
+    // caller seeded a root: its imports merge over the streams shim's
+    // fd_read/fd_write per function, so stdio and the files obey one shim
+    // set either way, and the memory hook attaches with the other groups'.
+    let fsHost: ReturnType<typeof wasiFileRootImports> | undefined;
+    if (fsFiles !== undefined && declaresWasiFsTier(wasm)) {
+      fsHost = wasiFileRootImports(fsFiles, (text) => {
+        printed += text;
+      }, input);
+    }
     const host = hostRunOptions(wasm);
+    const options =
+      host === undefined && fsHost === undefined
+        ? undefined
+        : {
+            ...(host ?? {}),
+            ...(fsHost === undefined
+              ? {}
+              : { imports: { ...(host?.imports ?? {}), ...fsHost.imports } }),
+          };
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    }, read, host);
+    }, read, options);
     // The canvas and audio groups' functions touch module memory during
     // each pixel or capture call — hand them the instance before any
-    // module code runs.
+    // module code runs. The fs shim's memory hook rides the same moment.
     host?.attach?.(instance);
+    fsHost?.attach(instance);
     const main = instance.exports["main"];
     if (typeof main !== "function") {
       return { ok: false, noMain: true };

@@ -101,9 +101,15 @@ describe("emit: demand-driven runtime", () => {
     // reshaping (the 8-byte prologue plus the length-framed records) —
     // 7031 measured on that composite. +166 more on item 125 slice 2
     // chunk 1's `rho_trap` (the export entry, the name-section entry and
-    // body, and the entry-clear prologue stores) — 7197 measured.
+    // body, and the entry-clear prologue stores) — 7197 measured. The
+    // union since then moves it twice: the constant-time character
+    // access landing's drop-walk string branch and the generic-methods
+    // surface, then +13 on the [host] wasi recording — the capability
+    // list records the tiers the import section carries, and this
+    // module's status main carries the `_start` wrapper's `proc_exit` —
+    // 7303 measured on this union.
     assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 7300, `map module is ${wasm.length} bytes`);
+    assert.ok(wasm.length < 7310, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

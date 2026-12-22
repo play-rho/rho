@@ -14,7 +14,12 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * only, one `fn drop(mut self)`, no return value, no generic-parameter
  * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
  * release build to the pre-hook shape for Drop-free programs: the hashes
- * were captured from master f501a32c's compiler and must not move.
+ * were captured from master f501a32c's compiler and re-captured whenever a
+ * deliberate whole-module shape lands (last: the constant-time character
+ * access landing — the string header's side-index slot moved every string
+ * object's layout and rho_drop gained the side-index release branch, so
+ * every Drop-free hash moved; trivial, which carries no drop walk delta,
+ * held).
  */
 
 function errorsOf(source: string): { code: string; message: string }[] {
@@ -544,7 +549,17 @@ describe("drop hooks: the byte-identity law", () => {
   // the while-condition fold's straight-line twin), two bytes per pair on
   // each site the pins' bodies spell — trivial stays byte-exact (its body
   // has no producer-consumer pair). Hashes recomputed over the same
-  // sources on the union, both movers named. The [host] wasi recording
+  // sources on the union, both movers named. The constant-time character
+  // access landing then re-captured three pins on its union (structs
+  // 6686, weak 5278, strings 8831 — rho_drop's string branch, the
+  // side-index slot's raw buffer release, riding every module's disposal
+  // walk), and the [host] wasi recording adds +13 to every pin on this
+  // final union (structs 6686 → 6699, weak 5278 → 5291, strings 8831 →
+  // 8844): the capability list records the tiers the import section
+  // carries, and each pin's status main carries the `_start` wrapper's
+  // `proc_exit` — one count byte plus the 12-char `wasi-streams` name;
+  // trivial holds its 1374 (1361 + the same 13). Hashes recomputed on
+  // the composite with every mover named. The [host] wasi recording
   // then added +13 to every pin (1361 → 1374, 6577 → 6590, 5177 → 5190,
   // 8726 → 8739): the capability list records the tiers the import
   // section carries, and each pin's status main carries the `_start`
@@ -569,7 +584,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6590, sha256: "91b476bdab0d549df82f890a1b5b1337767a70f24628aa2b2b593b56897c5297" },
+`, bytes: 6699, sha256: "dedfdaba7f6a70cb94faf4be4b71e14cbca1a67e929c95c452816088fabe88da" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -579,7 +594,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5190, sha256: "a91bed19a2eea94b55de803ba5f8598649eb992bef603b51426cde9238bdef7c" },
+`, bytes: 5291, sha256: "93c684b6f0008e004720e24aad5b9b4c28a291e796fd3c74a36f8ece66b3bea5" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -597,7 +612,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8739, sha256: "2e49be9a4898ca20266669aa43e421691729a19db6a3bff3b49b659dfffd88c8" },
+`, bytes: 8844, sha256: "d8306a7d82f07b002ffe515bdbe83a1a278bf8ea8d94f11dab6e45bf18015ef9" },
   ];
 
   for (const pin of PINS) {

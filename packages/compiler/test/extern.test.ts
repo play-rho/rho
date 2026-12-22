@@ -696,7 +696,7 @@ function fill(
   payload: Uint8Array,
   kind: number,
 ): number {
-  const at = kind === KIND_STRING ? ptr + 20 : h.view().getUint32(ptr + 20, true);
+  const at = kind === KIND_STRING ? ptr + 24 : h.view().getUint32(ptr + 20, true);
   h.bytes().set(payload, at);
   return ptr;
 }
@@ -720,7 +720,7 @@ describe("extern: rich parameters are borrowed, not consumed", () => {
           const inst = currentInstance!;
           const h = hostOf(inst);
           const len = h.view().getUint32(p + 12, true);
-          seen = new TextDecoder().decode(h.bytes().subarray(p + 20, p + 20 + len));
+          seen = new TextDecoder().decode(h.bytes().subarray(p + 24, p + 24 + len));
           return len;
         },
       },
