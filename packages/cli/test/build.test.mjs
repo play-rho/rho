@@ -408,7 +408,7 @@ describe("rho build options", () => {
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
       // Manifest-level refusals render after "error: rho.toml: "; the
@@ -468,7 +468,10 @@ describe("rho build options", () => {
       const built = rhoIn(project, "build");
       assert.equal(built.status, 0, built.stderr);
       const wasm = new Uint8Array(readFileSync(join(project, "target", "ovt", "ovt.wasm")));
-      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["overflow-trap"], "the opt-in rides the rho_abi record");
+      // The wrapper's tier rides the record too (the fixed imports record
+      // their tier beside the policies): the status main's `_start`
+      // wrapper imports proc_exit.
+      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["wasi-streams", "overflow-trap"], "the opt-in rides the rho_abi record");
       const trapped = await instantiateRho(wasm, () => {});
       assert.throws(() => trapped.exports["main"](), "the release build's arithmetic traps");
 
@@ -478,7 +481,7 @@ describe("rho build options", () => {
       const plainBuilt = rhoIn(plain, "build");
       assert.equal(plainBuilt.status, 0, plainBuilt.stderr);
       const plainWasm = new Uint8Array(readFileSync(join(plain, "target", "ovw", "ovw.wasm")));
-      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, []);
+      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, ["wasi-streams"]);
       const wrapped = await instantiateRho(plainWasm, () => {});
       assert.equal(wrapped.exports["main"](), -2147483648, "the default build wraps silently");
     }));

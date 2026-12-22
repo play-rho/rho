@@ -1801,7 +1801,13 @@ function compileManifestEntry(
       path: entryDisplay,
       modulePath: manifest.entry,
       resolve,
-      build,
+      // The `[host]` table rides the compile options beside the `[build]`
+      // ones: the host-surface setting (`wasi = "none" | "streams" | "fs" |
+      // "full"`) gates the WASI needs at their sites, naming the setting.
+      build:
+        manifest.host.wasi !== undefined
+          ? { ...build, host: manifest.host }
+          : build,
       ...(opt !== undefined ? { opt } : {}),
       // The `[dependencies]` graph, walked and validated: a bad dependency
       // (missing directory, bad nested manifest) is a manifest error here.
@@ -5139,7 +5145,12 @@ async function runCommand(): Promise<void> {
             // project commands do: the builtin steps aside and a std import
             // names the key that removed it.
             resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-            build: buildOpts,
+            // File mode honors the manifest's `[host]` table the same way:
+            // the wasi setting gates the module's WASI needs at their sites.
+            build:
+              fileManifest?.host.wasi !== undefined
+                ? { ...buildOpts, host: fileManifest.host }
+                : buildOpts,
             ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
             // The scopes: the file's project when a manifest sits above it, the
             // builtin-std single-file shape otherwise.
@@ -5542,7 +5553,12 @@ async function runCommand(): Promise<void> {
           // project commands do: the builtin steps aside and a std import
           // names the key that removed it.
           resolve: fileManifest !== undefined ? manifestResolver(fileManifest) : diskResolver(),
-          build: runBuildOpts,
+          // File mode honors the manifest's `[host]` table the same way:
+          // the wasi setting gates the module's WASI needs at their sites.
+          build:
+            fileManifest?.host.wasi !== undefined
+              ? { ...runBuildOpts, host: fileManifest.host }
+              : runBuildOpts,
           ...(overrides.opt !== undefined ? { opt: overrides.opt } : {}),
           // The scopes: the file's project when a manifest sits above it, the
           // builtin-std single-file shape otherwise.
@@ -6061,10 +6077,15 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
-      const buildOpts = resolveBuildOptions(
+      const resolvedTestBuild = resolveBuildOptions(
         activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
         overrides,
       );
+      // The `[host]` table rides the group's compile options: the wasi
+      // setting gates each test file's WASI needs at their sites, the same
+      // shape a build or run of the project gets.
+      const buildOpts =
+        manifest?.host.wasi !== undefined ? { ...resolvedTestBuild, host: manifest.host } : resolvedTestBuild;
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const files = new Set<string>();
       if (stats.isDirectory()) {
@@ -6335,7 +6356,7 @@ async function runCommand(): Promise<void> {
           fileModeNote = base;
         }
       }
-      const buildOpts = resolveBuildOptions(
+      const resolvedBenchBuild = resolveBuildOptions(
         activeBuildBase(
           manifest,
           values,
@@ -6344,6 +6365,10 @@ async function runCommand(): Promise<void> {
         ),
         overrides,
       );
+      // The `[host]` table rides the group's compile options, the same
+      // shape a build or run of the project gets.
+      const buildOpts =
+        manifest?.host.wasi !== undefined ? { ...resolvedBenchBuild, host: manifest.host } : resolvedBenchBuild;
       const files = new Set<string>();
       if (stats.isDirectory()) {
         for (const file of discoverBenchFiles(base)) files.add(resolve(file));

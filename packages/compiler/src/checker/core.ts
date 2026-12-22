@@ -87,6 +87,7 @@ import {
   wideningTarget,
 } from "../types.js";
 import { OverloadMember, OverloadSet } from "./overload-types.js";
+import { DEFAULT_WASI_SETTING, type WasiSetting, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import {
   ConstScalarValue,
   GenericImplEntry,
@@ -858,6 +859,25 @@ export class Checker {
   readonly features: readonly string[] | undefined;
 
   /**
+   * The build's `[host] wasi` setting (EmitOptions.host.wasi, the manifest's
+   * `[host]` table; absent = `full`). The E0238 host-surface gate reads it:
+   * a need whose WASI seam tier the setting withholds — a `print` under
+   * `none`, an fs-tier extern declaration under `streams`, a
+   * status-returning `main`'s `proc_exit` under `none` — refuses at its
+   * site, naming the setting, so the emitted module's import section never
+   * carries a preview1 function the build's host surface does not offer.
+   */
+  readonly hostWasi: WasiSetting;
+
+  /**
+   * Whether the build is a LIBRARY build (`EmitOptions.library`): a library
+   * has no `_start` wrapper, so a status-returning `main` in its source is
+   * inert — no `proc_exit` import rides on it, and the host-surface gate
+   * must not refuse one. Program builds (the default) carry the wrapper.
+   */
+  readonly libraryBuild: boolean;
+
+  /**
    * The build's constant overrides (`EmitOptions.define` — the CLI's
    * `--set`, the manifest's `[build.define]`, a bundler plugin's `define`),
    * keyed by the constant's merged name, valued by the raw override text.
@@ -1003,6 +1023,8 @@ export class Checker {
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
     define?: Readonly<Record<string, string>>;
+    hostWasi?: WasiSetting;
+    libraryBuild?: boolean;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -1012,6 +1034,8 @@ export class Checker {
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
+    this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;
+    this.libraryBuild = opts?.libraryBuild === true;
   }
 
   /**
@@ -1218,6 +1242,8 @@ export interface Checker {
     useWord?: string,
   ): void;
   requireStatedTiers(required: readonly string[], written: string, span: Span, useWord?: string): void;
+  wasiAllows(tier: WasiTierName): boolean;
+  refuseWasiNeed(tier: WasiTierName, fn: string, subject: string, span: Span, dropClause?: string): void;
   cfgClause(name: string): string;
   lintName(
     name: string,
