@@ -6503,10 +6503,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `abiMajor as u32` — compared once early, then read again by the `Abi`
   construction ~340 lines later — answered 0, not the 1 the compare had
   accepted (the lane that met it bound the value into a local early as a
-  workaround; with this fix the early binding is unnecessary). The scan
+  workaround — `recordedVersion`, bound before the record walk — and this
+  fix retires it: std/wasm spells the natural `version: abiMajor as u32`
+  at the construction again, the replay leg and the reading-law suite
+  answering green on the natural spelling). The scan
   now counts the three allocation shapes' operand reads, in step with its
   enumeration twin; counting more reads only refuses folds, so every
-  other fold decision keeps its shape. Pinned by
+  other fold decision keeps its shape. The same audit closed the walk's
+  one remaining count-honesty gap: a `callIndirect`'s optional `dst` was
+  never noted as a write — refuse-or-inert by construction (no fold can
+  key on it, `callIndirect` is not a `producerDst`), but the honest count
+  guards the single-write producer map against a multi-write local
+  masquerading as single-write. Pinned by
   `packages/compiler/test/alloc-field-read.test.ts` (the minimized
   program and the call-heavy-walk form, compiled and run) and the claim
   probe `opt/alloc-field-read-fresh`.

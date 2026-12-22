@@ -1229,10 +1229,6 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       if abiMajor as u32 != RHO_ABI_MAJOR {
         return Option.None;
       }
-      // The version the surface answers: bound before the record walk — a
-      // local read again at the construction site, ~340 lines later, comes
-      // back stale (the register does not survive the walk's loops).
-      let recordedVersion: u32 = abiMajor as u32;
       // The record walk: every required kind once, in the fixed order,
       // must-understand set; unknown clear-bit records skip.
       let spans = recordSpans(r, end);
@@ -1575,7 +1571,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       }
       Option.Some(
         Abi {
-          version: recordedVersion,
+          version: abiMajor as u32,
           compiler: compiler,
           features: features,
           capabilities: capabilities,
