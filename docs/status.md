@@ -594,6 +594,7 @@ registry disagree, so the page cannot drift from the probes.
 - `std-law/bitset-trim-universe`
 - `std-law/deque-ring-wraparound`
 - `std-law/omap-replace-snapshot`
+- `std-law/omap-sorted-reads`
 - `std-law/pqueue-drain-order`
 - `std-law/props-seeded-shrink`
 - `std-law/sort-stability-inplace`
