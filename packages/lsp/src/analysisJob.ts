@@ -49,6 +49,13 @@ export interface AnalysisSpec {
   scopes?: ProjectScope[];
   /** The dependency unit names the forgotten-import diagnostic reads. */
   dependencyUnits?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The build target the manifest's `[host].target` names — the selection
+   * input the `#[cfg(target(…))]` arms read, exactly as the build selects.
+   * Absent: the default target (`wasm`), the same default a manifest-less
+   * build compiles under.
+   */
+  target?: string;
   /** The lint targets: the open buffer, exactly like `rho lint` names it. */
   lintAll?: boolean;
 }
@@ -139,6 +146,7 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
         ...(spec.dependencyUnits !== undefined && spec.dependencyUnits.size > 0
           ? { dependencyUnits: spec.dependencyUnits }
           : {}),
+        ...(spec.target !== undefined ? { build: { target: spec.target } } : {}),
         // The open buffer is the lint target here too, matching the
         // single-file analysis below: the documentation and style lints
         // publish with the checker's own diagnostics.

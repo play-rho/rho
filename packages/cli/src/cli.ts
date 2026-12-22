@@ -1246,6 +1246,7 @@ function activeBuildBase(
 function resolveBuildOptions(
   manifestBuild: BuildConfig | undefined,
   overrides: BuildFlagOverrides,
+  hostTarget?: string,
 ): EmitOptions {
   const base = manifestBuild ?? DEFAULT_BUILD;
   const initialPages = overrides.initialPages ?? base.initialPages;
@@ -1285,6 +1286,9 @@ function resolveBuildOptions(
     ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
     ...(define !== undefined ? { define } : {}),
     ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
+    // The [host].target: the cfg(target(…)) arms' selection input, and the
+    // name the module's rho_abi section records (the target-<name> policy).
+    ...(hostTarget !== undefined ? { target: hostTarget } : {}),
   };
 }
 
@@ -4953,7 +4957,7 @@ async function runCommand(): Promise<void> {
       // profile's keys over it (build defaults to release) or the selected
       // profile's (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values, flags, { name: "build" });
-      buildOpts = resolveBuildOptions(base, overrides);
+      buildOpts = resolveBuildOptions(base, overrides, manifest?.host.target);
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
@@ -5054,7 +5058,7 @@ async function runCommand(): Promise<void> {
       let fileManifestWasmOpt: boolean | undefined;
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
-        buildOpts = resolveBuildOptions(base, overrides);
+        buildOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         fileManifestWasmOpt = base.wasmOpt;
         buildScopes = compilerScopes(fileManifest);
       } else {
@@ -5401,7 +5405,7 @@ async function runCommand(): Promise<void> {
       // Project mode: run defaults to the dev profile when the manifest
       // defines one (item 53), --profile selects explicitly, --debug is the
       // one-off flag over either.
-      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides);
+      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides, manifest?.host.target);
       leakCheckActive = baseOpts.allowLeaks !== true;
       // --report instruments the counters; --leak-report turns the
       // allocation log on for the run's own build — the run owns its shape,
@@ -5468,7 +5472,7 @@ async function runCommand(): Promise<void> {
       let runScopes: ProjectScope[];
       if (fileManifest !== undefined) {
         const base = activeBuildBase(fileManifest, values, flags, { name: "run", fileMode: resolve(process.cwd(), input) });
-        baseOpts = resolveBuildOptions(base, overrides);
+        baseOpts = resolveBuildOptions(base, overrides, fileManifest?.host.target);
         runScopes = compilerScopes(fileManifest);
       } else {
         baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
@@ -6012,6 +6016,7 @@ async function runCommand(): Promise<void> {
       const buildOpts = resolveBuildOptions(
         activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
         overrides,
+        manifest?.host.target,
       );
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const files = new Set<string>();
@@ -6291,6 +6296,7 @@ async function runCommand(): Promise<void> {
           fileModeNote !== undefined ? { name: "bench", fileMode: fileModeNote } : { name: "bench" },
         ),
         overrides,
+        manifest?.host.target,
       );
       const files = new Set<string>();
       if (stats.isDirectory()) {
@@ -7338,7 +7344,7 @@ async function runCommand(): Promise<void> {
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values, flags, { name: "package" });
-    const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
+    const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values), manifest?.host.target);
     const project = compileManifestEntry(manifest, buildOpts);
     // `[build] wasm-opt = true` ships the archive's module optimized, the
     // same pass `rho build` runs — the artifact-producing commands honor the

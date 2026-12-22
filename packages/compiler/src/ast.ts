@@ -39,8 +39,9 @@ export interface Module {
  * fn` exported under its rho name, or a `pub` struct/enum JavaScript can
  * construct), and `#[export("jsName")]` renames the JS-facing export. The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
- * names; an unknown attribute or name is a pointed parse error naming the
- * supported set.
+ * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
+ * `browser`, `node`, the manifest's `[host].target` names it); an unknown
+ * attribute or name is a pointed parse error naming the supported set.
  */
 export interface Attribute {
   kind: "Attribute";
@@ -52,8 +53,16 @@ export interface Attribute {
   /** True for the negative selection, `#[cfg(not(simd))]`. */
   negated: boolean;
   /**
-   * The feature name cfg/requires carry, as written between the parentheses.
-   * An `#[export]` carries no feature name — the field stays empty (the
+   * True for the target selection, `#[cfg(target(browser))]`: `name` carries
+   * the build target the predicate selects (the same field a feature cfg
+   * carries its tier in — one name field, this bit says which vocabulary the
+   * name reads against). Never set on `requires` (the grammar refuses a
+   * target contract — the negative selection is cfg's alone) nor on `export`.
+   */
+  isTarget?: boolean;
+  /**
+   * The feature or target name cfg/requires carry, as written between the
+   * parentheses. An `#[export]` carries no name — the field stays empty (the
    * rename rides `rename`).
    */
   name: string;
@@ -73,6 +82,7 @@ export type Item =
   | StructDecl
   | EnumDecl
   | ImportDecl
+  | UseDecl
   | TraitDecl
   | ImplDecl
   | ExternDecl
@@ -284,6 +294,44 @@ export interface ImportDecl {
   /** Span of the alias identifier itself, in this file's coordinates. */
   aliasSpan?: Span;
   span: Span;
+}
+
+/**
+ * The dotted-path spelling of the module binding: `use graphics.linalg.transform
+ * as xf;` names the module `import "graphics/linalg/transform"` names — the
+ * dot-separated segments read as the slash path's segments — and binds it to
+ * the alias at file scope, exactly the way the quoted form's `as` does. A
+ * `use` binds WHOLE modules only (aliases only, as imports are): an item the
+ * module exports is still used qualified through the alias (`xf.compose(…)`),
+ * never imported into the file's own namespace. The alias is optional: the
+ * plain form binds the path's last segment, the same stem law the quoted
+ * import keeps. The driver resolves the declaration through the import
+ * machinery (the segments joined with `/`), so one law — candidates,
+ * ambiguity, cycles, the module-name rules — answers both spellings; the
+ * declaration keeps its own spelling for the formatter, the diagnostics and
+ * the language server.
+ */
+export interface UseDecl {
+  kind: "UseDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
+  /** The path's segments as written, dot-separated in the source. */
+  segments: string[];
+  /** Each segment's own source span, parallel to `segments`. */
+  segmentSpans: Span[];
+  /**
+   * The file-local name the declaration binds (`xf` of `use a.b.c as xf;`).
+   * Absent for the plain form, which binds the last segment's name.
+   */
+  alias?: string;
+  /** Span of the alias identifier itself, in this file's coordinates. */
+  aliasSpan?: Span;
+  span: Span;
+}
+
+/** The slash path a `use` declaration's segments spell — the import it resolves as. */
+export function useDeclPath(decl: Pick<UseDecl, "segments">): string {
+  return decl.segments.join("/");
 }
 
 /**

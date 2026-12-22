@@ -149,7 +149,15 @@ export function isWasiExternName(name: string): boolean {
  * capability page and the bench records read, a runtime behavior of the
  * module's own code (no host support involved).
  */
-export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap", "optional-externs", "canonical-flat"] as const;
+export const BUILD_POLICY_NAMES = [
+  "allow-leaks",
+  "overflow-trap",
+  "optional-externs",
+  "canonical-flat",
+  "target-wasm",
+  "target-browser",
+  "target-node",
+] as const;
 
 /** One build-policy name. */
 export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
@@ -184,6 +192,19 @@ export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
  * wire with the heap convention corrupts the crossing.
  */
 export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
+
+/**
+ * The build-policy name a build whose manifest names a target records (`[host]
+ * target = "browser"` records `target-browser`): the target the `cfg(target(…))`
+ * arms were selected against, the decision the build made — which arm of every
+ * target group compiled — read straight off the section. The default target
+ * (`wasm`) records nothing: a section without a `target-` name was built for
+ * the plain engine target, so a build that spells no `[host].target` stays
+ * byte-identical to the shape before the vocabulary existed. A host reading
+ * the list sees which arm built; the capability page's policy section
+ * documents the three names.
+ */
+export const BUILD_TARGET_POLICY_PREFIX = "target-";
 
 /**
  * The host group's short column label on the capability page and in
@@ -245,11 +266,58 @@ export function enabledFeatures(build?: { features?: string[]; simd?: boolean })
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];
 
 /**
- * Whether one attribute SELECTS its item under `features` — the law the
- * project driver applies per item before anything type-checks:
+ * The build targets the conditional-compilation grammar names: `#[cfg(target(browser))]`
+ * and its `not` twin select by the target the manifest's `[host].target`
+ * spells. `wasm` is the plain engine target — every conforming wasm host,
+ * wasmtime its reference engine — and the default when the manifest names
+ * none; `browser` and `node` are the two JS hosts, the targets whose glue
+ * and shims the build's consumer shapes. The vocabulary is closed: a target
+ * name outside it is a pointed parse error, exactly like an unknown tier.
+ */
+export const BUILD_TARGETS = ["wasm", "browser", "node"] as const;
+
+/** One canonical build-target name. */
+export type BuildTargetName = (typeof BUILD_TARGETS)[number];
+
+/** True for a name the target vocabulary knows; the parser refuses everything else. */
+export function isBuildTargetName(name: string): name is BuildTargetName {
+  return (BUILD_TARGETS as readonly string[]).includes(name);
+}
+
+/** The target a build that spells none compiles for. */
+export const DEFAULT_BUILD_TARGET: BuildTargetName = "wasm";
+
+/**
+ * The build's target: the `[host].target` name spelled exactly, or the
+ * default (`wasm`) when the build names none. An unknown name is a hard
+ * refusal naming the vocabulary — a build never selects against a target
+ * the grammar cannot spell.
+ */
+export function buildTarget(build?: { target?: string }): BuildTargetName {
+  const spelled = build?.target;
+  if (spelled === undefined) return DEFAULT_BUILD_TARGET;
+  if (!isBuildTargetName(spelled)) {
+    throw new Error(
+      `unknown build target '${spelled}' — the targets are: ${BUILD_TARGETS.join(", ")} (the manifest's [host].target names one)`,
+    );
+  }
+  return spelled;
+}
+
+/** The build-policy name a spelled target records into the `rho_abi` section (`target-browser` of `"browser"`). */
+export function buildTargetPolicyName(target: string): string {
+  return `${BUILD_TARGET_POLICY_PREFIX}${target}`;
+}
+
+/**
+ * Whether one attribute SELECTS its item under `features` and `target` — the
+ * law the project driver applies per item before anything type-checks:
  *
  * - `cfg(name)` selects when the build's features include `name`;
  *   `cfg(not(name))` selects when they do not;
+ * - `cfg(target(name))` selects when the build's target IS `name`;
+ *   `cfg(not(target(name)))` selects when it is not — the same negation over
+ *   the other vocabulary;
  * - a `requires` attribute never selects (it states a contract the checker
  *   enforces at the uses) — it keeps its item under every build;
  * - an `export` attribute never selects either (it marks the host boundary,
@@ -257,38 +325,45 @@ export const DEFAULT_FEATURES: readonly string[] = ["simd"];
  * - stacked attributes conjunct: an item is selected only when every `cfg`
  *   attribute on it selects.
  *
- * `features` absent means the default surface (`DEFAULT_FEATURES`).
+ * `features` absent means the default surface (`DEFAULT_FEATURES`); `target`
+ * absent means the default target (`DEFAULT_BUILD_TARGET`, `wasm`).
  */
 export function attributeSelects(
-  attr: Pick<Attribute, "attr" | "negated" | "name">,
+  attr: Pick<Attribute, "attr" | "negated" | "name" | "isTarget">,
   features: readonly string[] | undefined,
+  target?: string,
 ): boolean {
   if (attr.attr !== "cfg") return true;
-  const on = (features ?? DEFAULT_FEATURES).includes(attr.name);
+  const on = attr.isTarget === true
+    ? (target ?? DEFAULT_BUILD_TARGET) === attr.name
+    : (features ?? DEFAULT_FEATURES).includes(attr.name);
   return attr.negated ? !on : on;
 }
 
-/** True when every `cfg` attribute in the run selects under `features`. */
+/** True when every `cfg` attribute in the run selects under `features` and `target`. */
 export function attributesSelect(
-  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name" | "isTarget">[] | undefined,
   features: readonly string[] | undefined,
+  target?: string,
 ): boolean {
   if (attrs === undefined) return true;
-  return attrs.every((attr) => attributeSelects(attr, features));
+  return attrs.every((attr) => attributeSelects(attr, features, target));
 }
 
 /**
  * The spelling of the FIRST `cfg` attribute in the run that fails under
- * `features` (`cfg(simd)`, `cfg(not(threads))`), or undefined when every
- * `cfg` selects — the variant a dropped item names in diagnostics.
+ * `features`/`target` (`cfg(simd)`, `cfg(not(threads))`,
+ * `cfg(target(browser))`), or undefined when every `cfg` selects — the
+ * variant a dropped item names in diagnostics.
  */
 export function firstFailingCfg(
-  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name" | "isTarget">[] | undefined,
   features: readonly string[] | undefined,
+  target?: string,
 ): string | undefined {
   if (attrs === undefined) return undefined;
   for (const attr of attrs) {
-    if (attr.attr === "cfg" && !attributeSelects(attr, features)) return cfgVariantSpelling(attr);
+    if (attr.attr === "cfg" && !attributeSelects(attr, features, target)) return cfgVariantSpelling(attr);
   }
   return undefined;
 }
@@ -312,8 +387,9 @@ export function statedRequires(
 }
 
 /** The `#[cfg]`-variant spelling a dropped item names in diagnostics. */
-export function cfgVariantSpelling(attr: Pick<Attribute, "negated" | "name">): string {
-  return attr.negated ? `cfg(not(${attr.name}))` : `cfg(${attr.name})`;
+export function cfgVariantSpelling(attr: Pick<Attribute, "negated" | "name" | "isTarget">): string {
+  const predicate = attr.isTarget === true ? `target(${attr.name})` : attr.name;
+  return attr.negated ? `cfg(not(${predicate}))` : `cfg(${predicate})`;
 }
 
 /**

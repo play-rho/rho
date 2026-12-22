@@ -62,7 +62,10 @@ The allocation policy:
   representable neighbors), E0235 the panic hook's registration family (a
   `setPanicHook` registration in a compile that carries no core route — the
   single-file path, whose module has no composite and therefore no fire path
-  for the trap body to dispatch)), and the next
+  for the trap body to dispatch), E0236 the target-arm coverage family (a
+  name whose every declaration is target-selected keeps no arm under this
+  build's target and no unconditional fallback — the build refuses by
+  name)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -132,6 +135,7 @@ The allocation policy:
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
 | `E0234` | type checker | float literal fit | a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — `1e999` is past f64's largest finite value, `1e-400` below its smallest non-zero magnitude, and the same law holds at `f32` for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with `inf` and `0.0` spelled explicitly |
 | `E0235` | type checker | the panic hook's registration surface | a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a `rho.toml` naming the files) or drop the registration |
+| `E0236` | project driver | target arm coverage | a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target (the manifest's `[host].target` names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target) |
 
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

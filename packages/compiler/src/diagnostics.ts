@@ -115,6 +115,11 @@ export interface DiagnosticRepro {
    * Absent: no overrides.
    */
   define?: Record<string, string>;
+  /**
+   * The build's target (`EmitOptions.target`, the manifest's `[host].target`)
+   * the repro's compile selects against. Absent: the default target.
+   */
+  target?: string;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -515,10 +520,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     summary:
       "an import resolves to more than one candidate module: several of the candidate law's locations or shapes answered",
     cause:
-      "the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and an import must resolve to exactly one module",
+      "the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and a module binding must resolve to exactly one module",
     fix: "disambiguate the import path so exactly one candidate answers — rename the file module or the directory, or import with the path that picks the intended one",
     example:
-      "import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; an import must resolve to exactly one module",
+      "import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; a module binding must resolve to exactly one module",
     repro: {
       source: 'import "geom/vec";\nfn main() -> i32 { 0 }',
       path: "/proj/src/main.rho",
@@ -922,6 +927,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0236",
+    name: "target-arm-coverage",
+    phase: "project driver",
+    family: "target arm coverage",
+    summary:
+      "a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target and has no unconditional fallback — the target group compiled to nothing",
+    cause:
+      "every declaration of the name is selected by a target (`#[cfg(target(browser))]`, `#[cfg(not(target(node)))]`), and none selects under the build's own target — the manifest's `[host].target` names it — so the name has no compiled body at all; silently building an empty arm group would leave every use of the name the dropped-variant error and the program unable to say which target its build failed to serve",
+    fix:
+      "add an unconditional fallback declaration of the name, or an arm for the build's target (the message names both the arms the source spells and the target this build compiled for)",
+    example:
+      "no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)",
+    repro: {
+      source:
+        "#[cfg(target(browser))]\nfn readConfig() -> i32 { 1 }\n\n#[cfg(target(node))]\nfn readConfig() -> i32 { 2 }\n\nfn main() -> i32 { readConfig() }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1211,8 +1234,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
-    next: "E0236",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0236 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the target-arm coverage family) and the next checker family takes the table's next code",
+    next: "E0237",
   },
   {
     prefix: "E03",

@@ -30,7 +30,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import { BUILD_TARGETS, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectDependency } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
@@ -284,6 +284,25 @@ export interface WebConfig {
 }
 
 /**
+ * The `[host]` section of rho.toml, resolved: the host surface the build
+ * compiles for — the build target the conditional-compilation grammar's
+ * `#[cfg(target(…))]` arms select against, and the name the built module's
+ * `rho_abi` section records (the `target-<name>` build policy, so every host
+ * reading the module sees which arm of every target group compiled; the
+ * default records nothing, keeping a build that names no target
+ * byte-identical to the shape before the vocabulary existed).
+ */
+export interface HostConfig {
+  /**
+   * The build target: `"wasm"` (the plain engine target — every conforming
+   * wasm host, wasmtime its reference engine; the default), `"browser"` or
+   * `"node"` (the two JS hosts). The spelled name is exact: an unknown name
+   * is a hard manifest error naming the three the vocabulary carries.
+   */
+  target?: string;
+}
+
+/**
  * One entry of the `[dependencies]` table, resolved: the dependency NAME (the
  * leading segment of the imports that reach into it), which of the two
  * spellings declared it, the spelling's text as written (the relative path,
@@ -328,6 +347,14 @@ export interface Manifest {
   profiles: Record<string, ProfileTable>;
   /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
   web: WebConfig;
+  /**
+   * The resolved `[host]` section: the host surface the build compiles for.
+   * Today one key, `target` — the build target the conditional-compilation
+   * grammar's `#[cfg(target(…))]` arms select against (`"wasm"`, the plain
+   * engine target, is the default when the table is absent or names none;
+   * `"browser"` and `"node"` are the JS hosts). Absent: `{}`.
+   */
+  host: HostConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
   dependencies: ManifestDependency[];
   /**
@@ -422,9 +449,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "web" && key !== "host" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[host]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -529,6 +556,39 @@ export function loadManifest(filePath: string): Manifest {
     web = parseWebSection(filePath, rawWeb);
   }
 
+  // The `[host]` table: the host surface the build compiles for. Today one
+  // key, `target` — the build target the `#[cfg(target(…))]` arms select
+  // against and the name the module's `rho_abi` section records. The spelled
+  // name is exact: anything outside the compiler's target vocabulary is a
+  // hard error naming the known set, the way every other key's value law is.
+  let host: HostConfig = {};
+  const rawHost = root["host"];
+  if (rawHost !== undefined) {
+    if (typeof rawHost !== "object" || rawHost === null || Array.isArray(rawHost)) {
+      throw new ManifestError(`${disp(filePath)}: '[host]' must be a table`);
+    }
+    for (const key of Object.keys(rawHost as Record<string, TomlValue | undefined>)) {
+      const value = (rawHost as Record<string, TomlValue | undefined>)[key];
+      if (key === "target") {
+        if (typeof value !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] target' must be a quoted string, found ${typeName(value)}`,
+          );
+        }
+        if (!(BUILD_TARGETS as readonly string[]).includes(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[host] target' '${value}' — the build targets are: ${BUILD_TARGETS.join(", ")}`,
+          );
+        }
+        host.target = value;
+      } else {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: target`,
+        );
+      }
+    }
+  }
+
   let dependencies: ManifestDependency[] = [];
   let stdDisabled = false;
   const rawDependencies = root["dependencies"];
@@ -557,7 +617,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, profiles, web, dependencies, stdDisabled };
+  return { dir, filePath, name, version, entry, build, profiles, web, host, dependencies, stdDisabled };
 }
 
 /**

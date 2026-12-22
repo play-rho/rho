@@ -1314,9 +1314,10 @@ return class extends Base {
       }
       // FnDecl / StructDecl / EnumDecl: the mark is meaningful only on the
       // root module's items; an imported module's #[export] is that module's
-      // own surface, inert in a program build. (ImportDecls never reach the
-      // checker — the merge consumes them — so the narrowing below is safe.)
-      if (item.kind === "ImportDecl") continue;
+      // own surface, inert in a program build. (ImportDecls and UseDecls
+      // never reach the checker — the merge consumes them — so the narrowing
+      // below is safe.)
+      if (item.kind === "ImportDecl" || item.kind === "UseDecl") continue;
       if (moduleOfName(item.name) !== "") continue;
       this.exportMode = "explicit";
       if (item.kind === "FnDecl") {

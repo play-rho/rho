@@ -427,7 +427,7 @@
         },
         {
           "name": "keyword.other.import.rho",
-          "match": "\\b(import)\\b"
+          "match": "\\b(import|use)\\b"
         },
         {
           "name": "constant.language.boolean.rho",

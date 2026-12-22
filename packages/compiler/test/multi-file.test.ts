@@ -611,7 +611,7 @@ describe("multi-file: resolution", () => {
         "vector.rho": "fn f() -> i32 { return 1; }\n",
         "vector/mod.rho": "fn f() -> i32 { return 2; }\n",
       },
-      "import 'vector' is ambiguous: it resolves to both 'vector.rho' and 'vector/mod.rho'; an import must resolve to exactly one module",
+      "import 'vector' is ambiguous: it resolves to both 'vector.rho' and 'vector/mod.rho'; a module binding must resolve to exactly one module",
     );
   });
 
