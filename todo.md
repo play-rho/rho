@@ -1422,22 +1422,6 @@ the interactive lesson runs in the Chrome leg under JSPI and falls back
 without it; each cap's message is pinned and the compile hang has its
 own.
 
-### 122. Examples for the threads tier
-
-**Why.** The threads tier and `std/parallel` are in the tree and no example under
-`examples/` uses `std/atomic`, `std/parallel` or `--workers`
-(`lab/notes/testaudit6.md:107-135`).
-
-**Change.** Two examples on the showcase's law (general capabilities
-only): a parallel image filter over `std/parallel`'s map with the
-deterministic reduction, and a producer/consumer pipeline over the
-shared region; both run single-threaded by default and under
-`rho run --workers N`, with the example tests pinning identical output.
-
-**Acceptance.** `tools/examples.test.mjs` runs both clean and leak-free
-at workers 1 and 4 with byte-identical output; the site's example pages
-carry them.
-
 ### 123. The documentation sync
 
 **Why.** The planning documents contradict the tree and each other:
@@ -1895,6 +1879,6 @@ Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
   55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
-  119 security policy · 120 LSP degrade · 121 site · 122 examples ·
+  119 security policy · 120 LSP degrade · 121 site ·
   123's document pass · 51 the libraries' module pages
 ```

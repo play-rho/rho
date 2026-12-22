@@ -112,6 +112,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the threads tier's examples** — `examples/` carries the tier's two
+  shapes as real jobs, both on the showcase's law (general capabilities
+  only, no new language surface): `90-parallel-filter.rho` — the pool
+  box-filters a 20x24 grayscale frame through the shared region and
+  reduces the row-strips to one exact total — and `91-ring-pipeline.rho`
+  — a producer/consumer pipeline on the bounded SPSC ring, worker 0
+  pushing the mixed readings into the 8-slot ring, main draining it with
+  the FIFO law checked in code and the exact i64 total reduced. Each
+  file is the tier's dual-arm shape: the threads arm under
+  `#[cfg(threads)]`, the serial baseline under `#[cfg(not(threads))]`,
+  so the file compiles and runs under EVERY build — under a default
+  build the serial arm answers (that is the browser card's run too),
+  and a tier-declared build's `rho run --workers N` answers the same
+  bytes through the real pool. The filter's map needs no pool size, and
+  the examples say why: the strips distribute through the exactly-once
+  claim (std/atomic's cas law), and the deterministic reduction folds
+  the per-strip cells in strip order — the cells' contents and the
+  fold's order are both the workload's own, never the scheduler's — so
+  the total is bit-identical at every pool size; main additionally
+  filters the same frame serially and refuses itself on any mismatch.
+  The pipeline names its parties (the ring's law is one producer, one
+  consumer): the worker calls the free functions (the worker law), main
+  carries the `SpscRing` handle, and the backpressure parks both sides —
+  the producer while the ring holds its 8 items, the consumer while it
+  is empty. The acceptance holds the serial, the one-worker and the
+  four-worker runs byte-identical: tools/examples.test.mjs compiles each
+  file's threads build, runs the prebuilt module through the real CLI
+  pool at workers 1 and 4 (three rounds per size, the run's own exit law
+  carrying the leak check), and holds every run's stdout equal to the
+  serial arm's — "filter=ok 20x24 chunks=6 total=58163" and
+  "pipeline=ok items=64 cap=8 empty=0 total=2690197472", the lines the
+  in-code pins under tests/examples/threads.test.rho replicate and hold.
+  The site's examples gallery gains the threads group with both cards
+  (the browser compiles each threads-off and runs the serial arm), the
+  bilingual title map gains the two entries beside the three the IO
+  landing owed (cat, wc and grep joined the gallery without their
+  entries — the coverage pin they left red heals here), and the gallery
+  chunk's budget re-records with the examples as the named mover.
 - **the ordered map joins std; `ini`'s sections index** — `std/omap` moves
   from `@rho-libs/collections` into std (std ships 39 units now; the
   package catalog's std row grows it and the collections package keeps
@@ -155,7 +193,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grammar color it as a string, and the tree-sitter grammar parses it. A
   `tests/syntax/raw-strings.rho` fixture embeds a JSON document and a regex and reads
   them back byte-exact.
-
 
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two

@@ -52,6 +52,10 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.stdlib.lede":
       "Real jobs through std's units — a checksummed payload, a pendulum table, weather readings from CSV to JSON, a sounded wave file and its spectrum, an MLP answering XOR, a PPM picture onto standard output. The imports name the units, and each card compiles as a project over the real sources.",
 
+    "examples.group.threads": "Threads and the shared region",
+    "examples.group.threads.lede":
+      "The threads tier's two shapes as real jobs: the pool maps a box filter over the shared region and reduces the strips in a fixed order, and a bounded ring pipelines readings between main and the pool with backpressure parking on both sides. Each file is the tier's dual-arm shape — it compiles and runs under every build — and a tier-declared build's <code>rho run --workers N</code> answers the same bytes.",
+
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
       "One small program using traits, maps and tuples together — the one to copy when starting your own.",
@@ -101,6 +105,10 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.stdlib": "标准库",
     "examples.group.stdlib.lede":
       "用 std 的单元做真实的事——带校验和的传输、单摆笔记、从 CSV 到 JSON 的气象读数、被发声的 WAV 文件和从它取出的频谱、回答 XOR 的 MLP、以 PPM 写到标准输出的图片。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
+
+    "examples.group.threads": "线程与共享区域",
+    "examples.group.threads.lede":
+      "线程层的两种真实形状：工作线程池在共享区域上映射一帧盒式滤波、按固定次序归约各条的偏和；一条有界环形队列在主线程与线程池之间流水输送读数，两侧都因背压泊车。每个文件都是线程层的双臂形状——在任何构建下都能编译、运行——声明了线程层的构建用 <code>rho run --workers N</code> 跑池，打出与串行臂相同的字节。",
 
     "examples.group.capstone": "压轴之作",
     "examples.group.capstone.lede":
