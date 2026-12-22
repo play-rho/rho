@@ -201,6 +201,49 @@ const HEADER_NEUTRAL_KINDS: ReadonlySet<IrInstr["k"]> = new Set([
  */
 const FRESH_ALLOCATORS = /^(rho_array_new|rho_array_new_cap|rho_array_new_cap8|rho_array_new_cap8f|rho_array_new_cap1|rho_array_fill_val|rho_array_fill_val_h|rho_bytes_new|rho_bytes_new_cap|rho_str_concat|rho_str_concat_h|rho_map_new|rho_set_new|rho_bytes_from|rho_str_from)/;
 
+/**
+ * Whether two heap-typed locals could name the same object: only values of
+ * compatible types can. Structural equality over the type tree (an
+ * Array[i32] can never alias a string or an Array[f32]; structs and enums
+ * compare by their interned typeId; dyn by trait name; fn structurally).
+ * Unknown ground (the error type) conservatively aliases.
+ */
+function typesMayAlias(a: RhoType, b: RhoType): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "prim":
+      return a.name === (b as typeof a).name;
+    case "bytes":
+      return true; // Bytes is a singleton type: two Bytes locals may alias
+    case "array":
+      return typesMayAlias(a.elem, (b as typeof a).elem);
+    case "set":
+      return typesMayAlias(a.elem, (b as typeof a).elem);
+    case "map":
+      return (
+        typesMayAlias(a.key, (b as typeof a).key) &&
+        typesMayAlias(a.val, (b as typeof a).val)
+      );
+    case "struct":
+    case "enum":
+      return a.def.typeId === (b as typeof a).def.typeId;
+    case "weak":
+      return typesMayAlias(a.inner, (b as typeof a).inner);
+    case "dyn":
+      return a.traitName === (b as typeof a).traitName;
+    case "fn": {
+      const f = b as typeof a;
+      if (a.params.length !== f.params.length) return false;
+      for (let i = 0; i < a.params.length; i++) {
+        if (!typesMayAlias(a.params[i]!, f.params[i]!)) return false;
+      }
+      return typesMayAlias(a.ret, f.ret);
+    }
+    default:
+      return true; // error and anything newer: conservative
+  }
+}
+
 /** One loop's scan result: the access sites and every local they pin. */
 interface LoopScan {
   /** Element-access calls, with the receiver local they read. */
@@ -499,7 +542,9 @@ function hoistLoop(
       if (counts[node] !== 1) break; // param, multi-write: unknown
       const ins = producers.get(node);
       if (ins === undefined) break; // no producer (uninit declare): unknown
-      if (ins.k === "loadLocal") {
+      if (ins.k === "loadLocal" || ins.k === "dup") {
+        // `dup` copies the reference exactly like `loadLocal` — the
+        // rc-insert shape every borrowed call site rides.
         node = ins.src;
         continue;
       }
@@ -555,9 +600,12 @@ function hoistLoop(
     // distinct births are two distinct objects; a scalar never aliases).
     let poisoned = false;
     const pinnedRoot = rootOf(pinned);
+    const pinnedType = fn.locals[pinned]!.type;
     for (const call of scan.judged) {
       for (const arg of call.args) {
-        if (!fn.locals[arg]?.heap) continue; // scalars cannot alias
+        const argLocal = fn.locals[arg];
+        if (argLocal === undefined || argLocal.heap !== true) continue; // scalars cannot alias
+        if (!typesMayAlias(argLocal.type, pinnedType)) continue; // disjoint types cannot alias
         const argRoot = rootOf(arg);
         if (argRoot.node === pinnedRoot.node) {
           poisoned = true;
