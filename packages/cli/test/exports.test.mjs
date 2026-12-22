@@ -186,7 +186,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(dts.text.includes("  twice(n: number): number;"), "the pub fn is a method");
     assert.ok(!dts.text.includes("main("), "the glue flavor keeps the program entry off the surface");
     assert.ok(
-      dts.text.includes("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;"),
+      dts.text.includes("export declare function load(source: BufferSource | WebAssembly.Module, options?: LoadOptions): Promise<RhoModule>;"),
       "the load declaration ends the file",
     );
     // Named: every surface name carries the module's prefix — the shape two
@@ -196,7 +196,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(named.text.includes("export interface AppRhoImports {"), "the import interface is prefixed");
     assert.ok(named.text.includes("export interface AppRhoModule {"), "the module interface is prefixed");
     assert.ok(
-      named.text.includes("export declare function loadApp(source: BufferSource, options?: AppLoadOptions): Promise<AppRhoModule>;"),
+      named.text.includes("export declare function loadApp(source: BufferSource | WebAssembly.Module, options?: AppLoadOptions): Promise<AppRhoModule>;"),
       "the load entry is prefixed",
     );
   });
@@ -248,7 +248,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(glue.js.includes("export async function loadOne("), "the JS carries the module-named glue entry");
     assert.ok(glue.dts.includes("one(x: number): number;"), "the declarations name the export");
     assert.ok(
-      glue.dts.includes("export declare function loadOne(source: BufferSource, options?: OneLoadOptions): Promise<OneRhoModule>;"),
+      glue.dts.includes("export declare function loadOne(source: BufferSource | WebAssembly.Module, options?: OneLoadOptions): Promise<OneRhoModule>;"),
       "the declarations carry the prefixed surface",
     );
     assert.equal(glue.exports, 1);

@@ -830,48 +830,6 @@ pins hold; the reference states the law.
 
 ## The JavaScript boundary
 
-### 78. `@play-rho/runtime`, and the glue's own hardening
-
-**Why.** Every generated glue module re-implements the wire protocol —
-the `rho_abi` reader, the converters, the view law, the composite
-descriptor walk, the WASI shims — as inline code; the error classes
-(`RhoOOM`, `RhoExit`, `RhoAbiMismatch`, `RhoFeatureUnsupported`,
-`RhoRuntimeError`) are defined inside `load()` so a consumer cannot
-`instanceof` them and the `.d.ts` cannot name them; a library using
-`std/clock`, `rho_securerandom` or `rho_log` makes every browser consumer
-hand-write the `performance.now()` binding, because the glue binds only
-`fd_write`/`fd_read`/`proc_exit`/`rho.oom`; every `load()` re-instantiates
-from bytes (no `compile()` entry to share a `WebAssembly.Module` across
-instances); and the sibling-wasm path reads `arrayBuffer()` before
-instantiate.
-
-**Change.** `@play-rho/runtime` (the toolchain's package, version =
-the toolchain's) holds the wire protocol once: `readRhoAbi`, the
-converters, the view/release machinery, the descriptor walk, the WASI
-streams shims, the error classes (exported at module level, in the
-`.d.ts`), and default bindings for std's system-service groups
-(`rho_clock` → `performance.now`/`hrtime`, `rho_securerandom` →
-`crypto.getRandomValues`, `rho_log` → `console`), read from
-`rho_abi`'s capability list and overridable through `options.imports`.
-The generated glue becomes `import { … } from "@play-rho/runtime"` plus
-one wrapper per export; a sibling wasm path uses
-`WebAssembly.instantiateStreaming` with a fallback; `load()` accepts a
-`WebAssembly.Module` (compiled once, instantiated many times) and a new
-`compile()` entry answers one. The vite plugin requires `externs` only
-for groups that are not built in. The section is read by item 125's one
-reader and nothing else in the package walks a module; the playground's
-internal-export list names every specification export (it lacks
-`rho_abi_alloc_obj` today). Versions: the package wears the toolchain's
-version; the ABI version is the section's own `abiMajor.abiMinor` (item
-125) and moves independently of it.
-
-**Acceptance.** The lib-build and boundary suites are green over the
-runtime package with the two-library strict-tsc pin holding; a browser
-consumer of a `std/clock` library needs no shim; the error classes are
-`instanceof`-testable and typed; ten instances from one compiled module
-pass the isolation probe; the glue's byte budget shrinks and the
-compiler.js budget is re-measured; the Chrome legs pass.
-
 ### 79. Tuples and heap-element collections across the boundary
 
 **Why.** A tuple crosses an export today only because the ABI reads it as
@@ -2206,9 +2164,8 @@ Now — before anything else touches `rho_abi`
   to the positional layout.
 
 In flight (lanes)
-  78 the runtime package (runtime78) · 52 (4) the dynamic shape
-  (abi52p4) and (6) the bootstrap module (stdwasm52) · 90 IO traits
-  (io90)
+  52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
+  (stdwasm52) · 90 IO traits (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
@@ -2218,7 +2175,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
 Wave 1 — the production floor
   90 slice 1 · 93 overflow · 94 memory statistics ·
   113 prettier ·
-  114 bundler plugins with the ABI check · 78 runtime pkg
+  114 bundler plugins with the ABI check
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·

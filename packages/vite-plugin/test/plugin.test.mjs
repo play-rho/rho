@@ -18,13 +18,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin, generateModuleDeclarations } from "../dist/index.js";
 import { compileProject } from "@play-rho/compiler";
 import { builtinStdRoot } from "@play-rho/cli/std";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
@@ -34,7 +34,7 @@ const TSC = join(PACKAGE, "node_modules", "typescript", "bin", "tsc");
 
 /** Build the fixture app into a fresh temp dir; returns the output dir. */
 async function buildFixture(extraPluginOptions) {
-  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-build-"));
+  const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-build-"));
   await build({
     root: FIXTURE,
     logLevel: "silent",
@@ -61,7 +61,7 @@ async function buildFixture(extraPluginOptions) {
  * The generic shape the fixture-specific builders share.
  */
 async function buildApp(root, input, pluginOptions) {
-  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-app-"));
+  const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-app-"));
   await build({
     root,
     logLevel: "silent",
@@ -162,7 +162,7 @@ describe("@play-rho/vite-plugin", () => {
     // The declarations cannot drift from the runtime surface: a module that
     // just re-exports app.rho exports exactly the names the .d.ts declares,
     // and each one is callable.
-    const reexportDir = mkdtempSync(join(tmpdir(), "rho-vite-reexport-"));
+    const reexportDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-reexport-"));
     try {
       for (const name of readdirSync(FIXTURE)) {
         if (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json")) {
@@ -170,7 +170,7 @@ describe("@play-rho/vite-plugin", () => {
         }
       }
       writeFileSync(join(reexportDir, "index.ts"), `export * from "./app.rho";\n`);
-      const reexportOut = mkdtempSync(join(tmpdir(), "rho-vite-reexport-out-"));
+      const reexportOut = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-reexport-out-"));
       await build({
         root: reexportDir,
         logLevel: "silent",
@@ -283,7 +283,7 @@ describe("@play-rho/vite-plugin", () => {
   it("the .d.ts refuses a wrong consumer: missing exports and mis-typed results", () => {
     assert.ok(existsSync(join(FIXTURE, "app.rho.d.ts")), "the declarations are generated beside the source");
 
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-tsc-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-tsc-"));
     try {
       for (const name of readdirSync(FIXTURE)) {
         if (name.endsWith(".d.ts") || name.endsWith(".ts") || name.endsWith(".json")) {
@@ -311,7 +311,7 @@ describe("@play-rho/vite-plugin", () => {
 
   it("a .rho compile error fails the build with the file, the line:col and a snippet", async () => {
     await assert.rejects(
-      build({ ...{}, root: BROKEN, logLevel: "silent", plugins: [rhoPlugin()], build: { outDir: mkdtempSync(join(tmpdir(), "rho-vite-broken-")), emptyOutDir: true, target: "es2022", rollupOptions: { input: join(BROKEN, "app.rho") } } }),
+      build({ ...{}, root: BROKEN, logLevel: "silent", plugins: [rhoPlugin()], build: { outDir: mkdtempSync(join(SCRATCH_ROOT, "rho-vite-broken-")), emptyOutDir: true, target: "es2022", rollupOptions: { input: join(BROKEN, "app.rho") } } }),
       (error) => {
         const message = error instanceof Error ? error.message : String(error);
         assert.match(message, /app\.rho:3:\d+: error\[E\d+\]: .*expected 'i32', found 'string'/, `message must carry file:line:col and the compiler's words:\n${message}`);
@@ -323,7 +323,7 @@ describe("@play-rho/vite-plugin", () => {
 
   it("a module with externs and no configured externs module is a build error naming the pair", async () => {
     await assert.rejects(
-      build({ root: FIXTURE, logLevel: "silent", plugins: [rhoPlugin()], build: { outDir: mkdtempSync(join(tmpdir(), "rho-vite-noenv-")), emptyOutDir: true, target: "es2022", rollupOptions: { input: join(FIXTURE, "index.ts") } } }),
+      build({ root: FIXTURE, logLevel: "silent", plugins: [rhoPlugin()], build: { outDir: mkdtempSync(join(SCRATCH_ROOT, "rho-vite-noenv-")), emptyOutDir: true, target: "es2022", rollupOptions: { input: join(FIXTURE, "index.ts") } } }),
       (error) => {
         const message = error instanceof Error ? error.message : String(error);
         assert.match(message, /imports "env\.scale" from the host/, `the error names the import pair:\n${message}`);
@@ -356,7 +356,7 @@ describe("@play-rho/vite-plugin", () => {
   it("the externs wrapper surfaces a missing host function at instantiation", async () => {
     // A rho-env that omits one of the two externs: the glue's own law
     // raises TypeError naming the pair, before anything crosses.
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-partial-env-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-partial-env-"));
     try {
       for (const name of readdirSync(FIXTURE)) {
         if (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json")) {
@@ -371,7 +371,7 @@ describe("@play-rho/vite-plugin", () => {
           ``,
         ].join("\n"),
       );
-      const outDir = mkdtempSync(join(tmpdir(), "rho-vite-partial-out-"));
+      const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-partial-out-"));
       await build({
         root: dir,
         logLevel: "silent",
@@ -397,8 +397,8 @@ describe("@play-rho/vite-plugin", () => {
       );
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-      for (const entry of readdirSync(tmpdir())) {
-        if (entry.startsWith("rho-vite-partial-out-")) rmSync(join(tmpdir(), entry), { recursive: true, force: true, maxRetries: 5 });
+      for (const entry of readdirSync(SCRATCH_ROOT)) {
+        if (entry.startsWith("rho-vite-partial-out-")) rmSync(join(SCRATCH_ROOT, entry), { recursive: true, force: true, maxRetries: 5 });
       }
     }
   });
@@ -470,7 +470,7 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     // A minimal vendored std as a PATH DEPENDENCY in the manifest — the
     // documented replacement for the removed stdRoot option: the plugin
     // reads the manifest, and an explicit `std` entry wins over the builtin.
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-vendor-app-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-vendor-app-"));
     try {
       mkdirSync(join(dir, "vendor", "std"), { recursive: true });
       writeFileSync(
@@ -519,7 +519,7 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
     // dev serve runs — so the manifest's dependency routes in dev exactly
     // as in a build. Pinned here so the dev path cannot drift from the
     // build path.
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-vendor-dev-app-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-vendor-dev-app-"));
     try {
       mkdirSync(join(dir, "vendor", "std"), { recursive: true });
       writeFileSync(

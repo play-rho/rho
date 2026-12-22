@@ -11,18 +11,18 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { rollup } from "rollup";
 import { rhoRollupPlugin } from "../examples/rollup-wrapper.mjs";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = join(PACKAGE, "test", "fixture");
 
 describe("@play-rho/esbuild-plugin, the Rollup wrapper", () => {
   it("a rollup build compiles the fixture and the bundle runs in Node", async () => {
-    const out = mkdtempSync(join(tmpdir(), "rho-rollup-"));
+    const out = mkdtempSync(join(SCRATCH_ROOT, "rho-rollup-"));
     try {
       const outfile = join(out, "app.js");
       const bundle = await rollup({
@@ -50,7 +50,7 @@ describe("@play-rho/esbuild-plugin, the Rollup wrapper", () => {
   });
 
   it("a broken .rho file is a rollup build error carrying the compiler's diagnostic", async () => {
-    const out = mkdtempSync(join(tmpdir(), "rho-rollup-broken-"));
+    const out = mkdtempSync(join(SCRATCH_ROOT, "rho-rollup-broken-"));
     try {
       const outfile = join(out, "app.js");
       await assert.rejects(

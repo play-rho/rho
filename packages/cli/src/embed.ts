@@ -606,6 +606,11 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
     throw new RhoEmbedError(`the generated glue's shape moved: no '${loadExport}' — update the embedding`);
   }
   let js = glue.js.replace(loadExport, `async function ${loadName}(`);
+  // The compile() entry joins the load entry on the un-export list: an
+  // embedded module instantiates once at import time, and nothing here
+  // compiles another.
+  const compileName = rhoTsNames(options.moduleName).compile;
+  js = js.replace(`export function ${compileName}(source)`, `function ${compileName}(source)`);
   if (options.hasMain) {
     if (!js.includes(GLUE_RETURN_ANCHOR)) {
       throw new RhoEmbedError("the generated glue's shape moved: no return-object anchor — update the embedding");

@@ -16,8 +16,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 const rootDir = new URL("../../../", import.meta.url).pathname;
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
@@ -183,7 +183,7 @@ const MISTYPED = [
 ].join("\n");
 
 describe("glue names: two modules import side by side", () => {
-  const dir = mkdtempSync(join(tmpdir(), "rho-glue-names-"));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-glue-names-"));
 
   /** Run the CLI in the scratch dir and require success. */
   function build(name, source) {
@@ -256,7 +256,7 @@ describe("glue names: two modules import side by side", () => {
       "export interface GeomRhoModule {",
       "export declare class GeomRhoError<E = unknown> extends Error {",
       "export interface GeomLoadOptions {",
-      "export declare function loadGeom(source?: BufferSource | GeomLoadOptions | null, options?: GeomLoadOptions): Promise<GeomRhoModule>;",
+      "export declare function loadGeom(source?: BufferSource | WebAssembly.Module | GeomLoadOptions | null, options?: GeomLoadOptions): Promise<GeomRhoModule>;",
       "  origin(): GeomPoint;",
       "  shade(c: GeomColor): number;",
       "  safeInv(v: number): number;",
@@ -271,7 +271,7 @@ describe("glue names: two modules import side by side", () => {
       "export interface GfxRhoModule {",
       "export declare class GfxRhoError<E = unknown> extends Error {",
       "export interface GfxLoadOptions {",
-      "export declare function loadGfx(source?: BufferSource | GfxLoadOptions | null, options?: GfxLoadOptions): Promise<GfxRhoModule>;",
+      "export declare function loadGfx(source?: BufferSource | WebAssembly.Module | GfxLoadOptions | null, options?: GfxLoadOptions): Promise<GfxRhoModule>;",
       "  label(p: GfxPoint): string;",
     ]) {
       assert.ok(gfxDts.includes(line), `gfx.d.ts must spell: ${line}`);
