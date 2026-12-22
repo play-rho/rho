@@ -177,9 +177,10 @@ export const pipeline = [
   ["extern/only-reachable-imports", 'extern "env" fn used() -> i32;\nextern "other.host" fn dead() -> i32;\nfn main() {\n  used();\n}\n',
     "EXTERN-RUN", { env: { used: () => 42 }, expectImports: ["env.used"], want: undefined }],
   // Negative: a signature past the boundary set is rejected with the E0202
-  // diagnostic (the rich kinds cross now — the same set the exports take —
-  // but a map has no row in the boundary table on either surface).
-  ["extern/map-param-reject", 'extern "env" fn shout(m: Map[string, i32]);\nfn main() {\n  0;\n}\n',
+  // diagnostic. The rich kinds cross as PARAMS since the boundary-table
+  // landing (Map/Set/tuple/heap-element arrays ride edges 15-19), but the
+  // extern RESULT set stays flat: a heap-collection result still refuses.
+  ["extern/map-result-reject", 'extern "env" fn read() -> Map[string, i32];\nfn main() {\n  0;\n}\n',
     "COMPILE-REJECT", 0],
   // The tree-shaking law crossing the clock namespace: a `rho_clock`
   // extern declared but never CALLED contributes no import at all, so a
