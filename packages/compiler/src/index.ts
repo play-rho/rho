@@ -28,6 +28,7 @@ import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { injectCanonicalThunks } from "./canonical.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
@@ -406,6 +407,16 @@ function compileChecked(
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
+  // The canonical-flat thunk doors (canonical.ts): the flat wire form's
+  // boundary — injected right after lowering and BEFORE the escape pass, so
+  // the whole pass chain and the RC balance check see ordinary IR. The
+  // thunk's kind-13 record names the boundary declaration (the export fn's
+  // own), read off the checker's fn declarations.
+  if (opts?.build?.canonical === "flat") {
+    const declOffsets = new Map<string, number>();
+    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
+    injectCanonicalThunks(ir, "flat", declOffsets);
+  }
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }

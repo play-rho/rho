@@ -149,7 +149,7 @@ export function isWasiExternName(name: string): boolean {
  * capability page and the bench records read, a runtime behavior of the
  * module's own code (no host support involved).
  */
-export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap", "optional-externs"] as const;
+export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap", "optional-externs", "canonical-flat"] as const;
 
 /** One build-policy name. */
 export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
@@ -169,6 +169,21 @@ export const OVERFLOW_TRAP_POLICY: BuildPolicyName = "overflow-trap";
  * fallback. Stated by the source, never a manifest knob.
  */
 export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
+
+/**
+ * The one build-policy name a canonical-flat build records: the manifest
+ * spelled `[abi] canonical = "flat"`, so every root-module export's
+ * composite crossing rides the FLAT wire form — a flat scalar struct and a
+ * boxed enum's scalar slots as multi-value wasm (at most 16 slots; beyond,
+ * the pointer form), the thunk door validating tags, ranges and rich
+ * parameters' spans in wasm (the kind-13 record) before the body runs. The
+ * export rows still describe the SHAPES (the same heap-form records the
+ * host constructs from); this policy is what says the WIRE is the flat
+ * expansion of those shapes. A reader that does not know the name refuses
+ * the module naming it — the correct loud answer, since calling the flat
+ * wire with the heap convention corrupts the crossing.
+ */
+export const CANONICAL_FLAT_POLICY: BuildPolicyName = "canonical-flat";
 
 /**
  * The host group's short column label on the capability page and in

@@ -320,6 +320,11 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
     if (idx === undefined) {
       throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
     }
+    // The canonical-flat thunk (canonical.ts) carries the export flag and
+    // the flat wire form; the boundary SHAPES the section records stay the
+    // body's — the `canonical-flat` policy row is what says the wire is
+    // their flat expansion.
+    const boundary = fn.exportOf !== undefined ? input.allFuncs.get(fn.exportOf)! : fn;
     // The ABI records the boundary values as written (a `byte` or `bool`
     // value rides a wasm i32 but reads back by its own name; a string or a
     // byte buffer reads back by its kind — every export passed the checker's
@@ -329,12 +334,16 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
     // trailing default rides its folded constant value (ABI v4): the
     // generated glue fills an omitted JS argument with it.
     const sig: ExportSig = {
-      params: fn.params.map((p) => boundaryAbiValue(p.type)!),
-      paramNames: fn.params.map((p) => p.name ?? ""),
-      ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
-      ...(fn.variadicRest === true ? { variadicRest: true } : {}),
+      params: boundary.params.map((p) => boundaryAbiValue(p.type)!),
+      paramNames: boundary.params.map((p) => p.name ?? ""),
+      ...(boundary.paramDefaults !== undefined ? { paramDefaults: boundary.paramDefaults } : {}),
+      // The variadic marker rides the boundary signature too: the body is
+      // what carries the rest parameter (a canonical-flat thunk's own
+      // params are the flat wire), and the section spells the owning form
+      // — the host packs a real array the callee owns.
+      ...(boundary.variadicRest === true ? { variadicRest: true } : {}),
     };
-    if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
+    if (boundary.wasmRet !== "none") sig.result = boundaryAbiValue(boundary.retType)!;
     // The entry-export naming law: an `#[export("jsName")]` rename names the
     // wasm export (the name the ABI section, the declarations and the glue
     // carry); the bare `#[export]` and the default mode's `pub fn` exports
