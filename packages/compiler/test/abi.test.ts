@@ -317,14 +317,21 @@ describe("abi: readRhoAbi over a real module", () => {
   });
 
   it("records the exports in section order, with the module's own surface first", () => {
-    // memory, the leak counter, the host-side pair (rich exports exist),
-    // main and its _start wrapper, then the pub fns in declaration order —
-    // the exact export-section order.
+    // memory, the leak counter, the memory statistics' getters (specification
+    // exports every module carries), the host-side pair (rich exports
+    // exist), main and its _start wrapper, then the pub fns in declaration
+    // order — the exact export-section order.
     assert.deepEqual(
       abi.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
+        "__rho_stats_allocs",
+        "__rho_stats_frees",
+        "__rho_stats_live_bytes",
+        "__rho_stats_high_water",
+        "__rho_stats_pages",
+        "__rho_stats_hist",
         "rho_abi_alloc",
         "rho_abi_free",
         "main",

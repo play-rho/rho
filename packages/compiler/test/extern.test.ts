@@ -332,19 +332,19 @@ describe("extern: checking (E0202)", () => {
   it("rejects the module's own reserved function names and the rho_ prefix", () => {
     expectDiagnostic(
       'extern "env" fn main();',
-      "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects); pick another",
+      "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects, the __rho_stats_* getters); pick another",
       "E0202",
       "main",
     );
     expectDiagnostic(
       'extern "env" fn _start();',
-      "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects); pick another",
+      "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects, the __rho_stats_* getters); pick another",
       "E0202",
       "_start",
     );
     expectDiagnostic(
       'extern "env" fn __rho_live_objects();',
-      "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects); pick another",
+      "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects, the __rho_stats_* getters); pick another",
       "E0202",
       "__rho_live_objects",
     );

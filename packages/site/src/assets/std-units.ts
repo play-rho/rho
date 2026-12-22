@@ -49,7 +49,8 @@ function libPackageOf(unit: string): string | undefined {
  */
 export const STD_UNITS: ReadonlyArray<string> = [
   "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-  "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd",
+  "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "props", "random", "regex", "securerandom",
+  "simd",
   "sort", "test", "text", "time", "unicode", "wasm",
 ];
 

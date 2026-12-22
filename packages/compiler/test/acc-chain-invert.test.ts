@@ -335,9 +335,12 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // base never enters the free lists, one compare per push body; +3 on
     // the OOM-site landing — rho_alloc's site argument becomes universal,
     // and the new/push helper bodies this module pulls carry one more
-    // i32.const apiece): a regression that re-materializes the round-trips
-    // grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 4255);
+    // i32.const apiece; +934 on the memory-statistics landing — the two
+    // counting helpers and the six getters join the fixed runtime this
+    // allocating-and-dropping module pulls, plus the count call in
+    // rho_alloc's tail and the recycle sites' calls): a regression that
+    // re-materializes the round-trips grows it by ~4 bytes per boundary.
+    assert.equal(wasm.length, 5189);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

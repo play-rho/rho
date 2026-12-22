@@ -219,9 +219,11 @@ describe("inline enums: the two-layout law", () => {
     // base never enters the free lists — one compare per push body), +15
     // on the OOM-site landing (4631 → 4646: rho_alloc's site argument
     // becomes universal — one more i32.const at every call site, and the
-    // push/get/new/eq bodies this module pulls carry the extra constant) —
-    // and any real change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4646);
+    // push/get/new/eq bodies this module pulls carry the extra constant),
+    // +934 on the memory-statistics landing (4646 → 5580: the counting
+    // helpers and the six getters join the fixed runtime this module
+    // pulls) — and any real change to it must land as a deliberate re-pin.
+    assert.equal(result.wasm!.length, 5580);
     await runMain(src, 4);
   });
 

@@ -12,6 +12,7 @@ import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody
 import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBody, emitHtSlotLoad, emitRhoHashBody, emitRhoMapGetBody, emitRhoMapGetInlineBody, emitRhoMapHasBody, emitRhoMapRemoveBody, emitRhoMapSetBody, emitRhoSetAddBody, emitRhoSetHasBody, emitRhoSetRemoveBody } from "./hashtable.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
+import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
 import { emitRhoAssertTemplateBody, emitRhoTrapBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
@@ -211,6 +212,20 @@ export function buildRuntimeDefs() {
     ["rho_gc_collect", [], [I], true],
     ["rho_abi_reset", [], [I], true],
     ["__rho_gc_child", [I, I, I], [I], true],
+    // The memory statistics (ordinals 86+, appended so the existing
+    // ordinals never move; see STATS_BASE_ADDR in ir.ts). The two counting
+    // helpers ride whatever module allocates or recycles (their callers'
+    // dependency edges pull them in); the six getters are seeded `called`
+    // in every build — the specification exports the host and std/memory
+    // read, always present, always exported.
+    ["__rho_stats_alloc", [I, I], [], false],
+    ["__rho_stats_free", [I], [], false],
+    ["__rho_stats_allocs", [], [J], true],
+    ["__rho_stats_frees", [], [J], true],
+    ["__rho_stats_live_bytes", [], [J], true],
+    ["__rho_stats_high_water", [], [J], true],
+    ["__rho_stats_pages", [], [I], true],
+    ["__rho_stats_hist", [I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -787,6 +802,17 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitGcCollectBody(() => types.intern([I], [])),
     () => emitGcResetBody(() => types.intern([I], [])),
     emitGcChildBody,
+    // The memory statistics: the two counting helpers, then the six
+    // specification exports (order-matched with the runtimeDefs entries
+    // above).
+    emitRhoStatsAllocBody,
+    emitRhoStatsFreeBody,
+    emitRhoStatsAllocsBody,
+    emitRhoStatsFreesBody,
+    emitRhoStatsLiveBytesBody,
+    emitRhoStatsHighWaterBody,
+    emitRhoStatsPagesBody,
+    emitRhoStatsHistBody,
   ];
   return fixedBodyEmitters;
 }
@@ -802,14 +828,14 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
  * compile time instead of producing a broken module.
  */
 export const RUNTIME_DEPS: number[][] = [
-  /* 0 rho_alloc */ [48], // + __rho_class_size: the bump path's class size
+  /* 0 rho_alloc */ [48, 86], // + __rho_class_size: the bump path's class size; + __rho_stats_alloc: the counting tail
   /* 1 rho_dup */ [],
-  /* 2 rho_drop */ [35, 36, 49], // + rho_weak_drop (7) when the module has weak slots; the walk's struct branches also call kept user drop hooks (`impl Drop`) — outside this fixed-helper model, validated against the kept-hook set after assembly
+  /* 2 rho_drop */ [35, 36, 49, 87], // + rho_weak_drop (7) when the module has weak slots; the walk's struct branches also call kept user drop hooks (`impl Drop`) — outside this fixed-helper model, validated against the kept-hook set after assembly
   /* 3 rho_alloc_string */ [0],
   /* 4 __rho_live_objects */ [],
   /* 5 rho_raw_alloc */ [48],
   /* 6 rho_weak_dup */ [],
-  /* 7 rho_weak_drop */ [49], // its recycle push classifies through __rho_class_index
+  /* 7 rho_weak_drop */ [49, 87], // its recycle push classifies through __rho_class_index; the retirement counts through __rho_stats_free
   /* 8 rho_weak_new */ [6, 2],
   /* 9 rho_weak_upgrade */ [0, 1, 7],
   /* 10 rho_str_eq */ [11, 2],
@@ -884,10 +910,18 @@ export const RUNTIME_DEPS: number[][] = [
   /* 79 __rho_gc_pop */ [],
   /* 80 __rho_gc_trailer */ [48, 49], // the class-end law: base + 8 through the class ladder
   /* 81 __rho_gc_walk */ [78, 85, 49], // children queue through the scratch stack; per-child mode in __rho_gc_child; dispose mode's buffer pushes classify
-  /* 82 __rho_gc_dispose_one */ [80, 81, 49], // trailer, children walk, free-list classification (+ the alloc-log remove when both features ride one build, added below)
+  /* 82 __rho_gc_dispose_one */ [80, 81, 49, 87], // trailer, children walk, free-list classification (+ the alloc-log remove when both features ride one build, added below)
   /* 83 rho_gc_collect */ [79, 80, 81, 82],
   /* 84 rho_abi_reset */ [80],
   /* 85 __rho_gc_child */ [78],
+  /* 86 __rho_stats_alloc */ [], // reserves the region on the first call (its bump path adds __rho_trap in trap OOM mode, like every bump reservation — see fixedDeps)
+  /* 87 __rho_stats_free */ [48, 49], // the class ladder recovers the stated size's class and capacity
+  /* 88 __rho_stats_allocs */ [],
+  /* 89 __rho_stats_frees */ [],
+  /* 90 __rho_stats_live_bytes */ [],
+  /* 91 __rho_stats_high_water */ [],
+  /* 92 __rho_stats_pages */ [],
+  /* 93 __rho_stats_hist */ [],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

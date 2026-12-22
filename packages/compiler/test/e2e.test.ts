@@ -70,15 +70,24 @@ async function runMain<T = number>(source: string): Promise<{
 describe("end-to-end wasm execution", () => {
   it("the empty program compiles, instantiates clean, and exports no functions", async () => {
     // `""` is a valid module with no items: the pipeline answers with a
-    // module whose surface is exactly the runtime's own exports — memory
-    // and the leak probe — and no `main`, so a host that calls into it
-    // finds nothing to call and nothing leaks.
+    // module whose surface is exactly the runtime's own exports — memory,
+    // the leak probe and the memory statistics' getters — and no `main`, so
+    // a host that calls into it finds nothing to call and nothing leaks.
     const result = compile("", { path: "empty.rho" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
     assert.equal(result.rcVerify?.ok, true, JSON.stringify(result.rcVerify?.diagnostics));
     const instance = await instantiateRho(result.wasm.slice(), () => {});
-    assert.deepEqual(Object.keys(instance.exports).sort(), ["__rho_live_objects", "memory"]);
+    assert.deepEqual(Object.keys(instance.exports).sort(), [
+      "__rho_live_objects",
+      "__rho_stats_allocs",
+      "__rho_stats_frees",
+      "__rho_stats_high_water",
+      "__rho_stats_hist",
+      "__rho_stats_live_bytes",
+      "__rho_stats_pages",
+      "memory",
+    ]);
     assert.equal(instance.exports["main"], undefined, "no main exists to call");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
@@ -1735,7 +1744,17 @@ describe("the `_start` WASI-command wrapper", () => {
       WebAssembly.Module.exports(mod)
         .filter((e) => e.kind === "function")
         .map((e) => e.name),
-      ["__rho_live_objects", "main", "_start"],
+      [
+        "__rho_live_objects",
+        "__rho_stats_allocs",
+        "__rho_stats_frees",
+        "__rho_stats_live_bytes",
+        "__rho_stats_high_water",
+        "__rho_stats_pages",
+        "__rho_stats_hist",
+        "main",
+        "_start",
+      ],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`),

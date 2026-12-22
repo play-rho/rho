@@ -512,7 +512,7 @@ describe("drop hooks: the byte-identity law", () => {
   // modification-counter bump sequence leaves it; the other pins never
   // overwrite and hold.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1061, sha256: "35a819177dd86704a70918a23beb8272da2c42ebe840dc38dd00fe22a1d35b8b" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -532,8 +532,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5347,
-      sha256: "2091ba3d68e3b2b1cdff580b27185ad95308e65e6ef3540788fb961cccdbb821",
+      bytes: 6281,
+      sha256: "d0ebf12b786e5fb1f997c584eb0b0843a4ebe3fd498107c35f4c64d22d3c29cf",
     },
     {
       name: "weak",
@@ -547,8 +547,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3933,
-      sha256: "6c4532ad9f4fc913cd6520b782645828f82bc072f176ef8acd7e8c1e78fa7849",
+      bytes: 4881,
+      sha256: "c726d186b8bfa9e35088d254bebe701206d9791a195dd61579616cf2ac02e1a6",
     },
     {
       name: "strings",
@@ -559,7 +559,11 @@ fn main() -> i32 {
       // ergonomics batch's replace-in-place law moved it again: the
       // found-key path of rho_map_set no longer bumps the modification
       // counter and the counter's bump sequence leaves the module (−13,
-      // 7523 → 7510). Every other pin stays at its pre-hook bytes.
+      // 7523 → 7510). The memory-statistics landing moved every pin once
+      // more (the six getters join every module's export surface and body
+      // set, the allocating pins add the two counting helpers): trivial
+      // 458 → 1061, structs 5347 → 6281, weak 3933 → 4881, strings
+      // 7510 → 8444 — the hashes recomputed over the same sources.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -578,8 +582,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7510,
-      sha256: "ade1099cf27fb0388697fe51b985c1271f4293422f9d56939cbba4a8ea520f67",
+      bytes: 8444,
+      sha256: "fffba1f7e923be4fa88f5c6fa359839e99410634f6711620eba8c627fffd75fb",
     },
   ];
 

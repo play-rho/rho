@@ -47,11 +47,12 @@ function compileOk(source: string): Uint8Array {
 describe("emit: demand-driven runtime", () => {
   it("a pure-arithmetic module carries the leak counter, the trap writer, main and _start", () => {
     const wasm = compileOk(`fn main() -> i32 { let mut s = 0; for i in 0..100 { s += i; } return s; }`);
-    // __rho_live_objects (always exported) + __rho_trap (the budget check is
-    // on by default and every prologue's overflow path calls the one shared
-    // writer) + main + the _start wrapper. No allocator: nothing in the
-    // program allocates.
-    assert.equal(bodyCount(wasm), 4);
+    // __rho_live_objects (always exported) + the six memory-statistics
+    // getters (specification exports every module carries) + __rho_trap
+    // (the budget check is on by default and every prologue's overflow path
+    // calls the one shared writer) + main + the _start wrapper. No
+    // allocator: nothing in the program allocates.
+    assert.equal(bodyCount(wasm), 10);
   });
 
   it("fib compiles to five functions: leak counter, trap writer, fib, main, _start", () => {
@@ -62,16 +63,18 @@ describe("emit: demand-driven runtime", () => {
     // The budget check adds no function of its own — the prologues live inside
     // fib and main — but its overflow path keeps the shared __rho_trap writer
     // in every module built with the default stackBudget.
-    assert.equal(bodyCount(wasm), 5);
+    assert.equal(bodyCount(wasm), 11);
   });
 
   it("printing pulls the text path, not collections", () => {
     const wasm = compileOk(`fn main() -> i32 { print("hi"); return 0; }`);
     // print + drop + the disposal walk (drop, push, child) + __rho_trap (the
     // walk's drop stack can grow) + the class-size helper the allocators bump
-    // through + the leak counter + main + _start. The static literal
-    // allocates nothing itself.
-    assert.equal(bodyCount(wasm), 9);
+    // through + the leak counter + the statistics getters + the statistics
+    // counting helpers (the print path allocates and drops, pulling
+    // __rho_stats_alloc and __rho_stats_free) + main + _start. The static
+    // literal allocates nothing itself.
+    assert.equal(bodyCount(wasm), 17);
   });
 
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
@@ -84,37 +87,42 @@ describe("emit: demand-driven runtime", () => {
     // The unconditional-40-helper layout ran this shape to 44+ bodies; the
     // demand-driven one needs a dozen. The byte budget moved when the slot
     // hash grew its eight-byte rounds and the disposal walk gained the
-    // control-array push (5755 measured; 4906 before that).
-    assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 6000, `map module is ${wasm.length} bytes`);
+    // control-array push (5755 measured; 4906 before that), and again when
+    // the memory statistics' helpers and getters joined the runtime a
+    // map-and-drop module pulls.
+    assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
+    assert.ok(wasm.length < 7000, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {
     const wasm = compileOk(`fn main() -> i32 { let pi: f64 = 3.14159; println(pi); return 0; }`);
-    assert.ok(bodyCount(wasm) < 20, `float module has ${bodyCount(wasm)} bodies`);
+    assert.ok(bodyCount(wasm) < 30, `float module has ${bodyCount(wasm)} bodies`);
   });
 
   it("an escaping struct pulls the disposal walk but no collection runtime", () => {
     // The constructor feeds a call argument, so escape promotion refuses it
     // and the heap path stays: alloc + the disposal walk (drop, push, child)
     // + __rho_trap (the walk's drop stack can grow) + the class-size/index
-    // helpers behind the recycle law + the leak counter + sink + main +
-    // _start. No collection runtime: the parameter's field reads borrow.
+    // helpers behind the recycle law + the leak counter + the statistics
+    // getters and counting helpers (the constructor allocates and the walk
+    // recycles) + sink + main + _start. No collection runtime: the
+    // parameter's field reads borrow.
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn sink(p: P) -> i32 { p.x } fn main() -> i32 { return sink(P { x: 1, y: 2 }); }`,
     );
-    assert.equal(bodyCount(wasm), 10);
+    assert.equal(bodyCount(wasm), 18);
   });
 
   it("a non-escaping struct pulls no allocator at all", () => {
     // The constructor pairs with its binding and every mention is a field
     // base, so escape promotion dissolves it into frame slots: no alloc, no
     // disposal walk, no allocator body in the module — the leak counter,
-    // __rho_trap, main and _start is the whole runtime.
+    // the statistics getters, __rho_trap, main and _start is the whole
+    // runtime.
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
-    assert.equal(bodyCount(wasm), 4);
+    assert.equal(bodyCount(wasm), 10);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {
@@ -122,11 +130,12 @@ describe("emit: demand-driven runtime", () => {
     // read_line/array runtime. alloc + drop + the walk trio + __rho_trap (the
     // OOM abort of the allocators and the drop-stack reservation) + the
     // class-size/index helpers behind the recycle law + the leak counter +
-    // print + the tagged concat body + main + _start.
+    // the statistics getters and counting helpers + print + the tagged
+    // concat body + main + _start.
     const wasm = compileOk(
       `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
     );
-    assert.equal(bodyCount(wasm), 14);
+    assert.equal(bodyCount(wasm), 22);
   });
 
   it("a float interpolation keeps the format-to-string piece path", () => {

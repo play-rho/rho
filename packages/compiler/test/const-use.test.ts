@@ -229,8 +229,11 @@ describe("const-at-use: the measured size pin", () => {
     // +9 on the OOM-site landing (4642 → 4651), the same law the set-fill
     // probe's note carries: the universal site argument rides every
     // rho_alloc call, and the push/get bodies this module pulls carry the
-    // extra constant.
-    assert.equal(wasm.length, 4651);
+    // extra constant. +934 on the memory-statistics landing (4651 → 5585):
+    // the two counting helpers and the six getters join the fixed runtime
+    // this allocating-and-dropping module pulls, plus the count call in
+    // rho_alloc's tail and the recycle sites' calls.
+    assert.equal(wasm.length, 5585);
   });
 });
 
@@ -486,6 +489,10 @@ describe("set-value reposition: the measured size pin", () => {
     // pulls. +9 on the OOM-site landing (4313 → 4322): rho_alloc's site
     // argument becomes universal — one more i32.const at every call site,
     // and the push/get bodies this module pulls carry the extra constant.
+    // +939 on the memory-statistics landing (4322 → 5261): the counting
+    // helpers and the six getters join the fixed runtime (this module
+    // allocates, pushes and drops), plus the count call in rho_alloc's
+    // tail and the drop walk's recycle call.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -508,7 +515,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4322);
+    assert.equal(wasm.length, 5261);
   });
 });
 

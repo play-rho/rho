@@ -27,7 +27,22 @@ export type ScalarValue = number | bigint | boolean;
  * A plain array, not a `Set` at module scope, so importing this module has
  * no side effects and bundlers can tree-shake it freely.
  */
-const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start", "rho_abi_alloc", "rho_abi_free"];
+const INTERNAL_EXPORT_NAMES = [
+  "memory",
+  "__rho_live_objects",
+  // The memory statistics' specification exports — every module carries
+  // them beside the leak counter; a panel row is the module's own API.
+  "__rho_stats_allocs",
+  "__rho_stats_frees",
+  "__rho_stats_live_bytes",
+  "__rho_stats_high_water",
+  "__rho_stats_pages",
+  "__rho_stats_hist",
+  "main",
+  "_start",
+  "rho_abi_alloc",
+  "rho_abi_free",
+];
 
 /** True when an ABI entry is a `pub fn` a JavaScript caller can invoke. */
 export function isCallableExport(exp: RhoAbiExport): boolean {

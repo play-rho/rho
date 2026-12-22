@@ -237,7 +237,10 @@ describe("inline element access: the runtime stays out of the module", () => {
         return s;
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 13, `get/len module has ${bodyCount(wasm)} bodies`);
+    // The memory-statistics landing joined the six getters (always exported)
+    // and the two counting helpers an allocating-and-dropping module pulls,
+    // so the ceiling moves 13 → 21 with the same delta law it pins.
+    assert.ok(bodyCount(wasm) <= 21, `get/len module has ${bodyCount(wasm)} bodies`);
     // The same module through the pre-inline emitter carried the get_b and
     // len_b bodies too; two fewer bodies is the size win this feature sells.
     const arithmeticOnly = compile(
@@ -259,7 +262,7 @@ describe("inline element access: the runtime stays out of the module", () => {
         return b.get(0) as i32 + b.len();
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 13, `bytes module has ${bodyCount(wasm)} bodies`);
+    assert.ok(bodyCount(wasm) <= 21, `bytes module has ${bodyCount(wasm)} bodies`);
   });
 
   it("the local cleanup folds straight-line temporaries: fewer local.set round trips", () => {
@@ -282,7 +285,10 @@ describe("inline element access: the runtime stays out of the module", () => {
       if (byte === 0x21) sets += 1;
     }
     // 7 temporaries would round-trip through 7 local.set on the pre-cleanup
-    // emitter; the fold leaves only the declares.
-    assert.ok(sets < 6, `straight-line module still has ${sets} local.set round trips`);
+    // emitter; the fold leaves only the declares. The six statistics getters
+    // add a fixed handful of their own local.sets (deterministic bodies), so
+    // the regression floor moves 6 → 12: a lost fold still doubles the
+    // count past it.
+    assert.ok(sets < 12, `straight-line module still has ${sets} local.set round trips`);
   });
 });

@@ -276,26 +276,23 @@ located record under `"trap"`; the build bytes differ only inside the
 functions that carry the checks; the bench of a kernel under `"trap"` is
 recorded once so the cost is a number, not a guess.
 
-### 94. The SPSC ring buffer and memory statistics
+### 94. The SPSC ring buffer
 
 **Why.** The single-producer single-consumer queue waited for the threads
 tier, which is in the tree; `std/parallel` has the handoff but no documented
-bounded queue. And nothing answers "how much heap is my program using" —
-the public leak counter is an exit check, not a statistic.
+bounded queue.
 
 **Change.** `std/parallel` (or `@rho-libs/collections`, where the threads
 tier reaches) gains a bounded SPSC ring over the shared region with the
 futex handoff (`lab/notes/threads.md`'s phase 2.5 patterns — item 102
-carries the rest). Two parts, and the small one lands first: the
-statistics — `std/memory.stats()` answers live bytes, live objects,
-pages, the high-water mark and the per-class histogram the allocator
-already keeps, `rho run --mem-report` prints them at exit, and item 128's
-trap-leak count is read through the same surface — then the ring.
+carries the rest). The statistics half landed: `std/memory.stats()` answers
+live bytes, live objects, pages, the high-water mark and the per-class
+histogram, `rho run --mem-report` prints them at exit, and item 128's
+trap-leak count can read through the same specification exports when it
+lands.
 
 **Acceptance.** A producer and a consumer exchange 100k items with nothing
-lost or doubled under `--workers 2`; `memory.stats()` answers zero live
-bytes after a clean program and a named high-water mark on a recorded
-allocation pattern; both leak-free.
+lost or doubled under `--workers 2`; both leak-free.
 
 ### 95. The string `+=` growth law
 
@@ -2339,7 +2336,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   carries the item)
 
 Wave 1 — the production floor
-  90 slice 1 · 93 overflow · 94 memory statistics · 127 std/process ·
+  90 slice 1 · 93 overflow · 94's SPSC ring · 127 std/process ·
   128 the trap law · 113 prettier ·
   114 bundler plugins with the ABI check · 86 --set and --build-id ·
   78 runtime pkg

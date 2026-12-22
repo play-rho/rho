@@ -1,6 +1,15 @@
 // The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout — moved verbatim from wasm/emit.ts.
 
-import { ALLOC_LOG_STATE_ADDR } from "../../ir.js";
+import { ALLOC_LOG_STATE_ADDR, STATS_BASE_ADDR } from "../../ir.js";
+
+/**
+ * The memory-statistics base cell (`STATS_BASE_ADDR` in ir.ts): the u32
+ * address of the bump-reserved statistics region, 0 = never reserved. The
+ * counting sites (`rho_alloc`'s tail, the disposal walk's recycles) and the
+ * specification exports read the region through it — the cell is
+ * module-internal state, never a host-readable layout.
+ */
+export const STATS_BASE = STATS_BASE_ADDR;
 
 // Fixed global indices
 export const GLOBAL_HEAP_PTR = 0;

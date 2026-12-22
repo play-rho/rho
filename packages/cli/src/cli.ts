@@ -2111,6 +2111,66 @@ function liveObjectCount(instance: WebAssembly.Instance): number {
 }
 
 /**
+ * A memory-statistics getter off the instance, or undefined when the module
+ * carries none (a module from before the statistics' exports existed): the
+ * reader stays total either way and `--mem-report` says so.
+ */
+function statsGetter(
+  instance: WebAssembly.Instance,
+  name: string,
+): (() => bigint) | (() => number) | undefined {
+  const ex = instance.exports[name];
+  return typeof ex === "function" ? (ex as () => bigint) : undefined;
+}
+
+/**
+ * The memory report `--mem-report` prints after the run: the allocator's
+ * counters — allocations, deallocations, live objects, live bytes, the
+ * high-water mark, the memory's page count — read through the module's own
+ * specification exports, the same numbers std/memory's readers answer the
+ * program (one counter, one story; the exit check's live count and
+ * `allocations - deallocations` agree by construction). Under the totals,
+ * one line per size class holding live objects (`24 B: 3`), so a leak's
+ * shape shows without the allocation log. The counters answer as BigInt
+ * across the boundary; the report prints them as plain decimals.
+ */
+function renderMemReport(instance: WebAssembly.Instance): string | undefined {
+  const allocs = statsGetter(instance, "__rho_stats_allocs");
+  const pages = statsGetter(instance, "__rho_stats_pages");
+  if (allocs === undefined || pages === undefined) {
+    return undefined;
+  }
+  const frees = statsGetter(instance, "__rho_stats_frees");
+  const liveBytes = statsGetter(instance, "__rho_stats_live_bytes");
+  const highWater = statsGetter(instance, "__rho_stats_high_water");
+  const live = liveObjectCount(instance);
+  const pageLines: string[] = [];
+  const hist = statsGetter(instance, "__rho_stats_hist");
+  if (hist !== undefined) {
+    for (let cls = 0; cls < 32; cls++) {
+      const n = Number((hist as (i: number) => number)(cls));
+      if (n > 0) {
+        const size = classSizeOf(cls);
+        pageLines.push(`  class ${size >= 1024 ? `${size / 1024} KiB` : `${size} B`}: ${n}`);
+      }
+    }
+  }
+  const lines = [
+    `mem report: ${Number(allocs())} allocations, ${frees !== undefined ? Number(frees()) : "?"} deallocations, ${live} live object${live === 1 ? "" : "s"}, ${liveBytes !== undefined ? Number(liveBytes()) : "?"} live bytes (high-water ${highWater !== undefined ? Number(highWater()) : "?"}), ${Number(pages())} page${Number(pages()) === 1 ? "" : "s"}`,
+    ...pageLines,
+  ];
+  return lines.join("\n");
+}
+
+/** The byte size of one free-list class (the ladder `__rho_class_size` serves). */
+function classSizeOf(cls: number): number {
+  if (cls < 6) return 16 + cls * 8;
+  if (cls < 11) return 64 + (cls - 6) * 16;
+  if (cls < 14) return 160 + (cls - 11) * 32;
+  return 1 << (cls - 6);
+}
+
+/**
  * The leak report the exit check and `--leak-report` print after `main`
  * returns: one line per leaked type — `2 × Node (allocated at main.rho:6,
  * main.rho:7)` — bucketed from the alloc-log side table the module kept
@@ -4848,8 +4908,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--mem-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --mem-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
       ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -4883,6 +4943,13 @@ async function runCommand(): Promise<void> {
       }
     }
     const leakReport = flags.has("--leak-report");
+    const memReport = flags.has("--mem-report");
+    if (useWasmtime && memReport) {
+      console.error(
+        "error: --mem-report reads the in-process engine's statistics exports after the run — --wasmtime runs the module externally and cannot provide them",
+      );
+      process.exit(1);
+    }
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
@@ -5227,6 +5294,12 @@ async function runCommand(): Promise<void> {
         "instance" in run && run.instance !== undefined && leakReport
           ? renderLeakReport(run.instance, project, label)
           : undefined;
+      // `--mem-report` rides a failed run the way `--leak-report` does: the
+      // memory survives the trap, so the counters still tell the story.
+      if (memReport && "instance" in run && run.instance !== undefined) {
+        const text = renderMemReport(run.instance);
+        if (text !== undefined) console.error(text);
+      }
       if (run.kind === "result-err") {
         // A Result main's Err: the module printed the pointed diagnostic line
         // to stderr itself (it reaches this terminal through the raw write
@@ -5293,6 +5366,12 @@ async function runCommand(): Promise<void> {
     // its report-and-pass shape.
     const leakText =
       leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
+    // `--mem-report`: the statistics footnote, to stderr like the run
+    // report — the program's stdout stays byte-exact. It prints before the
+    // leak check's verdict ends the run, so a failing run carries both the
+    // leak report and the totals.
+    const memText = memReport ? renderMemReport(run.instance) : undefined;
+    if (memText !== undefined) console.error(memText);
     if (leakText !== undefined) {
       if (leakCheckActive) {
         const live = liveObjectCount(run.instance);
