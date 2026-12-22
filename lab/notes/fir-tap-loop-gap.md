@@ -133,6 +133,16 @@ an instruction-count one. The cheap wins are spent; the next fir lever is
 compiler scheduling quality (or an f32 element slot, which changes the
 representation, not the chain).
 
+**Postscript (2026-12-23, todo 97's probe):** the scheduling lever above
+was measured and answered no-go — the acc-chain fusion and walker sharing
+of this note's re-landing had already spent it (fir's rho ÷ Rust is 0.60
+in the 2026-12-19 baseline), and the hand-scheduled tap loop
+(`lab/notes/fir-scheduling-probe.md`) holds ratio 1.000 at every scheduling
+depth on V8 default, V8 Liftoff-locked and wasmtime. The 224-instruction
+unrolled body hides its 64 independent loads in the hardware's
+out-of-order window on every engine; the wall is the chain itself. The
+"f32 element slot" alternative remains unmeasured.
+
 ## Artifacts and provenance
 
 The scratch tree this note cites — its harnesses, A/B drivers, repro

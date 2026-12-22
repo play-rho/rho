@@ -710,25 +710,6 @@ emit tests pin the single instructions; `std/simd`'s reference lists
 the new families with their determinism notes; the engine matrix's
 SIMD row states the floors.
 
-### 97. Instruction scheduling
-
-**Why.** The fir tap loop's remaining gap is scheduling quality — the
-instruction mix and its dependent chain, not the operation count
-(`lab/notes/fir-tap-loop-gap.md:131-134`); V8's baseline tier and
-wasmtime's Liftoff schedule what the emitter writes.
-
-**Change.** A scheduling pass over the emitted instruction list of hot
-functions (those over the inliner's size budget): reordering independent
-loads ahead of their consumers within a basic block, under the trap-parity
-law (a trapping instruction never moves across another trapping one) and
-the memory law (a store never moves across a load of unknown alias). A
-probe first (hand-scheduled fir in `lab/`) decides whether the pass is
-worth its complexity.
-
-**Acceptance.** The probe record; if go, the pass's A/B on fir and the
-compute kernels with bit-identical results and the compile-speed pin
-holding; if no-go, the verdict is recorded and this item closes.
-
 ### 98. Interprocedural devirtualization
 
 **Why.** The devirt pass in the tree sees the construction of a `dyn` or fn value
@@ -1607,7 +1588,7 @@ Wave 3 — the language
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
-  96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
+  96's SIMD-families remainder · 98 devirt · 99 widenings ·
   101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
