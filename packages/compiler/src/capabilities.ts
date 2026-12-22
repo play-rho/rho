@@ -23,8 +23,11 @@
  *   over the recorded replay engine), `rho_securerandom` (crypto),
  *   `rho_log` (console), `rho_stream` (stream input), `rho_env` (the
  *   program's arguments and environment), `rho_process` (the process
- *   surface — the cancellation poll and the interrupt registration) and
- *   `rho_debug` (the instrumented build's step hook). A module
+ *   surface — the cancellation poll and the interrupt registration),
+ *   `rho_debug` (the instrumented build's step hook) and `rho_net`
+ *   (sockets — the group std/net wraps; a host binds it or refuses the
+ *   module by name, there is no default binding, a socket is a live
+ *   connection no host can invent). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
  *   declarations — a module whose kept externs name `rho_clock` needs the
@@ -85,6 +88,7 @@ export const HOST_GROUP_NAMES = [
   "rho_env",
   "rho_process",
   "rho_debug",
+  "rho_net",
 ] as const;
 
 /** One built-in host import namespace. */
@@ -101,13 +105,16 @@ export function isHostGroupName(name: string): name is HostGroupName {
  * function names — `fd_read`/`fd_write` (fd 0/1/2, what print and
  * readLine need) are the streams tier, every other preview1 function the
  * seam units declare (the `path_*` set and the remaining `fd_*` file
- * functions) is the fs tier. They ride the capability page and the
+ * functions) is the fs tier, and the blocking wait `poll_oneoff`
+ * (std/clock's `sleep`) is the poll tier — the tier a host that cannot
+ * block its thread (a browser page) never serves, the door the language's
+ * `await` seam fits. They ride the capability page and the
  * playground's unit index beside the host groups; the `rho_abi` section's
  * capability list records the subset the module's import section carries —
  * the declared externs and the fixed imports alike (print's `fd_write`,
  * a status main's `proc_exit`).
  */
-export const WASI_TIERS = ["wasi-streams", "wasi-fs"] as const;
+export const WASI_TIERS = ["wasi-streams", "wasi-fs", "wasi-poll"] as const;
 
 /** One WASI seam tier name. */
 export type WasiTierName = (typeof WASI_TIERS)[number];
@@ -124,8 +131,9 @@ export function isWasiTierName(name: string): name is WasiTierName {
  * object, and `print` refuses at its call site naming the setting),
  * `streams` (the fd 0/1/2 tier: print, readLine, std/stream), `fs` (the
  * streams tier plus the file functions: std/fs), and `full` (everything
- * preview1's seam declares — today the fs set; the spelling names the
- * whole surface, so a future tier lands without a new word). Absent (the
+ * preview1's seam declares — today the fs set and the blocking wait; the
+ * spelling names the whole surface, so a future tier lands without a new
+ * word). Absent (the
  * manifest and the compiler options alike): `full`, byte-identical to the
  * shape before the setting existed.
  */
@@ -146,10 +154,14 @@ export function isWasiSettingName(name: string): name is WasiSetting {
 export const DEFAULT_WASI_SETTING: WasiSetting = "full";
 
 /**
- * Whether `setting`'s host surface offers `tier`: `none` offers neither
- * tier, `streams` only the streams tier, `fs` and `full` both (the fs
+ * Whether `setting`'s host surface offers `tier`: `none` offers no tier,
+ * `streams` only the streams tier, `fs` the streams and fs tiers (the fs
  * spelling carries the streams tier with it — the file functions compose
- * over fd 0/1/2's raw seam, std/fs calls std/stream's wrappers).
+ * over fd 0/1/2's raw seam, std/fs calls std/stream's wrappers), and
+ * `full` everything — the poll tier (the blocking wait) rides `full`
+ * alone, the setting whose surface names the whole of preview1's seam; a
+ * build under a lower setting refuses the wait's declaration, the way it
+ * refuses any tier it does not offer.
  */
 export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boolean {
   switch (setting) {
@@ -158,6 +170,7 @@ export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boo
     case "streams":
       return tier === "wasi-streams";
     case "fs":
+      return tier === "wasi-streams" || tier === "wasi-fs";
     case "full":
       return true;
   }
@@ -166,10 +179,15 @@ export function wasiSettingAllows(setting: WasiSetting, tier: WasiTierName): boo
 /** The preview1 functions the streams tier covers. */
 const WASI_STREAMS_FUNCTIONS: ReadonlySet<string> = new Set(["fd_read", "fd_write", "proc_exit"]);
 
+/** The preview1 functions the poll tier covers: the blocking wait. */
+const WASI_POLL_FUNCTIONS: ReadonlySet<string> = new Set(["poll_oneoff"]);
+
 /** The WASI seam tier one preview1 function name rides in. */
-export function wasiTierForFunction(name: string): "wasi-streams" | "wasi-fs" | undefined {
+export function wasiTierForFunction(name: string): WasiTierName | undefined {
   if (!isWasiExternName(name)) return undefined;
-  return WASI_STREAMS_FUNCTIONS.has(name) ? "wasi-streams" : "wasi-fs";
+  if (WASI_STREAMS_FUNCTIONS.has(name)) return "wasi-streams";
+  if (WASI_POLL_FUNCTIONS.has(name)) return "wasi-poll";
+  return "wasi-fs";
 }
 
 /** Whether a name is one of preview1's functions the seam units declare. */
@@ -189,7 +207,8 @@ export function isWasiExternName(name: string): boolean {
     name === "path_create_directory" ||
     name === "path_remove_directory" ||
     name === "path_unlink_file" ||
-    name === "path_rename"
+    name === "path_rename" ||
+    name === "poll_oneoff"
   );
 }
 
@@ -275,6 +294,8 @@ export function hostGroupLabel(name: string): string {
       return "process";
     case "rho_debug":
       return "debug";
+    case "rho_net":
+      return "net";
     default:
       return name;
   }

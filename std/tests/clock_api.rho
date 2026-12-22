@@ -8,9 +8,12 @@
 // sign (including a negative span's floor split), the wall floor sanity
 // window, the RFC 3339 stamp vectors at the epoch boundaries (floor
 // included), the bench harness's recorded counts, clamped counts, stat
-// ordering laws, ns/op forms on a reconstructed result, and the summary
-// line's exact shape. The Node side runs this through the real compiler
-// with the host clock bound and leak-checks every run.
+// ordering laws, ns/op forms on a reconstructed result, the summary
+// line's exact shape, and the blocking wait's floor law (sleep answers no
+// earlier than the span it names; a non-positive span answers Ok). The
+// Node side runs this through the real compiler with the host clock and
+// the poll tier's wait bound (the process host's own shim) and
+// leak-checks every run.
 //
 // WHAT THE MACHINE-DEPENDENT LINES CAN CATCH (the flake-triage contract:
 // a failing line names the host defect, and scheduling jitter cannot
@@ -172,5 +175,27 @@ fn main() -> i32 {
   println("rfc p999=${clock.epochRfc3339(999)} p1000=${clock.epochRfc3339(1000)}");
   println("rfc y2k=${clock.epochRfc3339(946684799999)} y2k1=${clock.epochRfc3339(946684800000)}");
   println("rfc leap=${clock.epochRfc3339(1709251199999)}");
+
+  // ---------------------------------------------- the blocking wait --
+  // The floor law: the wait answers no earlier than the span it names —
+  // the host's wait runs the span whole, and load only ever lengthens a
+  // measured span, so the >= can never false-fire. The answer is the
+  // seam's Ok, and a non-positive span answers Ok too, its measured span
+  // merely non-negative (an upper bound would be the loaded machine's
+  // lie; the immediacy law is pinned by the hosts' own suites).
+  let sleepStart = clock.now();
+  let waited = clock.sleep(20);
+  let sleepFloor = match waited {
+    Result.Ok(_) => clock.sinceMs(sleepStart) >= 20.0,
+    Result.Err(_) => false,
+  };
+  println("sleep floor: ${sleepFloor}");
+  let negStart = clock.now();
+  let negWaited = clock.sleep(-5);
+  let negOk = match negWaited {
+    Result.Ok(_) => clock.sinceMs(negStart) >= 0.0,
+    Result.Err(_) => false,
+  };
+  println("sleep negative ok: ${negOk}");
   0
 }

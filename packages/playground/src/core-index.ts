@@ -22,4 +22,4 @@ export {
   type ProjectCheckOutcome,
   type ProjectCompileOutcome,
 } from "./project.js";
-export { wasiFileRootImports, type FsSeedFiles } from "./fs.js";
+export { wasiFileRootImports, opfsFileRootImports, type FsSeedFiles } from "./fs.js";

@@ -1,0 +1,95 @@
+// std/net test driver: the socket seam over a scripted peer — the trait
+// layer is the seam, so the generic free functions program a connection
+// exactly as they program a file or a pipe. Pinned here: the connect
+// refusal's errno mapping, writeAll's count law and its loop over a
+// partial send, readLines serving the peer's lines, the clean end (None,
+// never an empty line), the post-EOF reads, the recv errno's positioned
+// IoError, and the close laws (double close BadFd, every call past a
+// close BadFd). The peer is the runner's scripted rho_net group; the JS
+// side asserts the exact lines, the partial send's call count, and the
+// leak-free run.
+import "../io";
+import "../net";
+
+fn showErr(e: io.IoError) -> string {
+  "${io.errMsg(e)}@${io.errPos(e)}"
+}
+
+fn main() -> i32 {
+  // The refused connect: the peer answers the negated errno, ofErrno maps
+  // it, and nothing traps — a live connection no host invents.
+  match net.connect("refused", 1) {
+    Result.Ok(_) => println("refused=BAD"),
+    Result.Err(e) => println("refused=ERR ${showErr(e)}"),
+  }
+  let mut s = match net.connect("peer", 8080) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      println("connect ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  // The write count: one send the peer took whole.
+  match io.writeAll(s, "hello\n".intoBytes()) {
+    Result.Ok(n) => println("send=${n}"),
+    Result.Err(e) => println("send ERR ${showErr(e)}"),
+  }
+  // The trait layer is the seam: readLines over the socket, exactly as
+  // over a file or stdin.
+  match io.readLines(s) {
+    Result.Ok(ls) => println("lines=${ls.len()}:${ls[0]}:${ls[1]}"),
+    Result.Err(e) => println("lines ERR ${showErr(e)}"),
+  }
+  // The clean end is None, and every later read answers it again.
+  match io.readLine(s) {
+    Result.Ok(Option.Some(line)) => println("after end=BAD ${line}"),
+    Result.Ok(Option.None) => println("after end=END"),
+    Result.Err(e) => println("after end ERR ${showErr(e)}"),
+  }
+  match io.readAll(s, 64) {
+    Result.Ok(b) => println("tail=${b.len()}"),
+    Result.Err(e) => println("tail ERR ${showErr(e)}"),
+  }
+  // The partial send is ordinary: the peer takes 3 bytes per call and
+  // writeAll loops until the payload lands whole (the runner counts the
+  // peer's sends and pins the loop).
+  match io.writeAll(s, "PARTIAL\n".intoBytes()) {
+    Result.Ok(n) => println("partial=${n}"),
+    Result.Err(e) => println("partial ERR ${showErr(e)}"),
+  }
+  // The close laws: one close, then every door refuses BadFd — position 0.
+  match s.close() {
+    Result.Ok(_) => println("close=ok"),
+    Result.Err(e) => println("close ERR ${showErr(e)}"),
+  }
+  match s.close() {
+    Result.Ok(_) => println("close twice=BAD"),
+    Result.Err(e) => println("close twice=ERR ${showErr(e)}"),
+  }
+  match io.readLine(s) {
+    Result.Ok(_) => println("read closed=BAD"),
+    Result.Err(e) => println("read closed=ERR ${showErr(e)}"),
+  }
+  match io.writeAll(s, "x".intoBytes()) {
+    Result.Ok(_) => println("write closed=BAD"),
+    Result.Err(e) => println("write closed=ERR ${showErr(e)}"),
+  }
+  // The recv errno: the peer answers the negated EIO and the positioned
+  // IoError carries it; the half-open connection still closes clean.
+  let mut e2 = match net.connect("errpeer", 8080) {
+    Result.Ok(s) => s,
+    Result.Err(e) => {
+      println("errpeer connect ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.readLine(e2) {
+    Result.Ok(_) => println("errpeer=BAD"),
+    Result.Err(e) => println("errpeer=ERR ${showErr(e)}"),
+  }
+  match e2.close() {
+    Result.Ok(_) => println("errpeer close=ok"),
+    Result.Err(err) => println("errpeer close ERR ${showErr(err)}"),
+  }
+  0
+}

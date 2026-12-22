@@ -497,6 +497,31 @@ export class RhoFsUnavailable extends Error {
   }
 }
 
+/**
+ * Thrown by `instantiateRho` when a module's import section names preview1's
+ * blocking wait (`poll_oneoff` — std/clock's `sleep`) and the caller supplied
+ * no binding for it. A blocking host binds the shim (the CLI's own does —
+ * preview1's poll over a real wait); a browser page CANNOT block its thread
+ * at all, so there the refusal is the answer, and the door that fits it is
+ * the language's `await` (the async seam — a page program that needs to wait
+ * waits asynchronously, never by stopping the thread). The refusal names the
+ * function, the tier and the alternative, the way every host group's does.
+ */
+export class RhoPollUnavailable extends Error {
+  /** The poll-tier preview1 functions the module imports, in import order. */
+  readonly wanted: string[];
+
+  constructor(wanted: string[]) {
+    super(
+      `the module blocks on the host (preview1 ${wanted.map((f) => `'${f}'`).join(", ")}, the wasi-poll tier — std/clock's sleep) ` +
+        "and this host binds no shim for it: a blocking host passes one through the `imports` option (`wasi_snapshot_preview1.poll_oneoff`, a real wait — the CLI's own does); " +
+        "a browser page cannot block its thread at all, so there this refusal is the answer and the language's `await` (the async seam) is the door that fits it",
+    );
+    this.name = "RhoPollUnavailable";
+    this.wanted = wanted;
+  }
+}
+
 export class RhoFeatureUnsupported extends Error {
   /** The recorded feature names this engine cannot prove, in the section's order. */
   readonly missing: string[];
@@ -841,19 +866,26 @@ export async function instantiateRho(
   // The fs tier's named refusal: the module's import section names preview1
   // fs-tier functions (`path_*`, the file `fd_*`) and the caller supplied no
   // binding for them — the refusal names the tier and the cure, the same
-  // law the rho_* host groups keep. The streams tier needs no scan: every
+  // law the rho_* host groups keep. The poll tier scans the same walk: a
+  // module importing `poll_oneoff` (std/clock's sleep) without a binding
+  // refuses by name too, with the await door named for the page hosts that
+  // cannot block their thread. The streams tier needs no scan: every
   // rho host binds print's `fd_write` (this file's own shim below).
   {
     const mod = new WebAssembly.Module(bytes);
     const wanted: string[] = [];
+    const wantedPoll: string[] = [];
     const bound = opts?.imports?.wasi_snapshot_preview1 as Record<string, unknown> | undefined;
     for (const imp of WebAssembly.Module.imports(mod)) {
       if (imp.kind !== "function" || imp.module !== "wasi_snapshot_preview1") continue;
       const tier = wasiTierForFunction(imp.name);
-      if (tier !== "wasi-fs") continue;
-      if (bound === undefined || !Object.hasOwn(bound, imp.name)) wanted.push(imp.name);
+      if (tier !== "wasi-fs" && tier !== "wasi-poll") continue;
+      if (bound !== undefined && Object.hasOwn(bound, imp.name)) continue;
+      if (tier === "wasi-fs") wanted.push(imp.name);
+      else wantedPoll.push(imp.name);
     }
     if (wanted.length > 0) throw new RhoFsUnavailable(wanted);
+    if (wantedPoll.length > 0) throw new RhoPollUnavailable(wantedPoll);
   }
   // The typed extern wrappers ride the same import object: each declared
   // extern the table covers binds through typedExternImports (which reads the

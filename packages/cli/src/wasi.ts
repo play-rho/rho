@@ -29,7 +29,9 @@
  * errors those shims raise are the compiler's own `RhoExit` and `RhoOOM`, so
  * callers handle one error shape. `rho.oom` is opt-in (`oomHook`), matching
  * the compiler shim: default-built modules report out of memory through the
- * trap record and import nothing in the `rho` namespace.
+ * trap record and import nothing in the `rho` namespace. The poll tier binds
+ * unconditionally too (`poll_oneoff` over `Atomics.wait` — the process host
+ * can always block, what a page host cannot and refuses by name instead).
  */
 
 import {
@@ -76,6 +78,22 @@ const EINVAL = 28;
 const EIO = 29;
 /** WASI errno: permission denied. */
 const EPERM = 63;
+
+/**
+ * The wait cell the poll tier's clock blocking spends: one shared-array
+ * word `Atomics.wait` sleeps on. A module-level cell, allocated once —
+ * `Atomics.wait` needs a SharedArrayBuffer-backed view, and on Node the
+ * main thread may wait on it (the one synchronous block a process host
+ * can spend; a browser page cannot, and binds no shim instead).
+ */
+let waitCell: Int32Array | undefined;
+
+function pollWaitCell(): Int32Array {
+  if (waitCell === undefined) {
+    waitCell = new Int32Array(new SharedArrayBuffer(4));
+  }
+  return waitCell;
+}
 
 /** One entry of the shim's descriptor table: a file, or the preopen root. */
 interface FsEntry {
@@ -303,6 +321,59 @@ export function wasiByteImports(
       return 0;
     };
   }
+
+  // The poll tier (the blocking wait, std/clock's `sleep`): the CLI is a
+  // process host and can always block, so the wait binds unconditionally —
+  // preview1's poll_oneoff over `Atomics.wait`, the one synchronous block
+  // a Node main thread can spend. The shim's law: the subscriptions are
+  // walked in order (each is 48 bytes: userdata u64@0, tag u8@8, the
+  // clock union at 16 — clock_id u32, timeout u64 ns, precision u64,
+  // flags u16); an fd subscription answers ready immediately, the clock
+  // subscriptions block ONCE for the earliest timeout, and every
+  // subscription then writes its event record (32 bytes: userdata u64@0,
+  // errno u16@8, type u8@10, the fd payload at 16) answering errno 0 —
+  // the wait served, the floor the caller named kept (an `Atomics.wait`
+  // that answered early re-waits, a shape no conforming caller sees).
+  // A lie in any span or count refuses with the mapped errno, never a
+  // host-side RangeError escaping into the module call.
+  wasi.poll_oneoff = (inPtr: number, outPtr: number, nsubs: number, nevents: number): number => {
+    if (memory === undefined) return EBADF;
+    const { view } = refreshViews();
+    const size = memory.buffer.byteLength;
+    if (inPtr < 0 || nsubs < 0 || nsubs > 4096 || inPtr + nsubs * 48 > size) return EINVAL;
+    if (outPtr < 0 || outPtr + nsubs * 32 > size) return EINVAL;
+    if (nevents < 0 || nevents + 4 > size) return EINVAL;
+    let clockNs = -1n;
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      const tag = view.getUint8(sub + 8);
+      if (tag === 1) {
+        const ns = view.getBigUint64(sub + 24, true);
+        if (clockNs < 0n || ns < clockNs) clockNs = ns;
+      }
+    }
+    if (clockNs > 0n) {
+      // The wait: whole milliseconds, at least the nanosecond span named
+      // (the ceiling keeps a saturating span inside Atomics.wait's range).
+      let ms = Math.ceil(Number(clockNs) / 1e6);
+      if (ms > 2147483647) ms = 2147483647;
+      const cell = pollWaitCell();
+      while (Atomics.wait(cell, 0, 0, ms) === "ok") {
+        // A wake nobody could have sent: the floor is re-served whole.
+      }
+    }
+    for (let i = 0; i < nsubs; i++) {
+      const sub = inPtr + i * 48;
+      const ev = outPtr + i * 32;
+      view.setBigUint64(ev, view.getBigUint64(sub, true), true);
+      const tag = view.getUint8(sub + 8);
+      view.setUint16(ev + 8, 0, true); // errno: the wait answered
+      view.setUint8(ev + 10, tag);
+      if (tag !== 1) view.setBigUint64(ev + 16, 0n, true);
+    }
+    view.setUint32(nevents, nsubs, true);
+    return 0;
+  };
 
   // ------------------------------------------------------ the fs tier --
   //
