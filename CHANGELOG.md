@@ -234,6 +234,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tests/syntax/slices.rho tour section extended), and the `slices/*`
   claimcheck probes stay green.
 
+- **the file seam's examples run in the browser** — the examples gallery
+  gains the file tools' own group: `87-cat.rho`, `88-wc.rho` and
+  `89-grep.rho`, the three programs std/fs's header names as the seam's
+  copy-me shapes, each with a Run button that works. A card's run binds an
+  in-memory preview1 file root (the playground package's fs shim, the
+  page-host answer to `rho run`'s `node:fs` shim and wasmtime's preopen)
+  seeded with the `input.txt` the card carries in its own markup, so the
+  browser answers the same bytes the command line answers over the same
+  file — the site test holds the two hosts to that equality, byte for
+  byte, through the CLI's real shim. The playground itself stays without
+  a file system (the std picker's marking still gates std/fs and
+  std/stream by name — a visitor-typed program there refuses exactly as
+  before, now with the fs tier's own refusal spelling it); the curated
+  cards are the fs-capable surface.
 - **tuples and heap-element collections cross the host boundary** —
   the boundary value table grows five kinds, riding `RHO_ABI_MINOR = 2`
   and the section grammar's addition range: the **tuple** (edge code 15 —
