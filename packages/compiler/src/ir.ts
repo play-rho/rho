@@ -216,6 +216,15 @@ export interface IrClosureCapture {
   /** Local slot holding the value; consumed by this instruction. */
   src: number;
   wasm: WasmVal;
+  /**
+   * The member index INSIDE a group-typed source local, when this entry
+   * carries one member word of an inline group (a value struct, or an
+   * inline enum — one entry per member, each at its own offset inside the
+   * capture span): the emitter reads `wIdx(src) + member`, the same
+   * consecutive-slot law every group copy speaks. Undefined for a whole
+   * scalar capture (the default shape).
+   */
+  member?: number;
 }
 
 export type IrInstr =

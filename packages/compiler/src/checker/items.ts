@@ -1337,18 +1337,24 @@ return class extends Base {
   }
 
   /**
-   * The collection element law for the GROUP-AWARE arrays: a value struct or
-   * fixed array element rides an `Array[T]` (and the `Slice[T]` view over it)
-   * INLINE — one packed group per element in the array's own buffer, no heap
-   * object and no RC word per element. The other group kinds keep the
-   * collection-element refusal: a slice cannot ride a slot it would outlive
-   * (its owner word names an array that may die first), and an inline enum
-   * keeps its own refusal. Heap-typed elements and tuples take the pointer
-   * families as before. Returns true when the element may ride the slot.
+   * The collection element law for the GROUP-AWARE arrays: an inline group
+   * element — a value struct, a fixed array, or an inline enum — rides an
+   * `Array[T]` (and the `Slice[T]` view over it) INLINE — one packed group
+   * per element in the array's own buffer, no heap object and no RC word
+   * per element; the enum's tag word is member 0 of the same flat list the
+   * value structs' members speak. The group kinds that cannot ride a slot
+   * keep the collection-element refusal: a slice's owner word names an
+   * array that may die before the slot. Map and Set slots keep their own
+   * refusals (they reach this through the `collection element` carrier,
+   * never this law — their slots are reference-sized words, not packed
+   * groups). Heap-typed elements and tuples take the pointer families as
+   * before. Returns true when the element may ride the slot.
    */
   refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
-    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, "collection element");
+    if (isV128(t)) {
+      return this.refuseHeapValue(t, span, what);
+    }
     return true;
   }
 
