@@ -260,7 +260,17 @@ type WalkJob =
       /** The walked condition instructions plus their frame-end drops. */
       condInstrs: IrInstr[];
     }
-  | { kind: "scopeBody"; instr: Extract<IrInstr, { k: "blockScope" }> };
+  | { kind: "scopeBody"; instr: Extract<IrInstr, { k: "blockScope" }> }
+  | {
+      kind: "switchArm";
+      instr: Extract<IrInstr, { k: "switch" }>;
+      /** The arm walked next: the cases in order, then the fallback. */
+      arm: number;
+      /** Every branch starts from the switch's own cloned entry state. */
+      entryState: Map<number, SlotState>;
+      /** Finished arms, in arm order: result, post-drop state, drops. */
+      done: { res: WalkResult; state: Map<number, SlotState>; drops: IrInstr[] }[];
+    };
 
 /**
  * One instruction list being verified. `RcVerifier.walk` drives a stack of
@@ -311,7 +321,17 @@ type VerifyJob =
       instr: Extract<IrInstr, { k: "while" }>;
       entryState: Map<number, SlotState>;
     }
-  | { kind: "scopeBody" };
+  | { kind: "scopeBody" }
+  | {
+      kind: "switchArm";
+      instr: Extract<IrInstr, { k: "switch" }>;
+      /** The arm walked next: the cases in order, then the fallback. */
+      arm: number;
+      /** Every branch starts from the switch's own cloned entry state. */
+      entryState: Map<number, SlotState>;
+      /** Finished arms, in arm order: termination and exit state. */
+      done: { terminated: boolean; state: Map<number, SlotState> }[];
+    };
 
 function cloneState(state: Map<number, SlotState>): Map<number, SlotState> {
   return new Map(state);
@@ -429,6 +449,7 @@ function treeMentions(list: IrInstr[], a: number, b: number): boolean {
       if (instrMentions(instr, a) || instrMentions(instr, b)) return true;
       if (instr.k === "if") stack.push(instr.then, instr.else);
       else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "blockScope") stack.push(instr.body);
     }
   }
@@ -507,6 +528,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
     case "if":
       return [instr.cond];
     case "while":
+      return [instr.cond];
+    case "switch":
       return [instr.cond];
     case "return":
       return instr.src !== undefined ? [instr.src] : [];
@@ -756,6 +779,7 @@ class RcInserter {
         if (
           instr.k === "if" ||
           instr.k === "while" ||
+          instr.k === "switch" ||
           instr.k === "return" ||
           instr.k === "brk" ||
           instr.k === "continue" ||
@@ -882,6 +906,7 @@ class RcInserter {
       if (
         instr.k === "if" ||
         instr.k === "while" ||
+        instr.k === "switch" ||
         instr.k === "return" ||
         instr.k === "brk" ||
         instr.k === "continue" ||
@@ -1524,6 +1549,24 @@ class RcInserter {
           continue drive;
         }
 
+        case "switch": {
+          // Every arm is an exclusive branch starting from the switch's own
+          // cloned entry state — the `if`'s discipline generalized to N+1
+          // branches, walked one at a time (the resume chains to the next).
+          const entryState = cloneState(state);
+          this.frames.push({ kind: "block", slots: [] });
+          stack.push({
+            instrs: instr.cases[0]!.body,
+            i: 0,
+            out: [],
+            terminated: false,
+            state: cloneState(entryState),
+            parent: fr,
+            onDone: { kind: "switchArm", instr, arm: 0, entryState, done: [] },
+          });
+          continue drive;
+        }
+
         case "return": {
           if (instr.src !== undefined) {
             this.consumeSlot(instr.src, state);
@@ -1673,6 +1716,49 @@ class RcInserter {
         const scopeDrops = this.collectFrameEndDrops(child.state);
         this.frames.pop();
         parent.out.push({ k: "blockScope", body: [...res.instrs, ...scopeDrops] });
+        return;
+      }
+
+      case "switchArm": {
+        // One arm finished: collect its frame-end drops, then either walk the
+        // next arm from the switch's entry state or fold every finished arm's
+        // state (the `if`'s pairwise rules folded left across N+1 branches)
+        // and rebuild the node with each body's drops appended.
+        const armDrops = this.collectFrameEndDrops(child.state);
+        this.frames.pop();
+        const done = [...job.done, { res, state: child.state, drops: armDrops }];
+        const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
+        if (job.arm + 1 < arms.length) {
+          this.frames.push({ kind: "block", slots: [] });
+          stack.push({
+            instrs: arms[job.arm + 1]!,
+            i: 0,
+            out: [],
+            terminated: false,
+            state: cloneState(job.entryState),
+            parent,
+            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, done },
+          });
+          return;
+        }
+        const parentState = parent.state;
+        const live = done.filter((d) => !d.res.terminated);
+        if (live.length === 0) {
+          parent.terminated = true;
+        } else if (live.length === 1) {
+          for (const [k, v] of live[0]!.state) parentState.set(k, v);
+        } else {
+          let merged = live[0]!.state;
+          for (let m = 1; m < live.length; m++) merged = mergeStates(merged, live[m]!.state);
+          for (const [k, v] of merged) parentState.set(k, v);
+        }
+        parent.out.push({
+          k: "switch",
+          cond: job.instr.cond,
+          base: job.instr.base,
+          cases: job.instr.cases.map((c, m) => ({ body: [...done[m]!.res.instrs, ...done[m]!.drops] })),
+          fallback: [...done[done.length - 1]!.res.instrs, ...done[done.length - 1]!.drops],
+        });
         return;
       }
     }
@@ -2130,6 +2216,24 @@ class RcVerifier {
           continue drive;
         }
 
+        case "switch": {
+          // The `if`'s walkBranch discipline over N+1 exclusive branches:
+          // each arm walks against its own clone of the switch's entry state,
+          // one arm per child frame, chained by the resume handler.
+          const entryState = new Map(this.state);
+          const armState = new Map(entryState);
+          this.rebind(armState);
+          stack.push({
+            instrs: instr.cases[0]!.body,
+            i: 0,
+            terminated: false,
+            sawBrk: false,
+            parent: fr,
+            onDone: { kind: "switchArm", instr, arm: 0, entryState, done: [] },
+          });
+          continue drive;
+        }
+
         case "return":
           if (instr.src !== undefined) {
             this.consumeSlot(instr.src);
@@ -2283,6 +2387,54 @@ class RcVerifier {
         // Nothing to fold: the state map is shared with the parent (both of
         // the region's exits merged inside it) and control continues after
         // the block even when every body path left via `leaveBlock`.
+        return;
+      }
+
+      case "switchArm": {
+        // Copy this arm's exit state out, then either walk the next arm from
+        // the switch's entry state or restore the entry state and merge every
+        // arm's exit pairwise (the `if`'s two-branch merge folded left).
+        const exitState = new Map(this.state);
+        const done = [...job.done, { terminated: res.terminated, state: exitState }];
+        const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
+        if (job.arm + 1 < arms.length) {
+          this.rebind(job.entryState);
+          const armState = new Map(this.state);
+          this.rebind(armState);
+          stack.push({
+            instrs: arms[job.arm + 1]!,
+            i: 0,
+            terminated: false,
+            sawBrk: false,
+            parent,
+            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, done },
+          });
+          return;
+        }
+        this.rebind(job.entryState);
+        const live = done.filter((d) => !d.terminated);
+        if (live.length === 0) {
+          parent.terminated = true;
+        } else if (live.length === 1) {
+          this.state.clear();
+          for (const [k, v] of live[0]!.state) this.state.set(k, v);
+        } else {
+          let acc = live[0]!.state;
+          for (let m = 1; m < live.length; m++) {
+            const b = live[m]!.state;
+            const keys = new Set<number>([...acc.keys(), ...b.keys()]);
+            const merged = new Map<number, SlotState>();
+            for (const key of keys) {
+              const a = acc.get(key);
+              const bb = b.get(key);
+              if (a === undefined && bb === undefined) continue;
+              merged.set(key, mergeSlotState(a, bb));
+            }
+            acc = merged;
+          }
+          this.state.clear();
+          for (const [k, v] of acc) this.state.set(k, v);
+        }
         return;
       }
     }

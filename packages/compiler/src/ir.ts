@@ -695,6 +695,18 @@ export type IrInstr =
     }
   | { k: "if"; cond: number; then: IrInstr[]; else: IrInstr[] }
   | { k: "while"; condInstrs: IrInstr[]; cond: number; body: IrInstr[] }
+  /**
+   * The enum-match dispatch the lowering emits when every arm is a
+   * payload-free variant pattern (no guard) over contiguous tags, closed by
+   * a wildcard arm or by nothing (a non-exhaustive match whose fallthrough
+   * is `unreachable`). `cond` is the scrutinee's clean tag (the `enumTag`
+   * result); `cases` lists one body per tag ascending from `base`; the
+   * `fallback` runs for every tag outside the case set. The emitter lowers
+   * the node to `br_table` over one nested `block` per target — one
+   * dispatch decision in place of the per-arm test/flag `if` chain the
+   * lowering used to spell. Only `lowerMatchDispatch` creates these.
+   */
+  | { k: "switch"; cond: number; base: number; cases: { body: IrInstr[] }[]; fallback: IrInstr[] }
   | { k: "return"; src?: number }
   | { k: "brk" }
   | { k: "continue" }
@@ -1530,6 +1542,8 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
     case "if":
       return operand === instr.cond;
     case "while":
+      return operand === instr.cond;
+    case "switch":
       return operand === instr.cond;
     default:
       return false;

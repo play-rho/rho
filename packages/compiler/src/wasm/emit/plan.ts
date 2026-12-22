@@ -324,6 +324,18 @@ export interface FnPlan {
    * never reorders anything, so every observable value is bit-identical.
    */
   zeroExt: Set<IrInstr>;
+  /**
+   * Identity conversion pairs (`(a as i64) as i32` and every other widen-
+   * to-64-then-read-32-bits-back chain): the SECOND `convert` re-emits as a
+   * plain read of the pair's ORIGINAL source, converted from the original
+   * type — the first convert's extend is dead (both the signed and the
+   * unsigned 64-bit extension preserve every bit the second convert's wrap
+   * and masks read back), so the pair's value is the single narrow
+   * conversion of the original word, bit-identical by construction. The map
+   * carries the original source local and the original from-type; the
+   * producer convert is in `skipInstr`.
+   */
+  pairFold: Map<IrInstr, { src: number; from: string }>;
 }
 
 
@@ -406,6 +418,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     invertCmp: new Set(),
     skipStore: new Set(),
     zeroExt: new Set(),
+    pairFold: new Map(),
   };
   const reads = new Map<number, number>();
   // IR local -> wasm slot (the same assignment FuncEmitter makes, value-
@@ -547,6 +560,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         break;
       case "if":
       case "while":
+      case "switch":
         noteRead(instr.cond);
         break;
       case "return":
@@ -572,6 +586,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     for (const instr of instrs) {
       note(instr);
       if (instr.k === "if") work.push(instr.then, instr.else);
+      else if (instr.k === "switch") work.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "while") work.push(instr.condInstrs, instr.body);
       else if (instr.k === "blockScope") work.push(instr.body);
     }
@@ -935,6 +950,118 @@ export function planFunc(fn: IrFunc): FnPlan {
       }
       entries.push({ local: dst, second, constInstr: producer });
       plan.skipInstr.add(producer);
+    }
+  }
+
+  // Identity conversion pairs: `(a as i64) as i32` lowers as
+  // `i64.extend_i32_s` + `i32.wrap_i64`, and every other widen-to-64-then-
+  // read-32-bits-back chain spells the same shape (the wrap and the masks
+  // the second convert appends read only the low 32 bits — which BOTH the
+  // signed and the unsigned 64-bit extension preserved exactly). The pair
+  // is therefore the second convert's own effect applied to the original
+  // word: the extend is dead and the second convert re-emits as a plain
+  // read of the original source, converted from the original type (the
+  // switch's direct row). The claim refuses a pair either of whose halves
+  // an earlier fold claimed — a const-at-use reader (the served bytes emit
+  // at a position the fold removes), a deferred producer, a sign-fix
+  // convert (its own pattern owns the shape) — and a source or destination
+  // without a wasm slot or with a heap flag.
+  const PAIR_WIDEN_FROM = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+  const PAIR_NARROW_TO = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
+  for (const instrs of lists) {
+    for (let i = 0; i + 1 < instrs.length; i++) {
+      const c1 = instrs[i]!;
+      if (c1.k !== "convert") continue;
+      if (
+        c1.from.kind !== "prim" ||
+        !PAIR_WIDEN_FROM.has(c1.from.name) ||
+        c1.to.kind !== "prim" ||
+        (c1.to.name !== "i64" && c1.to.name !== "u64")
+      ) {
+        continue;
+      }
+      if (
+        plan.skipInstr.has(c1) ||
+        plan.deferSet.has(c1) ||
+        plan.zeroExt.has(c1) ||
+        (plan.constUse.get(c1)?.length ?? 0) > 0
+      ) {
+        continue;
+      }
+      if ((reads.get(c1.dst) ?? 0) !== 1 || (writes.get(c1.dst) ?? 0) !== 1) continue;
+      const srcLocal = fn.locals[c1.src];
+      if (srcLocal === undefined || srcLocal.heap || srcLocal.wasm === "none" || isGroup(c1.src)) continue;
+      if (!wasmOf.has(c1.src)) continue;
+      // The widened value must still sit in the source's slot: a producer
+      // the ride folded away left it stale, and a deferred store anywhere
+      // in the walk window would rewrite it under the re-emitted read.
+      const srcProd = producerOf.get(c1.src);
+      if (srcProd !== undefined && (plan.deferSet.has(srcProd) || plan.skipInstr.has(srcProd))) continue;
+      // The walk to the narrow-back convert: the widened temp rides through
+      // write-once carrier copies — the `declareLocal init` of the idiom's
+      // own `let`, then the loadLocal copies the operand evaluation spells —
+      // each written once and read only by the next link, with stack-neutral
+      // const/copy instrs around them. Anything touching the source or the
+      // carried local otherwise refuses: a rewrite of the source slot would
+      // answer the re-emitted read with the wrong word.
+      const x = c1.src;
+      let c = c1.dst;
+      const carriers: IrInstr[] = [];
+      let k = i + 1;
+      for (; k < instrs.length && k <= i + 6; k++) {
+        const mid = instrs[k]!;
+        if (mid.k === "convert") break;
+        if (mid.k === "declareLocal" && mid.init === c && mid.local !== x && (reads.get(mid.local) ?? 0) === 1) {
+          carriers.push(mid);
+          c = mid.local;
+          continue;
+        }
+        if (
+          mid.k === "loadLocal" &&
+          mid.src === c &&
+          mid.dst !== x &&
+          (reads.get(mid.dst) ?? 0) === 1 &&
+          (writes.get(mid.dst) ?? 0) === 1
+        ) {
+          carriers.push(mid);
+          c = mid.dst;
+          continue;
+        }
+        if (mid.k !== "const" && mid.k !== "loadLocal") break;
+        if (instrReadsLocal(mid, x) || instrReadsLocal(mid, c) || writesLocal(mid, x) || writesLocal(mid, c)) break;
+      }
+      const c2 = instrs[k];
+      if (
+        c2 === undefined ||
+        c2.k !== "convert" ||
+        c2.src !== c ||
+        (reads.get(c) ?? 0) !== 1 ||
+        c2.from.kind !== "prim" ||
+        c2.from.name !== c1.to.name ||
+        c2.to.kind !== "prim" ||
+        !PAIR_NARROW_TO.has(c2.to.name)
+      ) {
+        continue;
+      }
+      if (plan.skipInstr.has(c2) || plan.deferSet.has(c2) || plan.pairFold.has(c2)) continue;
+      const dstLocal = fn.locals[c2.dst];
+      if (
+        dstLocal === undefined ||
+        dstLocal.heap ||
+        dstLocal.wasm === "none" ||
+        isGroup(c2.dst) ||
+        !wasmOf.has(c2.dst)
+      ) {
+        continue;
+      }
+      // The claim silences the widen AND every carrier copy: the widened
+      // slot is never set, so any link left running would copy it onward.
+      // Each link's single reader is the next link (the hop laws) and the
+      // last one's is the fold's own consumer, whose push the emit case
+      // replaces — nothing reads the unset slots.
+      plan.skipInstr.add(c1);
+      for (const carrier of carriers) plan.skipInstr.add(carrier);
+      plan.pairFold.set(c2, { src: x, from: c1.from.name });
     }
   }
 

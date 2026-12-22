@@ -569,6 +569,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       callIndirect: { instr: { k: "callIndirect", dst: 9, callee: 1, slot: 2, args: [3], paramWasm: ["i32"], retWasm: "none" }, reads: [1, 2, 3] },
       if: { instr: { k: "if", cond: 1, then: [], else: [] }, reads: [1] },
       while: { instr: { k: "while", cond: 1, condInstrs: [], body: [] }, reads: [1] },
+      switch: { instr: { k: "switch", cond: 1, base: 0, cases: [{ body: [] }], fallback: [] }, reads: [1] },
       return: { instr: { k: "return", src: 1 }, reads: [1] },
       brk: { instr: { k: "brk" }, reads: [] },
       continue: { instr: { k: "continue" }, reads: [] },

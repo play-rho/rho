@@ -1,6 +1,6 @@
 // FuncEmitter's state core — fields, constructor and the shared emit helpers — moved verbatim from wasm/emit.ts. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, valTypeByte } from "../encoder.js";
 import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
 import { EmitStep } from "./reach.js";
@@ -667,6 +667,42 @@ export class FuncEmitter {
             stack.push({ kind: "list", instrs: instr.body, i: 0 });
             break;
           }
+          case "switch": {
+            // The enum-match dispatch (see ir.ts): one void block per target
+            // — the shared exit, the fallback, then the cases innermost-first
+            // — with the tag push and one `br_table` at the bottom. From the
+            // dispatch point the case blocks sit at depths 0..K-1 (case 0
+            // innermost), the fallback at K, the exit at K+1; the table maps
+            // every tag below `base` and every out-of-range tag to the
+            // fallback, so no bounds check exists on either side. Each arm's
+            // body lands after its own block's `end`, followed by a branch to
+            // the exit block (dead after a diverging body, and always valid);
+            // the fallback body falls through the exit's end, no branch.
+            const cond = this.wIdx(instr.cond);
+            if (cond === undefined) break;
+            const w = this.w;
+            const K = instr.cases.length;
+            for (let b = 0; b < K + 2; b++) {
+              w.byte(OP_BLOCK).byte(BLOCK_VOID);
+            }
+            this.depth += K + 2;
+            w.byte(OP_LOCAL_GET).u32(cond);
+            w.byte(OP_BR_TABLE).u32(instr.base + K);
+            for (let e = 0; e < instr.base; e++) w.u32(K); // below the base: the fallback
+            for (let i = 0; i < K; i++) w.u32(i); // tag base+i branches to case i
+            w.u32(K); // the out-of-range default: the fallback block
+            // Push in REVERSE emit order: the exit end, the fallback arm, then
+            // each case's [end, body, br] triple from the outermost case down,
+            // so the stack pops case 0's end first.
+            stack.push({ kind: "switchEnd" });
+            stack.push({ kind: "switchArm", body: instr.fallback, brDepth: undefined });
+            for (let ci = K - 1; ci >= 0; ci--) {
+              // From inside case ci+1's region (where case ci's body runs),
+              // the exit block sits K-ci blocks out.
+              stack.push({ kind: "switchArm", body: instr.cases[ci]!.body, brDepth: K - ci });
+            }
+            break;
+          }
           default:
             if (!this.plan.skipInstr.has(instr)) {
               // The tail-call tier's shape: `call`/`callIndirect` feeding the
@@ -709,6 +745,25 @@ export class FuncEmitter {
           this.w.byte(OP_END); // end loop
           this.depth--;
           this.w.byte(OP_END); // end block
+          break;
+        case "switchArm":
+          // Close the arm's own block, then run its body followed by the
+          // branch to the dispatch's exit — the branch step goes under the
+          // body list (LIFO), so the body emits first. The fallback arm
+          // carries no branch: it falls through the exit block's end.
+          this.depth--;
+          this.w.byte(OP_END);
+          if (top.brDepth !== undefined) {
+            stack.push({ kind: "brExit", depth: top.brDepth });
+          }
+          stack.push({ kind: "list", instrs: top.body, i: 0 });
+          break;
+        case "brExit":
+          this.w.byte(OP_BR).u32(top.depth);
+          break;
+        case "switchEnd":
+          this.depth--;
+          this.w.byte(OP_END);
           break;
         case "endScope":
           this.scopes.pop();

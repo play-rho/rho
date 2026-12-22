@@ -743,6 +743,7 @@ function hasDirectLeaveBlock(instrs: IrInstr[]): boolean {
     for (const instr of stack.pop()!) {
       if (instr.k === "leaveBlock") return true;
       if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
       else if (instr.k === "blockScope") continue; // its exits are its own
     }
@@ -1199,6 +1200,12 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         parent: Frame & Tables;
         thenTable: Tables;
         elseTable: Tables;
+      }
+    | {
+        kind: "switchMerge";
+        parent: Frame & Tables;
+        /** Every arm's cloned exit tables, in arm order (cases, fallback). */
+        armTables: Tables[];
       };
 
     const makeFrame = (instrs: IrInstr[], tables: Tables | undefined): Frame & Tables => ({
@@ -1216,6 +1223,32 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
   while (stack.length > 0) {
     const job = stack[stack.length - 1]!;
     if ("kind" in job) {
+      stack.pop();
+      if (job.kind === "switchMerge") {
+        // The match dispatch's join: every arm ran against its own clone of
+        // the parent's tables, so a local keeps its binding only when every
+        // arm still holds that exact value number - the `if`'s pairwise
+        // agreement rule folded across N+1 arms. Anything any arm killed or
+        // rebound is forgotten; the survivors keep their constant (the arms
+        // agreeing on the number agree on its value).
+        const { parent, armTables } = job;
+        for (const local of [...parent.bindingOf.keys()]) {
+          const v = parent.bindingOf.get(local)!;
+          let survives = true;
+          for (const t of armTables) {
+            if (t.bindingOf.get(local) !== v) {
+              survives = false;
+              break;
+            }
+          }
+          if (!survives) parent.bindingOf.delete(local);
+          else {
+            const c = armTables[0]!.constOf.get(v);
+            if (c !== undefined) parent.constOf.set(v, c);
+          }
+        }
+        continue;
+      }
       // The merge job: both arms ran (LIFO order). A local whose value
       // number agrees across the arms keeps it; a disagreement DELETES the
       // parent's binding (unbound = unknown; the next read mints its token
@@ -1227,7 +1260,6 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       // The parent's table at this point is exactly what the then-arm
       // cloned (the parent frame sat suspended at the `if`), so bindings
       // known only to the else arm are not in it and need no pass.
-      stack.pop();
       const { parent, thenTable, elseTable } = job;
       const keptInThen = new Set<number>();
       for (const [local, vnum] of thenTable.bindingOf) {
@@ -1283,6 +1315,26 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         makeFrame(instr.else, elseTables),
         makeFrame(instr.then, thenTables),
       );
+      continue;
+    }
+    if (instr.k === "switch") {
+      // The match dispatch's arms: each walks its own clone of the entry
+      // tables, and the join keeps only bindings every arm agreed on. The
+      // same table cap the `if` case applies holds here (the arms clone the
+      // entry tables too).
+      if (job.bindingOf.size > BLOCKING_TABLE_CAP) {
+        job.bindingOf.clear();
+        job.constOf.clear();
+      }
+      const armTables = instr.cases.map(() => ({
+        bindingOf: new Map(job.bindingOf),
+        constOf: new Map(job.constOf),
+        gvn: new Map(),
+      }) as Tables);
+      armTables.push({ bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() });
+      const arms = [...instr.cases.map((c) => c.body), instr.fallback];
+      stack.push({ kind: "switchMerge", parent: job, armTables });
+      for (let ai = arms.length - 1; ai >= 0; ai--) stack.push(makeFrame(arms[ai]!, armTables[ai]!));
       continue;
     }
     if (instr.k === "while") {
@@ -1432,6 +1484,7 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
         break;
       case "if":
       case "while":
+      case "switch":
         note(instr.cond);
         break;
       case "return":

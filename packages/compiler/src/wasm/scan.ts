@@ -163,6 +163,15 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           pc = next;
           break;
         }
+        case 0x0e: { // br_table (the switch dispatch): count LEB + count+1 labels
+          const [count, afterCount] = readU32(b, pc);
+          pc = afterCount;
+          for (let t = 0; t < count + 1; t++) {
+            const [, next] = readU32(b, pc);
+            pc = next;
+          }
+          break;
+        }
         case OP_MEMORY_SIZE:
         case OP_MEMORY_GROW: {
           const [, next] = readU32(b, pc); // memory index
@@ -198,18 +207,20 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           // The SIMD space: sub-opcode u32, then the instruction's own
           // immediates. Loads/stores (0/11) take a memarg; the lane
           // instructions (21..34, the extract/replace family) take one
-          // lane-index u32; everything else the emitter writes is
-          // immediate-free. The emitter never writes v128.const (12) or
-          // i8x16.shuffle (13) — its whole 0xFD vocabulary is pinned by
-          // scan.test.ts's emitted-body sweep, and if it ever did, this
-          // walk would mis-decode and the structural checksum below would
-          // throw, with that sweep as the guard.
+          // lane-index u32; v128.const (12) carries the sixteen raw
+          // payload bytes; everything else the emitter writes is
+          // immediate-free. The emitter's whole 0xFD vocabulary is pinned
+          // by scan.test.ts's emitted-body sweep, and anything outside it
+          // would mis-decode here and throw at the structural checksum
+          // below, with that sweep as the guard.
           const [sub, next] = readU32(b, pc);
           pc = next;
           if (sub === 0 || sub === 11) {
             const [, afterAlign] = readU32(b, pc);
             const [, afterOffset] = readU32(b, afterAlign);
             pc = afterOffset;
+          } else if (sub === 12) {
+            pc += 16; // the literal's raw little-endian lanes
           } else if (sub >= 21 && sub <= 34) {
             const [, afterLane] = readU32(b, pc);
             pc = afterLane;
@@ -320,6 +331,8 @@ function simdDelta(sub: number): number {
     case 0: // v128.load
     case 17: // i32x4.splat
     case 19: // f32x4.splat
+      return 1;
+    case 12: // v128.const: the literal vector (the constant splat's shape)
       return 1;
     case 11: // v128.store
       return -3;
@@ -474,8 +487,19 @@ export function scanBodyMaxStack(
       // walk are unreachable. No height change (a pop cannot raise the peak).
     } else if (op === OP_BR_IF) {
       height -= 1;
-    } else if (op === OP_BR_TABLE || op === OP_TABLE_SET) {
+    } else if (op === OP_TABLE_SET) {
       throw new Error(`internal: the stack-depth scan met opcode 0x${op.toString(16)}, which the emitter never writes`);
+    } else if (op === OP_BR_TABLE) {
+      // The switch dispatch: the i32 tag pops, the targets name blocks (no
+      // stack effect beyond the pop). Immediates: the target-count LEB, then
+      // count+1 label indices (the vector plus the default).
+      const [count, afterCount] = readU32(b, pc);
+      pc = afterCount;
+      for (let t = 0; t < count + 1; t++) {
+        const [, next] = readU32(b, pc);
+        pc = next;
+      }
+      height -= 1;
     } else if (op === OP_TABLE_GET) {
       // The optional externs' dispatch read: the slot index pops, the
       // table's funcref pushes (one slot, like any reference value).
@@ -614,6 +638,8 @@ export function scanBodyMaxStack(
         const [, afterAlign] = readU32(b, pc);
         const [, afterOffset] = readU32(b, afterAlign);
         pc = afterOffset;
+      } else if (sub === 12) {
+        pc += 16; // v128.const's raw little-endian lanes
       } else if (sub >= 21 && sub <= 34) {
         const [, afterLane] = readU32(b, pc);
         pc = afterLane;

@@ -15,6 +15,8 @@ export const OP_ELSE = 0x05;
 export const OP_END = 0x0b;
 export const OP_BR = 0x0c;
 export const OP_BR_IF = 0x0d;
+/** `br_table vec(labelidx) labelidx`: the multi-target dispatch (the switch shape). */
+export const OP_BR_TABLE = 0x0e;
 export const OP_RETURN = 0x0f;
 export const OP_CALL = 0x10;
 /** `call_indirect typeidx tableidx`: dispatch through the funcref table. */
@@ -110,6 +112,16 @@ export const OP_I32_REM_S = 0x6f;
 export const OP_I32_AND = 0x71;
 export const OP_I32_SHL = 0x74;
 export const OP_I32_SHR_S = 0x75;
+/**
+ * The sign-extension pair (0xC0/0xC1): one instruction in place of the
+ * `i32.const N; shl; i32.const N; shr_s` spelling the emitter used to
+ * write. The i64 twins (`i64.extend8_s`/`i64.extend16_s`/`i64.extend32_s`,
+ * the same bytes on an i64 word) have no production site in rho 0.1.x —
+ * the narrow types are i32 words, so every signed narrow reduction runs on
+ * i32.
+ */
+export const OP_I32_EXTEND8_S = 0xc0;
+export const OP_I32_EXTEND16_S = 0xc1;
 /** `i32.rotr` — 0x77 is `rotl`; the opposite-direction twin. */
 export const OP_I32_ROTR = 0x78;
 
@@ -222,6 +234,13 @@ export const SUB_MEMORY_FILL = 0x0b;
 export const OP_PREFIX_0FD = 0xfd;
 export const SUB_V128_LOAD = 0;
 export const SUB_V128_STORE = 11;
+/**
+ * `v128.const 16 bytes`: a literal vector. The constant splat shape emits
+ * this one instruction in place of the scalar `i32.const`/`f32.const` plus
+ * the splat op — the sixteen payload bytes are the lane value replicated
+ * (little-endian) across the vector's lanes.
+ */
+export const SUB_V128_CONST = 12;
 export const SUB_I32X4_SPLAT = 17;
 export const SUB_F32X4_SPLAT = 19;
 export const SUB_I32X4_EXTRACT_LANE = 27;
