@@ -15,7 +15,7 @@
 ///
 /// ORDER. The ordering is the caller's predicate closure `less(a, b)` (true
 /// exactly when `a` orders strictly before `b`), the same ordering
-/// `sort.sortBy` and `pqueue.new` take; it is stored in the map value at
+/// `sort.sortBy` and the pqueue's `new` take; it is stored in the map value at
 /// construction, so every later operation uses the same ordering. `less`
 /// must be a STRICT WEAK ORDERING
 /// (irreflexive, transitive, with a transitive equivalence): anything else
@@ -47,6 +47,17 @@
 /// (and its stored key — equivalent keys are indistinguishable by `less`).
 /// Removing an ABSENT key returns the map unchanged. No function ever traps.
 ///
+/// THE UNORDERED MAP'S SORTED READS. The builtin `Map[K, V]` iterates in
+/// hash-table slot order — an order unspecified across toolchain versions —
+/// and every report, export and deterministic test that walks one wants a
+/// stated order. This unit owns the sorted reads: `sortedKeys(m, less)`
+/// answers the map's key snapshot in key order and `sortedEntries(m, less)`
+/// the (key, value) pairs in key order, both under the same strict weak
+/// ordering every omap operation takes. `sortedEntries` is the twin the
+/// unordered map has no spelling for (its surface answers `keys`/`values`
+/// snapshots and the live pair loop, never the pairs as one array); the
+/// ordering rides in as an argument because the builtin table stores none.
+///
 /// COMPLEXITY. get and the bounds are O(log n) comparisons; insert and
 /// remove are O(n) element copies on the fresh-key path; keys, values,
 /// pairs and the snapshots are O(n) with NEW arrays returned (the map's
@@ -58,7 +69,7 @@
 /// parameter that appears in no parameter type, and `V` appears only in the
 /// map's value type, so without explicit type arguments the value type
 /// rides in on a value — `omapNew("", less)` is an `Omap[i32, string]`,
-/// exactly `deque.new`'s law. A call site can also pin the instantiation
+/// exactly the deque's `new` law. A call site can also pin the instantiation
 /// with the explicit list (`omapNew[i32, string]("", less)`).
 ///
 /// Deterministic behavior: every operation is exact and deterministic;
@@ -68,7 +79,7 @@
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -84,7 +95,7 @@
 /// }
 /// ```
 
-import "std/sort";
+import "sort";
 
 /// The ordered map: sorted key array, aligned value array, and the caller's
 /// ordering predicate. Build one with omapNew; treat the fields as private
@@ -169,7 +180,7 @@ fn slotHas[K, V](mut m: Omap[K, V], idx: i32, k: K) -> bool {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -230,7 +241,7 @@ pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -277,7 +288,7 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -327,7 +338,7 @@ pub fn omapGetOr[K, V](m: Omap[K, V], k: K, fallback: V) -> V {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -369,7 +380,7 @@ pub fn omapHas[K, V](m: Omap[K, V], k: K) -> bool {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -519,7 +530,7 @@ pub fn omapUpperBound[K, V](m: Omap[K, V], k: K) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// import "collections/omap";
+/// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
 ///   a < b
@@ -591,4 +602,111 @@ pub fn omapMax[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   }
   let some: Option[(K, V)] = Option.Some((m.ks[n - 1], m.vs[n - 1]));
   some
+}
+
+// ------------------------------------------------- the unordered map --
+
+/// The builtin map's keys, sorted by `less`, as a NEW array — the sorted
+/// twin of the unordered table's `keys()`, whose snapshot iterates in
+/// hash-table slot order (an order unspecified across toolchain
+/// versions). The snapshot is taken first (so sorting it never meets a
+/// concurrent shape; the table is a plain value here), then the same
+/// stable merge sort `sort.sortBy` applies sorts it under the caller's
+/// strict weak ordering — the same ordering law every omap operation
+/// documents. The map itself is only read; nothing traps, and an empty
+/// map answers an empty array.
+///
+/// # Params
+///
+/// - m: the unordered map to read (the builtin `Map[K, V]`)
+/// - less: the strict weak ordering the answer sorts under
+///
+/// # Returns
+///
+/// - every live key once, in key order, in a fresh array
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The builtin table iterates in hash order; the sorted read answers
+///   // the keys under the ordering given, whatever the insert order was.
+///   let mut m: Map[i32, string] = Map.new();
+///   m.set(7, "g");
+///   m.set(2, "b");
+///   m.set(5, "e");
+///   for k in omap.sortedKeys(m, lessInt) {
+///     println(k);
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `2`, `5`, then `7`.
+pub fn sortedKeys[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[K] {
+  sort.sortBy(m.keys(), less)
+}
+
+/// The builtin map's entries as (key, value) pairs, sorted by key, as a
+/// NEW array — the sorted twin the unordered table's pair walk has no
+/// spelling for (`keys()`/`values()` answer two unaligned snapshots, the
+/// live `for (k, v)` loop yields hash-table order). The key snapshot is
+/// sorted first, exactly as sortedKeys does; every snapshot key is
+/// present, so each pair's value rides in through the table's own
+/// `get`. Duplicate keys cannot occur (a table's keys are unique), and
+/// the ordering is the caller's strict weak ordering, the same law every
+/// omap operation documents. Nothing traps; an empty map answers an
+/// empty array.
+///
+/// # Params
+///
+/// - m: the unordered map to read (the builtin `Map[K, V]`)
+/// - less: the strict weak ordering the answer sorts under
+///
+/// # Returns
+///
+/// - the (key, value) pairs, sorted by key, in a fresh array — value i
+///   belongs to key i
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+/// import "std/text";
+///
+/// fn lessStr(a: string, b: string) -> bool {
+///   text.compare(a, b) < 0
+/// }
+///
+/// fn main() -> i32 {
+///   // The pairs iterate in KEY order — the deterministic order a
+///   // report or an export wants from an unordered table.
+///   let mut m: Map[string, i32] = Map.new();
+///   m.set("pear", 3);
+///   m.set("fig", 1);
+///   m.set("kiwi", 2);
+///   for (k, v) in omap.sortedEntries(m, lessStr) {
+///     println("${k} ${v}");
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `fig 1`, `kiwi 2`, then `pear 3`.
+pub fn sortedEntries[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[(K, V)] {
+  let ks = sort.sortBy(m.keys(), less);
+  let mut out: Array[(K, V)] = Array.new();
+  for k in ks {
+    match m.get(k) {
+      Option.Some(v) => out.push((k, v)),
+      Option.None => {},
+    }
+  }
+  out
 }

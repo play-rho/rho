@@ -18,11 +18,13 @@
  *             site: the per-call wide-table rebuild is language-bound
  *             (no aggregate consts or module state), and the numbers
  *             document the constant the compiler lever would delete.
- *  - inisec — ini/ini parse of S sections at S in 100..1600 (findSection's
- *             per-header linear scan is O(S^2) per file). Examined and
- *             kept: realistic configs sit far below the knee, and the
- *             index fix needs a plan field the lane's function-bodies-only
- *             rule forbids.
+ *  - inisec — ini/ini parse of S sections at S in 100..1600, compiled
+ *             TWICE per size: the "before" body resolves ini to the
+ *             pre-fix snapshot (lab/stdalg/before-ini.rho, findSection's
+ *             O(S^2) per-header linear walk), the "after" body to the
+ *             current tree — the plan's Map section index built at parse
+ *             time. The per-size section counts must
+ *             agree before anything records.
  *
  * Method (the house recipe, lab/notes/wall-measurement-recipe.md): 2
  * untimed warm-ups, then 8 interleaved timed passes (each pass runs every
@@ -36,7 +38,9 @@
  */
 
 import { compileProject } from "../../packages/compiler/dist/src/index.js";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { diskResolver } from "../../tools/import-resolver.mjs";
+import { libRoot, repoDependencyTable, STD_ROOT } from "../../tools/package-catalog.mjs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -191,11 +195,11 @@ fn main() -> i32 {
 }
 `;
 
-const INISEC = `// stdalg inisec kernel: ini/ini parse of {{S}} sections (two keys each) —
-// every section header runs findSection's linear scan over the sections
-// collected so far, the O(S^2) per-file shape the census examined and
-// kept. The answer is the parsed section count; any other answer fails
-// the run.
+const INISEC = `// stdalg inisec kernel: ini/ini parse of {{S}} sections (two keys each).
+// The answer is the parsed section count; any other answer fails the run.
+// The before side of the A/B carries findSection's per-header linear
+// walk (O(S^2) per file); the after side answers through the plan's
+// section index, so the per-header cost stays flat in S.
 import "ini/ini";
 
 fn buildDoc(sections: i32) -> string {
@@ -241,10 +245,52 @@ for (const n of WIDE_SIZES) {
   addProgram(`wide-once-n${n}`, WIDEONCE, "{{N}}", n, "current");
 }
 for (const s of INISEC_SIZES) {
-  addProgram(`inisec-s${s}`, INISEC, "{{S}}", s, "current");
+  addProgram(`inisec-before-s${s}`, INISEC, "{{S}}", s, "before");
+  addProgram(`inisec-after-s${s}`, INISEC, "{{S}}", s, "after");
 }
 
-const beforeJson = readFileSync(join(DIR, "before-json.rho"), "utf8");
+// The before worlds, on disk where the disk resolver reads them: the
+// pre-fix bodies are snapshots (before-json.rho, before-ini.rho), and the
+// before-json snapshot is the pre-split monofile — its own sibling imports
+// ("text.rho", "bytesio.rho") name files the splits retired, so its std
+// world is the three pre-split files verbatim (before-siblings/). Every
+// other unit — both sides — comes from the one current tree (the ini
+// before-side's std rides the repo's std/ root; the current tree carries
+// the fix's twin spelling nowhere, so the A/B measures exactly the
+// snapshot's body against the current one).
+const beforeStdDir = join(tmp, "before-std");
+mkdirSync(beforeStdDir);
+copyFileSync(join(DIR, "before-json.rho"), join(beforeStdDir, "json.rho"));
+copyFileSync(join(DIR, "before-siblings", "text.rho"), join(beforeStdDir, "text.rho"));
+copyFileSync(join(DIR, "before-siblings", "bytesio.rho"), join(beforeStdDir, "bytesio.rho"));
+const beforeIniDir = join(tmp, "before-ini-pkg");
+mkdirSync(beforeIniDir);
+copyFileSync(join(DIR, "before-ini.rho"), join(beforeIniDir, "ini.rho"));
+
+/**
+ * One program's compile scopes: the current tree for the after side (the
+ * repo's whole dependency table), and for the before side the family's
+ * snapshot world — the json kernels get the pre-split std (the snapshot
+ * monofile plus its text.rho/bytesio.rho siblings, the whole world it was
+ * written against), the ini kernels get the current std root (the
+ * snapshot imports std/bytesio and std/hex, both flat files unchanged in
+ * kind) with ini routed to the pre-fix snapshot package.
+ */
+function scopesFor(program) {
+  if (program.variant !== "before") return [{ dir: tmp, dependencies: repoDependencyTable() }];
+  if (program.name.startsWith("jsort-")) {
+    return [{ dir: tmp, dependencies: [{ name: "std", root: beforeStdDir, builtin: true }] }];
+  }
+  return [
+    {
+      dir: tmp,
+      dependencies: [
+        { name: "std", root: STD_ROOT, builtin: true },
+        { name: "ini", root: beforeIniDir },
+      ],
+    },
+  ];
+}
 function readOrNull(p) {
   try {
     return readFileSync(p, "utf8");
@@ -252,38 +298,18 @@ function readOrNull(p) {
     return null;
   }
 }
-function resolveFor(programFile) {
-  return (path, importingFile) => {
-    // The compiler asks every candidate spelling in turn (x, then x.rho
-    // when the import does not already end in it); a candidate answers
-    // VERBATIM — the exact name, or null — so exactly one candidate per
-    // import ever answers (two read as an ambiguity).
-    if (path.startsWith("std/")) {
-      const rest = path.slice(4);
-      if (rest === "json" || rest === "json.rho") {
-        // The A/B: the kernel file's variant picks the body of std/json —
-        // answered for exactly one candidate spelling per import, with the
-        // twin spelling refused — while every other std unit comes from the
-        // one current tree (identical on both sides of the A/B by
-        // construction).
-        if (rest === "json.rho") return null;
-        const variant = programs.find((p) => p.file === programFile)?.variant;
-        if (variant === "before") return beforeJson;
-        return readOrNull(join(ROOT, "std", "json.rho"));
-      }
-      return readOrNull(join(ROOT, "std", rest));
-    }
-    const sibling = readOrNull(join(dirname(importingFile), path));
-    if (sibling !== null) return sibling;
-    return readOrNull(join(ROOT, "std", path));
-  };
-}
-
+// The compile rides the repo's own disk resolver over real scope roots —
+// the A/B picks the std/ini world per variant (the before world's std is
+// the three pre-split files the snapshot imports; the current tree's is
+// the repo's whole dependency table), the same candidate law every host
+// runs, no hand-rolled shadow of it to drift.
+const resolve = diskResolver();
 const compiled = new Map();
 for (const p of programs) {
   const pc = compileProject(readFileSync(p.file, "utf8"), {
     path: p.file,
-    resolve: resolveFor(p.file),
+    scopes: scopesFor(p),
+    resolve,
   });
   if (!pc.result.ok) {
     console.log(`COMPILE FAILED for ${p.name}:`);
@@ -350,9 +376,10 @@ for (const m of JSORT_SIZES) {
   }
 }
 for (const s of INISEC_SIZES) {
-  const r = readings.get(`inisec-s${s}`).ret;
-  if (r !== s) {
-    console.log(`COUNT FAIL: inisec-s${s} answered ${r}, expected ${s}`);
+  const b = readings.get(`inisec-before-s${s}`).ret;
+  const a = readings.get(`inisec-after-s${s}`).ret;
+  if (b !== s || a !== s) {
+    console.log(`COUNT FAIL: inisec-s${s} answered before ${b} / after ${a}, expected ${s}`);
     process.exit(1);
   }
 }
@@ -402,16 +429,26 @@ const wideRows = WIDE_SIZES.map((n) => ({
           (best.get(`wide-perchar-n${n}`) / best.get(`wide-perchar-n${WIDE_SIZES[WIDE_SIZES.indexOf(n) - 1]}`)).toFixed(3),
         ),
 }));
-const iniRows = INISEC_SIZES.map((s, i) => ({
-  sections: s,
-  parseMs: Number(best.get(`inisec-s${s}`).toFixed(3)),
-  slope:
-    i === 0
-      ? null
-      : Number((best.get(`inisec-s${s}`) / best.get(`inisec-s${INISEC_SIZES[i - 1]}`)).toFixed(3)),
-}));
+const iniRows = INISEC_SIZES.map((s, i) => {
+  const beforeMs = best.get(`inisec-before-s${s}`);
+  const afterMs = best.get(`inisec-after-s${s}`);
+  return {
+    sections: s,
+    beforeMs: Number(beforeMs.toFixed(3)),
+    afterMs: Number(afterMs.toFixed(3)),
+    afterOverBefore: Number((afterMs / beforeMs).toFixed(3)),
+    slopeBefore:
+      i === 0
+        ? null
+        : Number((beforeMs / best.get(`inisec-before-s${INISEC_SIZES[i - 1]}`)).toFixed(3)),
+    slopeAfter:
+      i === 0
+        ? null
+        : Number((afterMs / best.get(`inisec-after-s${INISEC_SIZES[i - 1]}`)).toFixed(3)),
+  };
+});
 
-console.log("lane-stdalg census kernels — jsort (fixed), wide + inisec (examined and kept)");
+console.log("lane-stdalg census kernels — jsort + inisec (fixed), wide (examined and kept)");
 console.log(
   `Node ${process.version}; load average ${loadAtGate} at gate, ${loadAtEnd} at end (the house quiet-window threshold is 1.5; this run rode the ~4-parallel-agent loaded machine, so the walls carry the loud-machine caveat and the ratios are the fair reading).`,
 );
@@ -426,8 +463,11 @@ for (const r of wideRows) {
     `wide  n=${String(r.chars).padEnd(6)} per-char ${String(r.perCharMs).padStart(9)} ms  once ${String(r.onceMs).padStart(8)} ms  x${r.perCharOverOnce}  per-char slope ${r.perCharSlope ?? "-"}`,
   );
 }
+console.log("ini   (the section-index A/B: findSection's walk vs the plan's Map index)");
 for (const r of iniRows) {
-  console.log(`ini   s=${String(r.sections).padEnd(5)} parse ${String(r.parseMs).padStart(9)} ms  slope ${r.slope ?? "-"}`);
+  console.log(
+    `ini   s=${String(r.sections).padEnd(5)} before ${String(r.beforeMs).padStart(9)} ms (slope ${r.slopeBefore ?? "-"})  after ${String(r.afterMs).padStart(8)} ms (slope ${r.slopeAfter ?? "-"})  after/before ${r.afterOverBefore}`,
+  );
 }
 
 rmSync(tmp, { recursive: true, force: true });
@@ -459,11 +499,10 @@ const payload = {
     verdict: "examined and kept — the per-call table rebuild is language-bound (scalar-literal-only consts, no module state); the compiler lever (aggregate consts/static tables) owns the fix",
   },
   inisec: {
-    kernel: "ini/ini parse of S sections, two keys each (findSection's per-header linear scan)",
+    kernel: "ini/ini parse of S sections, two keys each — the before body resolves the pre-fix snapshot (lab/stdalg/before-ini.rho, findSection's per-header linear walk), the after body the plan's Map index built at parse time (the section-index landing)",
     sizes: iniRows,
     programs: kernel("inisec"),
-    verdict:
-      "examined and kept — the O(S^2) is real at the knee this curve shows, but realistic configs sit far below it and the index fix needs a plan field the lane's function-bodies-only rule forbids",
+    law: "the before/after section counts agree per size (gated above); the count is exact, so both bodies parsed the identical document",
   },
 };
 writeFileSync(outPath, JSON.stringify(payload, null, 2) + "\n");

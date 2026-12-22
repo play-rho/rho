@@ -112,6 +112,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the ordered map joins std; `ini`'s sections index** — `std/omap` moves
+  from `@rho-libs/collections` into std (std ships 39 units now; the
+  package catalog's std row grows it and the collections package keeps
+  the rest), because `Map` and `Set` iterate in an order unspecified
+  across toolchain versions and the ordered map is the one collection
+  every program eventually needs — a std-only project now imports it with
+  no second dependency. Beside the move the unit owns the unordered map's
+  sorted reads: `sortedKeys(m, less)` answers the builtin table's key
+  snapshot in key order and `sortedEntries(m, less)` the (key, value)
+  pairs aligned with it, under the same strict weak ordering every omap
+  operation takes — the stated order every report, export and
+  deterministic test walking a hash table wants (the table stores no
+  ordering, so it rides in as an argument; the twins never trap, an empty
+  table answers empty snapshots). `@rho-libs/ini` builds the parse plan's
+  section index — a `Map[Bytes, i32]` from the section name's bytes (the
+  trimmed header name, hashed once) to its first position — so
+  `getSection` reads in O(1) after parse: the per-header cost no longer
+  grows with the section count (it was a linear `rangeEq` walk over every
+  section collected so far, O(S²) per file, the std-algorithms census's
+  examined-and-kept site — the plan-field rule that kept it is gone).
+  Reopening a section stays insert-if-absent, so the insertion-order law
+  is unchanged. The A/B (`lab/stdalg/run.mjs`'s inisec kernels, the
+  before body compiled against the pre-fix snapshot, both sides gated on
+  the same section count, best pass of eight interleaved): the before
+  side's doubling slope climbs 1.61/2.70/3.51/3.33 while the after side
+  holds 1.19/1.49/1.61/1.60, and S=1600 reads 10.97 ms before against
+  0.83 ms after. The acceptance legs moved with it: the packages test's
+  std-only acceptance project imports `std/omap`, the census record and
+  note carry the re-measured row, and the site's std pages, capabilities
+  row and FAQ answer the new home (the examples' leaderboard imports it
+  from std).
+
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever

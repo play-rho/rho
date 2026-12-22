@@ -1164,27 +1164,6 @@ output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
 
-### 106. The ordered map joins std; `ini`'s section index
-
-**Why.** `Map` and `Set` iterate in an order unspecified across toolchain
-versions, and every report, every export and every deterministic test
-wants sorted or insertion order — the ordered map lives in
-`@rho-libs/collections`, a dependency a std-only project must add for
-the one collection every program eventually needs. And `ini` finds
-sections and keys by linear walks — O(S²) on a config file
-(`@rho-libs/ini/ini.rho:166,178`; `lab/notes/stdalg-census.md:86-96`).
-
-**Change.** `omap` moves from `@rho-libs/collections` to std (the package
-catalog's std row grows it; the collections package keeps the rest), and
-`Map.entries()`/`keys()` gain sorted twins (`sortedEntries()`) for the
-unordered map. `ini` indexes sections in a `Map[string, …]` built at
-parse time.
-
-**Acceptance.** A std-only project imports `omap` without a dependency
-(the packages test's acceptance project gains the import); `ini`'s
-`getSection` reads in O(1) after parse (the census's timing row
-re-measured); the packages catalog test and the site's std pages move.
-
 ### 107. The platform libraries' remainder
 
 **Why.** The host bindings carry the bytes across; the libraries that
@@ -1932,7 +1911,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
-  55 the site follows the placement · 106 omap and ini ·
+  55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site · 122 examples ·
   123's document pass · 51 the libraries' module pages
