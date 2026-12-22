@@ -346,38 +346,6 @@ law that every `cfg` arm has a fallback or the build refuses by name.
 LSP rename respect it; a file with browser/node/wasmtime arms compiles
 under each target and the capability page shows which arm built.
 
-### 73. Variadics
-
-**Why.** `println("a", 1, 2.5)` is E0205: "println takes at most 1
-argument". Interpolation is the format string (`"n=${n} x=${x:08.3}"`,
-compile-time checked), so printf is not the need — printing several
-values, `sum(1, 2, 3)`, `maxOf(xs...)` and forwarding a tail are, and
-none can be written.
-
-**Change.** (1) `fn f(a: i32, rest: T...)` — the last parameter only,
-homogeneous `T`; the callee sees `rest: Array[T]` (owned, storable);
-`T` is inferred from the arguments and must agree. (2) At the call site,
-`f(prefix, xs...)` spreads an `Array[T]` or `Slice[T]` as the last
-argument, copying prefix and spread into one array. (3) Overload
-resolution: a fixed-arity candidate wins over a variadic one at the same
-arity; a variadic candidate matches every arity at or above its required
-count. (4) `print`, `println`, `eprint`, `eprintln` are heterogeneous
-builtins of any arity — each argument formatted through its own `Show`
-into the output buffer, operands separated by one space, `println`
-ending with a newline (the Go/Python law) — with no packing and no
-allocation. (5) Zero-alloc refinement: when the callee never stores
-`rest`, the escape pass lowers it to a `Slice[T]` over a caller frame
-temp. (6) `#[export]` of a variadic `pub fn` becomes a JS rest parameter
-(`(...rest: T[])`); the `.d.ts` says so; LSP signature help shows `...`;
-the formatter and the syntax index carry the forms.
-
-**Acceptance.** `sum(1, 2, 3)`, `maxOf(xs...)`, `f(prefix, xs...)` and
-`println("a", 1, 2.5, P { x: 1 })` are pinned with exact output
-(`a 1 2.5 P { x: 1 }`); the overload law and the heterogeneity refusal
-(`fn f(a: i32...)` called with a string) are pinned; the alloc-free
-variant's alloc-log reads zero; the exported form's `.d.ts` and glue
-round-trip through the Chrome leg.
-
 ### 76. Compile-time evaluation, opt-in
 
 **Why.** Lookup tables that are not literals (a sine table, a CRC table, a
@@ -1616,10 +1584,6 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   the hatch's per-call owner drop the work exposed is fixed too
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
-
-In flight (lanes)
-  73's Chrome leg — the variadic-export round-trip through
-  tools/browser-contract.test.mjs (the item's section stays until it runs)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code ·
