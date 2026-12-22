@@ -47,6 +47,7 @@ import {
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
   TRAP_KIND_MAP_MUTATED,
+  TRAP_KIND_BOUNDARY_SPAN,
   TRACE_ENTRY_BYTES,
   TRACE_STACK_BASE,
   TRACE_STACK_COUNT,
@@ -1061,6 +1062,13 @@ function runFailureReason(
           // `length` stay 0 on this record.
           what = "the extern host function returned no result (null)";
           break;
+        case TRAP_KIND_BOUNDARY_SPAN:
+          // The boundary span's deterministic trap: a crossing handed the
+          // module a pointer and a length whose span runs past linear
+          // memory. `index` carries the span's start, `length` the refused
+          // byte count, `offset` the boundary declaration the crossing rode.
+          what = `invalid boundary span (start ${index >>> 0}, length ${length >>> 0})`;
+          break;
         default:
           return err.message;
       }
@@ -1374,6 +1382,7 @@ export {
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_MAP_MUTATED,
   MAP_MUTATED_TRAP_MESSAGE,
+  TRAP_KIND_BOUNDARY_SPAN,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
   TRACE_STACK_BASE,

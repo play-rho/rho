@@ -693,9 +693,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // leak checks read it), so its helper is always in. Its trap-law twin
   // `__rho_trap_leaked` rides along — the specification export that answers
   // the trapped call's surviving allocations (see FN_RHO_TRAP_LEAKED and the
-  // export surface's order).
+  // export surface's order) — and so does the trap record's read side
+  // `rho_trap(ptr, cap)` (see FN_RHO_ABI_TRAP_READ): the frozen specification
+  // export the host's one supported record read goes through.
   called.add("__rho_live_objects");
   called.add("__rho_trap_leaked");
+  called.add("rho_trap");
   // The memory statistics' specification exports join it: every module
   // carries the six getters (the host's `--mem-report` and std/memory both
   // read them), so their bodies are always in. The counting helpers ride
@@ -1602,8 +1605,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const exportPayloadBytes = serializeExportSection(exports);
 
   // Code section: runtime helpers + user functions (+ the `_start` wrapper).
-  // main's prologue clears the trap record, so every entry into the program —
-  // direct `main` export or the `_start` wrapper — starts with nothing pending.
+  // Every export entry's prologue clears the trap record (main and every
+  // `pub fn` export — the instance-entry set), so every entry into the
+  // program — direct `main` export, the `_start` wrapper, a pub export —
+  // starts with nothing pending.
   // With the stack-budget check on, each user body is measured after emission:
   // the globals every body may read are all i32 (g_heap_ptr, g_live_objects,
   // g_trap_offset — and g_stack when the check is on), so the scan's push
@@ -1633,10 +1638,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       funcIndices,
       types,
       plans.get(fn)!,
-      // main's prologue clears any pending trap record (the record is
-      // otherwise write-on-trap and stays pending across clean calls); the
-      // trap law's entry recording follows the instance-entry set.
-      fn.name === "main",
+      // Every export entry's prologue clears any pending trap record —
+      // `main` and every `pub fn` export, the instance-entry set: a clean
+      // call after a trap clears the record at its door, so the host reads
+      // the pair (trapState / rho_trap) after the trap and before the
+      // recovery entry, and no stale record survives into a clean call. The
+      // boundary plumbing is not in the set. The trap law's entry recording
+      // follows the same set.
+      fn.name === "main" || fn.exported === true,
       countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
       // The trap law's entry recording: `main` and every `pub fn` export —
       // the same instance-entry set the stack-budget and trace resets

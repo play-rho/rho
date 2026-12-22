@@ -71,9 +71,10 @@ describe("end-to-end wasm execution", () => {
   it("the empty program compiles, instantiates clean, and exports no functions", async () => {
     // `""` is a valid module with no items: the pipeline answers with a
     // module whose surface is exactly the runtime's own exports — memory,
-    // the leak probe, the trap-law twin `__rho_trap_leaked` beside it and
-    // the memory statistics' getters — and no `main`, so a host that calls
-    // into it finds nothing to call and nothing leaks.
+    // the leak probe, the trap-law twin `__rho_trap_leaked` beside it, the
+    // trap record's read side `rho_trap` and the memory statistics'
+    // getters — and no `main`, so a host that calls into it finds nothing
+    // to call and nothing leaks.
     const result = compile("", { path: "empty.rho" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
@@ -89,6 +90,7 @@ describe("end-to-end wasm execution", () => {
       "__rho_stats_pages",
       "__rho_trap_leaked",
       "memory",
+      "rho_trap",
     ]);
     assert.equal(instance.exports["main"], undefined, "no main exists to call");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
@@ -1747,11 +1749,12 @@ describe("the `_start` WASI-command wrapper", () => {
         .filter((e) => e.kind === "function")
         .map((e) => e.name),
       // The trap law's `__rho_trap_leaked` rides every module's export
-      // surface right after its leak-counter twin, then the six statistics
-      // getters.
+      // surface right after its leak-counter twin, the trap record's read
+      // side `rho_trap` beside it, then the six statistics getters.
       [
         "__rho_live_objects",
         "__rho_trap_leaked",
+        "rho_trap",
         "__rho_stats_allocs",
         "__rho_stats_frees",
         "__rho_stats_live_bytes",

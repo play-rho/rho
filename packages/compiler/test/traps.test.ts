@@ -988,9 +988,10 @@ describe("traps: the _start wrapper's name-section entry", () => {
     assert.ok(names.includes("__rho_stats_allocs"), "a statistics getter");
     assert.ok(names.includes("_start"), "the WASI command wrapper");
     // The full set for this shape: the imported proc_exit, the leak counter,
-    // the trap law's leak answer beside the leak counter, the six statistics
-    // getters, the depth check's trap writer, main, and the wrapper —
-    // exactly one entry each (map keying keeps indices unique).
+    // the trap law's leak answer beside the leak counter, the trap record's
+    // read side, the six statistics getters, the depth check's trap writer,
+    // main, and the wrapper — exactly one entry each (map keying keeps
+    // indices unique).
     assert.deepEqual(names.sort(), [
       "__rho_live_objects",
       "__rho_stats_allocs",
@@ -1004,6 +1005,7 @@ describe("traps: the _start wrapper's name-section entry", () => {
       "_start",
       "main",
       "proc_exit",
+      "rho_trap",
     ]);
   });
 });

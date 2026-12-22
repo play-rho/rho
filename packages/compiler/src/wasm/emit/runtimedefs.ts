@@ -13,7 +13,7 @@ import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBod
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
-import { emitRhoAssertTemplateBody, emitRhoTrapBody, emitRhoTrapLeakedBody } from "./traps.js";
+import { emitRhoAssertTemplateBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
@@ -230,6 +230,12 @@ export function buildRuntimeDefs() {
     ["__rho_stats_high_water", [], [J], true],
     ["__rho_stats_pages", [], [I], true],
     ["__rho_stats_hist", [I], [I], true],
+    // The trap record's read side (ordinal 95, appended so the existing
+    // ordinals never move): the frozen specification export `rho_trap(ptr,
+    // cap) -> len` every module carries beside `__rho_live_objects` and its
+    // trap-law twin — the host's one supported read of the trap record (see
+    // FN_RHO_ABI_TRAP_READ and the seeding in emitWasm).
+    ["rho_trap", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -820,6 +826,10 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitRhoStatsHighWaterBody,
     emitRhoStatsPagesBody,
     emitRhoStatsHistBody,
+    // The trap record's read side (ordinal 95, order-matched with the
+    // runtimeDefs entry above): the specification export `rho_trap(ptr,
+    // cap) -> len` every module carries.
+    emitRhoTrapReadBody,
   ];
   return fixedBodyEmitters;
 }
@@ -945,6 +955,7 @@ export const RUNTIME_DEPS: number[][] = [
   /* 92 __rho_stats_high_water */ [],
   /* 93 __rho_stats_pages */ [],
   /* 94 __rho_stats_hist */ [],
+  /* 95 rho_trap */ [], // reads the fixed trap record and the caller's buffer; calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

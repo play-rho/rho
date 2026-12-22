@@ -57,6 +57,54 @@ export function emitRhoTrapLeakedBody(): Uint8Array {
 }
 
 /**
+ * Emit `rho_trap(ptr: i32, cap: i32) -> i32`: the trap record's read side —
+ * the frozen specification name (spec/abi.md chapter 7). When the record's
+ * kind word reads 0 (nothing pending) the export answers 0 and writes
+ * nothing. Otherwise it answers 24 — the record's fixed byte length, the
+ * six words the layout table documents — and, when `cap` holds them,
+ * copies the six words to `ptr..ptr+24`: kind, index, length, offset,
+ * msgPtr, msgLen, in the record's own order. A `cap` below 24 still
+ * answers 24 (the length is the record's, not the copy's) and writes
+ * nothing, so a sizing probe can retry with a bigger buffer. The record is
+ * read, never cleared: only an export entry's prologue clears it (the
+ * entry law), so a host may read through this export, then recover, then
+ * let the next entry reset the record. Traps never: the buffer is checked
+ * (the copy runs only when `cap` holds the whole record), and the record's
+ * own address is the module's documented low region.
+ */
+export function emitRhoTrapReadBody(): Uint8Array {
+  // locals: 0 = ptr, 1 = cap, 2 = the kind word.
+  const L_KIND = 2;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(L_KIND);
+  w.byte(OP_LOCAL_GET).u32(L_KIND);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(0x7f); // if (kind == 0) -> result i32: nothing pending
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_ELSE);
+  // The copy runs only when cap holds the whole record; the answer is the
+  // record's length either way.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  for (let off = 0; off < 24; off += 4) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    if (off !== 0) w.byte(OP_I32_CONST).s32(off).byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + off);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_END);
+  w.byte(OP_END); // the function body's own end (the two above close the ifs)
+  return w.bytes;
+}
+
+/**
  * Emit `__rho_assert_template(s: i32, offset: i32)`: the interpolated-message
  * half of the assertion trap. The caller has already lowered the message
  * template into the heap string `s` — static parts from the pool, values

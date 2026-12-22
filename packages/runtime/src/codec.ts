@@ -9,6 +9,7 @@
  * the allocation-failure report.
  */
 
+import { checkSpan } from "./walk.js";
 import { isDetached, type RhoMemoryViews } from "./views.js";
 
 export interface ImportCodecEnv {
@@ -44,14 +45,23 @@ const DECODER = new TextDecoder();
 export function makeImportCodec(env: ImportCodecEnv): ImportCodec {
   const { views, alloc, enc } = env;
   return {
-    readString(_who: string, ptr: number): string {
-      const { view, bytes } = views();
-      return DECODER.decode(bytes.subarray(ptr + 20, ptr + 20 + view.getUint32(ptr + 12, true)));
+    readString(who: string, ptr: number): string {
+      const { view, bytes, size } = views();
+      // The span law: the object header and the payload span it names are
+      // checked against the memory's size before the first byte moves — a
+      // corrupt length refuses naming the import, never truncates silently.
+      checkSpan(size, ptr, 20, who + ": the borrowed string at " + ptr);
+      const len = view.getUint32(ptr + 12, true);
+      checkSpan(size, ptr + 20, len, who + ": the borrowed string at " + ptr);
+      return DECODER.decode(bytes.subarray(ptr + 20, ptr + 20 + len));
     },
-    readBytes(_who: string, ptr: number): Uint8Array {
-      const { view, bytes } = views();
+    readBytes(who: string, ptr: number): Uint8Array {
+      const { view, bytes, size } = views();
+      checkSpan(size, ptr, 24, who + ": the borrowed buffer at " + ptr);
+      const len = view.getUint32(ptr + 12, true);
       const data = view.getUint32(ptr + 20, true);
-      return bytes.subarray(data, data + view.getUint32(ptr + 12, true));
+      checkSpan(size, data, len, who + ": the borrowed buffer at " + ptr);
+      return bytes.subarray(data, data + len);
     },
     storeString(who: string, value: unknown): number {
       if (value === null || value === undefined) return 0;

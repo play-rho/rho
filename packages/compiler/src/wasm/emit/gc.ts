@@ -1,7 +1,7 @@
 // The cycle collector's bodies (push, pop, trailer, child, walk, dispose, collect, reset), moved verbatim from wasm/emit.ts.
 
 import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_TOMB, ALLOC_LOG_USED, DROP_STACK_BASE, DROP_STACK_CAP, DROP_STACK_TOP, FREE_HEADS, FREE_LIST_CLASSES, GC_COLOR_BLACK, GC_COLOR_GRAY, GC_KIND_ENUM, GC_KIND_PLAIN, GC_REG_BYTES, GC_STATE_DEAD, GC_STATE_UNLINKED, GC_WORK_INIT_CAP, GLOBAL_HEAP_PTR, GLOBAL_LIVE_OBJECTS, HT_CAP, HT_CTRL_LIVE, HT_DATA, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_SIZE_FIELD, HT_SLOT_VAL, STATS_BASE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
-import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT } from "../../ir.js";
+import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT, TRAP_ENTRY_LIVE, TRAP_RECORD_ADDR } from "../../ir.js";
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY, SUB_MEMORY_FILL } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
@@ -999,10 +999,26 @@ export /**
  * result (the generated glue refuses by name; a raw host upholds the law
  * itself). A Drop hook that allocates during the walk sees its object go
  * with the wholesale reset; hooks must not resurrect, the finalizer law.
+ *
+ * THE OUTSTANDING-COUNT LAW: a pending trap's surviving objects stay
+ * counted and addressable until the host has read the leak, so a reset
+ * entered while the trap record is pending AND the outstanding count
+ * (`g_live_objects - TRAP_ENTRY_LIVE`, the difference `__rho_trap_leaked()`
+ * answers) is nonzero refuses: it answers 0, drops nothing, and leaves the
+ * record and the survivors exactly as the trap left them. The record half
+ * of the guard is what keeps the law honest — a clean call's net
+ * allocation (a raw host still holding a constructed object) leaves the
+ * record clear and resets freely, and the way out of a refused reset is
+ * the one the generated glue spells: read trapState() first, then make a
+ * clean export call (every export entry's prologue clears the record), and
+ * the reset goes through, dropping the survivors with the rest. The
+ * generated glue runs the same two-word check before the call and refuses
+ * by name; this module-side answer is the raw host's.
  */
 function emitGcResetBody(hookType: () => number): Uint8Array {
   // locals: 0 = dropped, 1 = cur, 2 = t, 3 = st, 4 = nxt, 5 = rec,
-  //         6 = hook (then the free-list head sweep's loop index)
+  //         6 = hook (then the free-list head sweep's loop index),
+  //         7 = the trap record's kind word (the outstanding-count law's read)
   const L_DROPPED = 0;
   const L_CUR = 1;
   const L_T = 2;
@@ -1010,8 +1026,24 @@ function emitGcResetBody(hookType: () => number): Uint8Array {
   const L_NXT = 4;
   const L_REC = 5;
   const L_HOOK = 6;
+  const L_KIND = 7;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // The outstanding-count law's guard, ahead of everything: kind == 0 (the
+  // every-call path) falls straight through; a pending kind reads the
+  // outstanding count and a nonzero count answers 0 without touching the
+  // heap. Two loads on the fast path — the record word and nothing else.
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_KIND);
+  w.byte(OP_LOCAL_GET).u32(L_KIND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(TRAP_ENTRY_LIVE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  w.byte(OP_END);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_DROPPED);
 
   // The walk: hook each live entry once, count; EVERY walked entry goes
