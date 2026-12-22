@@ -131,6 +131,10 @@ captures), E0005 (string escapes), E0100/E0200 (format specs); the registry
   rebinding of that name (the same law `let mut x` carries), and `a += 1` works the same
   way. A mutable destructured binding is local-only: a closure capture of one refuses
   (no single cell can carry the mutation — bind the value to a plain `let mut` first).
+- Deferred actions: `defer f(x);` and `defer target = value;` (below) register an
+  action the enclosing block replays at every exit, last-registered first — cleanup
+  scoped to the block, not the type (a type-scoped cleanup is `impl Drop`, the drop
+  hook over in §modules).
 - Expressions: calls, field access, method calls, `if` and block expressions, and `match`.
 
 ### `loop`
@@ -167,6 +171,62 @@ The lowering is the ordinary `while` shape with a constant-true condition — th
 break value rides a loop-result local (the break site stores, the loop's join reads
 after the `while`), so no new IR, runtime function or RC shape exists — and the
 formatter prints `loop`, its label and its break values back.
+
+### Deferred actions: `defer`
+
+`defer <statement>;` registers a **deferred action** for the enclosing block. The
+checker admits two statement forms — a call (`defer log.close();`, `defer
+buffer.flush();`) and an assignment (`defer count = saved;`, `defer cell.value =
+0;`, any target shape and any assignment operator). Every other spelling refuses:
+a `let`, a loop, a `return`, `break` or `continue`, and a bare non-call expression
+have either no action the exits could replay or an action the language already
+scopes another way.
+
+The **arguments evaluate at the `defer`** (Go's law): the action's operands — a
+call's receiver and arguments, an assignment's value and its target's base object
+and index — compute when the `defer` statement runs, and every exit replays the
+action over exactly those captured values. A later reassignment of a captured
+binding changes the binding, never the captured value; the binding itself stays
+fully usable after the `defer` (reads retain, nothing moves — `defer close(f);`
+can sit before further uses of `f`). A value struct's member place is the frame's
+own scalars, so a deferred write through one resolves the place at the exit and
+writes the binding — the captured-copy law is the heap's, where the reference is
+the value.
+
+The actions **run last-registered first** on EVERY exit of the block, riding the
+same exit walks the frame's release walk (and so `impl Drop`) uses:
+
+- the block's natural end;
+- every `break` and `continue` the block surrounds — a loop body's `defer`
+  registers per iteration, so each `continue` and each `break` ends the current
+  iteration and replays exactly that iteration's captures;
+- every `return` — the return value computes first, then the actions of every
+  block the return leaves run, innermost block's actions first, each block
+  last-registered first, and only then does the frame return;
+- a `?` that leaves the function — the error value builds first, the same walk
+  runs, then the frame returns the `Err`.
+
+A registration covers only the exits that follow it: a `break` written before a
+second `defer` does not run that second action. A `break` or a labeled jump out of
+nested loops replays every left block's actions, innermost first. A **trap runs no
+deferred actions**: under the default panic mode a trap stops the call with no
+cleanup walk at all — the same law `impl Drop` already states — and the leak
+report still counts what the interrupted frame held. Closures carry their own
+blocks: a `defer` inside a closure body scopes to that body alone.
+
+Three refusals keep the captured state honest. A unit-typed operand is refused —
+a unit has nothing the frame can hold, so the exits would re-run the operand's
+computation instead of replaying a capture (hoist the call into a `let` first).
+A call whose trailing parameters come from defaults is refused — the defaults
+would evaluate at the exits, not at the `defer`; write them out. And a later
+binding in the same block may not shadow the name a deferred statement
+resolves when it fires — the variable target of a deferred assignment (the
+write lands at the exits, where the shadow would swallow it) or the plain
+name a deferred call calls through (the exits would hand it a different
+function than the one the `defer` checked).
+
+The formatter prints `defer` and its statement back exactly as the grammar
+carries them.
 
 ### Operators and precedence
 

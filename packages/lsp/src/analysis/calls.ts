@@ -424,6 +424,9 @@ export function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       if (stmt.target.kind === "IndexTarget") collectCallsInExpr(stmt.target.index, out);
       collectCallsInExpr(stmt.value, out);
       return;
+    case "DeferStmt":
+      collectCallsInStmt(stmt.stmt, out);
+      return;
     case "ExprStmt":
       collectCallsInExpr(stmt.expr, out);
       return;

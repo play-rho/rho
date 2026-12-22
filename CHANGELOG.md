@@ -73,7 +73,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **the float literal fit law, and five reserved words** — a float literal
+- **`defer` — the block's deferred actions** — `defer <call>;` and `defer
+  <assignment>;` register an action the enclosing block replays at every
+  exit: the block's natural end, every `break` and `continue` it surrounds,
+  every `return`, and a `?` that leaves the function — the same exit walks
+  the frame's release walk (and so `impl Drop`) rides. The actions run
+  last-registered first, innermost block's actions first when several blocks
+  leave together; a loop body's `defer` registers per iteration, so each
+  `continue` and `break` ends exactly its own pass; a registration covers
+  only the exits that follow it. The arguments evaluate at the `defer`
+  (Go's law): a call's receiver and arguments, an assignment's value and its
+  target's base object and index compute once, when the `defer` line runs,
+  and every exit replays the action over those captured values — a binding
+  captured by a `defer` stays fully usable after it (reads retain, nothing
+  moves). A trap runs no deferred actions under the default panic mode, the
+  same law `impl Drop` states. The checker refuses the shapes with no
+  capture to replay (a bare non-call expression, a `let`, a control
+  transfer), a unit-typed operand (the exits would re-run it instead of
+  replaying a capture), a deferred call leaning on parameter defaults (the
+  defaults would evaluate at the exits), and a later binding that would
+  shadow a deferred assignment's variable target (the exit-time write would
+  land in the shadow). The LSP offers the keyword beside the other
+  statement keywords and its analysis walks the deferred statements; the
+  formatter prints the form back. The law lives in
+  spec/reference/statements.md's "Deferred actions: `defer`" section; the
+  runnable pins are tests/syntax/defer.rho (compiled, run, leak-checked and
+  formatter-clean by the syntax index), the examples' 88-cleanup.rho with
+  its tests/examples/defer.test.rho suite, and the claimcheck probes for
+  reverse order, the exit kinds, per-iteration replay and evaluation at the
+  defer.
+
+- **the float literal fit law, and four reserved words** — a float literal
   whose digits round (IEEE round-to-nearest, ties to even) to infinity, or
   a non-zero literal whose digits round to zero, is a compile error (E0234,
   page in docs/errors.md) naming the two nearest representable neighbors,
@@ -85,12 +115,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the scrutinee's width, an overload adaptation at the chosen width). The
   width is the literal's own: a suffix decides, an expected `f32`/`f64`
   types an unsuffixed literal, and without either the literal is f64.
-  Alongside, `defer`, `use`, `ext`, `async` and `await` join `derive` as
-  reserved words — keywords of the lexer, refused in every position an
-  identifier is expected with a pointed diagnostic naming the construct
-  each is saved for (the defer statement, the use declaration, the ext
-  extension impl, the async/await call forms) — so the roadmap's unwired
-  constructs cannot drift into use as identifiers before they land.
+  Alongside, `use`, `ext`, `async` and `await` join `derive` as reserved
+  words — keywords of the lexer, refused in every position an identifier is
+  expected with a pointed diagnostic naming the construct each is saved for
+  (the use declaration, the ext extension impl, the async/await call forms)
+  — so the roadmap's unwired constructs cannot drift into use as identifiers
+  before they land; `defer` was among them when this entry landed, and its
+  statement above wires the word, so it leaves the reserved set with its own
+  entry.
 
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The

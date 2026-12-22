@@ -152,6 +152,17 @@ return class extends Base {
    * costing the dup/drop pair, so nothing unsound emits).
    */
   evalBorrowedReceiver(expr: Expr): number | undefined {
+    // A defer action's replay: the captured receiver answers as a borrowed
+    // read of the frame local the `defer` filled — a `mut` call's mutation
+    // lands in the object the defer captured, exactly as the source reads.
+    if (this.deferReplay !== undefined) {
+      const cap = this.deferReplay.get(expr);
+      if (cap !== undefined && cap.wasm !== "none") {
+        const temp = this.newTemp(cap.type, "deferRecv");
+        this.emit({ k: "loadLocal", dst: temp.index, src: cap.index, wasm: cap.wasm, borrow: true });
+        return temp.index;
+      }
+    }
     const steps: Expr[] = [];
     let object = expr;
     while (true) {

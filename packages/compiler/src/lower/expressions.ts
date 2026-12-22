@@ -63,6 +63,20 @@ return class extends Base {
    * initialized it when every arm body returns early.
    */
   evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns = false): void {
+    // A defer action's replay: a captured operand answers by loading the
+    // frame local the `defer` filled — nothing re-evaluates at the exit.
+    // The capture already ran the widening and upcast hooks (the capture
+    // went through this same entry at the defer site), so the local holds
+    // the consumer-ready value and the load is direct.
+    if (this.deferReplay !== undefined) {
+      const cap = this.deferReplay.get(expr);
+      if (cap !== undefined) {
+        if (dst !== undefined && dst.wasm !== "none" && cap.wasm !== "none") {
+          this.emit({ k: "loadLocal", dst: dst.index, src: cap.index, wasm: cap.wasm });
+        }
+        return;
+      }
+    }
     // An implicit widening recorded by the checker (the lossless lattice:
     // byte→i32→i64, byte→i64, f32→f64, inserted at binary operands, call
     // arguments, stores, returns and field inits): evaluate the raw value
@@ -750,7 +764,10 @@ return class extends Base {
   /** Block in value position: tail expression goes into `dst`. */
   lowerValueBlock(block: BlockExpr, dst: IrLocal | undefined): void {
     this.pushScope();
-    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    this.lowerStmtList(block.stmts, block.tail, (t, after) => {
+      this.evalExpr(t, dst);
+      after();
+    });
     if (block.tail === undefined && dst !== undefined) {
       // Unit-valued block in value position (or one the checker typed as the
       // expected type while every statement diverged): write a default so the
@@ -816,7 +833,10 @@ return class extends Base {
   /** Lower a then-branch block, writing its value into `dst`. */
   lowerBranchBlock(block: BlockExpr, dst: IrLocal | undefined): void {
     this.pushScope();
-    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    this.lowerStmtList(block.stmts, block.tail, (t, after) => {
+      this.evalExpr(t, dst);
+      after();
+    });
     if (block.tail === undefined && dst !== undefined) {
       // Zero of the destination slot's own type (see lowerValueBlock).
       this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });

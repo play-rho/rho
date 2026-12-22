@@ -299,8 +299,7 @@ records are unchanged.
 
 **Why.** With `abort` as the only panic mode a trap leaks every resource a
 local holds — an open file, a lock, a host handle — in every host, and
-`defer` (item 74) cannot keep its promise on the one path that needs it
-most.
+`defer` cannot keep its promise on the one path that needs it most.
 
 **Change.** `[build] panic = "unwind" | "abort"`. The default follows the
 build's browser floors: `unwind` where every target engine carries the
@@ -639,29 +638,6 @@ the formatter and the syntax index carry the forms.
 (`fn f(a: i32...)` called with a string) are pinned; the alloc-free
 variant's alloc-log reads zero; the exported form's `.d.ts` and glue
 round-trip through the Chrome leg.
-
-### 74. `defer`
-
-**Why.** `impl Drop` ties cleanup to a type; a stack-scoped resource — a
-counter rolled back on early return, a lock released on every exit path,
-a temporary file removed whether the body returns, breaks or propagates
-with `?` — has no expression, and the pattern is `let result = body();
-cleanup(); return result;` three times over.
-
-**Change.** `defer <statement>;` and `defer <expr>;` register a
-deferred action for the enclosing block; the arguments are evaluated at
-the `defer` (Go's law); the actions run in reverse order on every exit of
-the block — natural end, `break`, `continue`, `return`, a `?` that leaves
-the function — through the same exit walks `Drop` uses; a loop body's
-`defer` runs per iteration; a trap runs no defers under the default
-panic mode (as it runs no `Drop` today — the reference states it), and
-under item 129's `unwind` mode, as on item 127's `exit` path, they run in
-reverse order up to the export boundary. The keyword is reserved now.
-
-**Acceptance.** `tests/syntax` pins reverse order, the three exit kinds
-and the `?` exit, per-iteration semantics and evaluation-at-defer; the RC
-balance checker holds every fixture; the example suite gains a file
-cleanup written with `defer`.
 
 ### 75. Associated types and constants
 

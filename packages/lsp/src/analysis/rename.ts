@@ -868,6 +868,9 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
     case "ReturnStmt":
       if (stmt.value !== undefined) collectIdentSpansInExpr(stmt.value, text, out);
       return;
+    case "DeferStmt":
+      collectIdentSpansInStmt(stmt.stmt, text, out);
+      return;
     case "ExprStmt":
       collectIdentSpansInExpr(stmt.expr, text, out);
       return;
@@ -926,6 +929,9 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
       }
       case "ReturnStmt":
         if (stmt.value !== undefined) walkExpr(stmt.value);
+        return;
+      case "DeferStmt":
+        walkStmt(stmt.stmt);
         return;
       case "ExprStmt":
         walkExpr(stmt.expr);
@@ -1157,6 +1163,8 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
       }
       case "ReturnStmt":
         return stmt.value !== undefined ? identAt(stmt.value) : undefined;
+      case "DeferStmt":
+        return identInStmt(stmt.stmt);
       case "ExprStmt":
         return identAt(stmt.expr);
       default:

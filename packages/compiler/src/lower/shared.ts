@@ -6,8 +6,10 @@ import {
   BreakStmt,
   ClosureExpr,
   ContinueStmt,
+  Expr,
   ForStmt,
   LoopExpr,
+  Stmt,
   WhileStmt,
 } from "../ast.js";
 import { ClosureCapture } from "../checker.js";
@@ -369,6 +371,31 @@ export interface ZipSide {
   step(): void;
 }
 
+/**
+ * One registered `defer`: the action statement as written (an expression
+ * statement over a call, or an assignment) plus the operand captures taken
+ * when the `defer` statement ran — operand expression -> the frame local
+ * holding the value it answered at the defer. The exits replay the statement
+ * with the substitutions in force, so the operands are read from exactly the
+ * values the defer captured.
+ */
+export interface DeferReg {
+  stmt: Stmt;
+  subst: Map<Expr, IrLocal>;
+}
+
+/**
+ * One block's defer frame: the registrations in statement order, and the
+ * parent frame's registration count when this frame was pushed. The parent
+ * count is what keeps the exit walk position-true — a `return` inside a
+ * nested block runs only the registrations lexically before it in each
+ * enclosing block, and the nested frame's push time is exactly the cut.
+ */
+export interface DeferFrame {
+  regs: DeferReg[];
+  parentCount: number;
+}
+
 export interface LoopCtx {
   kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString" | "forZip";
   /** forRange: the counter local; forArray: the index local. */
@@ -416,6 +443,14 @@ export interface LoopCtx {
    * cursor without it.
    */
   ordinal?: IrLocal | undefined;
+  /**
+   * The body block's defer frame while the body lowers (`lowerStmtBlock`
+   * records it when `lowerStmtList` pushes the frame). A `break`/`continue`
+   * targets this frame: the exits emit the registrations of every frame from
+   * the innermost up to and including this one — the blocks the jump leaves —
+   * and nothing outside the loop.
+   */
+  bodyFrame?: DeferFrame | undefined;
 }
 
 /**
