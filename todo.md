@@ -66,7 +66,7 @@ column is the memory of the alternative, for the implementer only.
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
 | Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
-| Deprecations | none before the freeze: the deprecated bare constructors and W0202 are removed (item 77); the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
+| Deprecations | none before the freeze: the deprecated bare constructors and their lint are removed; the deprecation lint returns with the 0.1.0 freeze | carrying deprecations through a pre-release — nothing is published, so there is nothing to deprecate |
 | Variadics | `fn f(a: i32, rest: T...)` — homogeneous, last parameter, `rest: Array[T]`; a spread `f(prefix, xs...)` at the call site; `print`/`println`/`eprint`/`eprintln` are heterogeneous builtins of any arity, each argument through its own `Show`, space-separated, newline at the end (item 73) | `...args: T[]` heterogeneous user variadics — they need the `dynamic` value type (item 132); printf-style format functions — interpolation `"${x:08.2}"` is the format string and is compile-time checked |
 | Build-time constants | `const NAME: T = …;` may be overridden at build time: `rho build --set NAME=value`, `[build.define]` in `rho.toml`, `define` on every bundler plugin; the override is checked against the declared type; `--build-id` records a build identifier in `rho_abi` (item 86) | a separate `static`/`comptime` knob — a const is exactly the thing a build knows and a source cannot (git hash, build time, version) |
 | IO seams | four layers: the host surface (WASI preview1 `fd_*`/`path_*` declared only in `std/stream` and `std/fs` — 52's `streams`/`fs` tiers), the `std/io` traits (`Reader`, `Writer`, `Closer`, `Seek` — pure rho), the sources and sinks that implement them (`std/stream`, `std/fs`, `std/env`), and later `std/net`; a virtual, in-memory or network file system is a host shim of the same functions, never a language change (item 90) | a trait declared in the compiler — the pull-closure reader `binary/io` carries today is the shape traits replace; WASI preview2 in source — a packaging target (backlog) |
@@ -258,26 +258,23 @@ by name at instantiate; `bytesReader` and a `File` both feed
 position; `rho test` runs the file tests in a temporary directory it
 removes.
 
-### 94. The SPSC ring buffer and memory statistics
+### 94. The SPSC ring buffer
 
 **Why.** The single-producer single-consumer queue waited for the threads
 tier, which is in the tree; `std/parallel` has the handoff but no documented
-bounded queue. And nothing answers "how much heap is my program using" —
-the public leak counter is an exit check, not a statistic.
+bounded queue.
 
 **Change.** `std/parallel` (or `@rho-libs/collections`, where the threads
 tier reaches) gains a bounded SPSC ring over the shared region with the
 futex handoff (`lab/notes/threads.md`'s phase 2.5 patterns — item 102
-carries the rest). Two parts, and the small one lands first: the
-statistics — `std/memory.stats()` answers live bytes, live objects,
-pages, the high-water mark and the per-class histogram the allocator
-already keeps, `rho run --mem-report` prints them at exit, and item 128's
-trap-leak count is read through the same surface — then the ring.
+carries the rest). The statistics half landed: `std/memory.stats()` answers
+live bytes, live objects, pages, the high-water mark and the per-class
+histogram, `rho run --mem-report` prints them at exit, and item 128's
+trap-leak count can read through the same specification exports when it
+lands.
 
 **Acceptance.** A producer and a consumer exchange 100k items with nothing
-lost or doubled under `--workers 2`; `memory.stats()` answers zero live
-bytes after a clean program and a named high-water mark on a recorded
-allocation pattern; both leak-free.
+lost or doubled under `--workers 2`; both leak-free.
 
 ### 95. The string `+=` growth law
 
@@ -302,8 +299,7 @@ records are unchanged.
 
 **Why.** With `abort` as the only panic mode a trap leaks every resource a
 local holds — an open file, a lock, a host handle — in every host, and
-`defer` (item 74) cannot keep its promise on the one path that needs it
-most.
+`defer` cannot keep its promise on the one path that needs it most.
 
 **Change.** `[build] panic = "unwind" | "abort"`. The default follows the
 build's browser floors: `unwind` where every target engine carries the
@@ -683,30 +679,6 @@ first users.
 one bit for bit; an impure `comptime` call and a call into a binary
 package's function are each refused by name; the compile-time budget is
 recorded on the std build and the compile-speed pin holds.
-
-### 77. Housekeeping before anything else lands on it
-
-**Why.** Two inconsistencies left: four bare constructors (`array_new`,
-`map_new`, `set_new`, `bytes_new`) are deprecated with a lint (W0202) and
-seventeen `Deprecated` doc marks in std — in a pre-release with nothing
-published there is nothing to deprecate; and float literals
-have no fit law — `1e999` prints `inf` and `1e-400` prints `0.0`
-silently, where an integer literal out of range is a compile error.
-
-**Change.** Remove the four constructors, W0202 and the `Deprecated`
-marks (the codemod rewrites the tree; item 124's third sweep takes
-whatever remains); reserve `defer`, `use`, `ext`, `async` and
-`await` in the lexer (items 74, 69, 58, 83 — the inflate codec's two
-`ext` locals are renamed; `derive`, item 60's word, is already reserved);
-the float literal fit law: a literal that rounds
-to infinity, or a non-zero literal that rounds to zero, is a compile
-error naming the nearest representable neighbors — `inf` and `0.0` are
-spelled explicitly.
-
-**Acceptance.** The constructors are gone from the builtins reference and
-the examples; `rho lint --list` no longer carries W0202; `1e999` and
-`1e-400` are pinned errors while `1e308` and `1e-308` compile; the
-reserved-word pins name the five remaining keywords.
 
 ### 130. Packed layout, zero-copy views, and the 16-bit float storage types
 
@@ -1712,12 +1684,12 @@ regenerate or update; an ecosystem document
 Acceptance law; `AGENTS.md` keeps the map and moves the measurement and
 wall-pin detail to `docs/development.md`; the migration guide and the
 "why is my module slow or large" walkthrough follow item 104's analyzer.
-Of the four spec preambles, three are in place — defined behavior, the
-determinism law and the string-building rule, pinned by
-`tools/preambles.test.mjs` — and the float literal fit law's preamble
-sentence, the piece that states a law the checker does not enforce yet,
-lands with item 77 beside its diagnostics and pins
-(`spec/reference/types.md`, the float literals' bullet).
+Of the four spec preambles, three are pinned by
+`tools/preambles.test.mjs` — defined behavior, the determinism law and
+the string-building rule — and the fourth, the float literal fit law's
+sentence, is in place beside the law it states
+(`spec/reference/types.md`, the float literals' bullet); its freshness
+pin lands with this item's pass.
 A freshness pin (the kind the errors page already has) ties each
 document's "landed/not landed" sentences to the tree where a test can.
 The pointer law of this file's header is enforced here for the documents
@@ -1770,7 +1742,7 @@ commit, after the in-flight lanes have merged so no file is shared:
    never a record.
 3. *Compatibility code.* The tree accepts exactly the current spelling and
    the current ABI version, nothing else: the deprecated bare constructors
-   and W0202 go (item 77 if it has not landed first), the glue's unnamed-
+   and their lint are gone already, the glue's unnamed-
    module legacy branch goes (a module is named or the build refuses), the
    `.rho`-in-an-import tolerance and every "accepts both spellings" path go,
    the `../std/<stem>.rho` key layers and their tests go, the ABI readers
@@ -2116,11 +2088,11 @@ In flight (lanes)
   (stdwasm52) · 90 IO traits (io90)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
-  124 no records, no dead comments, no compatibility code · 77 housekeeping ·
+  124 no records, no dead comments, no compatibility code ·
   125 slices 2–4
 
 Wave 1 — the production floor
-  90 slice 1 · 93 overflow · 94 memory statistics ·
+  90 slice 1 · 93 overflow · 94's SPSC ring ·
   113 prettier ·
   114 bundler plugins with the ABI check
 

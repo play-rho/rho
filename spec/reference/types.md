@@ -34,7 +34,11 @@ single source of truth — is `spec/internals/diagnostics.md`.
   arithmetic runs at the wider width unmasked.
 - Floats: `f32`, `f64`. A literal's value is the IEEE round-to-nearest (ties to
   even) of its digits at its type's precision — an `f32` literal answers `f32`'s
-  rounding of the digits, not the `f64` one. Each float value carries the method surface the wasm
+  rounding of the digits, not the `f64` one. The rounding never lands on a
+  value the spelling denies: a literal that rounds to infinity, or a non-zero
+  literal that rounds to zero, is a compile error (E0234) naming the two
+  nearest representable neighbors, with `inf` and `0.0` spelled explicitly —
+  `1e999` and `1e-400` refuse, `1e308` and `1e-308` compile. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
   `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
@@ -67,7 +71,7 @@ error says to cast); a compound assignment widens only its value into the place 
 with `b: byte` stays a byte add, masked); and an overload resolved only through
 widening loses to any exact-match member — two members both reachable only by
 widening are an ambiguity, not a pick. Where an explicit `as T` repeats what the
-widening already does at that spot, `rho lint` reports W0212 with a fix that deletes
+widening already does at that spot, `rho lint` reports W0211 with a fix that deletes
 the cast. An unsuffixed integer literal keeps its context law: it takes its type
 from its suffix or from the type around it (`let x: i64 = 7` is an i64 seven), and
 where no type surrounds it, it stays `i32`.
@@ -418,13 +422,15 @@ types a copy was materialized for.
   reference-counting discipline, same traps, so the two spellings are interchangeable
   (the compiled insert logic is byte-identical; see the `lit/*` probes).
 - Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()` and
-  `Weak.new(v)` are static-call spellings on the builtin type names. The bare
-  snake_case spellings they replace (`array_new()`, `map_new()`, `set_new()`,
-  `bytes_new()`, `weak_new()`) are runtime primitives: they resolve only inside the
-  standard library's own files (spec/internals/primitives.md), so the sugar IS the
-  user surface. The element/key/value types
+  `Weak.new(v)` are static-call spellings on the builtin type names — the only
+  spellings the collections have (the bare `array_new()`-style aliases left
+  the language: the pre-release carries no deprecations, so they were removed
+  with the lint that warned on them, and the bare name refuses everywhere
+  with the sugar named). `Weak.new(v)`'s bare twin (`weak_new()`) is a runtime
+  primitive that resolves only inside the standard library's own files
+  (spec/internals/primitives.md), so the sugar IS the user surface. The element/key/value types
   come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with
-  the same `i32` defaults the bare builtins fall back to — or the site pins them with
+  the same `i32` defaults the constructors fall back to — or the site pins them with
   an explicit type-argument list (`Map.new[string, i32]()`, `Array.new[T](n)`;
   `Bytes` takes no type arguments), which is the zero-sample spelling when no
   expected type exists. The sugar applies only when the

@@ -1,7 +1,7 @@
 // Feature-cost probe: baseline plus Array[i32] push/get/len.
 
 fn work(n: i32) -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);

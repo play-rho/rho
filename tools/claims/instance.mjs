@@ -349,7 +349,7 @@ export const instance = [
   ["interop/library-empty-imports",
     'pub fn add(a: i32, b: i32) -> i32 { a + b }\npub fn shout(s: string) -> string { s + "!" }\n',
     "EMPTY-IMPORTS",
-    { exports: ["__rho_live_objects", "__rho_trap_leaked", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
+    { exports: ["__rho_live_objects", "__rho_trap_leaked", "__rho_stats_allocs", "__rho_stats_frees", "__rho_stats_live_bytes", "__rho_stats_high_water", "__rho_stats_pages", "__rho_stats_hist", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
       run: ({ ex, passText, readText, expect, live }) => {
         expect(ex.add(20, 22), 42, "a scalar call on the raw instance");
         const out = readText(ex.shout(passText("wasm")));

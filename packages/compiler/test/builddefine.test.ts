@@ -147,11 +147,11 @@ describe("build-time constant overrides", () => {
     assert.equal(stdout.trim(), "v=-8");
   });
 
-  it("an unknown override name is the W0214 warning naming the key; the build still succeeds", () => {
+  it("an unknown override name is the W0213 warning naming the key; the build still succeeds", () => {
     const result = compile(SOURCE, { build: { define: { NOT_DECLARED: "1" } } });
     assert.equal(result.ok, true);
-    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0214");
-    assert.ok(warning, "expected the W0214 warning");
+    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0213");
+    assert.ok(warning, "expected the W0213 warning");
     assert.ok(warning.message.includes("'NOT_DECLARED'"), "the warning names the key");
   });
 

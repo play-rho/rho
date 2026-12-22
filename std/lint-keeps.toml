@@ -5,7 +5,7 @@
 # fixed), so this list stays every keep's honest home: `rho lint std` exits
 # 0 only while every entry names a real finding at its recorded position.
 #
-# Every keep below is a manual-index loop the W0210 fixer refuses because the
+# Every keep below is a manual-index loop the W0209 fixer refuses because the
 # `for i in 0..xs.len()` rewrite would change behavior or lose the walk's
 # spelling: the body steps the counter itself, reuses it after the loop,
 # reads the walked sequence beyond its indexed element (a member or bound
@@ -15,139 +15,139 @@
 # clause; the notes add what the loop is.
 
 [keep.fmt-bump-decimal-copy]
-code = "W0210"
+code = "W0209"
 path = "fmt.rho"
 line = 772
 reason = "the counter is read after the loop: bumpDecimal copies head's chars with this walk and restarts the same counter at 1 below, where a for-bound counter would no longer exist"
 
 [keep.json-big-from-digits]
-code = "W0210"
+code = "W0209"
 path = "json/bignum.rho"
 line = 61
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: bigFromDigits packs up to 9 digits per iteration, the inner loop owning the step"
 
 [keep.regex-exits-merge]
-code = "W0210"
+code = "W0209"
 path = "regex/emit.rho"
 line = 269
 reason = "the counter is read after the loop: the epsilon-exits merge copies exits with this walk and reuses the same counter for the outs loop right after"
 
 [keep.regex-expand-replacement]
-code = "W0210"
+code = "W0209"
 path = "regex/mod.rho"
 line = 427
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: expand's $-replacement walk steps by two for a literal $$"
 
 [keep.text-utf16-decode]
-code = "W0210"
+code = "W0209"
 path = "text/utf16.rho"
 line = 66
 reason = "the body writes the counter elsewhere, touches the sequence by name, and there is no trailing += 1: utf16ToCodePoints consumes surrogate pairs two units at a time"
 
 [keep.unicode-compose-continue]
-code = "W0210"
+code = "W0209"
 path = "unicode.rho"
 line = 16344
 reason = "the body writes the counter elsewhere and a continue targets the loop: compose steps past a composed pair mid-body, and the while form's continue skips the step where the for form's would advance it"
 
 [keep.unicode-gcb-starts]
-code = "W0210"
+code = "W0209"
 path = "unicode.rho"
 line = 16557
 reason = "the counter is read after the loop: the grapheme-boundary class walk feeds cls, then the same counter restarts at 1 for the run walk below"
 
 [keep.unicode-graphemes-starts]
-code = "W0210"
+code = "W0209"
 path = "unicode.rho"
 line = 16612
 reason = "the body touches the sequence by name: graphemes reads starts.len() and starts[k + 1] inside the walk, so the for form's once-evaluated bound would not be the same loop"
 
 [keep.tests-arrays-driver]
-code = "W0210"
+code = "W0209"
 path = "tests/arrays_api.rho"
 line = 25
 reason = "the body touches the sequence by name: the arrays driver reads the walked sequence beyond its indexed element, so the rewrite's once-evaluated bound is refused"
 
 [keep.tests-case-driver]
-code = "W0210"
+code = "W0209"
 path = "tests/case_api.rho"
 line = 125
 reason = "the counter is read after the loop; the for form would rebind it inside"
 
 [keep.tests-crypto-vectors]
-code = "W0210"
+code = "W0209"
 path = "tests/crypto_vectors.rho"
 line = 216
 reason = "the counter is read after the loop; the for form would rebind it inside"
 
 [keep.tests-geom-driver]
-code = "W0210"
+code = "W0209"
 path = "tests/geom_api.rho"
 line = 211
 reason = "the body writes the counter elsewhere and there is no trailing += 1: the geometry driver steps its counter conditionally mid-body"
 
 [keep.tests-hash-vectors]
-code = "W0210"
+code = "W0209"
 path = "tests/hash_vectors.rho"
 line = 158
 reason = "the counter is read after the loop; the for form would rebind it inside"
 
 [keep.tests-image-parts]
-code = "W0210"
+code = "W0209"
 path = "tests/image_api.rho"
 line = 332
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-image-histogram]
-code = "W0210"
+code = "W0209"
 path = "tests/image_api.rho"
 line = 1136
 reason = "the counter is read after the loop; the for form would rebind it inside"
 
 [keep.tests-iter-chunks]
-code = "W0210"
+code = "W0209"
 path = "tests/iter_api.rho"
 line = 68
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-iter-windows]
-code = "W0210"
+code = "W0209"
 path = "tests/iter_api.rho"
 line = 81
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-malformed-driver]
-code = "W0210"
+code = "W0209"
 path = "tests/malformed_api.rho"
 line = 81
 reason = "the counter is read after the loop; the for form would rebind it inside"
 
 [keep.tests-omap-pairs]
-code = "W0210"
+code = "W0209"
 path = "tests/omap_api.rho"
 line = 140
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-omap-rehash]
-code = "W0210"
+code = "W0209"
 path = "tests/omap_api.rho"
 line = 160
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-pdf-lines]
-code = "W0210"
+code = "W0209"
 path = "tests/pdf_api.rho"
 line = 80
 reason = "the body touches the sequence by name; the rewrite's once-evaluated bound is refused"
 
 [keep.tests-sort-driver]
-code = "W0210"
+code = "W0209"
 path = "tests/sort_api.rho"
 line = 20
 reason = "the body touches the sequence by name: the sort driver mutates the walked sequence, so the for form's cached bound would not be the same loop"
 
 [keep.tests-utf8feed-chunks]
-code = "W0210"
+code = "W0209"
 path = "tests/utf8feed_api.rho"
 line = 49
 reason = "the body writes the counter elsewhere and touches the sequence by name: decodeChunks jumps the counter to chunks.len() on a truncated feed and reads chunks.len() in the body"

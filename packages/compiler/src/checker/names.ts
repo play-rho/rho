@@ -99,16 +99,24 @@ export const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set([
   "memory",
   "__rho_live_objects",
   "__rho_trap_leaked",
+  // The memory statistics' specification exports — the getters every module
+  // carries beside the leak counter (see STATS_BASE_ADDR in ir.ts).
+  "__rho_stats_allocs",
+  "__rho_stats_frees",
+  "__rho_stats_live_bytes",
+  "__rho_stats_high_water",
+  "__rho_stats_pages",
+  "__rho_stats_hist",
   "_start",
 ]);
 
 /**
  * Names the compiled module itself defines or exports: `main` and the
- * `_start` wrapper are its entry points and `__rho_live_objects` /
- * `__rho_trap_leaked` its leak helpers, and the emitter keys its
- * function-index table by name — an extern sharing one of these names would
- * hijack the wrong index. A `rho_` prefix is reserved separately (the
- * runtime helpers' namespace).
+ * `_start` wrapper are its entry points, `__rho_live_objects` /
+ * `__rho_trap_leaked` its leak helpers and the `__rho_stats_*` getters its
+ * memory statistics, and the emitter keys its function-index table by name —
+ * an extern sharing one of these names would hijack the wrong index. A
+ * `rho_` prefix is reserved separately (the runtime helpers' namespace).
  */
 export const RESERVED_FUNCTION_NAMES: ReadonlySet<string> = new Set([...RESERVED_EXPORT_NAMES, "main"]);
 

@@ -1351,7 +1351,7 @@ interface RewriteContext {
   /**
    * Bindings of this file whose name is also an imported module's local
    * name, with the binding's own name span (first declaration wins). The
-   * shadowing lint (W0208) reads it: a local binding wins the fixed
+   * shadowing lint (W0207) reads it: a local binding wins the fixed
    * resolution order over the module, so every later `mod.` use in the file
    * silently reads the binding — the lint points at the import alias fix.
    */
@@ -1439,7 +1439,7 @@ function rewriteModule(
 }
 
 /**
- * The module-shadowing lint (W0208). `.` is the one path separator and the
+ * The module-shadowing lint (W0207). `.` is the one path separator and the
  * fixed resolution order answers a local binding before any type or module,
  * so a binding named like an imported module quietly captures every later
  * `mod.` chain in its scope. One warning per name, pointed at the binding:
@@ -1458,7 +1458,7 @@ function emitShadowLints(ctx: RewriteContext): void {
       ctx.diagnostics,
       `'${name}' shadows the imported module '${name}' — ${usesWord} of '${name}.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "${name}" as ${name}Mod') and spell its uses through the alias`,
       bindingSpan,
-      "W0211",
+      "W0210",
     );
   }
 }
@@ -1529,7 +1529,7 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
 
 /**
  * Record bindings that may shadow an imported module's local name, for the
- * W0208 shadowing lint: `name -> span` pairs, first declaration wins.
+ * W0207 shadowing lint: `name -> span` pairs, first declaration wins.
  */
 function noteShadowBindings(ctx: RewriteContext, pairs: Array<[string, Span]>): void {
   for (const [name, span] of pairs) {
@@ -1926,7 +1926,7 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
  * WRITES, alias or stem — decides, under the fixed resolution order:
  * - a local binding of the head wins FIRST (the checker reads the chain as a
  *   field walk); when the head is also an imported module's name the shadow
- *   is recorded for the W0208 lint, because every such use silently reads
+ *   is recorded for the W0207 lint, because every such use silently reads
  *   the binding;
  * - a module this file imports → resolve through the import map and join
  *   into the mangled item name (`vector.helper` used as a value,
@@ -2405,7 +2405,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       const isStdUnit = isUnderAny(info.path, stdRoots);
       // A top-level std unit is the FILE module `std/<unit>.rho` — or the
       // DIRECTORY module `std/<unit>/` through its entry: the entry's own
-      // header run is the module doc the W0209 law reads (the module doc's
+      // header run is the module doc the W0208 law reads (the module doc's
       // law puts the doc on the entry, so the law follows it). A sibling
       // unit's file never carries the unit's example law, and a nested
       // directory (`std/tests/...`) stays outside: the segment above the

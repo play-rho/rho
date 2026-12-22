@@ -202,6 +202,17 @@ export interface BuiltinCallInfo {
   | "atomic_cas_i64"
   | "atomic_poll_i32"
   | "atomic_notify_i32"
+  // The memory statistics' std-only primitives (std/memory's vocabulary;
+  // the lowering turns each into the fixed-runtime getter call — the same
+  // specification exports the host reads, so both surfaces answer one
+  // number by construction).
+  | "mem_stats_live_objects"
+  | "mem_stats_allocs"
+  | "mem_stats_frees"
+  | "mem_stats_live_bytes"
+  | "mem_stats_high_water"
+  | "mem_stats_pages"
+  | "mem_stats_hist"
   | "raw_load32"
   | "raw_load64"
   | "raw_load8"
@@ -312,8 +323,8 @@ export interface ClosureInfo {
    * body can emit is one-per-site, so the replay stays warning-silent too),
    * a check that added any error is refused the replay so nothing fires
    * twice. Warnings never count (a style lint is not a refusal) — counting
-   * them refused well-typed programs whose only mark was a W0201/W0202
-   * inside the closure.
+   * them refused well-typed programs whose only mark was a W0201 naming
+   * lint inside the closure.
    */
   errorDelta: number;
 }
@@ -680,7 +691,7 @@ export interface CheckResult {
    */
   widenings: Map<Expr, WideningInfo>;
   /**
-   * Scalar casts the widening law made redundant, for the W0212 lint voice:
+   * Scalar casts the widening law made redundant, for the W0211 lint voice:
    * a cast whose operand already widens to (or already carries) the cast's
    * target, recorded at a consumption the checker proved absorbs the removal
    * (a slot unify, a binary operand, a comparison). Overload call arguments
@@ -688,13 +699,13 @@ export interface CheckResult {
    * the member), so its removal is not semantics-preserving.
    */
   redundantCasts: RedundantCast[];
-  /** Matches the checker proved spell the builtin unwrapOr by hand (W0213). */
+  /** Matches the checker proved spell the builtin unwrapOr by hand (W0212). */
   unwrapOrMatches: UnwrapOrMatch[];
 }
 
 /**
  * One `match` the checker resolved over the builtin `Option`/`Result` in the
- * exact `unwrapOr` shape (the W0213 lint): exactly two unguarded arms, the
+ * exact `unwrapOr` shape (the W0212 lint): exactly two unguarded arms, the
  * carrying variant (`Some`/`Ok`) binding its payload and answering it bare,
  * the absent variant (`None`, or `Err(_)` with a wildcard payload) answering
  * the fallback expression. The checker records only what it PROVED — the
@@ -715,7 +726,7 @@ export interface UnwrapOrMatch {
   base: "Option" | "Result";
 }
 
-/** One scalar cast the implicit widening made redundant (the W0212 lint). */
+/** One scalar cast the implicit widening made redundant (the W0211 lint). */
 export interface RedundantCast {
   /** The cast expression (its span's tail is the removable `as T` text). */
   cast: CastExpr;

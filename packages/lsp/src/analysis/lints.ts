@@ -9,11 +9,11 @@ import { formatRhoType, type AnalysisDoc } from "./doc.js";
 import { validateRenameName } from "./rename.js";
 
 // ---------------------------------------------------------------------------
-// The camelCase lint (W0203, the language server's naming voice)
+// The camelCase lint (W0202, the language server's naming voice)
 // ---------------------------------------------------------------------------
 
 /**
- * The camelCase lint (W0203): the language server's WARNING for a declared
+ * The camelCase lint (W0202): the language server's WARNING for a declared
  * function, method, parameter or local binding whose name does not start
  * lowercase — `fn Double(...)`, `let Total = ...` — the camelCase half of
  * spec/style.md's naming laws that no checker diagnostic names. The checker's
@@ -48,7 +48,7 @@ import { validateRenameName } from "./rename.js";
  * `_` (the language writes both). Everything else that starts uppercase
  * warns.
  */
-export const CAMELCASE_LINT_CODE = "W0203";
+export const CAMELCASE_LINT_CODE = "W0202";
 
 /** True for a name the camelCase law accepts: it starts lowercase. */
 function isCamelCaseName(name: string): boolean {
@@ -335,12 +335,12 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
 }
 
 // ---------------------------------------------------------------------------
-// Style lints: discarded results (W0204), float equality (W0205) and the
-// direct reference cycle (W0206)
+// Style lints: discarded results (W0203), float equality (W0204) and the
+// direct reference cycle (W0205)
 // ---------------------------------------------------------------------------
 
 /**
- * The discarded-result lint (W0204): an expression statement that computes a
+ * The discarded-result lint (W0203): an expression statement that computes a
  * value of a kept type and drops it on the floor — `1 + 2;`, `n;`,
  * `point.name;` — a value no call could hand back later. A statement whose
  * expression is a call (or a `?` unwrap of one) stays silent: acting through
@@ -351,10 +351,10 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
  * own `typeOf` table. `error`-typed and unresolved expressions stay silent —
  * a broken program is the checker's voice, not the lint's.
  */
-export const DISCARDED_RESULT_LINT_CODE = "W0204";
+export const DISCARDED_RESULT_LINT_CODE = "W0203";
 
 /**
- * The float-equality lint (W0205): `==` / `!=` between two computed
+ * The float-equality lint (W0204): `==` / `!=` between two computed
  * `f32`/`f64` operands — two values rounding built on the way to each other,
  * where exact equality almost never holds. rho's exact comparisons that ARE
  * deliberate stay quiet: a written constant anchors one side (`x == 0.0`,
@@ -363,10 +363,10 @@ export const DISCARDED_RESULT_LINT_CODE = "W0204";
  * offers no quick fix — the right epsilon (or the deliberate exact spelling)
  * is the program's own decision, not the editor's.
  */
-export const FLOAT_EQUALITY_LINT_CODE = "W0205";
+export const FLOAT_EQUALITY_LINT_CODE = "W0204";
 
 /**
- * The reference-cycle lint (W0206): an assignment or push that stores an
+ * The reference-cycle lint (W0205): an assignment or push that stores an
  * object into a slot of itself — `a.next = Option.Some(a);`,
  * `a.kids.push(a);` — the one self-reference the language can check at the
  * write. Reference counting cannot free a cycle (no cycle collector; the
@@ -391,13 +391,15 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0205";
  * remedy, and offers no quick fix — which side turns weak is the
  * program's own decision.
  */
-export const CYCLE_LINT_CODE = "W0206";
+export const CYCLE_LINT_CODE = "W0205";
 
 /**
  * The lint codes the language server allocates, in order. The compiler's
- * warning block ends at W0202; the server's lint voice starts at W0203 and
- * continues append-only — no gap, no re-use (spec/style.md's allocation law;
- * pinned by the lsp test suites).
+ * checker-side warning rows end at W0201 — the deprecation lint that held
+ * W0202 left with the bare constructors it warned on, and the block
+ * renumbered — so the server's lint voice starts at W0202 and continues
+ * append-only: no gap, no re-use (spec/internals/diagnostics.md's
+ * allocation law; pinned by the lsp test suites).
  */
 export const LSP_LINT_CODES: readonly string[] = [
   CAMELCASE_LINT_CODE,

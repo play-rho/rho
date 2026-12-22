@@ -296,14 +296,14 @@ function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): Qui
 }
 
 /**
- * The W0212 quick fix: the diagnostic spans exactly the removable text (the
+ * The W0211 quick fix: the diagnostic spans exactly the removable text (the
  * ` as T` suffix of the cast), so the fix is a plain deletion of that range.
  * The edit always yields compiling code — the checker fired only where the
  * implicit widening absorbs the removal — and it carries no text rewrite a
  * comment could hide in.
  */
 function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "W0212") return null;
+  if (diagnostic.code !== "W0211") return null;
   return {
     title: "Remove the redundant cast",
     kind: "quickfix",
@@ -313,7 +313,7 @@ function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
 }
 
 /**
- * The W0208 quick fix: insert the doc paragraph skeleton directly above the
+ * The W0207 quick fix: insert the doc paragraph skeleton directly above the
  * item, indented like it. The edit always yields compiling code — a comment
  * line above a declaration changes nothing the parser sees — and the lint
  * goes quiet the moment the author's own paragraph replaces the skeleton.
@@ -565,7 +565,7 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
 
 /**
  * The fix for a naming warning — the checker's W0201 and the server's own
- * camelCase lint (W0203): rename the declaration to the spelling the warning
+ * camelCase lint (W0202): rename the declaration to the spelling the warning
  * itself suggests (`(write 'textSub')`), every reference inside the document
  * included, through the same rename machinery the interactive rename runs on
  * (`renameEditsAt` — file-local references, declaration first).

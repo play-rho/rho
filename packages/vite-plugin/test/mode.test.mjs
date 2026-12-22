@@ -366,7 +366,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
 
 describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest", () => {
   it("[build] overflow = \"trap\" reaches the vite compiles in every mode; the wasm carries the checks and records the policy", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-ovtrap-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-ovtrap-"));
     try {
       makeApp(dir, { manifest: '[build]\noverflow = "trap"\n' });
       // The dev server compiles with the check on: boom() throws. No debug

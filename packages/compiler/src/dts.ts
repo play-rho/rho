@@ -167,6 +167,13 @@ const INTERNAL_EXPORTS = new Set([
   "memory",
   "__rho_live_objects",
   "__rho_trap_leaked",
+  // The memory statistics' specification exports (every module).
+  "__rho_stats_allocs",
+  "__rho_stats_frees",
+  "__rho_stats_live_bytes",
+  "__rho_stats_high_water",
+  "__rho_stats_pages",
+  "__rho_stats_hist",
   "main",
   "_start",
   "rho_abi_alloc",

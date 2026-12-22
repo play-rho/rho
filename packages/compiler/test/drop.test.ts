@@ -518,7 +518,7 @@ describe("drop hooks: the byte-identity law", () => {
   // live count into the fixed entry word (eight bytes) — the hashes
   // recomputed over the same sources on the trap-law composite.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "3a2f5793ca0a6f9868f16f79066eb000feaaf1ae62bc736fc0c921f52984aed6" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1148, sha256: "ef26d3ae870124000e3b65449ca6c462e65005a190516b725bd26a6e8d74ffcd" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -538,8 +538,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5434,
-      sha256: "66bb9e4f099e55f51beca3741ad0184c96203f817c1b90786c96d186919ffba3",
+      bytes: 6368,
+      sha256: "fe58d5cd17ee694a9a4244c6380b27ef0c8f186316d7c3eaed77d10f188bc519",
     },
     {
       name: "weak",
@@ -553,8 +553,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 4020,
-      sha256: "8c44892cad413859d43d8619384e432d12ca879bc113b3aa09b9235a87b411a7",
+      bytes: 4968,
+      sha256: "8515f5cce778a4b8eadcbf519ca1ccdeab44c36252e76f6a90c4559c5a7e3e80",
     },
     {
       name: "strings",
@@ -569,7 +569,10 @@ fn main() -> i32 {
       // version pair to the rho_abi section — two u32s, one LEB byte each —
       // with the hashes recomputed over the same sources, and re-pinned
       // again (+1) when ABI v9 appended the build identity — an empty
-      // name, one length byte — the hashes recomputed the same way.
+      // name, one length byte — and again when the trap law's leak answer
+      // joined every module and the memory statistics' getters joined the
+      // export surface and body set (the allocating pins add the two
+      // counting helpers) — the hashes recomputed the same way each time.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -588,8 +591,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7597,
-      sha256: "66c32bcb6dd94ea186d420e8467fe9389db96f888afbae215c1b2e8ffd0077d0",
+      bytes: 8531,
+      sha256: "bee37916032706e4c8201768fc17515fb19583a035566cdf06f7f7f131be607a",
     },
   ];
 

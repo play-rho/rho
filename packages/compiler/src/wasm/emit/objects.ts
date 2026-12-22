@@ -6,7 +6,7 @@ import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FREE_LIST_CLASSES, GC_REG_BYTES, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { IrModule } from "../../ir.js";
-import { emitAllocSiteArg, emitBumpPath, emitFreeListPopKnownIdx, emitFreeListPush, emitNotHeapObject, emitSizeClassIndex, emitZeroRange } from "./alloc.js";
+import { emitAllocSiteArg, emitBumpPath, emitFreeListPopKnownIdx, emitFreeListPush, emitNotHeapObject, emitSizeClassIndex, emitStatsFreeCall, emitZeroRange } from "./alloc.js";
 import { encodeLocals } from "./typetable.js";
 import { gcEmit, rt } from "./state.js";
 
@@ -187,6 +187,7 @@ export function emitRhoWeakDropBody(module: IrModule): Uint8Array {
     w.byte(OP_I32_ADD);
     w.byte(OP_LOCAL_SET).u32(3);
   }
+  emitStatsFreeCall(w, 3);
   emitFreeListPush(w, 0, 3, 1, 2);
   w.byte(OP_END);
 
