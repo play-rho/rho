@@ -409,30 +409,6 @@ literal, and never for ASCII; `byteAt`
 pins the UTF-8 bytes of a mixed string; the memory cost is recorded (the
 index is 4 bytes per scalar, built once).
 
-### 66. Slice follow-ups: bulk fill and copy, SIMD windows, scope-end un-move
-
-**Why.** A slice window over an `Array` or `Bytes` is a move-based view
-with stated laws; three named follow-ups are open (`spec/reference/types.md`:
-821–830): a fill or copy over a slice window is not recognized as a bulk
-operation (the loop stays element-wise), the pre-sizing pass ignores
-slices, no SIMD window reads a slice, and a sliced binding stays moved
-until it dies even when the view is already gone.
-
-**Change.** (1) `bulkfill.ts`/`bulkcopy.ts` recognize `fill`/`copy` over
-slice windows (`memory.fill`/`memory.copy` under the same thresholds);
-presize treats a slice's length as a bound. (2) `slice.loadF32x4(i)` /
-`storeF32x4` and the `i32x4` twin (the same window machinery the array
-and `Bytes` surfaces have). (3) Scope-end un-move: a slice's move of its
-root ends at the scope where the last view dies (the lifetime analysis
-the move rules already carry), so the root is usable after the view's
-scope.
-
-**Acceptance.** The fill/copy over a 4 KB slice emits one `memory.fill`
-(pinned in the emit tests) and runs faster than the element loop in the
-lab record; the slice SIMD window's pins match the array twin's bytes;
-a root used after the view's scope compiles and a use inside it is still
-E0219 with its fix.
-
 ### 67. Fixed arrays: runtime indexing and a `Show` printer
 
 **Why.** `a[i]` with a runtime `i` is a type error on a fixed array (only
@@ -1848,6 +1824,17 @@ Landed — 96's emitter half: the signed narrow reductions are one
   pins in the compiler suite's instruction-coverage.test.ts, the
   families' state in lab/notes/opcode-coverage.md.
 
+Landed — 66 slice follow-ups: bulk fill and copy over slice windows
+  (one memory.fill / memory.copy through the view's owner word, the view
+  words materialized for the splice), presize's slice-len bound, the
+  slice SIMD windows (the element view's 4-element windows, the byte
+  view's 16-byte ones, the byte view carrying both lane families), and
+  the scope-end un-move (the root usable again after the view's scope,
+  an outer binding holding the silence to the shallowest live view) —
+  the hatch's per-call owner drop the work exposed is fixed too
+  (borrowRecv, three value pins), the A/B in
+  lab/results/slice-window-ab.json.
+
 In flight (lanes)
   73's Chrome leg — the variadic-export round-trip through
   tools/browser-contract.test.mjs (the item's section stays until it runs)
@@ -1867,7 +1854,7 @@ Wave 2 — the boundary
 Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
-  collections · 64 char access · 66 slices · 67 fixed
+  collections · 64 char access · 67 fixed
   arrays · 69 aliases and cfg(target) · 70 closure
   inference · 73 variadics · 129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
