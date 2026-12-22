@@ -97,7 +97,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   blob, owned heap reference, borrow (externs and the future rho↔rho link
   only) — with the boundary's four reading laws (check before allocate,
   tag checks, span checks, the view refreshed once per allocation), and
-  the "invalid boundary span" trap kind is number 12: the deterministic
+  the "invalid boundary span" trap kind is number 13 (renumbered in the
+  union with the optional-externs landing, whose unbound-extern record
+  took 12): the deterministic
   refusal the flat boundary's wasm-side checks will report (the JS path
   already throws it — the walk's `checkSpan` refuses a length past the
   memory's end naming the numbers, the composite reads and the import
@@ -110,6 +112,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the canonical-flat boundary — `[abi] canonical = "flat"`** (item 125
+  slice 2, second chunk) — the manifest's `[abi]` table gains `canonical`,
+  spelled `"off"` (the default, byte-identical builds) or `"flat"`; an
+  unknown key or value refuses at the manifest naming the key and the two
+  spellings. Under `flat`, every root-module export whose signature
+  carries a flat-eligible composite crosses on the FLAT wire: a struct
+  one wasm value per field in declaration order, a boxed enum the i32
+  tag word plus one value per payload slot of the widest variant's
+  layout — within a sixteen-slot budget, every slot a boundary scalar
+  (the integer/float rows at their wasm widths, bool and char as i32
+  words), an enum's payloads POSITIONALLY UNIFORM (slot j the same
+  scalar type in every variant that carries one, so one layout serves
+  all), and a flat result always answering the widest arity (a
+  payload-less variant reads zero slots). Everything else keeps the
+  pointer wire: an `#[export]`-annotated type (class handles cross by
+  pointer), an Option or a Result (their all-scalar spellings are inline
+  enums the boundary refuses outright, and the boundary-legal ones carry
+  a heap or composite payload), a composite with a rich or nested field,
+  and anything past the budget. The build records the fourth
+  build-policy name `canonical-flat` in the section's capability list —
+  the export rows still describe the SHAPES (the same heap-form records,
+  the generated declarations and the JS API unchanged), the policy row
+  is what says the WIRE is their flat expansion, and a host that does
+  not implement it refuses a module carrying the name rather than call
+  the flat wire with the heap convention. THE DOOR: the build sets a
+  thunk in front of each flattened body — the module's first wasm-side
+  kind-13 emitter — validating the flat slots IN WASM before the first
+  byte moves (the tag against the declared variant count, a narrow
+  scalar against its range with the range's top or floor the refused
+  bound, a char against the surrogate holes, every rich parameter
+  span-checked header-then-payload with the span's start and the refused
+  length in the record), writing the boundary declaration's site into the
+  offset cell, then constructing the heap object the body reads and
+  unpacking the object the body returns into the flat slots. A
+  generated-glue host never sees these traps — the glue validates the
+  same shapes on its side and a wrong call refuses as a `TypeError`
+  naming the export and the parameter without crossing (the trap record
+  stays clean, the heap stays empty) — while a raw host that skips the
+  checks meets the kind-13 record instead of a silently corrupted read:
+  the checks are the module's own law now, not the glue's courtesy. The
+  glue marshals the flat wire both directions (the struct's slots from
+  the plain object's fields, the enum through a per-export helper taking
+  the variant name or the tagged object to tag plus slots, the flat
+  result read back into the same JS shapes), and the default build
+  generates the heap-form glue untouched. spec/abi.md carries the law
+  (chapter 5's "The flat boundary" and "The flat door" beside the
+  composite law, chapter 2's policy list naming all four build policies,
+  the kind-13 row already spelled), docs/capabilities.md re-renders the
+  fourth policy, and the pins hold: the default ("off") build stays
+  byte-identical to the pre-flag builds on flat-shaped sources (the
+  drop suite's byte pins re-verified from real builds), the flat build
+  genuinely differs. Tests: the compiler suite grows canonical.test.ts
+  (11 checks — the wire both directions, the byte-identity leg, the
+  policy row with deep-equal export rows, the boxed-enum slots, the
+  kind-13 tag/range/signed/char traps with the record's cells read, the
+  span door over a live string, a wild pointer and a corrupt length, and
+  the two eligibility keeps), the cli suite grows flat-glue.test.mjs
+  (5 checks — the round trips through the generated glue with the
+  instance left clean, the JS-side refusal that never crosses, the
+  declarations' unchanged shape spellings, the default heap-form glue,
+  the manifest refusals), and the standing suites re-pin (traps, abi,
+  traplaw, e2e, export-attribute, capabilities, drop's byte pins, the
+  conformance file). The union's riders fixed in this landing:
+  std/wasm's rho-side reader and the hand-built wasm_api fixture now
+  spell the import row's trailing optional cell the optional-externs
+  landing added (the row ends 0 for the ordinary import, 1 plus the
+  `rho_optional` slot for an optional one; the rho decode refused every
+  section carrying an import, and AbiImport carries `optionalSlot` —
+  the replay leg pinned it, the load-skipped union re-run had hidden
+  the gap), and the charter's preamble counts thirteen kinds now (the
+  preambles test's count words with it).
 - **variadic functions — a trailing rest parameter, the spread call, the
   heterogeneous print family** (item 73) — `fn f(a: i32, rest: T...)`
   gathers the call's remaining arguments into one array the callee owns
@@ -136,8 +209,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   alloc-log's two-hundred-call run reads one build — the source literal's
   own — against the storing form's 201). The boundary: `#[export]` of a
   variadic `pub fn` records the gathered array as its last row (the
-  grammar's optional variadic-exports record, kind 11, written only when
-  non-empty with a clear must-understand bit), the raw declarations keep
+  grammar's optional variadic-exports record, kind 12 (the panic hook's
+  flag record took 11), written only when non-empty with a clear
+  must-understand bit), the raw declarations keep
   that row for direct hosts, and the glue spells the JS rest parameter
   (`...rest: T[]`), validating each element; an inferred element refuses at
   the boundary and an export never refines. The editor surfaces carry the

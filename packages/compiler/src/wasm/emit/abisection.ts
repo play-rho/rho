@@ -17,7 +17,7 @@ import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -308,6 +308,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const policies: string[] = [];
   if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
   if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
+  // The canonical-flat build states its wire form: every composite crossing
+  // rides the flat expansion of the shapes these export rows describe (see
+  // CANONICAL_FLAT_POLICY). A reader without the name refuses the module —
+  // calling the flat wire with the heap convention corrupts the crossing.
+  if (opts?.canonical === "flat") policies.push(CANONICAL_FLAT_POLICY);
   // An `optional` extern in the kept set states the policy itself (the
   // source spelled it — no manifest knob): the module declares host
   // functions the loader MAY bind through the `rho_optional` table, and a

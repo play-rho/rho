@@ -327,6 +327,35 @@ fn payloadMemoryAndImport() -> Bytes {
   nameBytes(im, "ms");
   im.push(1);
   scalarValue(im, "f64");
+  im.push(0);
+  record(p, 7, im);
+  p
+}
+
+/// The payload of one memory export beside one OPTIONAL import: the row's
+/// trailing 1 byte spells the `optional` extern and the slot's index in the
+/// module's `rho_optional` table rides after it — the declaration the wasm
+/// import section does not carry.
+fn payloadOptionalImport() -> Bytes {
+  let mut p = Bytes.new();
+  prologue(p, 1, 0, 1, 0);
+  record(p, 1, identityBody(""));
+  emptyRecords(p);
+  let mut ex = Bytes.new();
+  leb(ex, 1);
+  nameBytes(ex, "memory");
+  ex.push(2);
+  leb(ex, 0);
+  ex.push(0);
+  record(p, 6, ex);
+  let mut im = Bytes.new();
+  leb(im, 1);
+  nameBytes(im, "rho_timer");
+  nameBytes(im, "wake");
+  leb(im, 0);
+  im.push(0);
+  im.push(1);
+  leb(im, 2);
   record(p, 7, im);
   p
 }
@@ -759,9 +788,29 @@ fn main() -> i32 {
         Option.Some(_) => {},
       }
       s.eqI32("import: no defaults", 1, importDefault);
+      // The row's trailing optional cell: the ordinary spelling reads -1.
+      s.eqI32("import: ordinary slot", -1, abi.imports[0].optionalSlot);
     },
     Option.None => {
       s.eqI32("memory/import: the section must read", 0, 1);
+    },
+  }
+
+  // The optional import: the row the wasm import section does not carry,
+  // with its rho_optional table slot decoded.
+  let optmod = moduleHeader();
+  section(optmod, "rho_abi", payloadOptionalImport());
+  match wasm.readAbi(optmod) {
+    Option.Some(abi) => {
+      s.eqI32("optional import: count", 1, abi.imports.len());
+      s.eqStr("optional import: module", "rho_timer", abi.imports[0].module);
+      s.eqStr("optional import: field", "wake", abi.imports[0].field);
+      s.eqI32("optional import: params", 0, abi.imports[0].params.len());
+      s.eqI32("optional import: no result", -1, abi.imports[0].resultIndex);
+      s.eqI32("optional import: slot", 2, abi.imports[0].optionalSlot);
+    },
+    Option.None => {
+      s.eqI32("optional import: the section must read", 0, 1);
     },
   }
 

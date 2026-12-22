@@ -762,6 +762,16 @@ export interface IrFunc {
    */
   exportName?: string;
   /**
+   * The canonical-flat thunk's back-reference (canonical.ts): the name of
+   * the heap-signature body whose surface this thunk carries. The export
+   * section points its wasm entry at the thunk (the flat wire form), while
+   * the `rho_abi` section reads the boundary SHAPES off the body — the
+   * section keeps describing the same heap-form records it always did, the
+   * `canonical-flat` policy row saying the wire is their flat expansion.
+   * Absent on every function but a synthesized thunk.
+   */
+  exportOf?: string;
+  /**
    * True for a variadic function: the last parameter is the rest parameter
    * the call sites gather into. The `rho_abi` section reads it off the kept
    * functions to mark the variadic exports (ABI v10's export-name list), so

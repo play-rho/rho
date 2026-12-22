@@ -383,7 +383,7 @@ export interface RhoAbi {
    */
   buildId: string;
   /**
-   * The variadic exports' names (the variadic record, kind 11; empty when the
+   * The variadic exports' names (the variadic record, kind 12; empty when the
    * module carries no such record): the exports whose LAST parameter is a
    * variadic rest (`rest: T...`). The wasm signature stays fixed — the last
    * boundary row is the gathered `Array[T]` — and this list is what makes
