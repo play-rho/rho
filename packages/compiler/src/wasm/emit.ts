@@ -90,4 +90,4 @@
 export { emitWasm } from "./emit/module.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./emit/options.js";
 export { DEFAULT_STACK_BUDGET } from "./emit/layout.js";
-export { instrReadLocals, instrReadsLocal } from "./emit/plan.js";
+export { instrReadLocals, instrReadsLocal } from "./emit/plan-chain.js";

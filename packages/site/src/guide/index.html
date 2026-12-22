@@ -1497,6 +1497,20 @@ simd = false</code></pre>
             stays pending across clean calls on the same instance, and only a fresh
             <code>main</code> run clears it.
           </p>
+          <p data-i18n-html="guide.debugging.hook">
+            A program can meet every trap itself:
+            <code>setPanicHook(fn(info: TrapInfo) { ... })</code> records the function the
+            runtime calls after the record is written, before the run ends. The
+            <code>TrapInfo</code> carries the trap's <code>kind</code>, its rendered
+            <code>msg</code>, the entry source path as <code>file</code>, the failing site's
+            byte <code>offset</code>, and — a <code>debug</code> build — the same shadow
+            stack's <code>frames</code>, innermost first. The hook may log, flush buffered
+            output, or end the run with its own code through <code>std/process.exit</code>;
+            a trap inside the hook ends the run at once, so there is exactly one hook call
+            per trap. Re-registering displaces the previous hook, and a program that
+            registers one and ends clean reports no leak — the armed closure is the
+            runtime's own state.
+          </p>
           <p class="muted" data-i18n-html="guide.debugging.readme">
             The playground's own debugger panel (gutter breakpoints over the same protocol,
             phase 4 of the debugging item) is the next leg; the CLI help

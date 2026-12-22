@@ -59,6 +59,7 @@ return class extends Base {
     this.tempCount = 0;
     this.loopStack = [];
     this.currentSig = sig;
+    this.currentFnName = sig.name;
     this.currentEnvLocal = undefined;
     this.devirtFacts.clear();
     this.labelFlags.clear();
@@ -815,6 +816,7 @@ return class extends Base {
     this.tempCount = 0;
     this.loopStack = [];
     this.curStepFrame = undefined;
+    this.currentFnName = pending.name;
     this.currentSig = {
       name: pending.name,
       nameSpan: { start: 0, end: 0 },

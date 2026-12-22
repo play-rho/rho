@@ -5,7 +5,7 @@ import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
 import { ValType } from "../encoder.js";
-import { rt } from "./state.js";
+import { hookFireName, rt } from "./state.js";
 import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInlineBody, emitCompositeMapHasBody, emitCompositeMapSetBody, emitCompositeRemoveBody, emitCompositeSetAddBody } from "./composite.js";
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
@@ -13,7 +13,7 @@ import { emitHashTableNewBody, emitHashTableNewCapBody, emitHashTableSnapshotBod
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "../abiwrappers.js";
 import { emitRhoAllocBody, emitRhoAllocLogPutBody, emitRhoAllocLogRemoveBody, emitRhoClassIndexBody, emitRhoClassSizeBody, emitRhoDropPushBody, emitRhoDupBody } from "./alloc.js";
 import { emitRhoStatsAllocBody, emitRhoStatsAllocsBody, emitRhoStatsFreeBody, emitRhoStatsFreesBody, emitRhoStatsHighWaterBody, emitRhoStatsHistBody, emitRhoStatsLiveBytesBody, emitRhoStatsPagesBody } from "./stats.js";
-import { emitRhoAssertTemplateBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
+import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSetBody, emitRhoTrapBody, emitRhoTrapLeakedBody, emitRhoTrapReadBody } from "./traps.js";
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
@@ -236,6 +236,15 @@ export function buildRuntimeDefs() {
     // trap-law twin — the host's one supported read of the trap record (see
     // FN_RHO_ABI_TRAP_READ and the seeding in emitWasm).
     ["rho_trap", [I, I], [I], true],
+    // The panic hook's pair (ordinals 96/97, moved behind rho_trap's 95 when
+    // the slices met): the registration store (moves the closure into the
+    // hook slot, releases the previous one) and the funcref-table slot read
+    // the fire path's call_indirect pushes. Included exactly when a module's
+    // reachable code contains a `setPanicHook` call — the same mark that
+    // switches `__rho_trap` to its hook-firing body — and the slot reader
+    // beside the fire path itself.
+    ["__rho_panic_hook_set", [I], [], false],
+    ["__rho_panic_dispatch", [I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -747,7 +756,7 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitRhoDropPushBody,
     () => emitRhoDropChildBody(moduleHasDropHooks(module)),
     emitRhoBytesEqBorrowBody,
-    emitRhoTrapBody,
+    () => emitRhoTrapBody((name) => funcIndices.get(name)!, hookFireName),
     () => emitRhoBytesGetBody(true, false),
     () => emitRhoAbiAllocBody((name) => funcIndices.get(name)!),
     () => emitRhoFillNewBody(4, true, 4), // __rho_array_fill_new (word slots)
@@ -830,6 +839,13 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     // runtimeDefs entry above): the specification export `rho_trap(ptr,
     // cap) -> len` every module carries.
     emitRhoTrapReadBody,
+    // The panic hook's pair (ordinals 96/97). The trap body's variant
+    // reads the fire function's index through the same lazy resolver the
+    // boundary allocators use — the IR functions' indices exist by the time
+    // bodies build, and a module without a registration never emits the
+    // variant (the old body's bytes, unchanged).
+    () => emitRhoPanicHookSetBody((name) => funcIndices.get(name)!),
+    () => emitRhoPanicDispatchBody(() => types.intern([I, I], [])),
   ];
   return fixedBodyEmitters;
 }
@@ -956,6 +972,8 @@ export const RUNTIME_DEPS: number[][] = [
   /* 93 __rho_stats_pages */ [],
   /* 94 __rho_stats_hist */ [],
   /* 95 rho_trap */ [], // reads the fixed trap record and the caller's buffer; calls nothing
+  /* 96 __rho_panic_hook_set */ [2], // the previous registration's release walks its captures
+  /* 97 __rho_panic_dispatch */ [], // one header load and the indirect dispatch, calls no fixed helper
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

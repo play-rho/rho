@@ -306,7 +306,7 @@ export const instance = [
         out.free();
         expect(ex.pick(pass(new Uint8Array([7, 8, 9]), 3), 0), 7, "the trapping export itself answers again");
         expect(live(), 2, "working calls do not grow the stranded set");
-        expect(recordKind(), 1, "the record stays pending across clean exported calls (only main's prologue clears it)");
+        expect(recordKind(), 0, "a clean export entry cleared the record at its door (the entry law — the trap's own words were read before the door)");
         if (ex.memory.buffer.byteLength !== pages0) {
           throw new Error(`pages grew after the traps: ${pages0 / 65536} -> ${ex.memory.buffer.byteLength / 65536}`);
         }
@@ -349,7 +349,7 @@ export const instance = [
   ["interop/library-empty-imports",
     'pub fn add(a: i32, b: i32) -> i32 { a + b }\npub fn shout(s: string) -> string { s + "!" }\n',
     "EMPTY-IMPORTS",
-    { exports: ["__rho_live_objects", "__rho_trap_leaked", "__rho_stats_allocs", "__rho_stats_frees", "__rho_stats_live_bytes", "__rho_stats_high_water", "__rho_stats_pages", "__rho_stats_hist", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
+    { exports: ["__rho_live_objects", "__rho_trap_leaked", "rho_trap", "__rho_stats_allocs", "__rho_stats_frees", "__rho_stats_live_bytes", "__rho_stats_high_water", "__rho_stats_pages", "__rho_stats_hist", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
       run: ({ ex, passText, readText, expect, live }) => {
         expect(ex.add(20, 22), 42, "a scalar call on the raw instance");
         const out = readText(ex.shout(passText("wasm")));

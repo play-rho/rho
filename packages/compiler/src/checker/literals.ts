@@ -494,6 +494,12 @@ return class extends Base {
           }
           structType = instantiated;
         }
+      } else if (expr.name === "TrapInfo") {
+        // The panic hook's `TrapInfo` (bare — the struct takes no type
+        // arguments): the compiler-provided struct materializes on first
+        // construction, the same on-demand law the type spellings follow.
+        // Only the fire path in the core route builds one.
+        structType = this.ctx.getOrCreateTrapInfo();
       } else {
         this.error(this.notAStructNameRow(expr.name), expr.nameSpan);
         for (const field of expr.fields) this.checkExpr(field.value, undefined);

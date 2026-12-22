@@ -291,9 +291,9 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
     const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     // The lib build's own marker spells the pair.
-    assert.equal(pkg.rho.abi, "1.0", `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
+    assert.equal(pkg.rho.abi, "1.1", `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
     const saved = pkg.rho.abi;
-    pkg.rho.abi = "1.1";
+    pkg.rho.abi = "1.2";
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abinewer-"));
     try {
@@ -311,8 +311,8 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 1\.1/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.0/);
+          assert.match(message, /built for rho ABI 1\.2/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 1\.1/);
           assert.match(message, /Rebuild the package/);
           return true;
         },
@@ -346,7 +346,7 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /built for rho ABI 0\.9/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.0/);
+          assert.match(message, /provides ABI 1\.1/);
           assert.match(message, /major differs/);
           return true;
         },

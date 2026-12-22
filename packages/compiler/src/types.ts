@@ -1316,6 +1316,33 @@ export class TypeContext {
     return t;
   }
 
+  /**
+   * The panic hook's `TrapInfo`, the one fact a registered hook reads: the
+   * trap record's kind word, the record's message (empty when the kind
+   * carries none), the entry source path (empty when the compile got none),
+   * the failing site's byte offset, and — debug builds — one entry per
+   * shadow-stack frame, innermost first (release answers the empty array).
+   * A compiler-provided heap struct materialized on first naming (the
+   * Option/Result law): the ordinary layout, tag, disposal walk and Show
+   * machinery a user struct gets. A hook function's parameter is the only
+   * place a program names it; `setPanicHook`'s own check resolves through
+   * the same constructor.
+   */
+  getOrCreateTrapInfo(): StructType {
+    const existing = this.named.get("TrapInfo");
+    if (existing !== undefined && existing.kind === "struct") {
+      return existing;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    return this.defineStruct("TrapInfo", zeroSpan, [
+      { name: "kind", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "msg", type: this.prim("string"), nameSpan: zeroSpan },
+      { name: "file", type: this.prim("string"), nameSpan: zeroSpan },
+      { name: "offset", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "frames", type: { kind: "array", elem: this.prim("string") }, nameSpan: zeroSpan },
+    ]);
+  }
+
   getOrCreateResult(okType: RhoType, errType: RhoType): EnumType {
     const key = `Result[${typeName(okType)}, ${typeName(errType)}]`;
     const existing = this.named.get(key);

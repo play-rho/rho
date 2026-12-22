@@ -888,6 +888,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0235",
+    name: "panic-hook-composite-only",
+    phase: "type checker",
+    family: "the panic hook's registration surface",
+    summary:
+      "a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch",
+    cause:
+      "the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the runtime's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the composite's core route (every project build; never the single-file path)",
+    fix:
+      "move the sources into a project (a `rho.toml` naming the files) — every project build carries the core route and the registration resolves — or drop the registration",
+    example:
+      "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
+    repro: {
+      source: "fn main() -> i32 {\n  setPanicHook(fn(t: TrapInfo) { let _ = t.kind; });\n  0\n}",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1177,8 +1194,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0234 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family) and the next checker family takes the table's next code",
-    next: "E0235",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
+    next: "E0236",
   },
   {
     prefix: "E03",

@@ -365,6 +365,31 @@ return class extends Base {
         emitCall("__rho_trap", [...args.map((a) => a.index), zeroIndex.index, zeroLength.index]);
         return;
       }
+      // The panic hook's core-route vocabulary. `raw_string_from` lowers to
+      // the runtime's own string allocator — one call, the object law's
+      // header and byte copy. `raw_call_hook` dispatches the registered
+      // closure: the slot word read out of the closure object (+12), then the
+      // call_indirect whose static signature is (env, TrapInfo) -> (), both
+      // operands consumed (the hook object stays owned by the slot; the
+      // TrapInfo transfers to the callee, the ordinary argument law).
+      case "raw_string_from": {
+        const args = evalArgs();
+        emitCall("rho_alloc_string", [args[0]!.index, args[1]!.index]);
+        return;
+      }
+      case "raw_call_hook": {
+        const args = evalArgs();
+        // The dispatch is the fixed runtime's own body (the funcref table
+        // stays out of modules whose program never calls indirectly), so
+        // the intrinsic lowers to one call with both operands transferred.
+        emitCall("__rho_panic_dispatch", [args[0]!.index, args[1]!.index]);
+        return;
+      }
+      case "set_panic_hook": {
+        const args = evalArgs();
+        emitCall("__rho_panic_hook_set", [args[0]!.index]);
+        return;
+      }
       case "rho_alloc":
       case "rho_raw_alloc":
       case "rho_dup":

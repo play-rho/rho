@@ -52,7 +52,10 @@ describe("emit: demand-driven runtime", () => {
     // module carries) + __rho_trap (the budget check is on by default and
     // every prologue's overflow path calls the one shared writer) + main +
     // the _start wrapper. No allocator: nothing in the program allocates.
-    assert.equal(bodyCount(wasm), 11);
+    // +1: rho_trap(ptr, cap)'s own body — the trap record's read side, the
+    // frozen specification export every module carries (master's abi125s2
+    // mover, re-recorded on the union).
+    assert.equal(bodyCount(wasm), 12);
   });
 
   it("fib compiles to six functions: leak counter, trap writer, the leak answer, fib, main, _start", () => {
@@ -65,7 +68,8 @@ describe("emit: demand-driven runtime", () => {
     // in every module built with the default stackBudget, and the trap law
     // appends its __rho_trap_leaked answer to every module, beside the six
     // memory-statistics getters every module carries.
-    assert.equal(bodyCount(wasm), 12);
+    // +1: rho_trap's own body, as above (master's abi125s2 mover).
+    assert.equal(bodyCount(wasm), 13);
   });
 
   it("printing pulls the text path, not collections", () => {
@@ -76,7 +80,8 @@ describe("emit: demand-driven runtime", () => {
     // statistics getters and counting helpers (the print path allocates and
     // drops, pulling __rho_stats_alloc and __rho_stats_free) + main +
     // _start. The static literal allocates nothing itself.
-    assert.equal(bodyCount(wasm), 18);
+    // +1: rho_trap's own body, as above (master's abi125s2 mover).
+    assert.equal(bodyCount(wasm), 19);
   });
 
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
@@ -97,7 +102,10 @@ describe("emit: demand-driven runtime", () => {
     // reshaping (the 8-byte prologue plus the length-framed records) —
     // 7031 measured on that composite.
     assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 7100, `map module is ${wasm.length} bytes`);
+    // +172: the rho_trap export entry, its sig row, name-section entry, body
+    // and the pair-i32 type row this module's table now carries (master's
+    // abi125s2 mover, re-recorded on the union).
+    assert.ok(wasm.length < 7300, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {
@@ -118,7 +126,9 @@ describe("emit: demand-driven runtime", () => {
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn sink(p: P) -> i32 { p.x } fn main() -> i32 { return sink(P { x: 1, y: 2 }); }`,
     );
-    assert.equal(bodyCount(wasm), 19);
+    // +1: rho_trap's own body, the frozen specification export every module
+    // carries (master's abi125s2 mover, re-recorded on the union).
+    assert.equal(bodyCount(wasm), 20);
   });
 
   it("a non-escaping struct pulls no allocator at all", () => {
@@ -130,7 +140,8 @@ describe("emit: demand-driven runtime", () => {
     const wasm = compileOk(
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
-    assert.equal(bodyCount(wasm), 11);
+    // +1: rho_trap's own body, as above (master's abi125s2 mover).
+    assert.equal(bodyCount(wasm), 12);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {
@@ -143,7 +154,8 @@ describe("emit: demand-driven runtime", () => {
     const wasm = compileOk(
       `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
     );
-    assert.equal(bodyCount(wasm), 23);
+    // +1: rho_trap's own body, as above (master's abi125s2 mover).
+    assert.equal(bodyCount(wasm), 24);
   });
 
   it("a float interpolation keeps the format-to-string piece path", () => {

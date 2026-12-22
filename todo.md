@@ -482,31 +482,6 @@ literal, and never for ASCII; `byteAt`
 pins the UTF-8 bytes of a mixed string; the memory cost is recorded (the
 index is 4 bytes per scalar, built once).
 
-### 65. The panic hook and error context
-
-**Why.** A trap ends the module: the trap record names kind and source,
-the debug build adds a stack, and nothing else runs — no log line, no
-cleanup, no message to the host beyond the exit. And an error propagated by
-`?` arrives with its payload and no context about where it passed through.
-
-**Change.** A panic hook is a core slot: `setPanicHook(fn(trap: TrapInfo))`
-records a function the runtime calls on every trap before the exit, with
-`TrapInfo` carrying kind, message, source location and (debug) the
-frames; the hook may log, flush, or call `std/process.exit` (item 127) with
-its own code; a trap inside the hook exits immediately. An `abiMinor` bump;
-the hook slot lives in core (item 52's placement law: the compiler emits
-the call, so it is core). Error context: `Context[E]` is an ordinary
-library type (`std/error`: `struct Context[E] { msg: string, inner: E }`)
-and `err.context("reading config")` goes through the `From` surface `?`
-already consults for its error conversion — no compiler special case:
-`Show` prints `msg: inner`, and `?` converts the inner error into the
-`Context` the function's error type names.
-
-**Acceptance.** A program with a hook logs its trap's kind and location
-before exiting non-zero; without a hook the bytes are identical to today;
-`context` prints the chain through three `?` hops; the ABI conformance
-test reads the new field; the site's debugging page shows the hook.
-
 ### 66. Slice follow-ups: bulk fill and copy, SIMD windows, scope-end un-move
 
 **Why.** A slice window over an `Array` or `Bytes` is a move-based view
@@ -2021,7 +1996,7 @@ Wave 2 — the boundary
 Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
-  collections · 64 char access · 65 panic hook · 66 slices · 67 fixed
+  collections · 64 char access · 66 slices · 67 fixed
   arrays · 68 raw strings · 69 aliases and cfg(target) · 70 closure
   inference · 73 variadics · 74 defer · 129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics

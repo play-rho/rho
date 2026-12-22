@@ -6,7 +6,8 @@ import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, flattenWasmResul
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
-import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
+import { INVERT_CMP } from "./plan-chain.js";
+import { TRAP_STAGE_FUNCS } from "./plan.js";
 import { poolBaseEmit } from "./state.js";
 import { RAW_INLINE } from "./fe-access.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";

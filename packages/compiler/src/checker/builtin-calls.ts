@@ -800,6 +800,70 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
         return this.ctx.unit;
       }
+      // The panic hook's builder: the string object a TrapInfo field carries,
+      // copied from raw record bytes (pointer, byte length). One allocation
+      // through the runtime's rho_alloc_string helper, the object law's own
+      // header and byte copy.
+      case "raw_string_from": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_string_from expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const src = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(src, this.ctx.i32, expr.args[0]!.span, "raw_string_from pointer");
+        const len = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(len, this.ctx.i32, expr.args[1]!.span, "raw_string_from length");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.string;
+      }
+      // The panic hook's dispatch: call the registered closure (its table
+      // slot read from the closure object) with one heap argument — the
+      // TrapInfo the fire path built. The argument transfers to the hook,
+      // the ordinary consumed-parameter law.
+      case "raw_call_hook": {
+        if (expr.args.length !== 2) {
+          this.error(`raw_call_hook expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const hook = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(hook, this.ctx.i32, expr.args[0]!.span, "raw_call_hook hook");
+        const info = this.checkExpr(expr.args[1]!, undefined);
+        this.unify(info, this.ctx.getOrCreateTrapInfo(), expr.args[1]!.span, "raw_call_hook info");
+        this.builtinCalls.set(expr, { kind: name, isMethod: false });
+        return this.ctx.unit;
+      }
+      // The panic hook's registration: one argument, a `(TrapInfo) -> ()`
+      // function value (a closure literal or a named function). The lowering
+      // hands the closure object to the runtime's set helper, which moves it
+      // into the hook slot and releases the previous registration. The
+      // registration resolves only where the compile carries the core route
+      // (the fire path the trap body dispatches is the composite's own rho
+      // source) — a single-file compile carries no core route, so the
+      // registration refuses there with the move-into-a-project fix, the
+      // same voice the unresolved-import law speaks.
+      case "setPanicHook": {
+        if (this.coreRanges === undefined) {
+          this.error(
+            "`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration",
+            expr.span,
+            "E0235",
+          );
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        if (expr.args.length !== 1) {
+          this.error(`setPanicHook expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        const trapInfo = this.ctx.getOrCreateTrapInfo();
+        const hookType = this.ctx.internFn([trapInfo], this.ctx.unit);
+        const arg = expr.args[0]!;
+        const hook = this.checkExpr(arg, hookType);
+        this.unify(hook, hookType, arg.span, "setPanicHook hook");
+        this.builtinCalls.set(expr, { kind: "set_panic_hook", isMethod: false });
+        return this.ctx.unit;
+      }
       case "rho_alloc": {
         if (expr.args.length !== 2) {
           this.error(`rho_alloc expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");

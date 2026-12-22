@@ -66,6 +66,16 @@ export interface AbiSectionInput {
    * before it parses anything.
    */
   coreVersion: { major: number; minor: number };
+  /**
+   * The panic-hook flag: true when the build's reachable code registered a
+   * hook (`setPanicHook`) — the module's trap path fires the registered
+   * closure with the record's contents before the `unreachable` ends the
+   * call. The panicHook record is emitted ONLY for a true flag, so a
+   * hook-less build's section is byte-identical to the shape without the
+   * record (the byte-identity default); a 1.0 host skips the record whole
+   * (the clear must-understand bit, the forward-compatibility law).
+   */
+  hookPath: boolean;
 }
 
 /**
@@ -85,7 +95,7 @@ export interface AbiSectionInput {
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.
@@ -397,6 +407,17 @@ export function emitAbiSection(input: AbiSectionInput): void {
     }
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
+
+  // 11 panicHook, and only when the flag stands (a hook-less build records
+  // nothing — the section ends at the imports record, byte-identical to the
+  // shape without the hook): one byte, 1, with a CLEAR must-understand bit —
+  // the annotation a 1.0 host skips whole and a 1.1 host reads to know the
+  // module may run rho code inside its own trap path.
+  if (hookPath) {
+    const panicHookRecord = new ByteWriter();
+    panicHookRecord.byte(1);
+    abiPayload.byte(ABI_RECORD.panicHook).rawU32(panicHookRecord.bytes.length).raw(panicHookRecord.bytes);
+  }
 
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);

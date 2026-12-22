@@ -179,6 +179,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and re-formats to the fixed point; the site's unit page and the
   claimcheck probe reading a manifest's `[dependencies]` land with it.
 
+- **the panic hook, and error context** — `setPanicHook(fn(trap: TrapInfo))`
+  records a function the runtime calls on every trap before the exit:
+  `TrapInfo` carries the kind, the message, the source location and, in a
+  debug build, the frames innermost-first; the hook may log, flush, or end
+  the process with its own code through `std/process.exit` (which throws
+  `RhoExit` on embedder hosts), and a trap inside the hook ends the run
+  immediately; re-registration displaces the previous hook silently. The
+  hook rides the ABI's record grammar as a kind-11 record with a clear
+  must-understand bit at abi 1.1 — an older reader skips it by the
+  grammar's own law — and a build that registers no hook emits no record:
+  without the hook the program's bytes are today's. Error context is the
+  library answer: `std/error`'s `Context[E]` wraps an error with a
+  message, `err.context("reading config")` converts through the same
+  `From` surface `?` already consults, and `Show` prints the chain
+  newest-first (`staging: reading config: Missing`) through however many
+  `?` hops the error took. The site's debugging page shows the hook in
+  en and zh, the ABI conformance suite reads the new record through the
+  spec-only parser, and claimcheck carries the hook and chain probes.
+
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer
   <assignment>;` register an action the enclosing block replays at every
   exit: the block's natural end, every `break` and `continue` it surrounds,

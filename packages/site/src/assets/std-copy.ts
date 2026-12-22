@@ -79,6 +79,8 @@ export const STD_COPY: Copy = {
       "the program's arguments and environment, read through externs: the argv a command line carries, the name/value pairs the host's environment supplies, and the lookups a twelve-factor program builds on them.",
     "std.unit.process":
       "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name today.",
+    "std.unit.error":
+      "the error context: `Context[E]` wraps one crossing's error with the message naming what the call site was doing, and the chain prints.",
     "std.unit.color":
       "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
@@ -214,6 +216,8 @@ export const STD_COPY: Copy = {
       "经 extern 读取的程序参数与环境：宿主 argv 以程序自身名打头，环境名值对按宿主给出的顺序排列，外加命令行工具赖以构建的查找函数。",
     "std.unit.process":
       "程序自身的终点与宿主的停止信号：exit 把状态码交给宿主，cancelled 读取宿主的中断标志，而 onInterrupt 是如今每个宿主都按名拒绝的注册入口。",
+    "std.unit.error":
+      "错误上下文：`Context[E]` 用一条注明调用点当时在做什么的消息包住一次穿越的错误，且链条可以打印。",
     "std.unit.color":
       "RGB8 颜色：具名构造器与 CSS 命名色集、带精确定点拒绝声部的十六进制解析与写出、整数 HSL、定点混色、WCAG 对比度与终端色板，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",

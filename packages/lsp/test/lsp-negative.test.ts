@@ -443,7 +443,7 @@ describe("hover and definition on never-covered declaration kinds", () => {
 });
 
 describe("completion corners", () => {
-  it("defaultStaticCompletions offers the types, the eight built-in functions and the keywords — never a std-only primitive", () => {
+  it("defaultStaticCompletions offers the types, the built-in functions and the keywords — never a std-only primitive", () => {
     const items: CompletionItem[] = defaultStaticCompletions();
     assert.ok(items.length >= 20);
     const labels = new Set(items.map((i) => i.label));
