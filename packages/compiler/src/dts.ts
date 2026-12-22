@@ -167,6 +167,8 @@ const INTERNAL_EXPORTS = new Set([
   "memory",
   "__rho_live_objects",
   "__rho_trap_leaked",
+  // The trap record's read side (every module).
+  "rho_trap",
   // The memory statistics' specification exports (every module).
   "__rho_stats_allocs",
   "__rho_stats_frees",

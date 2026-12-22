@@ -139,8 +139,10 @@ describe("rho build --lib", () => {
       assert.equal(manifest.types, "./geomlib.d.ts");
       assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
       assert.equal(manifest.sideEffects, false);
-      // The tooling marker: the module the package ships, the ABI it was
-      // built against, and the core version pair the section records.
+      // The tooling marker: the module the package ships, the ABI pair it
+      // was built against (the build-time gate reads it — a bundler build
+      // refuses a package whose pair leaves its runtime's), and the core
+      // version pair the section records.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       assert.deepEqual(manifest.rho, {
         abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
@@ -148,7 +150,7 @@ describe("rho build --lib", () => {
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-      assert.equal(RHO_ABI_MINOR, 0, "abiMinor 0: the first grammar revision");
+      assert.equal(RHO_ABI_MINOR, 1, "abiMinor 1: the panic-hook record, the grammar's first addition");
       assert.equal(RHO_CORE_MAJOR, 1, "core 1.0: the core counter restarts beside it");
     });
   });
@@ -227,6 +229,7 @@ describe("rho build --lib", () => {
         "memory",
         "__rho_live_objects",
         "__rho_trap_leaked",
+        "rho_trap",
         "__rho_stats_allocs",
         "__rho_stats_frees",
         "__rho_stats_live_bytes",

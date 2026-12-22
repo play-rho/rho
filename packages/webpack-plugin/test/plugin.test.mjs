@@ -144,6 +144,14 @@ describe("@play-rho/webpack-plugin", () => {
       // And it is the loader's refusal family, surfaced as webpack's own
       // module build failure — not a thrown plugin crash.
       assert.match(text, /Module build failed/);
+      // The structured location rides the reported error: webpack's stats
+      // JSON carries `loc` — the .rho line and 0-based column — so an
+      // editor's problem matcher points at the rho source.
+      const located = json.errors.find((e) => typeof e.loc === "string");
+      assert.ok(located, `one reported error carries the location: ${JSON.stringify(json.errors.map((e) => e.loc))}`);
+      // formatLocation spells a same-line span as start-end ("6:2-6" — the
+      // 'nope' span): the line and the 0-based columns both point.
+      assert.equal(located.loc, "6:2-6", "the loc is the offending span, 0-based columns");
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }

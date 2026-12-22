@@ -1,10 +1,10 @@
 // The trap record writer and the checked-operation emitters (bounds, division, overflow), moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_UNREACHABLE } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_UNREACHABLE } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_TRAP } from "./ordinals.js";
 import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
-import { IrInstr, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
+import { IrInstr, PANIC_HOOK_FN, PANIC_HOOK_IN, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
 import { encodeLocals } from "./typetable.js";
 import { rt } from "./state.js";
 
@@ -16,8 +16,26 @@ import { rt } from "./state.js";
  * so a host that reads kind != 0 after the trap sees a complete record. One
  * writer serves every trap kind — out-of-bounds, OOM, division fault, depth
  * overflow and failed assertion all report through this same helper.
+ *
+ * `resolve` names the panic hook's fire function (`panicHookFire`, the core
+ * route's rho source). A module whose reachable code registered a hook
+ * emits the variant: after the record, and only when the hook slot is
+ * populated and no re-entry is in flight, it sets the re-entry flag, calls
+ * the fire function with the record's words (the index word doubles as the
+ * Err payload string — a wasm i32 is a wasm i32), clears the flag and then
+ * traps. The fire function builds the `TrapInfo` the hook reads and
+ * dispatches it. A trap INSIDE the fire re-enters this body with the flag
+ * still set, skips the fire and traps at once — a hook failure ends the
+ * run, it never recurses — and the export entries' prologues clear the flag
+ * beside the kind word, so a host that continues the instance re-arms the
+ * hook on its next entry. A module without a registration emits today's
+ * body, byte for byte.
  */
-export function emitRhoTrapBody(): Uint8Array {
+export function emitRhoTrapBody(resolve: (name: string) => number, fireName: string): Uint8Array {
+  // The hook variant only exists where a registration was reachable
+  // (`fireName` names the rooted fire function; empty means no registration,
+  // and the body is the record-then-trap shape, byte for byte).
+  const hook = fireName !== "";
   const w = new ByteWriter();
   w.raw(encodeLocals([]));
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 4).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
@@ -26,7 +44,96 @@ export function emitRhoTrapBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 16).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 20).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  if (hook) {
+    // The hook variant: an empty hook slot or a re-entry in flight falls
+    // through the block to the `unreachable`; the populated, disarmed path
+    // fires and re-arms.
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_FN).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0); // kind
+  w.byte(OP_LOCAL_GET).u32(1); // index
+  w.byte(OP_LOCAL_GET).u32(3); // offset
+  w.byte(OP_LOCAL_GET).u32(4); // msgPtr
+  w.byte(OP_LOCAL_GET).u32(5); // msgLen
+    w.byte(OP_LOCAL_GET).u32(1); // errPayload: the index word as the string it is on the Err kind
+    w.byte(OP_CALL).u32(resolve(fireName));
+    w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_END);
+  }
   w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_panic_hook_set(ptr: i32)`: the registration store. The call
+ * transferred the closure object to this helper (the ordinary argument
+ * law), so the slot's write takes that ownership over — one store, no
+ * retain — and the PREVIOUS registration releases through the disposal walk
+ * (its captures included) before it is overwritten. A null pointer stores
+ * fine (disarming is a `setPanicHook(fn(t: TrapInfo) {})`-shaped no-op away,
+ * and the fire path never dereferences an empty slot); the released hook is
+ * whatever the last registration put there, most commonly nothing.
+ */
+export function emitRhoPanicHookSetBody(resolve: (name: string) => number): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32])); // local 1 = the previous registration
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_FN).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(PANIC_HOOK_FN).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  // The armed closure is the runtime's own state now — the program gave up
+  // its last reference and nothing else will ever drop it — so it leaves
+  // the live-objects count under the law that keeps the allocator's own
+  // tables out (an armed program ending clean reports no leak). The
+  // displaced registration re-enters the count before its ordinary drop,
+  // undoing its compensation so the generic drop's decrement lands on a
+  // counted object and the counter never drifts.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_CALL).u32(resolve("rho_drop"));
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_panic_dispatch(hook: i32, info: i32)`: the registered
+ * closure's dispatch — the funcref-table slot word every closure object
+ * carries at +12 read into call_indirect's stack operand, the hook object
+ * passed as its environment, the `TrapInfo` pointer as its one argument.
+ * The callee consumes both (the hook object stays owned by the slot; the
+ * info transfers, the ordinary argument law). The dispatch lives in the
+ * fixed runtime — not in the fire path's own IR — so a module whose
+ * program never calls indirectly carries no funcref table for the hook's
+ * sake: the gc hook family's law, one interned (i32, i32) -> () type at
+ * body-build time.
+ */
+export function emitRhoPanicDispatchBody(hookType: () => number): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32])); // local 2 = the table slot
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_CALL_INDIRECT).u32(hookType()).byte(0x00); // table 0
   w.byte(OP_END);
   return w.bytes;
 }
@@ -53,6 +160,54 @@ export function emitRhoTrapLeakedBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(TRAP_ENTRY_LIVE).byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_I32_SUB);
   w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_trap(ptr: i32, cap: i32) -> i32`: the trap record's read side —
+ * the frozen specification name (spec/abi.md chapter 7). When the record's
+ * kind word reads 0 (nothing pending) the export answers 0 and writes
+ * nothing. Otherwise it answers 24 — the record's fixed byte length, the
+ * six words the layout table documents — and, when `cap` holds them,
+ * copies the six words to `ptr..ptr+24`: kind, index, length, offset,
+ * msgPtr, msgLen, in the record's own order. A `cap` below 24 still
+ * answers 24 (the length is the record's, not the copy's) and writes
+ * nothing, so a sizing probe can retry with a bigger buffer. The record is
+ * read, never cleared: only an export entry's prologue clears it (the
+ * entry law), so a host may read through this export, then recover, then
+ * let the next entry reset the record. Traps never: the buffer is checked
+ * (the copy runs only when `cap` holds the whole record), and the record's
+ * own address is the module's documented low region.
+ */
+export function emitRhoTrapReadBody(): Uint8Array {
+  // locals: 0 = ptr, 1 = cap, 2 = the kind word.
+  const L_KIND = 2;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(L_KIND);
+  w.byte(OP_LOCAL_GET).u32(L_KIND);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(0x7f); // if (kind == 0) -> result i32: nothing pending
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_ELSE);
+  // The copy runs only when cap holds the whole record; the answer is the
+  // record's length either way.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  for (let off = 0; off < 24; off += 4) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    if (off !== 0) w.byte(OP_I32_CONST).s32(off).byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + off);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_END);
+  w.byte(OP_END); // the function body's own end (the two above close the ifs)
   return w.bytes;
 }
 

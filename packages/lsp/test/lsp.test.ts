@@ -913,6 +913,7 @@ describe("LSP completion", () => {
       "Bytes",
       "Weak",
       "Slice",
+      "TrapInfo",
     ];
     for (const builtin of requiredBuiltins) {
       assert.ok(
@@ -1141,7 +1142,7 @@ const NEW_SYNTAX_SOURCE = [
   "    Shape.Pt(n, label) => n + p.a,",
   "    Shape.Unit => 0,",
   "  };",
-  "  let line = readLine();",
+  "  let line = readLine().unwrapOr(\"\");",
   "  let mut m: Map[string, i32] = Map.new();",
   "  m.set(\"k\", 1);",
   "  let gone = m.remove(\"k\");",
@@ -1277,7 +1278,8 @@ describe("LSP hover on the current language", () => {
     const h = createHarness();
     openNewSyntax(h);
 
-    // `readLine()` — a builtin function call.
+    // `readLine()` — a builtin function call (io90's Option law: the
+    // clean-end unwrap rides `unwrapOr`).
     const builtinHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
       position: { line: 25, character: 15 },
@@ -4788,7 +4790,7 @@ describe("LSP completion relevance", () => {
     for (let i = 1; i < ranks.length; i++) {
       assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join("")}`);
     }
-    assert.equal(items[ranks.length - 1]!.label, "Weak", "a builtin type sits at the very end");
+    assert.equal(items[ranks.length - 1]!.label, "TrapInfo", "a builtin type sits at the very end (TrapInfo is the registry's last entry)");
   });
 
   it("matching is a case-insensitive prefix, and `ma` never offers Array", () => {

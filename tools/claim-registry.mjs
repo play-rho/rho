@@ -27,6 +27,7 @@ import { refusals } from "./claims/refusals.mjs";
 import { optimizer } from "./claims/optimizer.mjs";
 import { instance } from "./claims/instance.mjs";
 import { stdUnits } from "./claims/std-units.mjs";
+import { stdIo } from "./claims/std-io.mjs";
 import { debug } from "./claims/debug.mjs";
 import { stdExtras } from "./claims/std-extras.mjs";
 import { stdSerial } from "./claims/std-serial.mjs";
@@ -35,6 +36,7 @@ import { stdWebgl } from "./claims/std-webgl.mjs";
 import { stdWebgpu } from "./claims/std-webgpu.mjs";
 import { slices } from "./claims/slices.mjs";
 import { variadics } from "./claims/variadics.mjs";
+import { panichook } from "./claims/panichook.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -88,6 +90,7 @@ export const P = [
   ...optimizer,
   ...instance,
   ...stdUnits,
+  ...stdIo,
   ...debug,
   ...stdExtras,
   ...stdSerial,
@@ -96,5 +99,6 @@ export const P = [
   ...stdWebgpu,
   ...slices,
   ...variadics,
+  ...panichook,
 ];
 

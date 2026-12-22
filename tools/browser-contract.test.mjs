@@ -864,12 +864,7 @@ describe("browser contract: module surface in Chrome", () => {
       assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
       assert.deepEqual(
         at("libInst").exports,
-        [
-          "memory:memory",
-          "function:__rho_live_objects",
-          "function:__rho_trap_leaked",
-          "function:add",
-        ],
+        ["memory:memory", "function:__rho_live_objects", "function:__rho_trap_leaked", "function:add"]
         "the library's export surface",
       );
       assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");

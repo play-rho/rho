@@ -115,8 +115,8 @@ export const DROP_STACK_INIT_CAP = 64;
 // the word directly, like the trap record.
 
 /**
- * Alloc-log state cells (ALLOC_LOG_STATE_ADDR in ir.ts, inside the
- * trap-record reservation's tail): the leak-report side table's base address
+ * Alloc-log state cells (ALLOC_LOG_STATE_ADDR in ir.ts, the scratch window
+ * beside the panic hook's cells): the leak-report side table's base address
  * in the heap (0 = never reserved), its entry capacity (a power of two), the
  * live entry count, and the tombstone count. The entries live in a
  * bump-reserved heap region that grows by doubling — see

@@ -23,7 +23,12 @@ them is the package version.
   that only wants the identity compares two u16s and parses nothing. The
   numbering restarted at **1.0** when the section gained its record
   grammar (this grammar); the pre-grammar counter's 1..8 are history and
-  the tree carries no constant for them.
+  the tree carries no constant for them. The first addition rides
+  **1.1**: the panic-hook record (kind 11 below), one annotated byte a
+  1.0 reader skips whole, and the variadic-exports record (kind 12
+  below), the variadic exports' name list a 1.0 reader skips whole —
+  both optional annotations carrying clear must-understand bits, written
+  only when their content stands.
 - **The core pair** versions the core layer (chapter 3): the allocator,
   the RC header, the container layouts, the trap record, the shadow
   stack, the type-id registry. It starts at **1.0** beside the ABI's
@@ -112,7 +117,7 @@ prologue   = u16 abiMajor u16 abiMinor u16 coreMajor u16 coreMinor
 record     = kindByte u32:byteLength payload          ; the length is
            ; fixed-width LE, covering the payload only; byteLength must
            ; fit the section, and every payload must be consumed exactly
-kindByte   = (1..11 | reserved) | 0x80 must-understand bit
+kindByte   = (1..12 | reserved) | 0x80 must-understand bit
 ```
 
 The assigned record kinds, in the fixed order:
@@ -129,12 +134,19 @@ The assigned record kinds, in the fixed order:
 | 8 | layouts | *in flight* | assigned; its writer lands with the layout slices |
 | 9 | link | *in flight* | assigned (under `--lib`); the `$name` doors land with the link slices |
 | 10 | core | *in flight* | assigned (under `--lib`); the core negotiation lands with the link slices |
-| 11 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
+| 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
+| 12 | variadic-exports | no | `u32:n name^n` — the exports whose last parameter is a variadic rest (`rest: T...`), in the export table's order; written with a clear must-understand bit and only when `n > 0`, so a module that exports no variadic function is byte-identical to a build that knows none |
 
 Kind 0 is not a record and refuses. The required kinds 1..7 must appear
 exactly once, in the fixed order — a duplicate, an out-of-order record or
 a missing one refuses, naming the record number. Every record the emitter
-of this grammar writes carries the must-understand bit; a reader meeting
+of this grammar writes carries the must-understand bit — the exceptions
+are the two optional annotations, the panic-hook record (kind 11) and
+the variadic-exports record (kind 12), each an annotation a 1.0 reader
+may step over, so both ride CLEAR bits and are written only when their
+content stands (a hook-less build's section ends at the imports record,
+the byte-identity default, and so does a module that exports no variadic
+function); a reader meeting
 a record kind it does not know skips the record through its byte length
 when the bit is clear (the forward-compatibility law: an addition rides a
 minor and an older reader passes over it) and refuses naming the record
@@ -303,6 +315,8 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 2048..2056 | raw hash-table key staging |
 | 2056..2088 | direct print staging (one line's digits or UTF-8 bytes) |
 | 2088..2092 | memory-statistics base cell: the u32 address of the bump-reserved statistics region (0 = never reserved) — module-internal state the specification exports read, never a host-readable layout |
+| 2096..2104 | panic-hook state (hook builds only): the registered closure's pointer (0 = none) and the fire path's re-entry flag — module-internal state, written by `__rho_panic_hook_set` and the export entries' prologues |
+| 2112..2128 | alloc-log state: table base, capacity, live count, tombstone count |
 | 2560..2568 | stdin queue state: unconsumed byte count (2560), end-of-input flag (2564) |
 | 2688..3712 | the stdin queue's byte buffer (1024 bytes) |
 | 3712..3840 | free-list head table: one LIFO head word per size class, 32 classes |
@@ -310,7 +324,6 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 3864..3876 | drop-stack state: base address (0 = never reserved), live count, capacity |
 | 3876..3888 | shadow-stack state (debug builds only): base, live count, capacity |
 | 3888..3892 | the trap law's entry-live count: the live-object count the most recent crossing of an export entry recorded (chapter 9's leak window reads it) |
-| 3892..3904 | alloc-log state: table base, capacity, live count, tombstone count |
 | 3904..4096 | the source name: u32 byte count, then the entry source path's UTF-8 bytes (capacity 188; no path reads 0) |
 
 Above 4096 sits the static data — the string literal pool first, then the
@@ -402,11 +415,53 @@ operands and the message pointer/length pair:
 | 10 | negative constructor count | the count as computed | 0 | the call site | 0 |
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
 | 12 | unbound optional extern | 0 | 0 | the call site | the message naming the extern: "unbound optional extern 'ns.name'" |
+| 13 | invalid boundary span | the span's start address | the refused byte length | the boundary declaration the crossing rode | 0 |
 
-The record is write-on-trap: nothing resets it during a run, `main`'s
-prologue stores kind 0 at entry (so a re-entry never sees a stale record),
-and the bytes survive the trap for the host to read — the trap record, like
-the shadow stack, is engine-independent state in linear memory.
+The record is write-on-trap within a call: nothing resets it while a call
+runs, and the bytes survive the trap for the host to read — the trap
+record, like the shadow stack, is engine-independent state in linear
+memory. **Every export entry clears the record at its door**: `main` and
+every `pub fn` export store kind 0 in their prologues (the instance-entry
+set — the trap law's entry-live recording rides the same set), so a clean
+call after a trap starts with nothing pending and a host that reads the
+pair after the trap, before the recovery entry, sees exactly what the trap
+wrote. The boundary plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`,
+`rho_abi_free`, `rho_abi_reset`) is not in the entry set and leaves the
+record alone.
+
+**The record's read side.** Every module exports
+`rho_trap(ptr, cap) -> len` beside the leak counter and its twin — the one
+supported read of the record, so a host never reaches into the low region
+by raw address to learn what failed. With nothing pending (the kind word
+0) it answers 0 and writes nothing. Otherwise it answers 24, the record's
+fixed byte length, and — when `cap` holds them — copies the six words to
+`ptr..ptr+24` in the record's own order (kind, index, length, offset,
+msgPtr, msgLen). A `cap` below 24 still answers 24 and writes nothing, so
+a sizing probe retries with a bigger buffer; the export never traps (the
+copy runs only when the buffer holds the whole record) and never clears
+(only an export entry's prologue clears). `trapState()` — the compiler
+host API's reader and the generated glue's method — reads the same pair.
+
+**The panic hook.** A module whose reachable code registered a hook
+(`setPanicHook`, the section's panic-hook record naming the shape) runs
+rho code inside the trap path itself: after the record is written and
+before the `unreachable`, the trap body checks the hook slot (2096) and
+the re-entry flag (2100) — with a hook armed and no re-entry in flight it
+sets the flag, calls the fire path with the record's contents (the
+message the kind carries; kind 7's index word rides as the `Err` payload
+string it is), clears the flag and only then traps. The fire path builds
+the `TrapInfo` the hook reads — kind, message, the entry source path,
+the failing site's offset, and a debug build's shadow-stack frames,
+innermost first — and dispatches the registered closure, which may log,
+flush, or end the run with its own code through `std/process.exit`. A
+trap INSIDE the fire re-enters the trap body with the flag still set,
+skips the fire and traps at once: exactly one hook call per trap, the
+record left holding the trap that started it all. Every export entry's
+prologue clears the flag beside the kind word, so a host that continues a
+trapped instance (the trap law) sees the hook armed again on its next
+entry. A module that registers no hook emits the plain record-then-trap
+body, byte for byte the shape this chapter has always specified, and
+records no panic-hook section row.
 
 **The shadow stack** (debug builds only) is the call stack a host can read
 after a trap: state cells at 3876 (the entries' heap base — 0 marks a
@@ -532,6 +587,57 @@ hands the array's live view or a fresh copy is the wrapper's mode above
 the wire — the wire hands the object pointer, length authoritative at
 +12, data at +20, the same cells the table's row shapes spell.
 
+**The three ownership classes.** Every value that crosses the boundary —
+in either direction, through any of this ABI's doors — rides exactly one
+of them, stated once here:
+
+- **Owned blob** — a rich buffer value (a string, `Bytes`, a scalar array)
+  whose bytes live in one linear-memory object the receiver owns outright:
+  a rich parameter is allocated through `rho_abi_alloc` and becomes the
+  module's from the call on; a rich result is allocated by the module and
+  becomes the host's, released with exactly one `rho_abi_free`. The
+  header's length field is authoritative from allocation.
+- **Owned heap reference** — a composite value (struct, enum, Option,
+  Result) whose pointer the receiver owns under the ordinary
+  reference-counting law: the composite law above is this class's
+  boundary spelling. A handle (an exported instance held by a JS class,
+  the handle face of `#[export]`) is the same class held longer — the
+  instance lives until its explicit release (`rho_release`, the handle
+  surface's name for the same one-release law) instead of until one call
+  returns.
+- **Borrow** — a pointer lent for the duration of one call, ownership
+  staying with the lender: a rich parameter of an extern (the calling rho
+  code owns the object; the host reads the bytes for the call only,
+  chapter 8) and, once the cross-module link exists, a parameter passed
+  between rho modules. Borrow exists nowhere else on this boundary — a
+  borrowed pointer must not be retained past the call, and no release
+  API accepts one.
+
+**The boundary's reading laws.** The reads a boundary crossing performs —
+the JS path's check/build/read trio and, from the flat boundary on, their
+wasm-side checks — live by four rules, stated once:
+
+1. *Nothing crosses before every argument is checked.* A parameter tree is
+   validated completely — shape, fields, elements, bounds — before its
+   first byte is allocated; a wrong call never reaches the module (the
+   generated glue refuses with a `TypeError` naming the export, the
+   parameter and the path).
+2. *Tag checks.* A composite read validates the variant tag it follows: an
+   enum's tag must name a declared variant, an Option's or Result's high
+   half must be exactly its two declared tags — any other word refuses
+   naming the tag, never silently reads as one of the arms.
+3. *Span checks.* Every pointer a read follows and every length it trusts
+   must lie inside linear memory, checked before the first byte moves: a
+   length that would run past the memory's end refuses naming the numbers
+   — the JS path throws the refusal (`checkSpan`, @play-rho/runtime),
+   the flat boundary traps with the kind-13 record above — never a
+   silent truncated read, never the engine's bare out-of-bounds fault.
+4. *The view is refreshed once per allocation.* `rho_abi_alloc` and
+   `rho_abi_alloc_obj` may grow linear memory (every grow detaches the old
+   buffer), so a writer re-reads the memory views exactly at each
+   allocation and every write between two allocations reuses the pair it
+   holds; a reader refreshes once on entry, never per slot.
+
 **The raw-pointer protocol is implementer territory.** The `rho_abi_*`
 accessors are the wire protocol between the generated glue and the module —
 and the law a non-JS host or a self-hosted runtime implements. They never
@@ -599,27 +705,41 @@ surfaces are the whole import surface a dynamic library names.
 
 The export surface has three classes, and the law separates them:
 
-- **Specification names** — fixed by this document, never shortened:
-  `memory` (chapter 3), `__rho_live_objects` and `__rho_trap_leaked`
-  (every module), the memory statistics' six getters (chapter 3's allocator
-  — every module), `main` and its WASI-command `_start` wrapper (program
-  builds), the boundary
-  allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
-  `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
+- **Specification names** — fixed by this document, never shortened. The
+  list is **frozen now** (item 125's Layer 0): `memory` (imported as
+  `rho.memory` under threads), `rho_abi_alloc(len, kind)`,
+  `rho_abi_alloc_obj(size, tag)`, `rho_abi_free(ptr)`, `rho_trap(ptr,
+  cap) -> len` (the trap record's read side, chapter 3 — every module) and
+  `__rho_live_objects` (every module), with the trap-law twin
+  `__rho_trap_leaked` and the memory statistics' six getters (chapter 3's
+  allocator — every module) beside them. Presence follows the boundary's
+  needs where this list says so: the boundary allocators
+  are present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type
   table below (a table with any row exports `rho_abi_alloc_obj`; an
   annotated type with a rich member — a string, Bytes or buffer field or
   payload — exports the plain pair too; a dynamic module re-exports the
   core instance's pair under these names) — `rho_abi_reset()` (heap-reset
-  builds), `rho_optional` — the optional externs' dispatch table (chapter
+  builds; the whole-heap reset requires an **outstanding count of zero**:
+  while a trap record is pending AND the trapped call's surviving
+  allocations are nonzero — the difference `__rho_trap_leaked()` answers —
+  the reset answers 0, drops nothing, and leaves the record and the
+  survivors as the trap left them; the way out is reading the pair, then
+  making a clean export call, whose entry clears the record, then
+  resetting), `rho_optional` — the optional externs' dispatch table (chapter
   8's protocol), present exactly when the module keeps an optional extern:
   one nullable funcref slot per kept declaration, NULL the unbound law —
-  and the core surface's own names a dynamic library's import
+  `main` and its WASI-command `_start` wrapper (program
+  builds), and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
   globals, `memory`, and the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
-  minor-low). A scalar-only static module in default mode carries none of
-  them.
+  minor-low). The frozen six never gain a sibling by growing a parameter
+  or changing an answer's meaning — that is an `abiMajor` (chapter 1's
+  versioning law); a new specification export joins the list additively,
+  a `abiMinor` rise. A scalar-only static module in default mode carries
+  the always-on ones (`memory`, `__rho_live_objects`, `__rho_trap_leaked`,
+  `rho_trap`, the getters) and none of the conditional ones.
 - **Entry exports** — the names the `#[export]` law puts on the boundary.
   `#[export]` on a root-module `pub fn` exports it under its rho name,
   verbatim; `#[export("jsName")]` renames it — the wasm export section, the
@@ -791,11 +911,15 @@ three functions is the whole host a static program needs — chapter 10's
 conformance leg (a) is exactly that host.
 
 *In flight:* the manifest's `[host]` table (`wasi = "none" | "streams" |
-"fs" | "full"`) has not landed; today the streams subset is
-implicit, and the `fs` tier (preview1's path and fd functions, for the
-self-hosted compiler and CLI tools), the `none` tier (which makes `print`
+"fs" | "full"`) has not landed; the `none` tier (which makes `print`
 a compile error naming the setting) and the glue's generated-for-the-declared-
-subset law are that work's next steps. Extern groups stay declared in
+subset law are that work's next steps. What stands: preview1's functions
+are declared `extern "wasi_snapshot_preview1"` in exactly two std units —
+`std/stream` (fd 0/1/2) and `std/fs` (the path functions and the file
+`fd_*`) — and the section's capability list records the two tiers
+(`wasi-streams`, `wasi-fs`, the same names the capability matrix carries),
+so a host binding no fs shim refuses the module by name at instantiate
+and never as a bare missing-import trap. Extern groups stay declared in
 source in every tier.
 
 ## 9 · Loading paths {#loading}
@@ -816,8 +940,9 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"),
 
 The exports a host then sees: `memory`, `main` (the direct call — its
 result is the status when `main` returns one), `_start` (the WASI-command
-shape), the `pub fn` exports, `__rho_live_objects` and its trap-law twin
-`__rho_trap_leaked`, and the boundary allocators when the signatures carry
+shape), the `pub fn` exports, `__rho_live_objects`, its trap-law twin
+`__rho_trap_leaked`, the trap record's read side `rho_trap(ptr, cap)`
+(chapter 3), and the boundary allocators when the signatures carry
 rich values. A host ends a `_start`
 run through its own `proc_exit` shim (the shim receives the status; the
 call never returns), or calls `main` directly and reads the status.
@@ -945,9 +1070,9 @@ CLI suite's `packages/cli/test/lib-build.test.mjs`).
   untouched.
 
 *In flight:* the `[host]` build tiers of chapter 8 (`wasi = "none"`
-making `print` a compile error naming the setting) have not landed; today
-the streams subset is implicit, and leg (a)'s import-section assertion is
-the artifact-level form of the placement law. What stands: `@play-rho/core`
+making `print` a compile error naming the setting) have not landed; the
+tiers stand as recorded capabilities (chapter 8), and leg (a)'s
+import-section assertion is the artifact-level form of the placement law. What stands: `@play-rho/core`
 exists at the toolchain's version, the embedded runtime is its documented
 surface (`packages/core/SURFACE.md`, generated from the emitter's
 registry), the method surface's rho source rides every compile

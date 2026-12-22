@@ -411,9 +411,10 @@ describe("built website", () => {
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
       // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
-      // 86 collided with the greet example env89 landed) is the newest
-      // card.
-      "docs/examples/index.html": 86,
+      // 86 collided with the greet example env89 landed) joined, and the
+      // defer landing's 88-cleanup.rho joins beside it (the card this
+      // merge heals onto the gallery with the example's real badge).
+      "docs/examples/index.html": 87,
       "docs/interop/index.html": 3,
     };
 
@@ -611,13 +612,12 @@ describe("built website", () => {
     // page), so a package module's doc fences — the web bindings among
     // them — never move this pin; a unit's module-intro fence renders on
     // its unit page, its per-item fences render here. The count moves when
-    // a std unit's per-item doc examples join, leave or re-render: 86
-    // since std/wasm's unit joined (its example is module-intro-only, so
-    // it grew the unit page, not this count) and std/math.divFloor's doc
-    // example joined with the helper census (its fence renders here).
+    // a std unit's per-item doc examples join, leave or re-render: 88
+    // since std/toml joined (its module intro's fence renders on the unit
+    // page; the writer's format and formatDoc doc examples render here).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 86, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 88, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -831,14 +831,15 @@ describe("built website", () => {
     // quietly asserting nothing. They move when a page's card set moves, a
     // std unit joins or an example joins the gallery: the renumbered
     // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
-    // payload, process joins with its ?std= arrival, and memory joins with
-    // its ?std= arrival and its unit fence, beside the composite's other
-    // card growth the two unions carry — 387 unique payloads, 34 ?std=
-    // arrivals, 36 multi-file arrivals (2 project cards + the 34 unit
-    // arrivals).
-    assert.equal(stdPayloads, 34, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 387, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 36, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // payload, process joins with its ?std= arrival, memory joins with
+    // its ?std= arrival and its unit fence beside the composite's other
+    // card growth, and std/toml joins with its ?std= arrival, its unit
+    // page's fences, the api page's writer doc examples and the gallery's
+    // 88-cleanup card — 394 unique payloads, 35 ?std= arrivals, 37
+    // multi-file arrivals (2 project cards + the 35 unit arrivals).
+    assert.equal(stdPayloads, 35, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 394, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 37, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2008,8 +2009,8 @@ describe("built website", () => {
     // manifest.
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom",
-      "simd", "sort", "test", "text", "time", "unicode", "wasm",
+      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+      "sort", "test", "text", "time", "toml", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2483,8 +2484,10 @@ describe("built website", () => {
     // planner machinery grows.
     assert.ok(gzipKb("std-units") < 10, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
-    // shared by the landing, docs cards and interop page.
-    assert.ok(gzipKb("core") < 12, "core grew past its budget");
+    // shared by the landing, docs cards and interop page; the composite's
+    // compiler — the defer walk, the optional externs, the float-fit
+    // checker, the memory-statistics getters — rides it (measures 13.24).
+    assert.ok(gzipKb("core") < 16, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
@@ -2512,7 +2515,9 @@ describe("built website", () => {
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
     assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
-    assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
+    // The re-record measures 10.11: the spec pages' style chunk grew past
+    // the 10 recording before this lane — the chunk carries no toml bytes.
+    assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
     // The docs hub: five cards and their copy, no engine work. The /spec
     // alias ships its own payload chunks beside the canonical ones (each
     // alias page's body at its own depth; the URL map keeps /spec
@@ -2528,8 +2533,11 @@ describe("built website", () => {
     // union tree — the spec fragment grew from the previous 50.78
     // recording across the widening landing's type-system sections, then
     // master's abi52 landing's ABI reference sections carried it past the
-    // 56 budget).
-    assert.ok(gzipKb("spec-alias") < 58, "spec-alias grew past its budget");
+    // 56 budget; the re-record answers 59.32 over the seed's spec body —
+    // the defined-behavior and determinism preambles, the process host
+    // table and the overflow wrap law rode in with their landings; the
+    // chunk carries no toml bytes).
+    assert.ok(gzipKb("spec-alias") < 62, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2566,11 +2574,12 @@ describe("built website", () => {
     // carries its generated body plus its complete highlighted source
     // (measures 490.59: memory's and process's chunks joined with the two
     // units' landings, and the std splits' directory composites grew the
-    // split units' sources). The library modules' sources ship in their
-    // own per-package chunks beside these. Raise when the library's docs
-    // or sources grow.
+    // split units' sources; the toml landing's unit joins the union at
+    // 35.69 — the composite measures 526.28). The library modules' sources
+    // ship in their own per-package chunks beside these. Raise when the
+    // library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 520,
+      unitChunkTotal < 565,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2592,6 +2601,9 @@ describe("built website", () => {
       // and obj included (measures 40.82 — the directory composite's full
       // source rides the chunk since the splits).
       ["json", 42],
+      // toml: the parser, writer and equality beside json — the seven-file
+      // directory composite's full source rides the chunk (measures 35.69).
+      ["toml", 38],
       // regex: the pattern engine's source and docs; the inline-enums
       // landing moved its cells onto Slot/Cell, growing the highlighted
       // source the chunk carries (measures 23.01).
@@ -2640,7 +2652,8 @@ describe("built website", () => {
     // version's section. The day's landings' entries — the runtime
     // package, the trap law, the synthesized Clone, the build defines, the
     // memory statistics and the housekeeping's additions and removal —
-    // moved it past the 192 recording (measures 193.45).
+    // moved it past the 192 recording (measures 193.45 there), and
+    // std/toml's Added entry joins with this landing on the composite.
     assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
@@ -2684,15 +2697,18 @@ describe("built website", () => {
     // chunk carries the host groups the run paths merge — clock, canvas,
     // webaudio, and the scalar rho_env group the args/env landing added
     // (measures 9.68).
-    assert.ok(gzipKb("run-worker") < 12, "run-worker grew past its budget");
+    assert.ok(gzipKb("run-worker") < 16, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
-    assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
+    assert.ok(gzipKb("interop-worker") < 9, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
-    // timed protocol plus the JavaScript twins it runs; the wasm arrives
+    // timed protocol plus the JavaScript twins it runs, its compiler
+    // import tree-shaken to the host shim — the composite compiler's
+    // defer walk, optional externs and float-fit checker ride it
+    // (measures 7.82); the wasm arrives
     // compiled (the page compiles through the shared compiler.js) and the
     // worker's compiler import tree-shakes down to the host shim it
     // instantiates with.
-    assert.ok(gzipKb("live-worker") < 7, "live-worker grew past its budget");
+    assert.ok(gzipKb("live-worker") < 10, "live-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle. Its budget history
     // lives in the compiler package's own suite; here it only asserts the
     // site still ships it whole and separate — exports narrowed to the
@@ -2704,10 +2720,15 @@ describe("built website", () => {
     // then the webgpu binding's replay engine merged; the aggregate-
     // constants landing added the checker's folder and the pool's lowering
     // and emit passes, and the leak-fail default added the allow-leaks
-    // capability record to the abi reader — the union measures 290.40.
+    // capability record to the abi reader — the union measured 290.40.
     // The memory statistics join: the counters' runtime bodies and getters
-    // ride the fixed runtime the emitter spells (measures 296.6).
-    assert.ok(gzipKb("compiler") < 300, "compiler.js grew past its budget");
+    // ride the fixed runtime the emitter spells (measured 296.6 there);
+    // the seed's base without them measured 301.05 — the process and env
+    // host groups, the overflow opt-in, the trap record plumbing and the
+    // synthesized Eq/Cmp/Clone walks — and the composite carries the defer
+    // walk, the optional-externs table and the float-fit checker beside
+    // them (measures 309.06). No toml bytes in the chunk.
+    assert.ok(gzipKb("compiler") < 315, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3153,7 +3174,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 33, "one card per std unit");
+      assert.equal(cards.length, 35, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3167,7 +3188,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 33, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 35, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3309,12 +3330,13 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 34 units on
-      // the api page (memory the heap statistics and process the program
-      // surface are the newest), so 35 sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 35 units on
+      // the api page (memory the heap statistics, process the program
+      // surface and toml the manifest reader are the newest), so 36
+      // sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        35,
+        36,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3361,10 +3383,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 34 units,
+      // One unit-page link per unit section — @play-rho/std's 35 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 34, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 35, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3521,11 +3543,14 @@ describe("website in a real browser", () => {
       // std/test free-function deprecation opened a second Unreleased
       // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
       // deprecation law) after the first Fixed, and the zh twins' removal
-      // opened an Unreleased Removed section after it.
+      // opened an Unreleased Removed section after it. The float-fit law's
+      // landing opened a leading Unreleased Changed section over all of
+      // them (the language change rides above the additions).
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       assert.deepEqual(kinds, [
+        "Changed",
         "Added",
         "Changed",
         "Added",
@@ -3575,7 +3600,7 @@ describe("website in a real browser", () => {
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is present");
       assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is present");
-      assert.match(enRegion, /W0205, the direct/, "the cycle-lint entry is present");
+      assert.match(enRegion, /the leak report and the struct-reference-cycle lint/, "the cycle-lint entry is present");
       // Same rendered-text spelling as the zh pin above: the ticks render
       // into <code> and do not reach textContent.
       assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is present");

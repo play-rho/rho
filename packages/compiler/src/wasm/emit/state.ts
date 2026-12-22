@@ -190,6 +190,27 @@ export let allocLogEmit = false;
 export let dropHookIndices = new Map<number, number>();
 
 export let gcEmit = false;
+
+/**
+ * Whether the module's reachable code registered a panic hook: the reach
+ * walk named `__rho_panic_hook_set` (the lowered `setPanicHook` site), so
+ * the trap body emits its hook-firing variant, the registration helper and
+ * the fire path join the module, and the export entries' prologues clear
+ * the re-entry flag beside the kind word. Off in every other build, whose
+ * bytes stay byte-identical to the shape before the hook existed.
+ * `emitWasm` sets this after the reach closure; it runs to completion
+ * before another emit starts.
+ */
+export let hookEmit = false;
+
+/**
+ * The fire function's registered name — the core route's rho source lives in
+ * a module whose functions carry the loader's module prefix
+ * (`builtins.panicHookFire`; the `$N` suffix law can shift the head), so the
+ * emitter resolves the variant trap body's call target through the name the
+ * reach walk actually rooted. Empty when no registration exists.
+ */
+export let hookFireName = "";
 /**
  * Whether the build exports `rho_gc_collect` (`EmitOptions.cycleCollector`):
  * the collector's helpers, the scratch stack and its globals join the
@@ -308,6 +329,8 @@ export function setOverflowChecksEmit(v: boolean): void { overflowChecksEmit = v
 export function setAllocLogEmit(v: boolean): void { allocLogEmit = v; }
 export function setDropHookIndices(v: Map<number, number>): void { dropHookIndices = v; }
 export function setGcEmit(v: boolean): void { gcEmit = v; }
+export function setHookEmit(v: boolean): void { hookEmit = v; }
+export function setHookFireName(v: string): void { hookFireName = v; }
 export function setGcCollectEmit(v: boolean): void { gcCollectEmit = v; }
 export function setGcShapesBase(v: number): void { gcShapesBase = v; }
 export function setGlobalGcHead(v: number): void { globalGcHead = v; }

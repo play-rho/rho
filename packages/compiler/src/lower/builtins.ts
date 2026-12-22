@@ -230,9 +230,15 @@ return class extends Base {
         return;
       }
       case "read_line": {
-        // The runtime helper returns a fresh string; at statement position the
-        // emitter drops the value the callee left behind.
-        emitCall("rho_read_line", []);
+        // The runtime helper builds the line's Option[string] — Some of a
+        // fresh string, None exactly at end-of-file — over the option type
+        // the checker instantiates for this call site (the same pair
+        // rho_weak_upgrade and the strict from_bytes carry). At statement
+        // position the emitter drops the value the callee left behind.
+        const opt = info.optionType!;
+        const typeId = this.emitConstI32(opt.def.typeId, "readLineOptTypeId");
+        const size = this.emitConstI32(opt.def.size, "readLineOptSize");
+        emitCall("rho_read_line", [typeId.index, size.index]);
         return;
       }
       case "extern_bound": {
@@ -393,7 +399,8 @@ return class extends Base {
       case "raw_store64":
       case "raw_store8":
       case "raw_mem_size":
-      case "raw_mem_grow": {
+      case "raw_mem_grow":
+      case "raw_bytes_ptr": {
         const args = evalArgs();
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;
@@ -403,6 +410,31 @@ return class extends Base {
         const zeroIndex = this.emitConstI32(0, "trap.zeroMsgPtr");
         const zeroLength = this.emitConstI32(0, "trap.zeroMsgLen");
         emitCall("__rho_trap", [...args.map((a) => a.index), zeroIndex.index, zeroLength.index]);
+        return;
+      }
+      // The panic hook's core-route vocabulary. `raw_string_from` lowers to
+      // the runtime's own string allocator — one call, the object law's
+      // header and byte copy. `raw_call_hook` dispatches the registered
+      // closure: the slot word read out of the closure object (+12), then the
+      // call_indirect whose static signature is (env, TrapInfo) -> (), both
+      // operands consumed (the hook object stays owned by the slot; the
+      // TrapInfo transfers to the callee, the ordinary argument law).
+      case "raw_string_from": {
+        const args = evalArgs();
+        emitCall("rho_alloc_string", [args[0]!.index, args[1]!.index]);
+        return;
+      }
+      case "raw_call_hook": {
+        const args = evalArgs();
+        // The dispatch is the fixed runtime's own body (the funcref table
+        // stays out of modules whose program never calls indirectly), so
+        // the intrinsic lowers to one call with both operands transferred.
+        emitCall("__rho_panic_dispatch", [args[0]!.index, args[1]!.index]);
+        return;
+      }
+      case "set_panic_hook": {
+        const args = evalArgs();
+        emitCall("__rho_panic_hook_set", [args[0]!.index]);
         return;
       }
       case "rho_alloc":

@@ -687,8 +687,10 @@ describe("program entry point (main)", () => {
 });
 
 describe("readLine builtin", () => {
-  it("takes no arguments and returns a string", () => {
-    const res = check('fn main() -> i32 { let s = readLine(); if s == "" { 0 } else { 1 } }');
+  it("takes no arguments and answers an Option[string]", () => {
+    const res = check(
+      'fn main() -> i32 { let s = readLine(); match s { Option.None => 0, Option.Some(_) => 1 } }',
+    );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 

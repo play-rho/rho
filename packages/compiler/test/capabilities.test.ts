@@ -307,7 +307,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
       );
     }
     assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
-    assert.equal(RHO_ABI_MINOR, 0, "abiMinor 0: the first grammar revision, carrying the import rows' optional cells and the table export kind");
+    assert.equal(RHO_ABI_MINOR, 1, "abiMinor 1: the panic-hook record, the grammar's first addition (master's optional extern cells and table export kind rode 1.0 pre-release)");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

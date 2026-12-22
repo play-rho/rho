@@ -27,6 +27,7 @@ import {
   isDetached,
   makeImportCodec,
   makeCompositeWalk,
+  checkSpan,
   wasiStreams,
   compileRhoModule,
   instantiateModule,
@@ -368,6 +369,87 @@ describe("the composite walk's tables", () => {
     walk.check("f", "p", { k: "i32", x: "an i32" }, -2147483648, "");
     // A Result value never reads out of a nested slot: refused, not misread.
     assert.throws(() => walk.readObj({ k: "result", ok: { k: "i32", x: "an i32" }, err: { k: "i32", x: "an i32" } }, 4), /only as an export's result/);
+  });
+});
+
+describe("the boundary's reading laws", () => {
+  /** A tiny walk over a 64-byte fake memory, counting the view refreshes. */
+  function walkWith(memoryBytes, counters) {
+    const memory = new ArrayBuffer(memoryBytes);
+    return makeCompositeWalk({
+      views: () => {
+        counters.refreshes += 1;
+        return { view: new DataView(memory), bytes: new Uint8Array(memory), size: memoryBytes };
+      },
+      alloc: (len, kind) => {
+        counters.allocs += 1;
+        return 8; // a fake pointer into the low area
+      },
+      allocObj: (size, tag) => {
+        counters.allocObj += 1;
+        return 16;
+      },
+      free: () => {},
+      enc: new TextEncoder(),
+      error: class RhoError extends Error {},
+      fail: (fn, param, expected) => {
+        throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);
+      },
+    });
+  }
+
+  it("checkSpan holds the span law: exact fit passes, a length past the end refuses naming the numbers", () => {
+    // Exact fit and the pointer-shaped zero-length span pass.
+    checkSpan(64, 40, 24, "x");
+    checkSpan(64, 64, 0, "x");
+    // Every refusal names the span and the memory's size, never a
+    // RangeError.
+    assert.throws(() => checkSpan(64, 41, 24, "the header"), /rho boundary read refused: the header names the span \[41, 65\) past the linear memory's 64 bytes/);
+    assert.throws(() => checkSpan(64, -1, 0, "negative"), /names the span \[-1, -1\)/);
+    assert.throws(() => checkSpan(64, 0, -5, "negative"), /names the span \[0, -5\)/);
+    assert.throws(() => checkSpan(64, 0, 65, "the payload"), /names the span \[0, 65\) past the linear memory's 64 bytes/);
+  });
+
+  it("a read that follows a pointer past the memory's end refuses before the first byte moves", () => {
+    const counters = { refreshes: 0, allocs: 0, allocObj: 0 };
+    const walk = walkWith(64, counters);
+    // The struct's recorded size (32) runs past the 64-byte memory when the
+    // pointer lands at 48: the refusal is the span law's, naming the shape.
+    const struct = { k: "struct", n: "Pair", s: 32, t: 17, f: [["a", 12, { k: "i32", x: "an i32" }]] };
+    assert.throws(() => walk.readObj(struct, 48), /rho Pair object at 48 names the span \[48, 80\) past the linear memory's 64 bytes/);
+    // An exact fit reads (the field rides an i32 slot; nothing follows).
+    assert.deepEqual(walk.readObj(struct, 16), { a: 0 });
+  });
+
+  it("an excess key refuses field by field, and a build refreshes the view exactly once per allocation", () => {
+    const counters = { refreshes: 0, allocs: 0, allocObj: 0 };
+    const walk = walkWith(0x10000, counters);
+    // The excess-key refusal names the key and the shape — judged per
+    // field, no key array, no set.
+    const struct = { k: "struct", n: "Pair", s: 16, t: 17, f: [["a", 12, { k: "i32", x: "an i32" }]] };
+    assert.throws(() => walk.check("f", "p", struct, { a: 1, extra: 2 }, ""), /p\.extra/);
+    assert.throws(() => walk.check("f", "p", struct, {}, ""), /p\.a/);
+    // A build of a struct holding two strings allocates the shell plus one
+    // buffer per string — three allocations — and the view cache
+    // refreshes EXACTLY there: once per allocation, never per slot write.
+    const boxed = {
+      k: "struct", n: "Two", s: 24, t: 18,
+      f: [
+        ["x", 12, { k: "string", x: "a string" }],
+        ["y", 16, { k: "string", x: "a string" }],
+      ],
+    };
+    counters.refreshes = 0;
+    counters.allocs = 0;
+    counters.allocObj = 0;
+    walk.build(boxed, { x: "one", y: "two" });
+    assert.equal(counters.allocObj, 1, "the shell");
+    assert.equal(counters.allocs, 2, "one buffer per string");
+    assert.equal(counters.refreshes, 3, "one refresh per allocation, never per write");
+    // A read refreshes ONCE on entry, never per slot.
+    counters.refreshes = 0;
+    walk.readObj({ k: "struct", n: "P", s: 8, t: 19, f: [["a", 12, { k: "i32", x: "an i32" }], ["b", 16, { k: "i32", x: "an i32" }]] }, 32);
+    assert.equal(counters.refreshes, 1);
   });
 });
 

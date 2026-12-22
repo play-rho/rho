@@ -209,6 +209,7 @@ import {
   TRACE_STACK_COUNT,
   TRACE_STACK_MAX_FRAMES,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_BOUNDARY_SPAN,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_INT_OVERFLOW,
@@ -457,6 +458,21 @@ const VIEW_RESULT_CTORS: Record<string, string> = {
   "array-f32": "Float32Array",
   "array-f64": "Float64Array",
   "array-char": "Uint32Array",
+};
+
+/**
+ * The byte width one element slot occupies, per payload kind — the span
+ * law's stride when it checks a payload of `len` elements (the bool copy
+ * row gathers 4-byte words; the byte-packed kinds ride one byte each).
+ */
+const VIEW_SLOT_WIDTH: Record<string, number> = {
+  bytes: 1,
+  "array-byte": 1,
+  "array-i32": 4,
+  "array-i64": 8,
+  "array-f32": 4,
+  "array-f64": 8,
+  "array-char": 4,
 };
 
 /** The result kinds a view mode can spell (everything but `array-bool`). */
@@ -1201,8 +1217,11 @@ export function generateGlueDeclarations(
     lines.push(
       "  /** The whole-heap reset ([build] heap-reset): drops every heap object",
       "   *  (each Drop hook exactly once), rewinds the allocator, and answers the",
-      "   *  objects dropped. Legal only while the host holds no view — a live",
-      "   *  view (release(view) first) refuses the call with a TypeError.",
+      "   *  objects dropped. Legal only while the host holds no view and no trap",
+      "   *  is outstanding — a live view (release(view) first) or a pending",
+      "   *  trap's surviving objects (read trapState() first) refuses the call",
+      "   *  with a TypeError; the module answers 0 for the same refusal, so a",
+      "   *  raw host sees it too.",
       "   */",
     );
     lines.push("  reset(): number;");
@@ -1221,11 +1240,12 @@ export function generateGlueDeclarations(
   lines.push("  buildId: string;");
   lines.push(
     "  /** The trap law's answer after a trapped call: the trap record's kind",
-    "   *  (0 = none pending — a fresh module, or cleared by a fresh main run;",
-    "   *  the record stays pending across clean calls) and the trapped call's",
-    "   *  surviving allocations — an upper bound on what the trap leaked,",
-    "   *  exact when read right after the trap. The heap stays valid; a",
-    "   *  stateful kernel is re-instantiated, a stateless one may continue.",
+    "   *  (0 = none pending) and the trapped call's surviving allocations —",
+    "   *  an upper bound on what the trap leaked, exact when read right",
+    "   *  after the trap: the NEXT export call's entry clears the record,",
+    "   *  so trapState() reads the pair before the recovery call, not after.",
+    "   *  The heap stays valid; a stateful kernel is re-instantiated, a",
+    "   *  stateless one may continue.",
     "   */",
   );
   lines.push("  trapState(): { kind: number; leaked: number };");
@@ -1493,6 +1513,16 @@ export function generateGlue(
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
     /**
+     * Expose the module's `main` entry through the glue's own wrapper —
+     * validated like every other method, and wrapped in the debug carry's
+     * try/catch so a debug build's trap inside the program body renders
+     * with its rho location. The CLI's `--web` flavor keeps `main` off the
+     * surface (a `rho run` host goes through `_start`); the embedding
+     * flavors (the register, the esbuild and webpack loaders, the vite
+     * plugin) spell it, because an app imports `main` to run its program.
+     */
+    includeMain?: boolean;
+    /**
      * The module's file name as it sits beside the glue (`app.wasm`), when
      * the glue is written next to it — `rho build --web` passes it, so the
      * generated `load(source, options?)` accepts a call WITHOUT the bytes:
@@ -1534,7 +1564,7 @@ export function generateGlue(
   // anything it skipped (not a safe identifier, reserved, taken, or outside
   // the boundary table) has no method here either.
   const skipped: string[] = [];
-  const walked = walkDeclarableMethods(wasm, skipped);
+  const walked = walkDeclarableMethods(wasm, skipped, { includeMain: opts?.includeMain === true });
   // Without a readable section there is no API; with no functions to declare
   // the glue still works (a main-only program), so the JS is always produced.
   const who = opts?.compilerVersion ?? abi.compilerVersion;
@@ -1714,6 +1744,7 @@ export function generateGlue(
   runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
   if (hasWrappedImports) runtimeNames.push("makeImportCodec");
   if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
+  if (hasBuffers || hasTypeClasses) runtimeNames.push("checkSpan"); // the reads' span law
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
   if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
@@ -2312,6 +2343,7 @@ export function generateGlue(
     emit(`      case ${TRAP_KIND_OPTION_NONE}: what = "unwrap on None"; break;`);
     emit(`      case ${TRAP_KIND_NEG_LEN}: what = "negative length (count " + index + ")"; break;`);
     emit(`      case ${TRAP_KIND_MAP_MUTATED}: what = "map changed during iteration"; break;`);
+    emit(`      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
     emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
@@ -2467,19 +2499,26 @@ export function generateGlue(
   if (hasReset) {
     emit("  // The whole-heap reset ([build] heap-reset): drops every heap object —");
     emit("  // each Drop hook exactly once — rewinds the allocator, and answers the");
-    emit("  // objects dropped. LEGAL ONLY WHILE THE HOST HOLDS NO VIEW: a view this");
-    emit("  // module handed out points into the memory the rewind frees, so one");
-    emit("  // live view refuses the call by name (release(view) first).");
+    emit("  // objects dropped. LEGAL ONLY WHILE THE HOST HOLDS NO VIEW and no trap");
+    emit("  // is OUTSTANDING: a view this module handed out points into the memory");
+    emit("  // the rewind frees (release(view) first), and a pending trap's");
+    emit("  // surviving objects must stay counted and addressable until the host");
+    emit("  // has read the leak (trapState() first) — the reset requires an");
+    emit("  // outstanding count of zero, and refuses by name while it is not.");
+    emit("  // The module itself answers 0 for the same refusal, so a raw host");
+    emit("  // sees it too; the wrapper's check only names it.");
+    emit("  const reset = () => {");
     if (hasViews) {
-      emit("  const reset = () => {");
       emit("    if (VIEWS.size > 0) {");
       emit(`      throw new TypeError("reset: the module still holds a live view — release(view) first; a reset frees the memory every view wraps");`);
       emit("    }");
-      emit("    return M.rho_abi_reset();");
-      emit("  };");
-    } else {
-      emit("  const reset = () => M.rho_abi_reset();");
     }
+    emit("    const { view } = V();");
+    emit(`    if (view.getUint32(${TRAP_RECORD_ADDR}, true) !== 0 && M.__rho_trap_leaked() !== 0) {`);
+    emit(`      throw new TypeError("reset: a trapped call left " + M.__rho_trap_leaked() + " outstanding object(s) — they are still counted and readable (trapState()); read the leak and re-instantiate, or clear the record with a clean call, before resetting");`);
+    emit("    }");
+    emit("    return M.rho_abi_reset();");
+    emit("  };");
     emit("");
   }
 
@@ -2764,21 +2803,38 @@ export function generateGlue(
     if (resultInfo !== undefined) {
       // A composite result is read through its shape record, then the root
       // object is released once — the module's disposal walk frees the
-      // nested objects with it. A Result throws on the Err tag (payload
-      // converted first, release before the throw: no leak on either arm).
+      // nested objects with it. The span law runs first: the pointer the
+      // module handed back must hold the whole object the shape's own size
+      // names, checked before the first byte moves, naming the export.
+      // A Result throws on the Err tag (payload converted first, release
+      // before the throw: no leak on either arm) — under the tag law: the
+      // high half carries exactly Ok (0) or Err (1), and any other word
+      // refuses naming it instead of silently reading as either arm.
+      // The section guarantees a shape-backed result here (the composite
+      // boundary kinds carry `size`); the narrow spells it for the checker.
+      const shape = exp.result! as RhoAbiValueType & { size: number; name?: string };
+      const shownName = shape.kind === "struct" || shape.kind === "enum" ? shape.name : shape.kind === "option" ? "Option" : "Result";
+      const what = JSON.stringify(`${exp.name}: the returned ${shownName} object at `);
       if (resultInfo.kind === "result") {
         emit(`    const r = ${call};`);
-        emit("    const { view: rv } = V();");
-        emit("    if ((rv.getUint32(r + 8, true) >>> 16) !== 0) {");
+        emit("    const { view: rv, size: rs } = V();");
+        emit(`    checkSpan(rs, r, ${shape.size}, ${what} + r);`);
+        emit("    const tag = rv.getUint32(r + 8, true) >>> 16;");
+        emit("    if (tag === 1) {");
         emit(`      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`);
         emit("      FREE(r);");
         emit(`      throw new ${names.error}(payload);`);
+        emit("    }");
+        emit("    if (tag !== 0) {");
+        emit(`      throw new Error("rho Result: variant tag " + tag + " is outside the declared set (0 Ok, 1 Err) — refused at export '${exp.name}'");`);
         emit("    }");
         emit(`    const out = readSlot(${resultInfo.name}.ok, r, ${resultInfo.name}.oko);`);
         emit("    FREE(r);");
         emit("    return out;");
       } else {
         emit(`    const r = ${call};`);
+        emit("    const { size: rs } = V();");
+        emit(`    checkSpan(rs, r, ${shape.size}, ${what} + r);`);
         emit(`    const out = readObj(${resultInfo.name}, r);`);
         emit("    FREE(r);");
         emit("    return out;");
@@ -2799,16 +2855,23 @@ export function generateGlue(
       }
     } else {
       // A rich result is the object's pointer; its length sits in the
-      // header at +12 (the one offset every boundary shape shares). In
-      // view mode the payload is NOT copied out and the object is NOT
-      // released: the host reads it through a real Uint8Array over module
-      // memory and releases the object with release(view). Views are
-      // refreshed after the call, which may have grown memory, so the view
-      // is always created over the buffer current at the call's end.
+      // header at +12 (the one offset every boundary shape shares). The
+      // span law runs before the first byte moves: the object header and
+      // the payload span the header names are checked against the memory's
+      // size, the refusal naming the export and the numbers — a corrupt
+      // length never truncates silently and never throws the engine's bare
+      // RangeError. In view mode the payload is NOT copied out and the
+      // object is NOT released: the host reads it through a real typed
+      // array over module memory and releases the object with
+      // release(view). Views are refreshed after the call, which may have
+      // grown memory, so the view is always created over the buffer
+      // current at the call's end.
       emit(`    const r = ${call};`);
       if (exp.result!.kind === "string") {
-        emit("    const { view: rv, bytes: rb } = V();");
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned string object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
+        emit(`    checkSpan(rs, r + 20, len, ${JSON.stringify(`${exp.name}: the returned string's payload`)});`);
         emit("    const text = DEC.decode(rb.subarray(r + 20, r + 20 + len));");
         emit("    FREE(r);");
         emit("    return text;");
@@ -2823,13 +2886,14 @@ export function generateGlue(
         // Float32Array, Float64Array, and Uint32Array for the char code
         // points (the allocator's data buffers are 8-byte aligned, so every
         // slot width views legal); Array[bool] cannot view and the config
-        // refuses it, so this branch never sees one. Views are refreshed
-        // after the call, which may have grown memory, so every view is
-        // created over the buffer current at the call's end.
+        // refuses it, so this branch never sees one.
         const viewCtor = VIEW_RESULT_CTORS[exp.result!.kind]!;
-        emit("    const { view: rv } = V();");
+        const unit = VIEW_SLOT_WIDTH[exp.result!.kind]!;
+        emit("    const { view: rv, size: rs } = V();");
+        emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
+        emit(`    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`);
         emit(`    const out = new ${viewCtor}(MEM.buffer, data, len);`);
         emit("    VIEWS.set(out, r);");
         emit("    return out;");
@@ -2842,9 +2906,12 @@ export function generateGlue(
         // boolean[] (no JS boolean typed array — and no view either, the
         // one array kind the view mode cannot spell).
         const ctor = ARRAY_ELEM_INFO[exp.result.kind].ctor;
-        emit("    const { view: rv, bytes: rb } = V();");
+        const unit = VIEW_SLOT_WIDTH[exp.result.kind]!;
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind} object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
+        emit(`    checkSpan(rs, data, len * ${unit}, ${JSON.stringify(`${exp.name}: the returned ${exp.result.kind}'s payload`)});`);
         if (ctor !== null) {
           emit(`    const out = new ${ctor}(rb.buffer, data, len).slice();`);
         } else {
@@ -2857,9 +2924,11 @@ export function generateGlue(
         // Copy mode: the payload is gathered out of the region the result
         // object owns, then the object is released. A Bytes payload and an
         // Array[byte] payload are both byte-packed — one contiguous slice.
-        emit("    const { view: rv, bytes: rb } = V();");
+        emit("    const { view: rv, bytes: rb, size: rs } = V();");
+        emit(`    checkSpan(rs, r, 24, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind} object at `)} + r);`);
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
+        emit(`    checkSpan(rs, data, len, ${JSON.stringify(`${exp.name}: the returned ${exp.result!.kind}'s payload`)});`);
         emit("    const out = rb.slice(data, data + len);");
         emit("    FREE(r);");
         emit("    return out;");

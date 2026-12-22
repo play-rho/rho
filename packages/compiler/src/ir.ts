@@ -815,6 +815,14 @@ export interface IrFunc {
   extern?: {
     module: string;
     name: string;
+    /**
+     * The wasm import's field name when it differs from the rho name: an
+     * extern of a prefixed module spells the plain declared name here (the
+     * qualification pass captured it before the mangle), because preview1's
+     * namespace binds by the fixed vocabulary the engines carry natively —
+     * the import section and the section's import row read this name.
+     */
+    wasmName?: string;
     optional?: {
       nsPtr: number;
       nsLen: number;
@@ -1032,6 +1040,16 @@ export interface IrModule {
  *      2088..2092 memory-statistics base cell: the u32 address of the
  *               bump-reserved statistics region (0 = never reserved; see
  *               STATS_BASE_ADDR below)
+ *      2096..2104 panic hook state: the registered hook's closure pointer
+ *               (0 = none registered) and the hook path's re-entry flag,
+ *               written only by a module whose reachable code called
+ *               `setPanicHook` (see PANIC_HOOK_FN below)
+ *      2112..2128 alloc-log state: the leak-report side table's base address
+ *               (0 = never reserved), entry capacity (a power of two), live
+ *               entry count and tombstone count — four u32 words, written
+ *               only by a module built with the allocation log on
+ *               (`debug = true` or `[build] alloc-log = true`; see
+ *               ALLOC_LOG_STATE_ADDR below)
  *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
@@ -1056,12 +1074,6 @@ export interface IrModule {
  *               `g_live_objects` minus this word is what the trapped call
  *               allocated and left alive; the specification export
  *               `__rho_trap_leaked()` answers exactly that difference
- *    3892..3904 alloc-log state: the leak-report side table's base address
- *               (0 = never reserved), entry capacity (a power of two), live
- *               entry count and tombstone count — four u32 words, written
- *               only by a module built with the allocation log on
- *               (`debug = true` or `[build] alloc-log = true`; see
- *               wasm/emit.ts and ALLOC_LOG_STATE_ADDR)
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
  *               entry source path the compiler was given (no trailing NUL).
  *               A path longer than the 188-byte capacity, or no path at all,
@@ -1112,12 +1124,20 @@ export const STRING_POOL_BASE = 4096;
  *               kind
  *  +20  msgLen: u32 — for kind 5, the message's byte length; 0 otherwise
  *
- * The record is write-on-trap: nothing resets it during a run. `main`'s
- * prologue stores kind 0 at entry, so a host that calls main again never sees
- * a stale record, and a host that inspects the record after a trap sees the
- * trap that ended that call. A host resolves the offset to a file:line:col
- * against the source it compiled (the compiler has no source text at emit
- * time, so line/col are the host's job — `offsetToLineCol` in span.ts).
+ * The record is write-on-trap: within a call nothing resets it, and the
+ * bytes survive the trap for the host to read. Every EXPORT ENTRY's
+ * prologue stores kind 0 at entry — `main` and every `pub fn` export, the
+ * instance-entry set (the trap law's entry recording rides the same set) —
+ * so a clean call after a trap clears the record at its door: a host that
+ * re-runs main, or makes its recovery call after reading the record, never
+ * sees a stale one, and a host that inspects the record after a trap sees
+ * the trap that ended that call. The boundary plumbing (`rho_abi_alloc`,
+ * `rho_abi_alloc_obj`, `rho_abi_free`, `rho_abi_reset`) is not in the set:
+ * a raw host may read the record through `rho_trap` after the trap and
+ * before the recovery entry, which is the pair `trapState()` reports. A
+ * host resolves the offset to a file:line:col against the source it
+ * compiled (the compiler has no source text at emit time, so line/col are
+ * the host's job — `offsetToLineCol` in span.ts).
  */
 export const TRAP_RECORD_ADDR = 3840;
 /** Record size in bytes (six u32 words: kind, index, length, offset, msgPtr, msgLen). */
@@ -1295,6 +1315,25 @@ export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
  */
 export const TRAP_KIND_EXTERN_BOUND = 12;
 /**
+ * Invalid boundary span: a boundary crossing handed the module a pointer
+ * and a length whose span does not lie inside linear memory — the
+ * deterministic refusal the flat boundary's checks report (spec/abi.md,
+ * the boundary laws of chapter 5). The check runs BEFORE the first byte of
+ * the span moves, so a corrupt length never truncates silently and never
+ * faults with the engine's bare out-of-bounds trap: the record names the
+ * span instead. `index` carries the span's start address exactly as the
+ * crossing handed it over, `length` the span's byte length (the value the
+ * check refused), `offset` the boundary site's source offset (the export
+ * or extern declaration the crossing rode; a generated thunk carries the
+ * export's declaration), and `msgPtr`/`msgLen` stay 0. The JavaScript
+ * path reports the same refusal as a thrown error naming the numbers
+ * (the glue's span law, @play-rho/runtime's `checkSpan`) — the two spell
+ * one law over the two hosts. No emitter writes the kind yet: it lands
+ * with the flat thunks of item 125 slice 2's canonical form, which are
+ * the first wasm-side code that validates a host-handed span.
+ */
+export const TRAP_KIND_BOUNDARY_SPAN = 13;
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are
@@ -1346,6 +1385,24 @@ export const TRAP_ENTRY_LIVE = 3888;
 export const TRACE_STACK_BASE = 3876;
 export const TRACE_STACK_COUNT = 3880;
 export const TRACE_STACK_CAPACITY = 3884;
+/**
+ * The panic hook's state cells (2096, in the scratch window between the
+ * direct-print staging and the stdin queue state — the one low-region stretch
+ * with room to grow), written only by a module whose reachable code registered
+ * a hook (`setPanicHook`): the registered hook's closure object pointer at
+ * PANIC_HOOK_FN (0 = none registered — the default a fresh module's zero
+ * memory spells), and the re-entry flag at PANIC_HOOK_IN. The trap path reads
+ * both just before the `unreachable` that ends the call: with a hook present
+ * and no re-entry in flight it fires the hook with the record's contents (the
+ * program-facing panic hook), then clears the flag and traps. A trap INSIDE
+ * the hook re-enters `__rho_trap` with the flag still set, skips the fire and
+ * traps at once — the hook's own failure ends the run, never recurses. The
+ * flag also resets in every export entry's prologue beside the trap record's
+ * kind word, so a host that continues a trapped instance (the trap law) sees
+ * the hook armed again on its next entry.
+ */
+export const PANIC_HOOK_FN = 2096;
+export const PANIC_HOOK_IN = 2100;
 /** One shadow-stack entry's bytes: the caller's name pointer, length and the call-site offset. */
 export const TRACE_ENTRY_BYTES = 12;
 /**
@@ -1381,8 +1438,15 @@ export const TRACE_STACK_INIT_CAP = 64;
  * (type, site) and resolves the offsets to file:line exactly like a trap
  * record's. Everything else about the scheme — the open-addressing probe,
  * the rehash growth, the tombstone-on-free — lives in wasm/emit.ts.
+ *
+ * The block sits in the scratch window (2112, beside the panic hook's
+ * cells), not beside the trap record where it began: its tombstone word
+ * overlapped the source name's byte count at 3904, so every alloc-log
+ * build — `rho run`'s leak-checked default included — clobbered the name
+ * the moment its table init wrote the block. The name is run-time state
+ * now (the panic hook's `file` field reads it), so the two live apart.
  */
-export const ALLOC_LOG_STATE_ADDR = 3892;
+export const ALLOC_LOG_STATE_ADDR = 2112;
 /** One side-table entry, in bytes: pointer, type tag, allocation site. */
 export const ALLOC_LOG_ENTRY_SIZE = 12;
 

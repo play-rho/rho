@@ -1237,7 +1237,13 @@ return class extends Base {
       params,
       returnType,
       declSpan: decl.span,
-      extern: { module: decl.module, name: decl.name, ordinal, ...(decl.optional === true ? { optional: true } : {}) },
+      extern: {
+        module: decl.module,
+        name: decl.name,
+        ...(decl.wasmName !== undefined ? { wasmName: decl.wasmName } : {}),
+        ordinal,
+        ...(decl.optional === true ? { optional: true } : {}),
+      },
     };
     this.functions.set(decl.name, sig);
     this.fnOrder.push(decl.name);

@@ -2,7 +2,7 @@
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, valTypeByte } from "../encoder.js";
-import { DebugStepLocal, IrFunc, IrInstr, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
+import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
@@ -10,7 +10,7 @@ import { GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
-import { covEmitBase, debugStepEmit, rt, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { covEmitBase, debugStepEmit, hookEmit, rt, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
 
 export class FuncEmitter {
   readonly fn: IrFunc;
@@ -44,11 +44,14 @@ export class FuncEmitter {
   readonly scopes: number[] = [];
   /** The function's inline-access decisions and cleanup pairs. */
   readonly plan: FnPlan;
-  /** True for `main`: its prologue clears any pending trap record. The
-   * record is otherwise write-on-trap and stays pending across clean pub-fn
-   * calls — the instance contract a host reads after the trap — so the
-   * trap law's leak answer pairs with the record exactly as it was
-   * written. */
+  /** True for every export entry — `main` and each root-module `pub fn`
+   * export: the prologue clears any pending trap record. The entry law
+   * (spec/abi.md chapter 3): a clean call after a trap clears the record at
+   * its door, so the host reads the pair (trapState / rho_trap) after the
+   * trap and BEFORE the recovery entry, and no stale record survives into a
+   * clean call. Within a call the record is write-on-trap; the boundary
+   * plumbing (`rho_abi_alloc`, `rho_abi_alloc_obj`, `rho_abi_free`,
+   * `rho_abi_reset`) is not in the entry set and leaves the record alone. */
   readonly resetTrapRecord: boolean;
   /**
    * True for the instance entries — `main` and every root-module `pub fn`
@@ -361,10 +364,19 @@ export class FuncEmitter {
   emit(): Uint8Array {
     this.w.raw(encodeLocals(this.localTypes));
     if (this.resetTrapRecord) {
-      // Entry into the program clears any trap record a previous call left
-      // pending: the record is write-on-trap, so a host that re-runs main
-      // (or runs it after an earlier trapped call) never reports a stale one.
+      // The entry law (see resetTrapRecord): this export entry clears any
+      // trap record a previous call left pending — a host that re-runs main
+      // or makes its recovery pub-fn call after a trap never reports a
+      // stale one, and the pair it read before this entry stays what the
+      // trap wrote.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
+      if (hookEmit) {
+        // The panic hook's re-entry flag rides the same reset: a trap inside
+        // a hook left it set when its run ended, and this entry re-arms the
+        // hook — the next trap fires it again. One store, hook modules only
+        // (every other build's bytes are unchanged).
+        this.w.byte(OP_I32_CONST).s32(PANIC_HOOK_IN).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+      }
     }
     if (this.recordsEntryLive) {
       // The trap law's entry recording (see recordsEntryLive): the export

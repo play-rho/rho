@@ -1316,6 +1316,33 @@ export class TypeContext {
     return t;
   }
 
+  /**
+   * The panic hook's `TrapInfo`, the one fact a registered hook reads: the
+   * trap record's kind word, the record's message (empty when the kind
+   * carries none), the entry source path (empty when the compile got none),
+   * the failing site's byte offset, and — debug builds — one entry per
+   * shadow-stack frame, innermost first (release answers the empty array).
+   * A compiler-provided heap struct materialized on first naming (the
+   * Option/Result law): the ordinary layout, tag, disposal walk and Show
+   * machinery a user struct gets. A hook function's parameter is the only
+   * place a program names it; `setPanicHook`'s own check resolves through
+   * the same constructor.
+   */
+  getOrCreateTrapInfo(): StructType {
+    const existing = this.named.get("TrapInfo");
+    if (existing !== undefined && existing.kind === "struct") {
+      return existing;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    return this.defineStruct("TrapInfo", zeroSpan, [
+      { name: "kind", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "msg", type: this.prim("string"), nameSpan: zeroSpan },
+      { name: "file", type: this.prim("string"), nameSpan: zeroSpan },
+      { name: "offset", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "frames", type: { kind: "array", elem: this.prim("string") }, nameSpan: zeroSpan },
+    ]);
+  }
+
   getOrCreateResult(okType: RhoType, errType: RhoType): EnumType {
     const key = `Result[${typeName(okType)}, ${typeName(errType)}]`;
     const existing = this.named.get(key);
@@ -1788,7 +1815,16 @@ export interface FnSignature {
    * with different signatures. The function has no body: the host provides
    * one at instantiation, and call sites compile to the wasm import.
    */
-  extern?: { module: string; name: string; ordinal: number; optional?: boolean };
+  extern?: {
+    module: string;
+    name: string;
+    /** The wasm import's field name (the plain declared name) when the
+     * qualification pass prefixed the rho name — preview1's namespace binds
+     * by the fixed vocabulary, never the qualified spelling. */
+    wasmName?: string;
+    ordinal: number;
+    optional?: boolean;
+  };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). Set ONLY where the signature

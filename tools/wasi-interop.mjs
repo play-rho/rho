@@ -951,7 +951,7 @@ try {
       'import "std/clock";',
       "",
       "fn main() -> i32 {",
-      "  let line = readLine();",
+      "  let line = match readLine() { Option.Some(l) => l, Option.None => \"\" };",
       "  let t0 = clock.now();",
       "  let mut i = 0;",
       "  while i < 100 {",

@@ -221,7 +221,15 @@ export interface BuiltinCallInfo {
   | "raw_store8"
   | "raw_mem_size"
   | "raw_mem_grow"
+  | "raw_bytes_ptr"
   | "raw_trap"
+  // The panic hook's core-route vocabulary: `raw_string_from` builds the
+  // string object a hook's TrapInfo carries from raw record bytes,
+  // `raw_call_hook` dispatches the registered closure, and `set_panic_hook`
+  // is the user-facing registration builtin (compiler-emitted, so core).
+  | "raw_string_from"
+  | "raw_call_hook"
+  | "set_panic_hook"
   | "rho_alloc"
   | "rho_raw_alloc"
   | "rho_dup"

@@ -119,6 +119,15 @@ return class extends Base {
    * instructions of the increment itself.
    */
   emitCovSite(stmt: Stmt): void {
+    // The panic hook's fire path is runtime layer (core.builtins' own
+    // header names the family so): the hand-emitted trap body dispatches it,
+    // the reach walk roots it only where a registration exists, and no test
+    // can drive its statements meaningfully — a passing test never traps.
+    // The runtime layer never answers for coverage, the same way the
+    // hand-emitted helpers never appear in the map. The owner match is the
+    // rooting law's own match (hooksroot.ts).
+    const owner = this.currentFnName;
+    if (owner === "panicHookFire" || owner.endsWith(".panicHookFire")) return;
     const slot = this.coverageSites.length;
     this.coverageSites.push({ start: stmt.span.start, end: stmt.span.end });
     this.emit({ k: "call", func: DEBUG_STEP_FUNC, args: [], covSlot: slot });

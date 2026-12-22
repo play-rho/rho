@@ -123,6 +123,11 @@ function hintBlockLets(block: BlockExpr, doc: AnalysisDoc, out: InlayHint[]): vo
 /** The let-type hint for one binding, when it infers a nameable type. */
 function hintLet(stmt: LetStmt, doc: AnalysisDoc, out: InlayHint[]): void {
   if (stmt.destructure !== undefined || stmt.type !== undefined || stmt.deferred === true) return;
+  // The merged module walks imported declarations too, whose composite
+  // spans start past this file's text (the AnalysisDoc contract) — a span
+  // at or past the text's end is an imported binding, never this file's,
+  // and converting it would clamp onto the last line and lie.
+  if (stmt.span.start >= doc.text.length) return;
   const analysis = doc.analysis;
   if (analysis === undefined) return;
   // The checker's own declared type for the binding — the same answer the

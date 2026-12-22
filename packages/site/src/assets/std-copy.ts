@@ -79,6 +79,8 @@ export const STD_COPY: Copy = {
       "the program's arguments and environment, read through externs: the argv a command line carries, the name/value pairs the host's environment supplies, and the lookups a twelve-factor program builds on them.",
     "std.unit.process":
       "the program's own end and its host's stop: exit hands a status to the host, cancelled reads the host's interruption flag, and onInterrupt is the registration every host refuses by name today.",
+    "std.unit.error":
+      "the error context: `Context[E]` wraps one crossing's error with the message naming what the call site was doing, and the chain prints.",
     "std.unit.color":
       "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
@@ -104,7 +106,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
-    "std.unit.io": "the host-facing system service: the `rho_stream` adapter.",
+    "std.unit.io": "the traits every source and sink is programmed against: `Reader`, `Writer`, `Closer` and `Seek`, the positioned `IoError` they answer, the free functions generic over them, and the in-memory adapters.",
+    "std.unit.stream": "the fd 0/1/2 host seam (the manifest's `streams` wasi tier): `stdin()` a buffered `Reader` over fd 0, `stdout()` and `stderr()` the fd 1 and fd 2 sinks.",
+    "std.unit.fs": "the file-system host seam (the manifest's `fs` wasi tier): `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one descriptor), `open` and the one-call helpers.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -139,6 +143,7 @@ export const STD_COPY: Copy = {
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
     "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
     "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
+    "std.unit.toml": "a TOML 1.0.0 parser, writer and structural equality, written in rho.",
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
     "std.unit.wasm": "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",
     "std.unit.video": "the y4m raw-video container, read and written in rho.",
@@ -213,6 +218,8 @@ export const STD_COPY: Copy = {
       "经 extern 读取的程序参数与环境：宿主 argv 以程序自身名打头，环境名值对按宿主给出的顺序排列，外加命令行工具赖以构建的查找函数。",
     "std.unit.process":
       "程序自身的终点与宿主的停止信号：exit 把状态码交给宿主，cancelled 读取宿主的中断标志，而 onInterrupt 是如今每个宿主都按名拒绝的注册入口。",
+    "std.unit.error":
+      "错误上下文：`Context[E]` 用一条注明调用点当时在做什么的消息包住一次穿越的错误，且链条可以打印。",
     "std.unit.color":
       "RGB8 颜色：具名构造器与 CSS 命名色集、带精确定点拒绝声部的十六进制解析与写出、整数 HSL、定点混色、WCAG 对比度与终端色板，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
@@ -235,7 +242,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "面向宿主的系统服务：`rho_stream` 适配器。",
+    "std.unit.io": "一切源与汇所面向的特性：`Reader`、`Writer`、`Closer` 与 `Seek`，它们回答的定位 `IoError`，泛型自由函数，以及内存适配器。",
+    "std.unit.stream": "fd 0/1/2 的宿主接缝（清单的 `streams` wasi 层）：`stdin()` 是带缓冲的 `Reader`（fd 0），`stdout()` 与 `stderr()` 是 fd 1 与 fd 2 的汇。",
+    "std.unit.fs": "文件系统的宿主接缝（清单的 `fs` wasi 层）：`File`（一个描述符上的 `Reader`、`Writer`、`Closer` 与 `Seek`）、`open` 与一次性辅助函数。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":
@@ -270,6 +279,7 @@ export const STD_COPY: Copy = {
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
     "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
     "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
+    "std.unit.toml": "TOML 1.0.0 解析器、写出器与结构化相等判断，用 rho 写成。",
     "std.unit.unicode": "Unicode 文本形式与度量，用 rho 写成。",
     "std.unit.wasm": "编译产物自身的记录，用 rho 读回来：`rho_abi` 节的语法——版本、特性、能力、导出、导入与导出类型——是对模块字节的纯读取器。",
     "std.unit.video": "用 rho 读写的 y4m 原始视频容器。",

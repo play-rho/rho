@@ -40,6 +40,7 @@ describe("@play-rho/esbuild-plugin", () => {
     try {
       const outfile = join(out, "app.js");
       const result = await esbuild.build({
+        absWorkingDir: FIXTURE,
         entryPoints: [join(FIXTURE, "app.mjs")],
         bundle: true,
         format: "esm",
@@ -77,6 +78,7 @@ describe("@play-rho/esbuild-plugin", () => {
     try {
       await assert.rejects(
         esbuild.build({
+          absWorkingDir: BROKEN_FIXTURE,
           entryPoints: [join(BROKEN_FIXTURE, "app.mjs")],
           bundle: true,
           format: "esm",
@@ -92,6 +94,22 @@ describe("@play-rho/esbuild-plugin", () => {
           // The diagnostic names the file, the line:col and the caret line.
           assert.match(text, /bad\.rho:6:3: error\[E0200\]: undefined variable 'nope'/);
           assert.match(text, /6 \|   nope\n/);
+          // The structured location rides the error: the .rho file, the
+          // 1-based line and the 0-based column, the line's own text — an
+          // editor's problem list points at the rho source.
+          const location = err.errors[0].location;
+          assert.ok(location, "the refusal carries esbuild's location");
+          // esbuild normalizes location.file against absWorkingDir, which
+          // this build pins to the broken fixture: the offending .rho is
+          // the working directory's own bad.rho.
+          assert.equal(
+            location.file,
+            "bad.rho",
+            `the location names the .rho file: ${JSON.stringify(location)}`,
+          );
+          assert.equal(location.line, 6, "the location points at the offending line");
+          assert.equal(location.column, 2, "the column is 0-based within the line");
+          assert.match(location.lineText, /nope/, "the line text rides the location");
           return true;
         },
       );
@@ -105,6 +123,7 @@ describe("@play-rho/esbuild-plugin", () => {
     try {
       const outfile = join(out, "app.js");
       await esbuild.build({
+        absWorkingDir: EXTERNS_FIXTURE,
         entryPoints: [join(EXTERNS_FIXTURE, "app.mjs")],
         bundle: true,
         format: "esm",
@@ -135,6 +154,7 @@ describe("@play-rho/esbuild-plugin", () => {
       writeFileSync(join(dir, "app.mjs"), 'import { twice } from "./host.rho";\ntwice(1);\n');
       await assert.rejects(
         esbuild.build({
+          absWorkingDir: dir,
           entryPoints: [join(dir, "app.mjs")],
           bundle: true,
           format: "esm",
@@ -167,6 +187,7 @@ describe("@play-rho/esbuild-plugin", () => {
       writeFileSync(join(dir, "app.mjs"), 'import { byteHex } from "./hexy.rho";\nconsole.log(byteHex(255));\n');
       const outfile = join(out, "app.js");
       await esbuild.build({
+        absWorkingDir: dir,
         entryPoints: [join(dir, "app.mjs")],
         bundle: true,
         format: "esm",
@@ -198,6 +219,7 @@ describe("@play-rho/esbuild-plugin", () => {
       writeFileSync(join(dir, "app.mjs"), 'import { hypotInt } from "./src/lib.rho";\nif (hypotInt(3, 4) !== 5n) process.exit(2);\nconsole.log("hypot:", hypotInt(3, 4));\n');
       const outfile = join(out, "app.js");
       await esbuild.build({
+        absWorkingDir: dir,
         entryPoints: [join(dir, "app.mjs")],
         bundle: true,
         format: "esm",
@@ -222,6 +244,7 @@ describe("@play-rho/esbuild-plugin", () => {
       writeFileSync(join(dir, "app.mjs"), 'import { twice } from "pkg/math.rho";\ntwice(1);\n');
       await assert.rejects(
         esbuild.build({
+          absWorkingDir: dir,
           entryPoints: [join(dir, "app.mjs")],
           bundle: true,
           format: "esm",
@@ -252,6 +275,7 @@ describe("@play-rho/esbuild-plugin", () => {
       );
       writeFileSync(join(dir, "app.mjs"), 'import { main } from "./vec.rho";\nif (main() !== 0) process.exit(2);\nconsole.log("simd ok");\n');
       const common = {
+        absWorkingDir: dir,
         entryPoints: [join(dir, "app.mjs")],
         bundle: true,
         format: "esm",

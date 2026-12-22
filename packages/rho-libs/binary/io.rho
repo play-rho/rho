@@ -4,9 +4,10 @@
 /// (one home per function), this unit adds the cursor the caller no longer
 /// carries. The module is PURE: no `extern` declaration, no host group —
 /// a host stream enters through the reader's pull seam, and the host-facing
-/// adapter lives in std's own `io` (`import "std/io";`, a system service
-/// every supported host supplies), whose `hostFill(id)` hands over the
-/// pull function this module composes.
+/// host-facing sources enter through the trait seam: `overReader(r)` reads
+/// through any `std/io` `Reader` — the standard streams, a file, a
+/// program-owned buffer of bytes — with this module naming no host surface
+/// of its own.
 ///
 /// THE CURSOR AS AN OBJECT. std/bytesio's readers answer `(value, pos)` and
 /// the caller threads the `pos` by hand; every decoder in the tree grew its
@@ -40,7 +41,7 @@
 /// SOURCES. `overBytes` reads a `Bytes` (a reference to the caller's
 /// buffer, not a copy — writes through the original show), `overArray`
 /// copies an `Array[byte]` once at construction (later writes to the array
-/// never show), and `overFill(fill)` reads through a PULL FUNCTION the
+/// never show), `overFill(fill)` reads through a PULL FUNCTION the
 /// caller supplies — `(i32) -> Bytes`, asked for how many bytes the reader
 /// still needs, answering the next chunk (possibly short) or the empty
 /// buffer at end-of-stream. A pulled source reads lazily — only when a
@@ -67,6 +68,12 @@
 /// ```rho
 /// import "binary/io";
 /// import "std/bytesio";
+// The trait seam (std/io's Reader): the overReader source composes with
+// every host-facing source the seam units hand out, under an alias — the
+// module's own name is io, and an import alias is how one file names both.
+import "std/bytesio";
+import "std/io" as traits;
+
 ///
 /// fn main() -> i32 {
 ///   // Write a little-endian pair and a byte, read them back through the
@@ -112,7 +119,6 @@ pub enum IoErr {
 // The endian writers and the grow-buffer helpers are bytesio's — one home
 // per function (see the module doc); this module imports the std unit and
 // spells the cursor over it.
-import "std/bytesio";
 
 /// The failure's short text: "truncated", "out of range" or "negative
 /// length" — display text, not an API; match the variants.
@@ -139,7 +145,7 @@ pub fn errPos(e: IoErr) -> i32 {
 /// bytes (`overBytes` stores the caller's reference, `overArray` a copy —
 /// both read through `src`); `Stream` reads the host through the reader's
 /// `fill` function value. The field is module-private by convention: build
-/// readers with `overBytes`/`overArray`/`overFill`.
+/// readers with `overBytes`/`overArray`/`overFill`/`overReader`.
 pub enum IoSrc {
   Content(Bytes),
   Stream,
@@ -175,7 +181,7 @@ pub struct Reader {
 ///
 /// ```rho
 /// import "binary/io";
-/// import "std/bytesio";
+///
 ///
 /// fn main() -> i32 {
 ///   let mut b = Bytes.new();
@@ -258,6 +264,46 @@ pub fn overArray(xs: Array[byte]) -> Reader {
 /// - a `Reader` at position 0 over the pull
 pub fn overFill(fill: (i32) -> Bytes) -> Reader {
   Reader { src: IoSrc.Stream, fill, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
+}
+
+/// A reader over ANY `std/io` `Reader`: the fill is the trait object's own
+/// reads (one byte asked at a time — the pull keeps what it took, so a
+/// short chunk is never lost), the cursor laws unchanged. The seam the
+/// host-facing sources plug into: `overReader(stream.stdin())` feeds the
+/// wire decoders from the standard input door, `overReader(fs.openRead(p))`
+/// from a file, without this module naming any host surface.
+///
+/// # Params
+///
+/// - r: the source; each pull asks it to fill a fresh request buffer
+///
+/// # Returns
+///
+/// - a `Reader` at position 0 over the trait object
+pub fn overReader(mut r: dyn traits.Reader) -> Reader {
+  overFill(fn(m: i32) -> Bytes {
+    let want = if m < 1 { 1 } else { if m > 4096 { 4096 } else { m } };
+    let one = traits.buffer(want);
+    let n = r.read(one).unwrapOr(0);
+    if n == 0 {
+      Bytes.new()
+    } else {
+      sliceOf(one, 0, n)
+    }
+  })
+}
+
+// The fill's slice: exactly the bytes the read reported, copied out of the
+// request buffer (the buffer dies with the closure's iteration; the cursor
+// keeps the copy).
+fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(b[at + i]);
+    i += 1;
+  }
+  out
 }
 
 /// The reader's stateful surface, one home per operation: every read,
@@ -699,7 +745,7 @@ impl Reader {
   ///
   /// ```rho
   /// import "binary/io";
-  /// import "std/bytesio";
+  ///
   ///
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();

@@ -24,6 +24,8 @@ export {
   ARRAY_INFO,
   ELEM_CHECK,
   descPhrase,
+  checkSpan,
+  spanRefused,
   MAX_BYTES,
   type CompositeEnv,
   type ArrayRow,
