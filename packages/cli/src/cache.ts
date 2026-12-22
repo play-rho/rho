@@ -1,0 +1,365 @@
+/**
+ * The shared compile cache: `.rho-cache/` beside a project's `rho.toml`
+ * (or beside a standalone `.rho` file), keyed on the compile's identity
+ * inputs — the toolchain version and the compiler's ABI pair (the
+ * compiled bytes' dialect), the root source's hash, the manifest's hash,
+ * the host's mode and the resolved emit options (debug, features, define,
+ * the memory shape — everything the emitter reads), and the std-removal
+ * setting — with the whole import closure validated by content. Every
+ * host that compiles a `.rho` file rides it: the CLI's build, the
+ * register, and the vite/esbuild/webpack plugins.
+ *
+ * A cache entry stores the compiled wasm plus the compile's input list —
+ * every module file the project loaded, in load order, each with its
+ * content hash. A lookup hashes the cheap identity inputs into a key,
+ * reads that key's entry, and re-hashes every recorded input: any edit
+ * anywhere in the closure (the root, an imported unit, a std unit, a
+ * path dependency) misses, and so does an added or removed import
+ * (the root's hash moves). What a hit returns is therefore what the
+ * same compile would have answered — byte-identical by construction,
+ * and pinned by a test that compares a cold build against a warm one.
+ *
+ * The unit list also feeds the hosts' watch graphs and the debug glue's
+ * source table on the hit path, where no compile ran: a hit re-reads the
+ * recorded files (it just hashed them) and re-derives each file's
+ * composite offset the way the project loader laid them out — the root
+ * first, then each imported file after a newline.
+ *
+ * The declarations each host writes beside the sources are compiled
+ * through the same cache: an imported unit's standalone compile runs
+ * once per (unit, manifest, mode, features, define) across every load,
+ * so a warm session compiles a project once per edit — the project
+ * compile itself — and nothing more.
+ *
+ * Nothing here is authoritative: the directory is disposable build
+ * state (gitignore it), a truncated or corrupt entry is a miss, and a
+ * write lands through a temp file renamed into place so two concurrent
+ * builds of one project cannot tear an entry.
+ */
+
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Dirent } from "node:fs";
+import path from "node:path";
+
+import { CORE_BUILTINS_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
+import type { EmitOptions, ProjectModuleInfo } from "@play-rho/compiler";
+
+/** The cache directory's name, created beside a manifest or a source file. */
+export const RHO_CACHE_DIRNAME = ".rho-cache";
+
+/**
+ * The live counts, for the tools that pin the cache's behavior: a build
+ * that compiles once and loads twice must show exactly one real
+ * `compileProject` call between the loads. Process-global by design —
+ * one build process, one set of numbers.
+ */
+export const rhoCacheStats = { compiles: 0, hits: 0, misses: 0 };
+
+/** SHA-256 over UTF-8 text, hex. */
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * Stable JSON: object keys sorted, so two builds spelling one table in
+ * different orders hash the same. Functions drop (JSON.stringify skips
+ * them) — the emit options' `onReport` sink never rides the key.
+ */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * One input file of a compile: its display path and its content hash.
+ * A synthetic module (the compiler's own runtime core, whose display path
+ * names no file on disk) rides with its source stored — it re-hashes
+ * against the stored text, not a file.
+ */
+interface CacheUnit {
+  path: string;
+  sha: string;
+  source?: string;
+}
+
+/** The on-disk entry record beside the wasm bytes. */
+interface CacheEntry {
+  key: string;
+  toolchain: string;
+  units: CacheUnit[];
+}
+
+/**
+ * The `.rho-cache` directory for one compile: beside the manifest when
+ * one runs, beside the root file otherwise — unless the host pins the
+ * directory itself (`cacheDir`).
+ */
+export function rhoCacheDir(file: string, manifestPath: string | null, cacheDir?: string): string {
+  if (cacheDir !== undefined) return cacheDir;
+  return path.join(path.dirname(manifestPath ?? file), RHO_CACHE_DIRNAME);
+}
+
+/**
+ * The unit list a served compile carries — the compile's inputs in load
+ * order, the root first, each with its composite base offset (the offset
+ * its first character sits at in the joined composite source), its source
+ * text, and its path as the compiler displayed it. Everything the hosts
+ * derive from `project.modules` (watch files, the debug glue's source
+ * table, the per-unit declarations) reads off it, both on the fresh path
+ * and on the hit path.
+ */
+
+/** The compile a miss runs, and what it must answer. */
+export interface RhoCacheCompile {
+  ok: boolean;
+  wasm?: Uint8Array | undefined;
+  modules: ProjectModuleInfo[];
+}
+
+/** One input unit of a served compile, as the result carries it. */
+export interface RhoCacheUnit {
+  path: string;
+  base: number;
+  source: string;
+  isRoot: boolean;
+}
+
+/** A served compile: the bytes, the input list, and the bytes' cache file. */
+export type RhoCacheResult =
+  | {
+      ok: true;
+      wasm: Uint8Array;
+      units: Array<{ path: string; base: number; source: string; isRoot: boolean }>;
+      /** True when the bytes came from the cache (no compile ran). */
+      hit: boolean;
+      /**
+       * The file the bytes live at under `.rho-cache/` — the on-disk copy
+       * a host that must name a real wasm file (a dev-mode URL asset)
+       * points at. Present for hits and misses alike.
+       */
+      wasmPath: string;
+    }
+  | {
+      /** The compile failed; its diagnostics stay the caller's to report. */
+      ok: false;
+    };
+
+/** Options of `rhoCachedProjectCompile` — the compile itself is the caller's. */
+export interface RhoCachedCompileOptions {
+  /**
+   * The root file's path, as the compile names it (`ProjectOptions.path`).
+   * Anchors the default cache directory and the key's directory field.
+   */
+  file: string;
+  /**
+   * The root file's source text, as the compile reads it. Hashed into the
+   * key: an edit to the entry file moves the key before any disk work.
+   */
+  source: string;
+  /** The manifest the compile runs under, or null when the file is standalone. */
+  manifestPath: string | null;
+  /** The manifest's text (read by the host's context builder); null with no manifest. */
+  manifestText: string | null;
+  /**
+   * The host's mode identity: the resolved mode plus whatever raw string
+   * selected a profile ("release", "dev", "staging" — the profile table
+   * is part of the manifest's hash, the chosen name is not).
+   */
+  mode: string;
+  /** The resolved emit options the compile runs with (functions ignored). */
+  build?: EmitOptions | undefined;
+  /** True when the builtin std was removed for this compile (the resolver's identity). */
+  stdDisabled?: boolean;
+  /**
+   * The cache directory, when the host pins it; the default is
+   * `.rho-cache` beside the manifest (or beside the root file without
+   * one). Different hosts compiling one project share the directory.
+   */
+  cacheDir?: string;
+  /**
+   * The compile to run on a miss. Answers the project compile's result:
+   * ok, the wasm and the loaded modules in load order — or ok:false with
+   * the diagnostics the caller reports itself. Nothing failure-shaped is
+   * ever cached.
+   */
+  compile: () => RhoCacheCompile;
+}
+
+/**
+ * Compile a `.rho` project through the shared cache: a hit answers the
+ * stored bytes plus the re-read input list, a miss runs the caller's
+ * compile and records the entry. Never throws for cache reasons — a
+ * corrupt, truncated or racing entry is a miss — and never caches a
+ * failure: a compile that answers no wasm comes back as `{ ok: false }`,
+ * its diagnostics untouched for the caller's own refusal shape.
+ */
+export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCacheResult {
+  const key = cacheKey(options);
+  const dir = rhoCacheDir(options.file, options.manifestPath, options.cacheDir);
+  const hit = readHit(dir, key);
+  if (hit !== null) {
+    rhoCacheStats.hits++;
+    return hit;
+  }
+  rhoCacheStats.misses++;
+  const project = options.compile();
+  if (!project.ok || project.wasm === undefined) {
+    return { ok: false };
+  }
+  rhoCacheStats.compiles++;
+  writeEntry(
+    dir,
+    key,
+    {
+      key,
+      toolchain: VERSION,
+      units: project.modules.map((module) =>
+        // The compiler's own runtime core is a module with a synthetic
+        // display path (no file answers it); its source rides the entry so
+        // the composite reconstruction and the validation both see it.
+        module.path === CORE_BUILTINS_ENTRY
+          ? { path: module.path, sha: sha256(module.source), source: module.source }
+          : { path: module.path, sha: sha256(module.source) },
+      ),
+    },
+    project.wasm,
+  );
+  return {
+    ok: true,
+    wasm: project.wasm,
+    units: unitsWithBases(project.modules.map((m) => ({ path: m.path, source: m.source }))),
+    hit: false,
+    wasmPath: path.join(dir, `${key}.wasm`),
+  };
+}
+
+/**
+ * The cache key for one compile: the toolchain version and the compiler's
+ * ABI pair (an output-dialect change — the section's grammar moved — must
+ * invalidate every entry even while the npm version stands still), the
+ * root source's hash, the manifest's hash, the mode string, the resolved
+ * emit options and the std setting, hashed over their stable JSON. The
+ * root file's own directory rides the key — two same-named files in
+ * different directories resolving imports differently must not thrash one
+ * shared entry.
+ */
+function cacheKey(options: RhoCachedCompileOptions): string {
+  return sha256(
+    stableStringify({
+      v: 1,
+      toolchain: VERSION,
+      abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
+      dir: path.dirname(options.file).split(path.sep).join("/"),
+      source: sha256(options.source),
+      manifest: options.manifestPath === null || options.manifestText === null ? null : sha256(options.manifestText),
+      mode: options.mode,
+      build: options.build ?? null,
+      std: options.stdDisabled === true,
+    }),
+  );
+}
+
+/** The composite base offset of each unit: root at 0, each next after a newline. */
+function unitsWithBases(units: Array<{ path: string; source: string }>): RhoCacheUnit[] {
+  let base = 0;
+  return units.map((unit, index) => {
+    const entry = { path: unit.path, base, source: unit.source, isRoot: index === 0 };
+    base += unit.source.length + (index < units.length - 1 ? 1 : 0);
+    return entry;
+  });
+}
+
+/** Read a file's bytes or null; existence is not assumed. */
+function readOrNull(file: string): Buffer | null {
+  try {
+    return readFileSync(file);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The hit path: read the entry, re-hash every recorded input, and answer
+ * the stored wasm with the re-read unit list. Null on any mismatch — a
+ * changed, missing or unreadable file, or a corrupt record.
+ */
+function readHit(dir: string, key: string): Extract<RhoCacheResult, { ok: true }> | null {
+  const raw = readOrNull(path.join(dir, `${key}.json`));
+  if (raw === null) return null;
+  let entry: CacheEntry;
+  try {
+    entry = JSON.parse(raw.toString("utf8")) as CacheEntry;
+  } catch {
+    return null;
+  }
+  if (entry?.key !== key || !Array.isArray(entry.units) || entry.units.length === 0) return null;
+  const units: Array<{ path: string; source: string }> = [];
+  for (const unit of entry.units) {
+    if (typeof unit?.path !== "string") return null;
+    if (typeof unit.source === "string") {
+      // A synthetic module: re-hash the stored source, never a file.
+      if (sha256(unit.source) !== unit.sha) return null;
+      units.push({ path: unit.path, source: unit.source });
+      continue;
+    }
+    const bytes = readOrNull(unit.path);
+    if (bytes === null || sha256(bytes.toString("utf8")) !== unit.sha) return null;
+    units.push({ path: unit.path, source: bytes.toString("utf8") });
+  }
+  const wasmFile = path.join(dir, `${key}.wasm`);
+  const wasmBytes = readOrNull(wasmFile);
+  if (wasmBytes === null || wasmBytes.length === 0) return null;
+  return { ok: true, wasm: new Uint8Array(wasmBytes), units: unitsWithBases(units), hit: true, wasmPath: wasmFile };
+}
+
+/** Write one entry (record + bytes) atomically enough for concurrent builds. */
+function writeEntry(dir: string, key: string, entry: CacheEntry, wasm: Uint8Array): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const jsonTmp = path.join(dir, `${key}.${process.pid}.json.tmp`);
+    writeFileSync(jsonTmp, JSON.stringify(entry));
+    renameSync(jsonTmp, path.join(dir, `${key}.json`));
+    const wasmTmp = path.join(dir, `${key}.${process.pid}.wasm.tmp`);
+    writeFileSync(wasmTmp, wasm);
+    renameSync(wasmTmp, path.join(dir, `${key}.wasm`));
+  } catch {
+    // A read-only or vanished cache directory is not a build failure:
+    // the compile already answered, only the memoization is lost.
+  }
+}
+
+/**
+ * Walk a root for every `.rho` file the declaration pass compiles: the
+ * whole tree under `root`, skipping the directories that hold no project
+ * sources (`node_modules`, the cache itself, the common build output
+ * names, dot directories). Sorted, so a pass walks a project the same way
+ * twice.
+ */
+export function rhoSourcesUnderRoot(root: string): string[] {
+  const SKIP_DIRS = new Set([RHO_CACHE_DIRNAME, "node_modules", "dist", "build", "target", "out", "coverage"]);
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      return;
+    }
+    for (const item of entries) {
+      const child = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        if (!SKIP_DIRS.has(item.name) && !item.name.startsWith(".")) walk(child);
+      } else if (item.isFile() && item.name.endsWith(".rho")) {
+        found.push(child);
+      }
+    }
+  };
+  walk(root);
+  return found;
+}

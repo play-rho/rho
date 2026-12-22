@@ -139,8 +139,10 @@ describe("rho build --lib", () => {
       assert.equal(manifest.types, "./geomlib.d.ts");
       assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
       assert.equal(manifest.sideEffects, false);
-      // The tooling marker: the module the package ships, the ABI it was
-      // built against, and the core version pair the section records.
+      // The tooling marker: the module the package ships, the ABI pair it
+      // was built against (the build-time gate reads it — a bundler build
+      // refuses a package whose pair leaves its runtime's), and the core
+      // version pair the section records.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       assert.deepEqual(manifest.rho, {
         abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,

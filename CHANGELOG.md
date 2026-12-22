@@ -110,6 +110,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the bundler tools point at the `.rho` line, remember their compiles, and
+  hot-swap a running program** — every host's refusal now carries the
+  structured position beside the message: esbuild's `errors[].location`,
+  webpack's `loc` on the reported error (copied onto the wrapper error the
+  stats JSON reports, so every editor problem matcher reads it), and the
+  vite build failure's rollup `loc`/`frame`/`id` — the .rho file, the
+  1-based line, the 0-based column and the line's own text, resolved into
+  the diagnostic's own module (an imported unit's error points into that
+  unit's file). One compile cache under `.rho-cache/` beside the project's
+  manifest serves every host that compiles a `.rho` file — the CLI's build
+  and run, the register, and the vite/esbuild/webpack loaders — keyed on
+  the toolchain version and the compiler's ABI pair, the root source's
+  hash, the manifest's hash, the mode, the resolved emit options and the
+  std setting, with the whole recorded import closure re-hashed on every
+  lookup: a hit answers the same bytes plus the re-read unit list (which
+  feeds the watch graphs, the debug glue's source table and the per-unit
+  declarations), a failure is never cached, and a corrupt or raced entry
+  is a miss — a warm session compiles a project once per load instead of
+  n+1 times. Every `.rho` under the host's root gets its `.d.ts` at
+  buildStart from its own cached compile — a fresh checkout type-checks
+  before the first build touches a `.rho` import — and `rho dts --project`
+  is the same pass for CI. The vite dev server hot-swaps instead of
+  reloading: `handleHotUpdate` recompiles the edited root or unit, a
+  refusal rides the error overlay (file, line, the compiler's own words)
+  and declines the update so the page keeps its running module, a success
+  clears the overlay, announces `rho:hot` on the dev server's channel and
+  re-runs the affected glue modules, whose self-accept swaps a fresh
+  instance into a shared hot cell the page's held export bindings dispatch
+  through (the registered writer carries over). Dev serves the wasm from
+  the plugin's own middleware as a content-addressed URL asset
+  (`application/wasm`) and SSR reads the cache's on-disk copy — no base64
+  and no per-byte decode loop anywhere. `main` rides the glue's own
+  wrapper in every embedding flavor (validated like any other method,
+  inside the debug carry's try/catch, so a debug build's trap in the
+  program body renders with its rho location). An installed `rho build
+  --lib` package passes the build-time ABI gate before any glue is
+  served: a package whose `rho.abi` major differs from this build's
+  `@play-rho/runtime`, or whose minor is newer than the runtime's, fails
+  the build naming both pairs and the fix — stricter than the reader's law
+  on purpose, because a build controls both sides.
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer
   <assignment>;` register an action the enclosing block replays at every
   exit: the block's natural end, every `break` and `continue` it surrounds,

@@ -1510,6 +1510,16 @@ export function generateGlue(
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
     /**
+     * Expose the module's `main` entry through the glue's own wrapper —
+     * validated like every other method, and wrapped in the debug carry's
+     * try/catch so a debug build's trap inside the program body renders
+     * with its rho location. The CLI's `--web` flavor keeps `main` off the
+     * surface (a `rho run` host goes through `_start`); the embedding
+     * flavors (the register, the esbuild and webpack loaders, the vite
+     * plugin) spell it, because an app imports `main` to run its program.
+     */
+    includeMain?: boolean;
+    /**
      * The module's file name as it sits beside the glue (`app.wasm`), when
      * the glue is written next to it — `rho build --web` passes it, so the
      * generated `load(source, options?)` accepts a call WITHOUT the bytes:
@@ -1551,7 +1561,7 @@ export function generateGlue(
   // anything it skipped (not a safe identifier, reserved, taken, or outside
   // the boundary table) has no method here either.
   const skipped: string[] = [];
-  const walked = walkDeclarableMethods(wasm, skipped);
+  const walked = walkDeclarableMethods(wasm, skipped, { includeMain: opts?.includeMain === true });
   // Without a readable section there is no API; with no functions to declare
   // the glue still works (a main-only program), so the JS is always produced.
   const who = opts?.compilerVersion ?? abi.compilerVersion;

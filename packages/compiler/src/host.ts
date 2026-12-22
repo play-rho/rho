@@ -34,7 +34,6 @@ import { TRAP_RECORD_ADDR } from "./ir.js";
  * history are gone with the positional layout they numbered.
  */
 
-
 /**
  * Thrown by the `proc_exit` shim when a module's `_start` wrapper ends the
  * program — real WASI never returns from that call, and neither do we. `code`
