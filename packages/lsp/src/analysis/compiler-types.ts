@@ -8,6 +8,7 @@ import type * as Compiler from "@play-rho/compiler";
 
 // The AST and checker types this module works on, all type-only: nothing in
 // this file references the compiler at run time (see the file header).
+export type AssocUse = Compiler.AssocUse;
 export type AssignStmt = Compiler.AssignStmt;
 export type BinaryExpr = Compiler.BinaryExpr;
 export type BlockExpr = Compiler.BlockExpr;

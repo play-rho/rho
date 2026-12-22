@@ -155,12 +155,30 @@ export interface Param {
 }
 
 /**
+ * One associated-type constraint inside a trait bound: the `Item = i32` of
+ * `T: Iter[Item = i32]`. At every instantiation the concrete argument's impl
+ * of the trait must bind the associated type exactly as the constraint
+ * spells (types compare by the type equality law), so a body bounded this
+ * way may rely on the projection answering that type.
+ */
+export interface AssocConstraint {
+  /** The associated type's name as written before `=`. */
+  name: string;
+  nameSpan: Span;
+  /** The required binding, exactly as written after `=`. */
+  type: TypeExpr;
+}
+
+/**
  * One type parameter's trait bound: the `Draw + Hashable` part of `T: Draw + Hashable`.
- * Traits are listed in written order with the span of each name.
+ * Traits are listed in written order with the span of each name. A trait may
+ * carry associated-type constraints on the bound (`Iter[Item = i32]`), one
+ * per associated type, each pinning the binding every satisfying impl must
+ * make.
  */
 export interface TypeParamBound {
   param: string;
-  traits: { name: string; nameSpan: Span }[];
+  traits: { name: string; nameSpan: Span; assoc?: AssocConstraint[] }[];
 }
 
 export interface FnDecl {
@@ -236,6 +254,69 @@ export interface TraitMethodSig {
   span: Span;
 }
 
+/**
+ * One associated type a trait declares: `type Item;` in the trait body. The
+ * name is abstract in the trait's own signatures (bare `Item`, or the
+ * `Self.Item` spelling) and every impl of the trait binds it exactly once
+ * (`type Item = i32;`); a generic body bounded by the trait spells the
+ * binding through the projection `T.Item` where `T: Trait`.
+ */
+export interface AssocTypeDecl {
+  kind: "AssocTypeDecl";
+  name: string;
+  nameSpan: Span;
+  span: Span;
+}
+
+/**
+ * One associated const a trait declares: `const CAP: i32;` in the trait
+ * body — a name, a scalar type, and NO value: the impls set it, each with
+ * its own scalar-literal initializer (`const CAP: i32 = 64;`), the same
+ * binding law the associated types follow. The value inlines at every use
+ * site of the projection (`T.CAP`), so it must be a compile-time scalar.
+ */
+export interface AssocConstDecl {
+  kind: "AssocConstDecl";
+  name: string;
+  nameSpan: Span;
+  /** The declared scalar type (`i32`); a non-scalar type refuses. */
+  type: TypeExpr;
+  span: Span;
+}
+
+/**
+ * One associated type an impl binds: `type Item = i32;` — the impl's answer
+ * to the trait's `type Item;` requirement. The written type resolves in the
+ * impl's scope (a generic impl's binding may name its own type parameters:
+ * `type Item = U;` inside `impl[T, U] View for Lazy[T, U]`), and it must
+ * satisfy every constraint the use sites put on it.
+ */
+export interface AssocTypeBinding {
+  kind: "AssocTypeBinding";
+  name: string;
+  nameSpan: Span;
+  /** The bound type, exactly as written after `=`. */
+  type: TypeExpr;
+  span: Span;
+}
+
+/**
+ * One associated const an impl binds: `const CAP: i32 = 64;` — the impl's
+ * answer to the trait's `const CAP: i32;` requirement. The initializer
+ * follows the constant law (a scalar literal, or a constant expression the
+ * checker folds), because every projection use site inlines the value.
+ */
+export interface AssocConstBinding {
+  kind: "AssocConstBinding";
+  name: string;
+  nameSpan: Span;
+  /** The declared scalar type; it must agree with the trait's declared type. */
+  type: TypeExpr;
+  /** The compile-time value, under the constant initializer law. */
+  init: Expr;
+  span: Span;
+}
+
 export interface TraitDecl {
   kind: "TraitDecl";
   isPub: boolean;
@@ -243,6 +324,10 @@ export interface TraitDecl {
   attributes?: Attribute[];
   name: string;
   nameSpan: Span;
+  /** The associated types the trait declares (`type Item;`), in written order. */
+  assocTypes?: AssocTypeDecl[];
+  /** The associated consts the trait declares (`const CAP: i32;`), in written order. */
+  assocConsts?: AssocConstDecl[];
   methods: TraitMethodSig[];
   span: Span;
 }
@@ -260,6 +345,16 @@ export interface ImplDecl {
    */
   traitTypeArgs?: TypeExpr[];
   targetType: TypeExpr;
+  /**
+   * The associated types the impl binds (`type Item = i32;`), in written
+   * order. Present only on trait impls; an inherent impl carrying one
+   * refuses (there is no trait to name the requirement), and a trait impl
+   * that omits one of its trait's associated types refuses with the
+   * unbound-associated-type error.
+   */
+  assocTypes?: AssocTypeBinding[];
+  /** The associated consts the impl binds (`const CAP: i32 = 64;`), in written order. */
+  assocConsts?: AssocConstBinding[];
   methods: FnDecl[];
   /**
    * The module the impl was written in, as the project merge prefixed it
@@ -447,6 +542,16 @@ export interface ArrayTypeExpr {
   lengthText: string;
   /** The length's value; always >= 1 on a well-formed type (0 is a checker error). */
   length: number;
+  /**
+   * The length written as an associated-const projection (`T.CAP`, where `T`
+   * is a type parameter whose bounds name a trait declaring `const CAP`).
+   * The parser fills it instead of a literal length; the checker resolves it
+   * per instantiation — the projection's impl binding is a compile-time
+   * scalar, and its value lands in `length` (and `lengthText`) when the type
+   * materializes, so every downstream consumer reads the ordinary literal
+   * fields.
+   */
+  lengthProj?: { head: string; headSpan: Span; member: string; memberSpan: Span };
   span: Span;
 }
 
@@ -1096,7 +1201,16 @@ export interface ArrayLitExpr {
   kind: "ArrayLitExpr";
   elems: Expr[];
   /** Present only on the repeat spelling `[v; N]`: the element count. */
-  repeat?: { count: number };
+  repeat?: {
+    count: number;
+    /**
+     * The count written as an associated-const projection (`[0.0; T.CAP]`).
+     * The parser fills it instead of a literal count; the checker resolves
+     * the projection per instantiation and lands the value in `count`, the
+     * same law the fixed-array type's `lengthProj` follows.
+     */
+    countProj?: { head: string; headSpan: Span; member: string; memberSpan: Span };
+  };
   span: Span;
 }
 

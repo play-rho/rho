@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
+const rootDir = new URL("../../../", import.meta.url).pathname;
+
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -39,7 +41,7 @@ async function inScratch(body) {
 }
 
 /** Build `source` with --web into `dir`, then import the generated glue. */
-async function buildAndLoad(dir, source) {
+async function buildAndLoad(dir, source, loadOptions) {
   const rhoFile = join(dir, "mod.rho");
   writeFileSync(rhoFile, source);
   const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
@@ -47,7 +49,7 @@ async function buildAndLoad(dir, source) {
   const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
   const wasm = readFileSync(join(dir, "mod.wasm"));
   return {
-    app: await glue.loadMod(wasm),
+    app: await glue.loadMod(wasm, loadOptions),
     dts: readFileSync(join(dir, "mod.d.ts"), "utf8"),
     mod: glue,
   };
@@ -327,14 +329,17 @@ describe("web glue: the composite mappings through load()", () => {
 
   it("a struct with an unsupported field stays outside the boundary", async () => {
     await inScratch(async (dir) => {
-      // A struct whose field is outside the boundary set (a heap-element
-      // array — the typed scalar arrays cross by copy, but Array[string]'s
-      // elements are heap objects with no element kind) cannot cross: the
-      // checker refuses the export through the export closure's member law
-      // (E0228), naming the path and the element law.
+      // A struct whose field is outside the boundary set (an array over
+      // enum elements — Array[string] and Array over an exported struct
+      // cross element by element now, an enum element has no element kind)
+      // cannot cross: the checker refuses the export through the export
+      // closure's member law (E0228), naming the path and the element law.
       const source = [
+        "pub enum Tag {",
+        "  A(string),",
+        "}",
         "pub struct Bag {",
-        "  items: Array[string],",
+        "  items: Array[Tag],",
         "}",
         "fn main() -> i32 { 0 }",
         "pub fn take(b: Bag) -> i32 { b.items.len() }",
@@ -346,7 +351,7 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(build.status, 1, "the export is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /takes a 'Bag' whose export closure carries a member that cannot cross the host boundary: Bag\.items → Array\[string\]/,
+        /takes a 'Bag' whose export closure carries a member that cannot cross the host boundary: Bag\.items → Array\[Tag\]/,
         "the refusal names the path and the member law",
       );
     });
@@ -484,6 +489,358 @@ describe("web glue: the composite mappings through load()", () => {
         [16, 24, 32],
         "A(i64, f64, byte): the wide first slot pushes every slot to its 8-alignment",
       );
+    });
+  });
+});
+
+describe("web glue: the tuple and collection mappings through load()", () => {
+  const TUPLES_SOURCE = [
+    'import "std/iter";',
+    "",
+    "pub struct Point {",
+    "  x: f64,",
+    "  y: f64,",
+    "}",
+    "fn main() -> i32 { 0 }",
+    "pub fn pair() -> (i32, string) {",
+    '  (7, "seven")',
+    "}",
+    "pub fn echoPair(t: (i32, string)) -> (i32, string) {",
+    "  t",
+    "}",
+    "pub fn names() -> Array[string] {",
+    "  let mut a: Array[string] = Array.new();",
+    '  a.push("alpha");',
+    '  a.push("beta");',
+    "  a",
+    "}",
+    "pub fn joinNames(xs: Array[string]) -> i32 {",
+    "  let mut t = 0;",
+    "  for x in xs {",
+    "    t += x.len();",
+    "  }",
+    "  t",
+    "}",
+    "pub fn pts() -> Array[Point] {",
+    "  let mut a: Array[Point] = Array.new();",
+    "  a.push(Point { x: 1.5, y: 2.5 });",
+    "  a.push(Point { x: -0.25, y: 4.0 });",
+    "  a",
+    "}",
+    "pub fn distSum(ps: Array[Point]) -> f64 {",
+    "  let mut t = 0.0;",
+    "  for p in ps {",
+    "    t += p.x + p.y;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn total(m: Map[string, i32]) -> i32 {",
+    "  let mut t = 0;",
+    "  for kv in m {",
+    "    t += kv.1;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn build() -> Map[string, i32] {",
+    "  let mut m: Map[string, i32] = Map.new();",
+    '  m.set("a", 1);',
+    '  m.set("b", 2);',
+    '  m.set("c", 3);',
+    "  m",
+    "}",
+    "pub fn pairMap(m: Map[string, Point]) -> f64 {",
+    "  let mut t = 0.0;",
+    "  for kv in m {",
+    "    t += kv.1.x + kv.1.y;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn tagsIn(s: Set[string]) -> i32 {",
+    "  let mut n = 0;",
+    "  for t in s {",
+    "    n += 1;",
+    '    if t == "keep" { n += 100; }',
+    "  }",
+    "  n",
+    "}",
+    "pub fn makeTags() -> Set[string] {",
+    "  let mut s: Set[string] = Set.new();",
+    '  s.add("keep");',
+    '  s.add("drop");',
+    "  s",
+    "}",
+    "pub fn echoSet(s: Set[string]) -> Set[string] {",
+    "  s",
+    "}",
+    "pub fn echoInts(s: Set[i32]) -> Set[i32] {",
+    "  s",
+    "}",
+    "",
+  ].join("\n");
+
+  it("a tuple crosses as the fixed-length array, both directions", async () => {
+    await inScratch(async (dir) => {
+      const { app, dts } = await buildAndLoad(dir, TUPLES_SOURCE);
+      const wasm = readFileSync(join(dir, "mod.wasm"));
+      assert.deepEqual(app.pair(), [7, "seven"]);
+      assert.deepEqual(app.echoPair([3, "three"]), [3, "three"]);
+      // A wrong arity is a TypeError naming the element position, before
+      // anything crosses.
+      assert.throws(
+        () => app.echoPair([1]),
+        /parameter 't' must be a \(i32, string\) tuple/,
+        "a short tuple names the arity at the tuple itself",
+      );
+      assert.throws(
+        () => app.echoPair([1, 2]),
+        /parameter 't\.1' must be a string/,
+        "a wrong element type names its position",
+      );
+      assert.match(dts, /echoPair\(t: \[number, string\]\): \[number, string\];/);
+      assert.equal(app.liveObjects(), 0);
+      // The section carries the tuple kind with the elements' recorded
+      // offsets (the struct layout law: +12, then natural alignment).
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(wasm);
+      const pair = abi.exports.find((e) => e.name === "echoPair").params[0];
+      assert.equal(pair.kind, "tuple");
+      assert.deepEqual(
+        pair.elems.map((e) => [e.offset, e.value.kind]),
+        [[12, "scalar"], [16, "string"]],
+        "the tuple's elements ride their recorded offsets",
+      );
+      assert.equal(pair.elems[0].value.name, "i32");
+    });
+  });
+
+  it("Array[string] and Array over an exported struct cross element by element, deep-copied", async () => {
+    await inScratch(async (dir) => {
+      const { app, dts } = await buildAndLoad(dir, TUPLES_SOURCE);
+      const wasm = readFileSync(join(dir, "mod.wasm"));
+      assert.deepEqual(app.names(), ["alpha", "beta"]);
+      assert.equal(app.joinNames(["ab", "cd", "éf"]), 2 + 2 + 3);
+      assert.throws(
+        () => app.joinNames(["ok", 7]),
+        /parameter 'xs\[1\]' must be a string/,
+        "a wrong element names its index",
+      );
+      assert.deepEqual(app.pts(), [{ x: 1.5, y: 2.5 }, { x: -0.25, y: 4 }]);
+      assert.equal(app.distSum([{ x: 1, y: 2 }, { x: 3, y: 4 }]), 10);
+      assert.throws(
+        () => app.distSum([{ x: 1, y: 2 }, { x: 1 }]),
+        /parameter 'ps\[1\]\.y' must be/,
+        "a wrong struct element names the element index and the field",
+      );
+      assert.match(dts, /names\(\): string\[\];/);
+      assert.match(dts, /pts\(\): AppPoint\[\];|pts\(\): Ji79\w*Point\[\];|pts\(\): ModPoint\[\];/);
+      assert.equal(app.liveObjects(), 0);
+      // The section: Array[string] rides its own kind; Array[Point] spells
+      // the element shape beside the kind.
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(wasm);
+      assert.equal(abi.exports.find((e) => e.name === "names").result.kind, "array-string");
+      const pts = abi.exports.find((e) => e.name === "distSum").params[0];
+      assert.equal(pts.kind, "array-ref");
+      assert.equal(pts.elem.kind, "struct");
+      assert.equal(pts.elem.name, "Point");
+    });
+  });
+
+  it("a Map parameter builds through the module's doors; a Map result reads in the table's own slot order", async () => {
+    await inScratch(async (dir) => {
+      const { app, dts } = await buildAndLoad(dir, TUPLES_SOURCE);
+      const wasm = readFileSync(join(dir, "mod.wasm"));
+      assert.equal(app.total(new Map([["a", 1], ["b", 2], ["c", 3]])), 6);
+      // The module's table walk answers the table's slot order — hash-table
+      // order, deliberately unspecified (the same order rho's own iteration
+      // answers) — so the result is judged by its entries, not their order.
+      const built = app.build();
+      assert.ok(built instanceof Map);
+      assert.deepEqual(
+        [...built.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+        [["a", 1], ["b", 2], ["c", 3]],
+      );
+      // A composite value: every entry builds its own Point (the deep-copy
+      // law — one JS object under two keys builds twice, the reads stay
+      // independent).
+      const shared = { x: 1.5, y: -2.5 };
+      assert.equal(app.pairMap(new Map([["p", shared], ["q", shared]])), 2 * (1.5 + -2.5));
+      assert.equal(app.liveObjects(), 0);
+      // Validation names the entry and its key/value path.
+      assert.throws(
+        () => app.total(new Map([[7, 1]])),
+        /parameter 'm#0\.key' must be a string/,
+        "a wrong key names the entry position",
+      );
+      assert.throws(
+        () => app.total(new Map([["a", "x"]])),
+        /parameter 'm#0' must be an i32/,
+        "a wrong value names the entry position",
+      );
+      assert.throws(
+        () => app.total("not a map"),
+        /parameter 'm' must be a Map/,
+        "a non-Map names the parameter",
+      );
+      assert.match(dts, /total\(m: Map<string, number>\): number;/);
+      assert.match(dts, /build\(\): Map<string, number>;/);
+      assert.match(dts, /pairMap\(m: Map<string, AppPoint>\): number;|pairMap\(m: Map<string, ModPoint>\): number;|pairMap\(m: Map<string, Ji79\w*Point>\): number;/);
+      // The section: the map kind spells the key and value edges; the set
+      // kind its element edge.
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(wasm);
+      const total = abi.exports.find((e) => e.name === "total").params[0];
+      assert.equal(total.kind, "map");
+      assert.equal(total.key.kind, "string");
+      assert.equal(total.value.kind, "scalar");
+      assert.equal(total.value.name, "i32");
+      const tags = abi.exports.find((e) => e.name === "echoSet").params[0];
+      assert.equal(tags.kind, "set");
+      assert.equal(tags.elem.kind, "string");
+    });
+  });
+
+  it("a Set round-trips both ways, the elements the content law", async () => {
+    await inScratch(async (dir) => {
+      const { app, dts } = await buildAndLoad(dir, TUPLES_SOURCE);
+      assert.equal(app.tagsIn(new Set(["keep", "x"])), 102, "the element content crosses");
+      const tags = app.makeTags();
+      assert.ok(tags instanceof Set);
+      assert.deepEqual([...tags].sort(), ["drop", "keep"]);
+      const echoed = app.echoSet(new Set(["zz", "a"]));
+      assert.ok(echoed instanceof Set);
+      assert.deepEqual([...echoed].sort(), ["a", "zz"]);
+      const ints = app.echoInts(new Set([41, 42, 43]));
+      assert.ok(ints instanceof Set);
+      assert.deepEqual([...ints].sort((a, b) => a - b), [41, 42, 43]);
+      assert.throws(
+        () => app.tagsIn(new Set(["ok", 7])),
+        /parameter 's#1' must be a string/,
+        "a wrong element names its entry position",
+      );
+      assert.equal(app.liveObjects(), 0);
+      assert.match(dts, /tagsIn\(s: Set<string>\): number;/);
+      assert.match(dts, /makeTags\(\): Set<string>;/);
+      assert.match(dts, /echoInts\(s: Set<number>\): Set<number>;/);
+    });
+  });
+
+  it("the tuple and collection declarations are strict-tsc clean", async () => {
+    const tsc = join(rootDir, "node_modules", ".bin", "tsc");
+    await inScratch(async (dir) => {
+      await buildAndLoad(dir, TUPLES_SOURCE);
+      // A strict consumer drives every new cell through its declared type:
+      // the fixed-length tuple, the string array, the struct array, the Map
+      // both directions and the Set.
+      writeFileSync(
+        join(dir, "consumer.ts"),
+        [
+          'import { loadMod } from "./mod.js";',
+          "import { readFileSync } from 'node:fs';",
+          "export async function main(): Promise<number> {",
+          "  const app = await loadMod(readFileSync(new URL('./mod.wasm', import.meta.url)));",
+          "  const p: [number, string] = app.pair();",
+          "  const echoed: [number, string] = app.echoPair(p);",
+          "  const names: string[] = app.names();",
+          "  const pts = app.pts();",
+          "  const first: number = pts[0]!.x;",
+          "  const total: number = app.total(new Map<string, number>([['a', 1]]));",
+          "  const built: Map<string, number> = app.build();",
+          "  const tags: Set<string> = app.makeTags();",
+          "  const n: number = app.tagsIn(tags);",
+          "  return p[0]! + echoed[0]! + names.length + first + total + built.size + n;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              noEmit: true,
+              strict: true,
+              types: ["node"],
+              typeRoots: [join(rootDir, "node_modules", "@types")],
+            },
+            include: ["consumer.ts"],
+          },
+          null,
+          2,
+        ),
+      );
+      const proc = spawnSync(tsc, ["-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
+      assert.equal(
+        proc.status,
+        0,
+        `strict tsc refused the declarations:\n${proc.stdout}${proc.stderr}`,
+      );
+    });
+  });
+
+  it("the collections cross OUT through an extern parameter: the host reads the decoded shapes", async () => {
+    // The import side of the table: an extern's rich parameter arrives
+    // DECODED — the tuple the fixed-length array, the element arrays
+    // element by element, a Map read from the live table, a Set the same —
+    // all under the borrow law (reads during the call, nothing live after).
+    await inScratch(async (dir) => {
+      const seen = {};
+      const { app, dts } = await buildAndLoad(
+        dir,
+        [
+          "pub struct Point {",
+          "  x: f64,",
+          "  y: f64,",
+          "  label: string,",
+          "}",
+          'extern "env" fn takeAll(t: (i32, string), names: Array[string], pts: Array[Point], m: Map[string, i32], s: Set[string], w: Map[i32, i64]) -> i32;',
+          "pub fn drive(t: (i32, string), names: Array[string], pts: Array[Point], m: Map[string, i32], s: Set[string], w: Map[i32, i64]) -> i32 {",
+          "  takeAll(t, names, pts, m, s, w)",
+          "}",
+          "fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+        {
+          imports: {
+            env: {
+              takeAll: (t, names, pts, m, s, w) => {
+                seen.tuple = t;
+                seen.names = names;
+                seen.pts = pts;
+                seen.map = m instanceof Map ? Object.fromEntries(m) : undefined;
+                seen.set = s instanceof Set ? [...s] : undefined;
+                seen.wide = w instanceof Map ? Object.fromEntries(w) : undefined;
+                return (
+                  t[0] + names.length + pts.length + m.size + s.size + w.size
+                );
+              },
+            },
+          },
+        },
+      );
+      assert.equal(
+        app.drive(
+          [7, "seven"],
+          ["alpha", "beta"],
+          [{ x: 1.5, y: 2.5, label: "p" }],
+          new Map([["a", 1], ["b", 2]]),
+          new Set(["keep"]),
+          new Map([[5, 50n]]),
+        ),
+        7 + 2 + 1 + 2 + 1 + 1,
+        "the extern answers the element counts",
+      );
+      assert.deepEqual(seen.tuple, [7, "seven"], "the tuple decodes positional");
+      assert.deepEqual(seen.names, ["alpha", "beta"], "Array[string] decodes element by element");
+      assert.deepEqual(seen.pts, [{ x: 1.5, y: 2.5, label: "p" }], "Array[Point] decodes the plain objects");
+      assert.deepEqual(seen.map, { a: 1, b: 2 }, "the Map decodes from the live table");
+      assert.deepEqual(seen.set, ["keep"], "the Set decodes its elements");
+      assert.deepEqual(seen.wide, { 5: 50n }, "the wide-value table decodes bigint values");
+      assert.match(dts, /"takeAll"\(t: \[number, string\], names: string\[\], pts: ModPoint\[\], m: Map<string, number>, s: Set<string>, w: Map<number, bigint \| number>\): number;/);
+      assert.equal(app.liveObjects(), 0, "the borrowed parameters released cleanly");
     });
   });
 });

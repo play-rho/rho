@@ -393,9 +393,33 @@ return class extends Base {
 
     // The move: the binding keeps its owned reference (rc-insert still sees
     // an ordinary owned slot dropped once at scope end), but every later use
-    // of the NAME is refused.
+    // of the NAME is refused — until the view's scope ends. The restore joins
+    // the CURRENT scope's undo log (the field-path freeze's own mechanism):
+    // the creating scope is where the last view of the chain dies by
+    // construction, unless a later binding of the chain lands in an outer
+    // frame — the assignment site then moves the hold shallower
+    // (`holdSliceMoveUntil`), so the silence always covers every live view
+    // and ends at the first scope pop no view survives. After it, the root
+    // is usable again: a new root view, a push, a reassignment — the ordinary
+    // binding it always was.
     binding.moved = true;
     binding.movedKind = "slice";
+    // A slice resolved outside any scope frame (signature validation, error
+    // recovery) keeps the old permanent silence — no frame exists whose pop
+    // could end it.
+    const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
+    if (undoFrame !== undefined) {
+      const undo = (): void => {
+        if (!binding.moved || binding.movedKind !== "slice") return;
+        binding.moved = false;
+        delete binding.movedKind;
+        delete binding.movedBy;
+        this.sliceMoveHolds.delete(binding.id);
+      };
+      const createdScope = this.scope.length - 1;
+      undoFrame.push(undo);
+      this.sliceMoveHolds.set(binding.id, { scope: createdScope, undo });
+    }
     this.sliceOwnerScopes.set(expr, binding.scopeIndex);
     // The root owner is the moved binding itself — the phase-2 return law
     // reads it (a view rooted at a parameter is returnable; a local is not).
@@ -522,6 +546,35 @@ return class extends Base {
         else frozen.set(key, n - 1);
       });
     }
+  }
+
+  /**
+   * Move a root's pending slice-move hold (`sliceMoveHolds`) to a SHALLOWER
+   * scope frame: a view chain just bound into an outer binding (`t =
+   * xs[a..b]` where `t` outlives the creating block, legal whenever the
+   * root's own scope contains `t`'s — the outlives law) keeps the root
+   * silenced until THAT binding's scope ends, not the creating block's. The
+   * undo closure leaves the deeper frame for the shallower one, so it runs
+   * exactly when no view over the root can remain. A hold already at or
+   * below the given scope (a slice-typed root with no hold, an equal frame)
+   * stays where it is: views only ever ADD silences, and the shallowest
+   * live view's scope is the one that decides. Scope index 0 is the
+   * module-level frame, which keeps no undo log (`frozenUndo` starts
+   * empty beside the pre-seeded scope) — a hold cannot move there, and no
+   * local view can root at one anyway.
+   */
+  holdSliceMoveUntil(root: LocalVar, scopeIndex: number): void {
+    const hold = this.sliceMoveHolds.get(root.id);
+    if (hold === undefined || scopeIndex >= hold.scope) return;
+    const to = this.frozenUndo[scopeIndex - 1];
+    if (to === undefined) return;
+    const from = this.frozenUndo[hold.scope - 1];
+    if (from !== undefined) {
+      const at = from.indexOf(hold.undo);
+      if (at >= 0) from.splice(at, 1);
+    }
+    to.push(hold.undo);
+    hold.scope = scopeIndex;
   }
 
   /**

@@ -84,6 +84,19 @@ return class extends Base {
     // refuses with that law's wording), and a mutable reference type refuses
     // with the aliasing diagnostic naming the constructor as the fix.
     if (expr.repeat !== undefined) {
+      // A count written as an associated-const projection (`[0.0; T.CAP]`)
+      // resolves here, once per instantiation, and lands in `count` — the
+      // resolved field every downstream pass (the lowerer included) reads.
+      if (expr.repeat.countProj !== undefined) {
+        const n = this.assocConstValue(
+          expr.repeat.countProj.head,
+          expr.repeat.countProj.member,
+          expr.repeat.countProj.memberSpan,
+        );
+        this.checkExpr(expr.elems[0]!, undefined);
+        if (n === undefined) return { kind: "error" };
+        expr.repeat.count = n;
+      }
       const count = expr.repeat.count;
       if (count === 0 || !Number.isSafeInteger(count)) {
         this.error(

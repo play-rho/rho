@@ -21,6 +21,7 @@ import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
+import { WithAssoc } from "./checker/assoc.js";
 import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
@@ -44,6 +45,7 @@ import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
 
 export type {
+  AssocUse,
   TryInfo,
   OptionResultMethod,
   BuiltinCallInfo,
@@ -90,6 +92,7 @@ const CheckerFull =
   WithVariadics(
   WithDefaults(
   WithImpls(
+  WithAssoc(
   WithTypes(
   WithExpressions(
   WithShow(
@@ -139,7 +142,9 @@ const CheckerFull =
   )
   )
   )
+  )
   );
+
 
 /**
  * Type check a parsed module. Never throws; collects diagnostics.
@@ -258,6 +263,7 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,

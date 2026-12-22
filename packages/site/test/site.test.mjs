@@ -2538,8 +2538,10 @@ describe("built website", () => {
     // 56 budget; the re-record answers 59.32 over the seed's spec body —
     // the defined-behavior and determinism preambles, the process host
     // table and the overflow wrap law rode in with their landings; the
-    // chunk carries no toml bytes).
-    assert.ok(gzipKb("spec-alias") < 62, "spec-alias grew past its budget");
+    // chunk carries no toml bytes). The generic-methods sections (the four
+    // generics.md portings) and the associated-types section join beside
+    // them (the union measures 63.16).
+    assert.ok(gzipKb("spec-alias") < 66, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2659,9 +2661,11 @@ describe("built website", () => {
     // 192 recording, the composite's own entries (the SPSC ring, the
     // canonical-flat boundary, the variadics, the IO traits) landed past
     // the 200 recording, the ordered-map landing's entry joins (measures
-    // 206.37 on its union), and the untyped-closure inference landing's
-    // Added entry joins (the union measures 207.62 — the ceiling stands).
-    assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
+    // 206.37 on its union), the untyped-closure inference landing's
+    // Added entry joins (the union measured 207.62 there), and the
+    // generic-methods and associated-types landings' entries join beside
+    // the boundary-tuples entry (the union measures 214.40).
+    assert.ok(gzipKb("changelog") < 218, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2745,9 +2749,11 @@ describe("built website", () => {
     // beside the raw-strings lexer/parser surface — the union measures
     // 324.31. The generic-methods surface joins (checker/genmethods.ts,
     // the probe-first method dispatch, the partial-impl and ext
-    // collectors, the generic-fn-value materialization) — the union
-    // measures 334.33.
-    assert.ok(gzipKb("compiler") < 340, "compiler.js grew past its budget");
+    // collectors, the generic-fn-value materialization) beside the
+    // associated-types checker fragment (checker/assoc.ts, the projection
+    // resolution and the per-instance binding materialization) — the
+    // union measures 343.00.
+    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

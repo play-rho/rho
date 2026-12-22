@@ -235,7 +235,7 @@ describe("multi-file: qualified access", () => {
     assert.ok(
       diagnostics.some(
         (d) =>
-          d.code === "E0236" &&
+          d.code === "E0237" &&
           d.message.includes("an inherent impl of 'geo.Point' must be written in the type's own module 'geo'") &&
           d.message.includes("this block sits in the root module"),
       ),

@@ -68,7 +68,7 @@ return class extends Base {
       this.error(
         `an inherent impl of '${baseName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
         decl.targetType.span,
-        "E0236",
+        "E0237",
       );
       return;
     }
@@ -110,6 +110,12 @@ return class extends Base {
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
 
+    // Associated bindings live in trait impls: an inherent impl declares no
+    // trait, so there is no requirement set for a binding to answer.
+    if (decl.traitName === undefined && ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0)) {
+      this.refuseAssocOnInherentImpl(decl);
+    }
+
     // Every method must take `self` (same law as concrete impls): the
     // receiver is params[0] at every call path, and a method without it can
     // only produce a signature the call paths cannot honor.
@@ -148,6 +154,11 @@ return class extends Base {
         this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
         return;
       }
+      // The associated bindings validate symbolically against the template's
+      // own parameters (`type Item = U;`): completeness and name laws here,
+      // the binding types materialized per instantiation like the method
+      // signatures.
+      this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, params);
       // Completeness against the trait is checked on the template: method
       // names and parameter counts. Return-type agreement is re-checked with
       // concrete bindings when a method materializes.
@@ -435,7 +446,7 @@ return class extends Base {
         this.error(
           `an inherent impl of '${tName}' must be written in the type's own module '${ownerModule}' — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}; move the block into ${ownerModule === "" ? "the root file" : `${ownerModule}'s source`}, or spell the method as an 'ext' block (an ext adds methods to a type from any module)`,
           decl.targetType.span,
-          "E0236",
+          "E0237",
         );
         return;
       }
@@ -445,7 +456,7 @@ return class extends Base {
         this.error(
           `the impl of trait '${decl.traitName}' for '${tName}' must be written in the trait's module ('${traitModule}') or the type's ('${moduleOfName(tName) || "the root module"}') — this block sits in ${originModule === "" ? "the root module" : `module '${originModule}'`}, a third module: move it, or add the method as an 'ext' block, which any module may write`,
           decl.span,
-          "E0236",
+          "E0237",
         );
         return;
       }
@@ -482,6 +493,10 @@ return class extends Base {
       if (traitDecl === undefined) {
         this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
       }
+    } else if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      // Associated bindings live in trait impls: an inherent impl declares
+      // no trait, so there is no requirement set for a binding to answer.
+      this.refuseAssocOnInherentImpl(decl);
     }
 
     // Operator traits cannot be implemented for primitives: they keep their
@@ -507,6 +522,13 @@ return class extends Base {
 
     const prevSelf = this.currentSelfType;
     this.currentSelfType = targetType;
+
+    // The associated bindings collect before the methods, so the
+    // requirement-resolution half of the completeness loop reads them
+    // (`Self.Item`, and the trait's bare `Item`) from the tables.
+    if (traitDecl !== undefined) {
+      this.collectImplAssocBindings(decl, traitDecl.name, traitDecl, undefined);
+    }
 
     const implementedNames = new Set<string>();
     const requiredNames = traitDecl !== undefined ? traitDecl.methods.map((req) => req.name) : [];
@@ -689,7 +711,12 @@ return class extends Base {
               "E0218",
             );
           }
-          const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+          // The requirement's signature resolves under the trait's
+          // associated-member context: a bare `Item` and `Self.Item` in the
+          // trait's own spelling answer through this impl's bindings.
+          const reqRet = this.withAssocTraitContext(traitDecl.name, () =>
+            req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+          );
           this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan, traitDecl.name);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
@@ -731,7 +758,7 @@ return class extends Base {
         this.error(
           `an ext block's target must name a struct or an enum — the block adds methods to one type, spelled like an impl header's target`,
           decl.targetType.span,
-          "E0236",
+          "E0237",
         );
         continue;
       }
@@ -740,7 +767,7 @@ return class extends Base {
         this.error(
           `an ext block extends a user struct or enum — '${baseName}' names no user type in this program, and the language's own types (the primitives, the collections, Option/Result) take no ext blocks`,
           decl.targetType.span,
-          "E0236",
+          "E0237",
         );
         continue;
       }
@@ -756,7 +783,7 @@ return class extends Base {
           this.error(
             `'${baseName}' takes no type parameters, so the ext block spells none: write 'ext ${baseName} { ... }' — a bracketed list here would name type arguments, and an ext never specializes`,
             decl.targetType.span,
-            "E0236",
+            "E0237",
           );
           continue;
         }
@@ -774,7 +801,7 @@ return class extends Base {
           this.error(
             `an ext block over '${baseName}' takes the type's parameter form whole: ${fixedNote}; to add a method for every instantiation, write 'ext[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}] ${baseName}[${(this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!).typeParams!.join(", ")}]'`,
             decl.targetType.span,
-            "E0236",
+            "E0237",
           );
           continue;
         }
@@ -838,7 +865,7 @@ return class extends Base {
           const diag = this.error(
             `method '${methodName}' of this ext block is already defined on '${baseName}' by the type's own impl — a method name is unique per type across its impls and exts, and the inherent method wins the lookup; rename the ext method`,
             method.nameSpan,
-            "E0236",
+            "E0237",
           );
           this.noteOn(diag, inherentSpan, "the type's own method sits here");
           methodNames.delete(methodName); // refused: never registers, never dispatches
@@ -990,6 +1017,12 @@ return class extends Base {
     const traitSpan = decl.traitNameSpan ?? decl.span;
     const targetType = this.resolveTypeExpr(decl.targetType);
     if (targetType.kind === "error") return;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     if (targetType.kind !== "struct") {
       this.error(
         `cannot impl 'Drop' for '${typeName(targetType)}': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and '${typeName(targetType)}' has no such death to hook`,
@@ -1093,6 +1126,12 @@ return class extends Base {
    */
   collectFromImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     if ((decl.traitTypeArgs?.length ?? 0) !== 1) {
       this.error(
         `a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'`,
@@ -1211,6 +1250,12 @@ return class extends Base {
    */
   collectFromJsonImpl(decl: ImplDecl): void {
     const traitSpan = decl.traitNameSpan ?? decl.span;
+    // The compiler-provided traits declare no associated members; an impl
+    // that carries bindings anyway refuses (nothing for them to answer).
+    if ((decl.assocTypes?.length ?? 0) > 0 || (decl.assocConsts?.length ?? 0) > 0) {
+      this.refuseAssocOnInherentImpl(decl);
+      return;
+    }
     const prop = this.fromJsonTraitInfo();
     if (prop === undefined) {
       this.error(

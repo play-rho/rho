@@ -55,6 +55,7 @@
               <li><a href="#impl-ownership">Impl ownership and extension methods</a></li>
               <li><a href="#generic-fn-values">Generic functions as values</a></li>
               <li><a href="#ext-methods">Extension methods</a></li>
+              <li><a href="#associated">Associated types and consts</a></li>
               <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
               <li><a href="#strings">Strings</a></li>
@@ -1425,7 +1426,7 @@ fn main() -> i32 {
           <p>
             The four ownership laws, each with its refusal: an inherent impl — generic or
             concrete — is written only in the type's own module (a block in a third
-            module refuses by name, E0236, naming the fix: move it, or spell the method
+            module refuses by name, E0237, naming the fix: move it, or spell the method
             as an <code>ext</code> block); an inherent impl may fix some of the type's
             parameters (<code>impl List[T]</code> beside <code>impl List[i32]</code>),
             and a call resolves to the most specific matching impl — two equally specific
@@ -1541,6 +1542,54 @@ fn main() -> i32 {
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
 
+          <h3 id="associated">Associated types and consts</h3>
+          <ul class="spec-list">
+            <li>
+              A trait can name its own members: <code>trait Iter { type Item; fn next(mut self) ->
+              Option[Item]; }</code> declares an associated type, and <code>trait Buf { const CAP:
+              i32; }</code> declares an associated const — a name and a type, with no value anywhere
+              in the trait body (the parser refuses the <code>=</code> shapes; the member is a
+              REQUIREMENT, and the impls set it). The member names are in scope inside the trait's
+              own signatures, spelled bare (<code>Option[Item]</code>) or as
+              <code>Self.Item</code> — the same member either way.
+            </li>
+            <li>
+              Every impl of the trait binds each member exactly once: <code>impl Iter for Counter
+              { type Item = i32; ... }</code>, <code>impl Buf for Ring { const CAP: i32 = 4; type
+              Page = i64; ... }</code>. The binding's type resolves in the impl's own scope — a
+              generic impl's binding may name its own parameters (<code>type Item = U;</code>).
+              An impl that omits a member, invents one the trait does not declare, or binds one
+              twice refuses (E0236, naming the binding spelling that works). An associated const
+              declares an integer type — its value inlines into the type positions that read it —
+              and its initializer follows the constant law.
+            </li>
+            <li>
+              A generic body bounded by the trait reads the binding through the projection:
+              <code>T.Item</code> where <code>T: Iter</code> is the impl's bound type, usable in
+              every type position (<code>let p: T.Page</code>, <code>Option[T.Item]</code>), and
+              <code>T.CAP</code> reads an associated const. Inside an impl, <code>Self.Item</code>
+              reads the impl's own binding. The projection resolves per instantiation, and a
+              projection whose head bounds no trait declaring the member refuses with the bound
+              named. A fixed-array length and a repeat-literal count read an associated const
+              through the projection (<code>[f32; T.CAP]</code>, <code>[0.0; T.CAP]</code>): the
+              length resolves per instantiation from the impl's binding, and the resolved value
+              rides the ordinary literal fields.
+            </li>
+            <li>
+              A bound may constrain the associated type: <code>fn drive[T: Iter[Item = i32]](it:
+              T)</code> accepts only instantiations whose impl binds <code>Item</code> exactly as
+              <code>i32</code> (the type equality law, checked at the instantiation). The
+              constraint names an associated type the trait declares; a trait takes no plain type
+              arguments, so a bare type in the bound's brackets refuses with the pair shape named.
+            </li>
+            <li>
+              Associated members have no trait-object form: a flat vtable needs every signature
+              concrete, and a member is a name only the implementing type's impl resolves —
+              <code>dyn Iter</code> is rejected (E0206) the same way a <code>Self</code>-naming
+              signature is. Static dispatch through a bound is the form; the mangled names and the
+              call sites are the trait impl's, exactly like any other impl method's.
+            </li>
+          </ul>
           <h3 id="dyn">Dynamic dispatch: <code>dyn Trait</code></h3>
           <ul class="spec-list">
             <li>
@@ -1607,9 +1656,12 @@ fn main() -> i32 {
             <li>
               A signature may name <code>Self</code>
               (<code>fn join(self, other: Self) -&gt; Self</code>), which only the implementing type
-              can resolve: such a trait — every predefined operator trait among them — has no trait
-              object form in 0.1 (<code>dyn Join</code> is rejected) and is reached through a bound
-              (<code>[T: Join]</code>) or an impl.
+              can resolve, and a trait may declare associated members (<code>type Item;</code>,
+              <code>const CAP: i32;</code>), which are per-impl names for the same reason: such a
+              trait — every predefined operator trait among the <code>Self</code> half, the lazy
+              view's <code>View</code> among the associated half — has no trait object form in 0.1
+              (<code>dyn Join</code>, <code>dyn View</code> are rejected) and is reached through a
+              bound (<code>[T: Join]</code>) or an impl.
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
@@ -2392,7 +2444,8 @@ fn main() -&gt; i32 {
               E0232 the type-less collection family, E0233 the build-time
               constant override family, E0234 the float literal fit
               family, E0235 the panic hook's registration family, E0236 the
-              impl-ownership and extension-method families), and
+              associated-member binding family, E0237 the impl-ownership and
+              extension-method families), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2708,6 +2761,12 @@ fn main() -&gt; i32 {
                 </tr>
                 <tr>
                   <th scope="row"><code>E0236</code></th>
+                  <td>type checker</td>
+                  <td>associated types and consts</td>
+                  <td>an impl that does not answer its trait's associated members exactly: a member the trait declares (<code>type Item;</code>, <code>const CAP: i32;</code>) left unbound, a binding naming a member the trait does not declare, one member bound twice, an associated const declared over a non-integer type, or an associated binding carried in an impl that declares no trait — the projection (<code>T.Item</code>, <code>Self.Item</code>, the fixed-array length <code>[f32; T.CAP]</code>) reads the binding the impl makes, so the omission refuses at the impl with the binding spelling named</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0237</code></th>
                   <td>type checker</td>
                   <td>impl ownership &amp; extension methods</td>
                   <td>the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — <code>ext[T] List[T]</code> — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare</td>

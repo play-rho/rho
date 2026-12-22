@@ -65,7 +65,12 @@
  *   in the span, the condition, or the body, and at most once in the whole
  *   function (before the allocation), so the value the new_cap call receives
  *   is the value every condition evaluation reads. A loop whose bound moves
- *   (`while i < n { ...; n -= 1 }`) keeps its pushes.
+ *   (`while i < n { ...; n -= 1 }`) keeps its pushes. The bound may also BE a
+ *   slice view's length word (`while i < s.len()`, the view's own law): the
+ *   words are a value struct's function-local copies, so the rewrite
+ *   materializes the word once before the allocation — the root's stability
+ *   law (never written in the span, condition or body, at most one write in
+ *   the function) makes the hoisted read the value every iteration compares.
  * - Every body instruction is scalar: consts, plain loads, scalar arithmetic
  *   (binop/unop), casts (`as`, `toBits` — convert/convertInt/reinterpret),
  *   write-once temps and the counter's step. Nothing heap-typed (checked on
@@ -99,7 +104,8 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { walkInstrs, writerOf } from "./irwalk.js";
+import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
+import { isSlice } from "./types.js";
 
 /** Allocation call -> the preallocating constructor that replaces it. */
 const CAP_NEW_OF: ReadonlyMap<string, string> = new Map([
@@ -259,6 +265,8 @@ function rewriteFunc(fn: IrFunc): void {
     wantsTag: boolean;
     tagLocal: number | undefined;
     nLocal: number;
+    /** The slice view whose len word IS the bound (`while i < s.len()`). */
+    nSlice: number;
     counter: number;
     loop: Extract<IrInstr, { k: "while" }>;
     pushPos: number; // the push call's index in loop.body
@@ -302,28 +310,65 @@ function rewriteFunc(fn: IrFunc): void {
     }
     if (recv < 0 || whilePos < 0 || spanWrites.size === 0) return;
 
-    // -- the loop's counter: the local the condition loads and compares.
+    // -- the loop's counter: the local the condition loads and compares. The
+    //    bound rides a fresh load (`while i < n`) — or a SLICE VIEW's length
+    //    word (`while i < s.len()`: load, groupGet of member 2, compare —
+    //    the view's own law: the words are a value struct's function-local
+    //    copies, so the per-iteration read is a snapshot no store can reach
+    //    while the root stays unwritten).
     const loop = list[whilePos] as Extract<IrInstr, { k: "while" }>;
     const cond = loop.condInstrs;
+    const cmp = cond[cond.length - 1]!;
+    const counterLoad = cond[0] as Extract<IrInstr, { k: "loadLocal" }>;
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[1]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== cond[1]!.dst
+      cond.length !== 3 && cond.length !== 4 ||
+      counterLoad.k !== "loadLocal" ||
+      cmp.k !== "binop" ||
+      cmp.op !== "lt" ||
+      cmp.wasm !== "i32" ||
+      cmp.lhs !== counterLoad.dst ||
+      cmp.rhs !== (cond[cond.length - 2] as { dst: number }).dst
     ) {
       return;
     }
-    const counter = cond[0]!.src;
-    const nLocal = cond[1]!.src;
-    if (nLocal === counter || nLocal === recv || nLocal === recvTemp) return;
+    const counter = counterLoad.src;
+    let nLocal = -1;
+    let nSlice = -1;
+    if (cond.length === 3) {
+      if (cond[1]!.k !== "loadLocal") return;
+      nLocal = (cond[1] as Extract<IrInstr, { k: "loadLocal" }>).src;
+    } else {
+      // The slice-len spelling: the len word read must resolve to a slice
+      // root whose words are stable for the whole region — no write in the
+      // span, the condition or the body, and at most one write in the whole
+      // function (its declare; a parameter has none). The rewrite then
+      // materializes the word once before the allocation, exactly the value
+      // every condition evaluation reads.
+      const loadT = cond[1]!;
+      const read = cond[2] as Extract<IrInstr, { k: "groupGet" }>;
+      if (loadT.k !== "loadLocal" || read.k !== "groupGet" || read.member !== 2 || read.wasm !== "i32") return;
+      let node = loadT.src;
+      let root = -1;
+      for (let s = 0; s <= counts.length; s++) {
+        if (isSlice(fn.locals[node]?.type ?? { kind: "error" })) {
+          root = node;
+          break;
+        }
+        const ins = counts[node] === 1 ? producerOf.get(node) : undefined;
+        if (ins?.k === "loadLocal") node = ins.src;
+        else if (ins?.k === "declareLocal" && ins.init !== undefined) node = ins.init;
+        else if (ins?.k === "storeLocal") node = ins.src;
+        else break;
+      }
+      if (root < 0) return;
+      nSlice = root;
+    }
+    if (nLocal >= 0 && (nLocal === counter || nLocal === recv || nLocal === recvTemp)) return;
     // A bound written between the allocation and the loop would make the
     // constructor's capacity argument (read at the allocation) disagree with
     // the value every condition evaluation sees.
-    if (spanWrites.has(nLocal)) return;
+    if (nLocal >= 0 && spanWrites.has(nLocal)) return;
+    if (nSlice >= 0 && spanWrites.has(nSlice)) return;
 
     // The counter is written exactly twice — its init in the span and its
     // step in the body. More span writes to it are a second init (not the
@@ -343,8 +388,17 @@ function rewriteFunc(fn: IrFunc): void {
     // The bound is stable: at most one write in the whole function, and that
     // write sits before the allocation (the span, condition and body checks
     // above refused the rest), so the value the constructor receives is the
-    // value every condition evaluation reads.
-    if ((counts[nLocal] ?? 0) > 1) return;
+    // value every condition evaluation reads. The slice-len spelling needs
+    // the same stability for the view's ROOT local (the word the rewrite
+    // materializes is the word every condition evaluation reads).
+    if (nLocal >= 0 && (counts[nLocal] ?? 0) > 1) return;
+    if (nSlice >= 0) {
+      if ((counts[nSlice] ?? 0) > 1) return;
+      const inLoopWrites = new Set<number>();
+      collectWrites(loop.body, inLoopWrites);
+      collectWrites(loop.condInstrs, inLoopWrites);
+      if (inLoopWrites.has(nSlice)) return;
+    }
 
     // -- body: flat scalar code, exactly one call (the push), one counter
     //    step (+1), every value non-heap. Nesting or control flow of any kind
@@ -361,7 +415,7 @@ function rewriteFunc(fn: IrFunc): void {
         stepWrites++;
         continue;
       }
-      if (b.k === "storeLocal" && b.dst === nLocal) return; // a moving bound
+      if (b.k === "storeLocal" && (b.dst === nLocal || b.dst === nSlice)) return; // a moving bound
       if (!isScalarKind(b) && b.k !== "storeLocal") return; // nesting, control flow: refuse
       // Nothing heap-typed rides the computation: the element store writes a
       // raw slot, so every value and temp must be a plain scalar (this also
@@ -424,6 +478,7 @@ function rewriteFunc(fn: IrFunc): void {
       wantsTag,
       tagLocal: instr.args.length > 0 ? instr.args[0] : undefined,
       nLocal,
+      nSlice,
       counter,
       loop,
       pushPos: loop.body.indexOf(push),
@@ -436,6 +491,27 @@ function rewriteFunc(fn: IrFunc): void {
   // and jobs in different lists splice different arrays.
   jobs.sort((a, b) => (a.list === b.list ? b.allocPos - a.allocPos : 0));
   for (const job of jobs) {
+    // The slice-len spelling materializes the view's word once, right before
+    // the allocation (the cond re-reads it per iteration; the root's
+    // stability law proved every read agrees) — the constructor's capacity
+    // argument is that hoisted read.
+    let bound = job.nLocal;
+    if (job.nSlice >= 0) {
+      const lenTemp = fn.locals.length;
+      fn.locals.push({
+        index: lenTemp,
+        name: "$presize.viewLen",
+        type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+        wasm: "i32",
+        heap: false,
+        isParam: false,
+        isTemp: true,
+      });
+      job.list.splice(job.allocPos, 0, { k: "groupGet", dst: lenTemp, src: job.nSlice, member: 2, wasm: "i32" });
+      bound = lenTemp;
+      job.allocPos += 1;
+      job.whilePos += 1;
+    }
     // The allocation takes the bound as its capacity argument; the tag rides
     // first exactly like the plain constructor's. The rewritten call carries
     // none of the original's optional call decorations.
@@ -444,7 +520,7 @@ function rewriteFunc(fn: IrFunc): void {
       k: "call",
       ...(alloc.dst !== undefined ? { dst: alloc.dst } : {}),
       func: job.capNew,
-      args: job.wantsTag ? [job.tagLocal!, job.nLocal] : [job.nLocal],
+      args: job.wantsTag ? [job.tagLocal!, bound] : [bound],
     };
 
     // Each push becomes the bounds-proven element store at the counter's
