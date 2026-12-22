@@ -15,7 +15,7 @@ export {
   RhoFeatureUnsupported,
   RhoRuntimeError,
 } from "./errors.js";
-export { RHO_ABI_VERSION, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion } from "./gate.js";
+export { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion, type AbiIdentity } from "./gate.js";
 export { makeViews, isDetached, type RhoMemoryViews } from "./views.js";
 export { makeImportCodec, type ImportCodec, type ImportCodecEnv } from "./codec.js";
 export {

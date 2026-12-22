@@ -1928,12 +1928,12 @@ binary-only distribution to the world — is the component model's job
    parameter-escape summary that would let a flat parameter skip its
    object entirely (the flat thunk lands without it; the summary is a
    later performance item).
-7. *Slices*, four, each green and reversible and merged in order. *Slice
-   1 — the grammar:* the prologue, the record grammar, the type pool with
-   its structural keys and the one reader (the old fields ride the new
-   grammar unchanged); the numbering starts at abi 1.0 / core 1.0 here and
-   the old integer leaves the tree. **Until slice 1 lands, no item adds a
-   section reader or a field to the positional layout.** *Slice 2 — Layer
+7. *Slices*, the three that remain, each green and reversible and
+   merged in order (the grammar slice has landed: the 8-byte fixed
+   prologue, the record grammar, the type pool, the one reader, and the
+   numbering restarted at abi 1.0 / core 1.0 — every addition now rides
+   the grammar instead of an offset).
+   *Slice 2 — Layer
    0 and the glue:* the glue's no-ABI-change cleanups (the
    `Object.keys`/`Set` walk of the composite check replaced by a per-field
    check, the view refreshed once per allocation); the frozen
@@ -2102,10 +2102,11 @@ the pointer is here only until item 123 has verified every one of them is
 ## Order — what is left
 
 ```
-Now — before anything else touches `rho_abi`
-  125 slice 1: the record grammar, the 1.0 prologue, the type pool and
-  the one reader. Until it lands no item adds a section reader or a field
-  to the positional layout.
+Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
+  pool and the one reader are in; the ban on new section readers and
+  positional fields lifts, and every addition now rides the grammar (a
+  record kind, a pool node kind, a must-understand bit) instead of an
+  offset.
 
 In flight (lanes)
   52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
