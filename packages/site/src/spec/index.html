@@ -466,16 +466,18 @@ fn main() -> i32 {
           </p>
           <p>
             Lowering is exactly the builtin sequence — <code>[a, b]</code> is
-            <code>array_new()</code> plus one <code>push</code> per element in written order,
-            <code>{k: v}</code> is <code>map_new()</code> plus one <code>set</code> per entry,
-            <code>{a, b}</code> is <code>set_new()</code> plus one <code>add</code> per element —
+            <code>Array.new()</code> plus one <code>push</code> per element in written order,
+            <code>{k: v}</code> is <code>Map.new()</code> plus one <code>set</code> per entry,
+            <code>{a, b}</code> is <code>Set.new()</code> plus one <code>add</code> per element —
             so the literal and the explicit calls are interchangeable (the compiled insert logic
             is byte-identical; see the <code>lit/*</code> probes).
           </p>
           <p>
             The constructor sugar <code>Array.new()</code>, <code>Map.new()</code>,
-            <code>Set.new()</code> and <code>Bytes.new()</code> resolves to the same zero-arg
-            builtins the bare spellings name; types come from the context's expectation — and a
+            <code>Set.new()</code> and <code>Bytes.new()</code> is the collections' only
+            constructor spelling — the bare <code>array_new()</code>-style aliases left the
+            language, and the bare name refuses everywhere with the sugar named; types come
+            from the context's expectation — and a
             site may pin them with an explicit type-argument list (<code>Map.new[string, i32]()</code>,
             <code>Array.new[T](n)</code>; <code>Bytes</code> takes none), the zero-sample spelling
             when no expectation exists. The sugar applies only when the receiver names no local variable.

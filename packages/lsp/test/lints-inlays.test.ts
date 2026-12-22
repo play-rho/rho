@@ -619,29 +619,31 @@ describe("the lint codes' allocation law", () => {
     // spec/style.md: the warnings block is one append-only table the checker
     // and the language server share — a family takes the next free code
     // whichever voice owns it. The registry carries both voices' rows: the
-    // checker's first run owns W0200-W0202, the server's rows (phase
-    // `language server`) continue at W0202-W0205, the checker's
-    // struct-reference-cycle lint took the next free code, W0206, and the
-    // lint command's voice took W0207-W0209 (the two documentation-coverage
-    // lints and the manual-index-loop lint), the project driver's
-    // module-shadowing warning took W0210, the redundant-widening-cast
-    // lint took the next free code, W0211, the manual-unwrap-or style
-    // lint took W0212, and the build-define override's unknown-key warning
-    // took the next free code, W0213.
+    // checker opens the block at W0200-W0201 (the fallback voice, the
+    // naming-style lint), the server's rows (phase `language server`) take
+    // W0202-W0205 (the camelCase, discarded-result, float-equality and
+    // reference-cycle lints), the checker's struct-reference-cycle lint
+    // took the next free code, W0206, and the lint command's voice took
+    // W0207-W0209 (the two documentation-coverage lints and the
+    // manual-index-loop lint), the project driver's module-shadowing
+    // warning took W0210, the redundant-widening-cast lint took the next
+    // free code, W0211, the manual-unwrap-or style lint took W0212, and
+    // the build-define override's unknown-key warning took the next free
+    // code, W0213.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 207, 208, 209, 210, 211, 212, 213, 214],
-      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, and the unknown-build-define warning takes W0213",
+      [200, 201, 206, 207, 208, 209, 210, 211, 212, 213],
+      "the checker's warning rows are W0200-W0201, the struct-reference-cycle lint continues at W0206, rho lint's rows take W0207-W0209, the driver's module-shadowing warning takes W0210, the redundant-widening-cast lint takes W0211, the manual-unwrap-or lint takes W0212, and the unknown-build-define warning takes W0213",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),
     );
     assert.deepEqual(
       serverLints,
-      [203, 204, 205, 206],
+      [202, 203, 204, 205],
       "the server's registered lint rows stay the contiguous W0202-W0205 run",
     );
     const expected = ["W0202", "W0203", "W0204", "W0205"].map((code) => Number(code.slice(1)));
@@ -655,7 +657,7 @@ describe("the lint codes' allocation law", () => {
     for (let i = 1; i < actual.length; i++) {
       assert.equal(actual[i]!, actual[i - 1]! + 1, `no gap between the lint codes ${i - 1} and ${i}`);
     }
-    assert.equal(actual[0]!, 203, "the server's voice starts at W0202, the first code its allocation saw");
+    assert.equal(actual[0]!, 202, "the server's voice starts at W0202, the first code its allocation saw");
   });
 });
 

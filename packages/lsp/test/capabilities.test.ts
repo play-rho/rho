@@ -1657,7 +1657,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       const uri = pathToFileURL(join(dir, "app.rho")).href;
       const source = [
         'import "lib";',
-        "pub fn use(i: lib.Lib) -> i32 {",
+        "pub fn draw(i: lib.Lib) -> i32 {",
         "  i.n",
         "}",
         "",
