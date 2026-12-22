@@ -229,6 +229,15 @@ interface DeclaredImport {
   params: RhoAbiValueType[];
   paramNames: string[];
   result?: RhoAbiValueType;
+  /**
+   * An `optional` extern: the row carries the pair's slot in the module's
+   * exported `rho_optional` table. No wasm import exists for it — a flavor
+   * that spells the imports interface marks the property optional (the host
+   * may omit it; the glue binds the slot when provided), and the raw flavor
+   * skips the row entirely (a direct host binds through the table, whose
+   * slots the section's rows record).
+   */
+  optional?: { slot: number };
 }
 
 /**
@@ -339,6 +348,7 @@ function declarableMethods(
       params: imp.params,
       paramNames: imp.paramNames,
       ...(imp.result !== undefined ? { result: imp.result } : {}),
+      ...(imp.optional !== undefined ? { optional: imp.optional } : {}),
     });
   }
   // The exported types (v7): the `#[export]`-annotated composites' shape
@@ -475,20 +485,43 @@ export function generateDeclarations(
   // (`math.scale`) that are properties, not identifiers. Every extern name
   // is a rho identifier, so no string literal needs escaping. The pointer
   // law's spelling: scalars via the table, a rich value always `number`.
+  // An OPTIONAL extern never joins the raw interface: it contributes no wasm
+  // import (the engine has nothing to refuse), so an entry here would spell
+  // a property the import object ignores — a direct host binds an optional
+  // pair by writing its slot in the module's exported `rho_optional` table,
+  // the slots the section's rows record.
   let importCount = 0;
-  if (walked.imports.length > 0) {
+  const requiredImports = walked.imports.filter((imp) => imp.optional === undefined);
+  if (requiredImports.length > 0) {
     const importSpelling = (value: RhoAbiValueType): string => {
       if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
       return "number";
     };
     const byModule = new Map<string, DeclaredImport[]>();
-    for (const imp of walked.imports) {
+    for (const imp of requiredImports) {
       const group = byModule.get(imp.module);
       if (group === undefined) byModule.set(imp.module, [imp]);
       else group.push(imp);
     }
     if (declared.length === 0) lines.push("");
-    lines.push(RHO_IMPORTS_DOC);
+    if (requiredImports.length !== walked.imports.length) {
+      // The doc block ends with its closing `*/`; splice the optional law's
+      // lines in before it, so the whole note stays one comment.
+      const docLines = RHO_IMPORTS_DOC.split("\n");
+      const close = docLines.lastIndexOf(" */");
+      docLines.splice(
+        close,
+        0,
+        " *",
+        " * The module's OPTIONAL externs (its `extern ... optional fn` declarations) are",
+        " * not listed here: they are no wasm imports — bind one by writing its slot in",
+        " * the exported `rho_optional` table (the slots the rho_abi section's import",
+        " * rows record), or leave it null and every call traps naming the extern.",
+      );
+      lines.push(docLines.join("\n"));
+    } else {
+      lines.push(RHO_IMPORTS_DOC);
+    }
     lines.push(`export interface ${names.imports} {`);
     for (const [mod, group] of byModule) {
       lines.push(`  ${JSON.stringify(mod)}: {`);
@@ -503,7 +536,7 @@ export function generateDeclarations(
       lines.push("  };");
     }
     lines.push("}");
-    importCount = walked.imports.length;
+    importCount = requiredImports.length;
   }
 
   const text = lines.map((line) => `${line}\n`).join("");

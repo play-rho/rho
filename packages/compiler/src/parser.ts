@@ -855,8 +855,9 @@ class Parser {
   /**
    * `extern "env" fn now() -> f64;` — a host function the compiled module
    * imports. The module name is a string literal (dots and any content are
-   * allowed); the rest mirrors a function declaration's header, but there is
-   * no body: the declaration ends at `;`. A `{` where the `;` belongs is the
+   * allowed); the contextual `optional` mark may sit between it and `fn`;
+   * the rest mirrors a function declaration's header, but there is no body:
+   * the declaration ends at `;`. A `{` where the `;` belongs is the
    * natural grammar outcome (an extern cannot have a body) and its recovery
    * is bounded: everything up to the next top-level `;` or item keyword is
    * skipped, so the misspelling reports once.
@@ -874,6 +875,19 @@ class Parser {
         `expected the extern's module name as a string literal (for example "env"), found ${this.tokenDesc(modTok)}`,
         modTok.span,
       );
+    }
+
+    // The optional mark: `extern "env" optional fn now();` — the host may
+    // omit the function (no wasm import exists; the loader binds the
+    // exported optional-extern table instead). The word is a contextual
+    // identifier exactly here: between the module name and `fn`, spelled
+    // `optional`, it is the mark; anything else falls through to the `fn`
+    // expectation's own error, so `extern "env" optionall fn` reports once.
+    let optional: boolean | undefined;
+    const optTok = this.peek();
+    if (optTok.kind === "Ident" && optTok.text === "optional") {
+      this.advance();
+      optional = true;
     }
 
     this.expect("Fn", "'fn' after the extern's module name");
@@ -909,6 +923,7 @@ class Parser {
       span: mergeSpans(start, end),
     };
     if (attributes.length > 0) decl.attributes = attributes;
+    if (optional) decl.optional = true;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;

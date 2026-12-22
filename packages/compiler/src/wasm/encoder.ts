@@ -33,6 +33,8 @@ export const enum SectionId {
 
 export const enum ExportKind {
   Func = 0x00,
+  /** A table export (the optional externs' dispatch table, ABI v10's kind byte). */
+  Table = 0x01,
   Memory = 0x02,
   /** A global export (the core provider's runtime globals, ABI v8's kind byte). */
   Global = 0x03,

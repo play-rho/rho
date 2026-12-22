@@ -791,8 +791,31 @@ export interface IrFunc {
    * signature), which none of them can misbehave on. The field name is the
    * extern's (module-qualified) name, so two declarations never share one
    * import pair.
+   *
+   * An OPTIONAL extern (`extern "ns" optional fn …;`) contributes NO import:
+   * its call sites dispatch through the module's exported optional-extern
+   * table, whose slot the loader fills when the host's import object names
+   * the pair. The stub then carries the table payload the emitter and the
+   * generated helper read: the static pool addresses of the namespace and
+   * field literals (`__rho_extern_bound` compares arguments against them by
+   * content), the unbound-trap message's pool words ("unbound optional
+   * extern 'ns.name'"), and — assigned at emit time, after the reachability
+   * walk fixed the kept set — the slot's index in that table.
    */
-  extern?: { module: string; name: string };
+  extern?: {
+    module: string;
+    name: string;
+    optional?: {
+      nsPtr: number;
+      nsLen: number;
+      namePtr: number;
+      nameLen: number;
+      msgPtr: number;
+      msgLen: number;
+      /** The slot in the module's exported optional-extern table (table 1). */
+      slot: number;
+    };
+  };
   /**
    * Source span of the declaration's name, when this function was lowered
    * from a checked module (closure thunks have none). Lets RC-balance
@@ -1242,6 +1265,22 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
 export const TRAP_KIND_MAP_MUTATED = 11;
 /** The fixed message a Map/Set iteration trap puts in the record's pool words. */
 export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
+/**
+ * Call of an UNBOUND optional extern: the module's exported optional-extern
+ * table slot was still null when a call site dispatched through it — the
+ * host never bound the pair (the loader found no import object entry for it,
+ * or the host bound no loader at all). The compile knew the trap was
+ * possible: an optional extern contributes no import, every call site
+ * guards the slot's nullness first, and the guard is the trap. The record is
+ * the assertion family's shape — `index` and `length` stay 0, `offset` names
+ * the call site (staged into the trap-offset global before the guard, so a
+ * host resolves it to `file:line:col` like any located record), and
+ * `msgPtr`/`msgLen` carry the pool words of the extern's own fixed message
+ * ("unbound optional extern 'ns.name'", one immortal literal per optional
+ * extern), so the record names the extern the program missed. The instance
+ * stays usable: binding the slot after the trap and re-entering is legal.
+ */
+export const TRAP_KIND_EXTERN_BOUND = 12;
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

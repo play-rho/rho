@@ -140,7 +140,7 @@ function abiPayload(parts: {
   features?: string[];
   capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
-  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType; /** v10: set to spell an optional row (the 1 byte plus the slot). */ optionalSlot?: number }[];
   /** The v7 type table's composite records; the hand-built sections default to none. */
   types?: RhoAbiValueType[];
   /** The v8 core version pair; the hand-built sections default to the toolchain's own. */
@@ -195,13 +195,21 @@ function abiPayload(parts: {
   }
   // The import table; the hand-built sections default to none. The import
   // signature keeps the v2 shape: an extern refuses defaults, so no
-  // has-default bytes ride the import side.
+  // has-default bytes ride the import side. ABI v10 appends each row's
+  // optional cells — the hand-built rows are all hard imports (the 0 byte),
+  // an optional row spells its slot through `parts.imports`' own field.
   const imps = parts.imports ?? [];
   u32(imps.length);
   for (const imp of imps) {
     name(imp.module);
     name(imp.name);
     sig(imp.params, imp.paramNames, imp.result);
+    if (imp.optionalSlot !== undefined) {
+      u32(1);
+      u32(imp.optionalSlot);
+    } else {
+      u32(0);
+    }
   }
   // ABI v7: the exported types' shape records (a count, then that many
   // composite values); the hand-built sections default to none.

@@ -726,12 +726,12 @@ describe("abi conformance (spec/abi.md leg a)", () => {
 
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
     // The identity fields (chapter 2's opening law): the current counter
-    // (v9's law — the core version pair, the global kind byte and the
-    // build identity), the bare compile records no compiler version, a pure
+    // (v10's law — the core version pair, the global kind byte, the
+    // build identity and the import rows' optional cells), the bare compile records no compiler version, a pure
     // module records no feature and no capability, and the core pair is
     // this toolchain's own.
     assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION);
-    assert.equal(FIXTURE_ABI.version, 9, "the spec's counter is 9 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte, v9 the build identity)");
+    assert.equal(FIXTURE_ABI.version, 10, "the spec's counter is 10 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte, v9 the build identity, v10 the import rows' optional cell and the table export kind)");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
     assert.deepEqual(FIXTURE_ABI.capabilities, []);

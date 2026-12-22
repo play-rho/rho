@@ -538,7 +538,11 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
-  it("externs keep the flat set: a typed-array extern is refused by name", async () => {
+  it("the extern parameter side takes the typed arrays: an Array[i32] parameter compiles", async () => {
+    // The parameter side joined the export set (the result side stays
+    // flat): a typed scalar array compiles as an extern parameter — the
+    // wrapper hands the host the exact class view, pinned end to end in
+    // web-externs.test.mjs.
     await inScratch(async (dir) => {
       const source = [
         'extern "host" fn blend(a: Array[i32]) -> i32;',
@@ -547,13 +551,8 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       ].join("\n");
       const rhoFile = join(dir, "mod.rho");
       writeFileSync(rhoFile, source);
-      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
-      assert.equal(build.status, 1, "the extern is refused");
-      assert.match(
-        `${build.stdout}${build.stderr}`,
-        /extern 'blend' takes a 'Array\[i32\]' parameter.*typed scalar arrays are export-side only/,
-        "the refusal names the parameter and the export-side law",
-      );
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web");
+      assert.equal(build.status, 0, `the extern parameter compiles: ${build.stderr}`);
     });
   });
 
@@ -570,8 +569,8 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.equal(build.status, 1, "the extern result is refused");
       assert.match(
         `${build.stdout}${build.stderr}`,
-        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the typed scalar arrays are export-side only\)/,
-        "the refusal names the result and the export-side law",
+        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the composite kinds and the typed scalar arrays are parameter-side only\)/,
+        "the refusal names the result and the parameter-side-only law",
       );
     });
   });

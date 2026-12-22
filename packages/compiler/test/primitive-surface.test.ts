@@ -92,6 +92,7 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
       "debug_assert",
       "eprint",
       "eprintln",
+      "externBound",
       "print",
       "println",
       "readLine",

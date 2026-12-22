@@ -10,7 +10,7 @@ import { StructDef, EnumDef } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -157,6 +157,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const policies: string[] = [];
   if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
   if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
+  // An `optional` extern in the kept set states the policy itself (the
+  // source spelled it — no manifest knob): the module declares host
+  // functions the loader MAY bind through the `rho_optional` table, and a
+  // reduced host is a supported shape, not a load failure.
+  if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),
@@ -207,7 +212,11 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // value reads back by its kind, spelling the same borrow/alloc contract
   // the exports' rich rows do (wasm/abiwrappers.ts). Each parameter's
   // source name rides along (ABI v2), the `extern` declaration's own
-  // identifier.
+  // identifier. ABI v10 appends the row's optional cells: a 0 byte for the
+  // ordinary import, and — for an `optional` one — the 1 byte plus the
+  // slot's index in the module's exported `rho_optional` table (the loader
+  // writes the bound host functions there after instantiation; a slot the
+  // loader leaves null traps the call with the kind-12 record).
   abiPayload.u32(keptExterns.length);
   for (const fn of keptExterns) {
     const ext = fn.extern!;
@@ -220,6 +229,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
     const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
     abiPayload.byte(result !== undefined ? 1 : 0);
     if (result !== undefined) abiValue(result);
+    const optional = ext.optional;
+    if (optional !== undefined) {
+      abiPayload.byte(1).u32(optional.slot);
+    } else {
+      abiPayload.byte(0);
+    }
   }
   // The type table (v7): the `#[export]`-annotated types' shape records, in
   // the module's deterministic definition order (structs, then enums). A

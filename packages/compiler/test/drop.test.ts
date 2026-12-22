@@ -518,7 +518,7 @@ describe("drop hooks: the byte-identity law", () => {
   // live count into the fixed entry word (eight bytes) — the hashes
   // recomputed over the same sources on the trap-law composite.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "3a2f5793ca0a6f9868f16f79066eb000feaaf1ae62bc736fc0c921f52984aed6" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "5fcb348d518e0a5528d8b4a779dc014580e8493d4195e2d2fc7f424ef46aa779" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -539,7 +539,7 @@ fn main() -> i32 {
 }
 `,
       bytes: 5434,
-      sha256: "66bb9e4f099e55f51beca3741ad0184c96203f817c1b90786c96d186919ffba3",
+      sha256: "23dccb86ac3c2b529673819e5f5d981ce6b67783549cd0ebc441b5528d5ca0e7",
     },
     {
       name: "weak",
@@ -554,7 +554,7 @@ fn main() -> i32 {
 }
 `,
       bytes: 4020,
-      sha256: "8c44892cad413859d43d8619384e432d12ca879bc113b3aa09b9235a87b411a7",
+      sha256: "23df82c02fba7edcbe6786b908e8d3b607213f2857528a8bf743d2d8b4b29b0b",
     },
     {
       name: "strings",
@@ -567,9 +567,11 @@ fn main() -> i32 {
       // modification counter and the counter's bump sequence leaves the
       // module). All four re-pinned (+2) when ABI v8 appended the core
       // version pair to the rho_abi section — two u32s, one LEB byte each —
-      // with the hashes recomputed over the same sources, and re-pinned
+      // with the hashes recomputed over the same sources, re-pinned
       // again (+1) when ABI v9 appended the build identity — an empty
-      // name, one length byte — the hashes recomputed the same way.
+      // name, one length byte — and the hashes recomputed once more (same
+      // bytes count: the version word moves in place) when ABI v10 appended
+      // the import rows' optional cells.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -589,7 +591,7 @@ fn main() -> i32 {
 }
 `,
       bytes: 7597,
-      sha256: "66c32bcb6dd94ea186d420e8467fe9389db96f888afbae215c1b2e8ffd0077d0",
+      sha256: "7119356177c4b46dcb7f80dd9a5a757bbb18144b4d295e2e5b04b08b229a669d",
     },
   ];
 

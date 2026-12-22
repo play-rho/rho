@@ -8,6 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **optional externs with a rho fallback; the extern parameter side gains
+  the export boundary's kinds** — `extern "ns" optional fn ...;` declares a
+  host service the program can live without. An optional extern contributes
+  NO wasm import: the module declares one funcref table over the kept
+  optional externs' signatures and exports it as `rho_optional` (ABI v10
+  appends the import rows' optional cell and the table export kind), the
+  loader writes the pairs the host binds into the table after
+  instantiation — through `@play-rho/runtime`'s `wasmBridgeFunction`, since
+  a plain JS function is not itself a funcref — and a host that binds none
+  of the group instantiates the module anyway. A call to an unbound slot
+  traps before the dispatch with a record naming the extern
+  ("unbound optional extern 'ns.name'") at the call site, and the program
+  probes instead of calling blind: `externBound("ns", "name")` answers
+  whether the pair is bound, so the fallback is one `if` away, and a build
+  carrying an optional extern records the `optional-externs` capability.
+  The extern parameter side, meanwhile, takes the export boundary's set
+  through the runtime package's converters: the typed scalar arrays
+  (`Array[i32]` crosses as an `Int32Array` — a live view over module
+  memory in the `--web` glue's wrappers, a fresh copy in the
+  `typedExternImports` convenience layer) and the composite kinds — a
+  struct a plain object, an enum the variant name or the tagged object,
+  `Option[T]` the inner value or `null`, tuples as structs — decoded under
+  the borrow law (the host reads during the call; the objects recycle when
+  it returns). A Result parameter refuses (an Err arm has no receiving
+  mapping on the extern side), a parameter's shape runs the export
+  closure's walk (E0227/E0228, the path spelled), and the results stay
+  flat. The generated declarations spell both sides: the optional property
+  in the imports interface, the composite shapes and the typed-array
+  unions in the parameters. spec/abi.md carries the cells (the grammar, the
+  kind-12 trap row, the extern protocol, the export name), and the extern
+  suite, the runtime suite and the web-glue tests pin every law.
+
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The
   compiler synthesizes the copy on demand for every type whose members

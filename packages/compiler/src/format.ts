@@ -1433,7 +1433,8 @@ function formatExternDecl(ex: ExternDecl): string {
   // carry them, and formatting never rewrites a declaration's tokens.
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
-  return `extern "${ex.module}" fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const opt = ex.optional === true ? " optional" : "";
+  return `extern "${ex.module}"${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** Imports print through the run printer; every other item prints here. */

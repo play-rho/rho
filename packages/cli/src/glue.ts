@@ -200,6 +200,7 @@ import {
   tsParamName,
   TS_IDENTIFIER,
   TS_RESERVED,
+  OPTIONAL_TABLE_EXPORT,
   walkDeclarableMethods,
   ALLOC_LOG_ENTRY_SIZE,
   ALLOC_LOG_STATE_ADDR,
@@ -1128,6 +1129,15 @@ export function generateGlueDeclarations(
   for (const value of walked.types) {
     types.type(value);
   }
+  // The imports' composite parameters join the same declaration walk: an
+  // extern's composite argument decodes into the same shape the export side
+  // names (a Result never rides an extern parameter — the checker refuses
+  // it — so the error class is untouched here).
+  for (const imp of walked.imports) {
+    for (const p of imp.params) {
+      if (isObjectValue(p)) types.type(p);
+    }
+  }
   if (types.decls.length > 0 || types.hasResult) {
     lines.push("");
     lines.push("// The composite boundary values this module's signatures name (rho_abi v1),");
@@ -1280,6 +1290,14 @@ export function generateGlueDeclarations(
     lines.push(" * `null` to report allocation failure, which traps the call (kind-6");
     lines.push(" * record). Anything else raises TypeError naming the import before");
     lines.push(" * anything crosses.");
+    if (walked.imports.some((imp) => imp.optional !== undefined)) {
+      lines.push(" *");
+      lines.push(" * A `?` property is an OPTIONAL extern (`extern \"ns\" optional fn …;`): the");
+      lines.push(" * host may omit it. The glue binds the pair's slot in the module's");
+      lines.push(" * exported `rho_optional` table when provided and leaves the slot null");
+      lines.push(" * otherwise — a call to the unbound extern traps with a record naming it,");
+      lines.push(" * and the rho program can probe boundness with `externBound(ns, name)`.");
+    }
     lines.push(" */");
     lines.push(`export interface ${names.imports} {`);
     const byModule = new Map<string, RhoAbiImport[]>();
@@ -1293,14 +1311,25 @@ export function generateGlueDeclarations(
       for (const imp of group) {
         const paramTaken = new Set<string>();
         const params = imp.params
-          .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${rhoValueTsType(t) ?? "number"}`)
+          .map((t, i) => {
+            // A composite parameter spells through its shape — the same
+            // interned interface/union the export side of the type uses
+            // (the wrapper decodes the borrowed object into that shape).
+            if (isObjectValue(t)) return types.type(t);
+            return rhoValueTsType(t) ?? "number";
+          })
+          .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${t}`)
           .join(", ");
         // The import-side spelling is one law, `rhoValueTsType`'s
         // `"glue-import"` flavor: a rich result spells `| null` — the
         // allocation-failure report the wrapper's 0 crossing carries — and
-        // a scalar result spells exactly as the exports do.
+        // a scalar result spells exactly as the exports do. An OPTIONAL
+        // extern spells the property optional: the host may omit it, the
+        // glue binds the `rho_optional` slot when provided, and a call to
+        // the unbound slot traps naming the extern.
         const result = imp.result === undefined ? "void" : (rhoValueTsType(imp.result, "glue-import") ?? "number");
-        lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
+        const optionalMark = imp.optional !== undefined ? "?" : "";
+        lines.push(`    ${JSON.stringify(imp.name)}${optionalMark}(${params}): ${result};`);
       }
       lines.push("  };");
     }
@@ -1540,6 +1569,8 @@ export function generateGlue(
     result?: { name: string; kind: "struct" | "enum" | "option" | "result" };
   }
   const compositeInfo = new Map<string, CompositeInfo>();
+  /** The import side's composite parameters, keyed "module.field". */
+  const importCompositeInfo = new Map<string, { params: (string | undefined)[] }>();
   let hasComposites = false;
   let hasResultClass = false;
   let hasArrayComposites = false;
@@ -1560,6 +1591,22 @@ export function generateGlue(
         exp.params.some((p, i) => params[i] !== undefined && containsArrayValue(p)) ||
         (result !== undefined && exp.result !== undefined && containsArrayValue(exp.result))
       ) {
+        hasArrayComposites = true;
+      }
+    }
+  }
+  // The IMPORT side joins the same descriptor law: an extern's composite
+  // parameter crosses as the borrowed object it already is, and the wrapper
+  // decodes it through the same shape records (no Result ever rides an
+  // extern parameter — the checker refuses it — and an import carries no
+  // composite result, so neither the error class nor the result slots
+  // concern this walk).
+  for (const imp of abi.imports) {
+    const params = imp.params.map((p) => (isObjectValue(p) ? descOf(p) : undefined));
+    if (params.some((p) => p !== undefined)) {
+      importCompositeInfo.set(`${imp.module}.${imp.name}`, { params });
+      hasComposites = true;
+      if (imp.params.some((p, i) => params[i] !== undefined && containsArrayValue(p))) {
         hasArrayComposites = true;
       }
     }
@@ -1629,6 +1676,12 @@ export function generateGlue(
   const hasProcExit = wasiFields.has("proc_exit");
   const hasFeatureProbes = abi.features.length > 0;
   const hasWrappedImports = [...importByKey.values()].some((imp) => needsImportWrapper(imp));
+  // The OPTIONAL externs (ABI v10): no wasm import exists for them — the
+  // loader writes the provided pairs into the module's exported
+  // `rho_optional` table after instantiation, and a JS function crosses the
+  // runtime's bridge first (a funcref table accepts only wasm function
+  // objects). Flagged here so the import header names the machinery.
+  const hasOptionalImports = abi.imports.some((imp) => imp.optional !== undefined);
 
   // The generated glue imports its machinery from @play-rho/runtime (item
   // 78's JS-boundary decision): the wire protocol — the load gate, the
@@ -1643,6 +1696,7 @@ export function generateGlue(
   if (hasWrappedImports) runtimeNames.push("makeImportCodec");
   if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
   if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
+  if (hasOptionalImports) runtimeNames.push("wasmBridgeFunction", "bridgeValType");
   if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
   if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
   if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
@@ -1841,6 +1895,7 @@ export function generateGlue(
     for (const imp of abi.imports) {
       if (!needsImportWrapper(imp)) continue;
       const key = JSON.stringify(`${imp.module}.${imp.name}`);
+      const plainKey = `${imp.module}.${imp.name}`;
       const args = imp.params.map((_, i) => `arg${i}`).join(", ");
       emit(`    ${key}: (provided) => (${args}) => {`);
       const callArgs: string[] = [];
@@ -1857,7 +1912,27 @@ export function generateGlue(
         }
         // Bytes / Array[byte]: len at +12, byte-packed payload behind the
         // data pointer at +20 — one subarray, a view over module memory.
-        emit(`      const t${i} = __codec.readBytes(${key}, ${arg});`);
+        if (param.kind === "bytes" || param.kind === "array-byte") {
+          emit(`      const t${i} = __codec.readBytes(${key}, ${arg});`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        // A typed scalar array (Array of i32, i64, f32, f64, bool or char):
+        // the exact class over the data region — a VIEW, the borrow law the
+        // buffer views live by (the convenience layer's typedExternImports
+        // is the copy half; this is the view half of view-or-copy).
+        if (isArrayValue(param)) {
+          emit(`      const t${i} = __codec.readArray(${JSON.stringify(param.kind)}, ${arg}, "view");`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        // A composite (struct / enum / Option — a Result never rides an
+        // extern parameter, the checker refuses it): the shape record the
+        // descriptors carry decodes the borrowed object into the plain JS
+        // shape the declarations spell (nested arrays COPY inside — only a
+        // top-level array param stays a view).
+        const desc = importCompositeInfo.get(plainKey)?.params[i];
+        emit(`      const t${i} = readObj(${desc}, ${arg});`);
         callArgs.push(`t${i}`);
       });
       const call = `provided(${callArgs.join(", ")})`;
@@ -2129,6 +2204,35 @@ export function generateGlue(
   emit("  // checked by identity AND byte length, because the grow detaches the old");
   emit("  // ArrayBuffer whose detached length reads 0. The cache is the runtime's.");
   emit("  const V = makeViews(MEM);");
+  // The OPTIONAL externs (ABI v10): each contributes no wasm import — the
+  // glue writes every pair the host provided into the module's exported
+  // `rho_optional` table at its recorded slot, wrapped exactly like a
+  // required extern's (the WRAP table's rows include them). A JS function
+  // is not itself a funcref — the engines accept only WASM function
+  // objects in a table — so each binding crosses the runtime's bridge
+  // (the minimal module whose export forwards to the callable) first. A
+  // pair nothing covers leaves its slot null: the call site's own guard
+  // traps there with the record naming the extern, and the rho program's
+  // `externBound(ns, name)` reads the same table to take its fallback.
+  const optionalImports = abi.imports.filter((imp) => imp.optional !== undefined);
+  if (optionalImports.length > 0) {
+    emit("  const OPTBIND = [");
+    for (const imp of optionalImports) {
+      const params = imp.params.map((p) => `bridgeValType(${p.kind === "scalar" ? JSON.stringify(p.name ?? "i32") : "undefined"}, ${JSON.stringify(p.kind)})`);
+      const results = imp.result !== undefined ? [`bridgeValType(${imp.result.kind === "scalar" ? JSON.stringify(imp.result.name ?? "i32") : "undefined"}, ${JSON.stringify(imp.result.kind)})`] : [];
+      emit(`    [${imp.optional!.slot}, ${JSON.stringify(imp.module)}, ${JSON.stringify(imp.name)}, [${params.join(", ")}], [${results.join(", ")}]],`);
+    }
+    emit("  ];");
+    emit(`  const OPT = M[${JSON.stringify(OPTIONAL_TABLE_EXPORT)}];`);
+    emit("  if (OPT instanceof WebAssembly.Table) {");
+    emit("    for (const [slot, mod, field, P, R] of OPTBIND) {");
+    emit("      const provided = external?.[mod]?.[field] ?? defaultBinding(mod, field);");
+    emit('      if (typeof provided !== "function") continue;');
+    emit('      const wrap = WRAP[mod + "." + field];');
+    emit("      OPT.set(slot, wasmBridgeFunction(P, R, wrap !== undefined ? wrap(provided) : provided));");
+    emit("    }");
+    emit("  }");
+  }
 
   // The debug carry (item 53): the trap record and the shadow call stack,
   // rendered the way `rho run` prints them, located against the compile's

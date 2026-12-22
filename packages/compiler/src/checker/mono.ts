@@ -1139,6 +1139,7 @@ return class extends Base {
    * locals shadow it, imported modules see only their own qualified names.
    */
   collectExternSignature(decl: ExternDecl, ordinal: number): void {
+    if (decl.optional === true) this.optionalExternsDeclared = true;
     // An extern cannot join an overload set, from either side: it imports one
     // fixed host function, so same-named functions have nothing to dispatch
     // between. (The fn-arrives-over-extern side is reported where the fn
@@ -1209,7 +1210,7 @@ return class extends Base {
       params,
       returnType,
       declSpan: decl.span,
-      extern: { module: decl.module, name: decl.name, ordinal },
+      extern: { module: decl.module, name: decl.name, ordinal, ...(decl.optional === true ? { optional: true } : {}) },
     };
     this.functions.set(decl.name, sig);
     this.fnOrder.push(decl.name);

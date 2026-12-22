@@ -596,6 +596,15 @@ export class Checker {
    */
   exportMode: "explicit" | "default" = "default";
 
+  /**
+   * True once any `extern` declaration of the merged module carries the
+   * `optional` mark. The `externBound` builtin's check reads it: a probe of
+   * boundness in a module that declares no optional extern is a refusal —
+   * the answer would be a constant false and the program would carry a
+   * runtime lookup for a group it never declared.
+   */
+  optionalExternsDeclared = false;
+
   // ------------------------------------------------------------------
   // Generic declarations (monomorphized on use; see instantiateUserType)
   // ------------------------------------------------------------------

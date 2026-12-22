@@ -2890,11 +2890,14 @@ fn main() -&gt; i32 {
           </p>
           <p>
             Custom sections: a standard
-            <code>name</code> section and rho's <code>rho_abi</code> section (format version 9 —
+            <code>name</code> section and rho's <code>rho_abi</code> section (format version 10 —
             the Option/Result descriptors record their payload slot offsets, a composite
             whose fields cycle is refused at the boundary: a cyclic type has no finite inline
             spelling, v7 added the <code>#[export]</code>-annotated types' table, v8 the core
-            version pair, and v9 the build identity the build's <code>--build-id</code> spells),
+            version pair, v9 the build identity the build's <code>--build-id</code> spells, and
+            v10 the optional externs' cells — an <code>extern &quot;ns&quot; optional fn</code>
+            contributes no import and dispatches through the module's exported
+            <code>rho_optional</code> table),
             carrying the compiler version, every export's boundary signature with the composite
             kinds' shape records, and the import surface — the section the generated declarations
             and glue are derived from, and what lets a host reject a mismatched module

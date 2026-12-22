@@ -78,6 +78,14 @@ fn unreachable(message: string) -> unit
 
 Mark a branch no input can reach; the run ends with the assertion trap record carrying the message if it ever executes.
 
+### `externBound`
+
+```rho
+fn externBound(ns: string, name: string) -> bool
+```
+
+Answer whether the module's OPTIONAL extern `ns.name` is bound: true when the host wrote the pair into the module's `rho_optional` table, false when it omitted the group. Probe before calling — a call to an unbound optional extern traps naming the extern — so the fallback is one `if` away. The module must declare the extern `optional` (`extern "env" optional fn ...;`); a probe in a module with no optional extern is a compile error.
+
 ## Types
 
 ### `i32`

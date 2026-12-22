@@ -1015,30 +1015,6 @@ edits and commits.
 that compile against item 80's test host and round-trip its members;
 an unsupported member is listed; the generated file is formatted.
 
-### 87. Optional externs with a fallback; extern-side composite and typed-array parameters
-
-**Why.** A declared extern the host does not bind fails at instantiate —
-a module cannot run with a reduced host (a clock-less embedder, a
-browser without a device). And an extern's parameters may be scalars,
-strings and `Bytes` only: a composite or a typed array cannot be passed
-to a host function (`checker/signatures.ts`: "valid future mappings, not
-yet wired through the glue's import wrappers").
-
-**Change.** (1) `extern "ns" optional fn …;` declares an extern the host
-may omit; the module checks the import object at start and a call to an
-unbound optional extern is a compile-time-known trap with a located
-record, or the program tests `externBound("ns", "name")` and takes a
-rho fallback — the capability page marks optional externs. (2) The
-extern side gains the export side's kinds: structs, enums, `Option` and
-the typed arrays (`Array[i32]` as a view or copy), through the runtime
-package's converters in the import wrapper.
-
-**Acceptance.** A module with an optional extern instantiates and runs
-on a host that binds none of its group, taking the fallback; the
-unbound-call trap names the extern; a host function receives a struct
-and an `Int32Array` view and reads them correctly in the extern tests;
-`spec/abi.md` chapter 7 gains the cells.
-
 ### 88. The boundary security review rides every new kind
 
 **Why.** `docs/security-review.md` states what reopens it — "a new
@@ -2152,7 +2128,7 @@ Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
-  83 async/await · 85 TS → rho · 87 optional externs · 88 the review ·
+  83 async/await · 85 TS → rho · 88 the review ·
   115 source maps · 126 the component face (after 79 and 81 settle the
   kinds)
 

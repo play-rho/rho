@@ -255,8 +255,8 @@ export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiVal
 export interface RhoAbiExport {
   /** The wasm export's name. */
   name: string;
-  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (ABI v8, the core provider's surface). */
-  kind: "fn" | "memory" | "global";
+  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (ABI v8, the core provider's surface), `"table"` for the optional externs' dispatch table (ABI v10 — `rho_optional`, no signature row). */
+  kind: "fn" | "memory" | "global" | "table";
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
   /**
@@ -305,6 +305,16 @@ export interface RhoAbiImport {
   paramNames: string[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
+  /**
+   * The optional cells (v10): an `optional` extern's row carries the 1 byte
+   * and the slot's index in the module's exported `rho_optional` table —
+   * the cell a loader reads to bind the pair's host function after
+   * instantiation. An ordinary extern contributes NO wasm import (the host
+   * may omit it — that is the point) and binds through the table instead.
+   * Absent for a required extern: its row spells a hard import the engine
+   * refuses to instantiate without.
+   */
+  optional?: { slot: number };
 }
 
 /** What a module's `rho_abi` section says, decoded. */
@@ -667,6 +677,8 @@ function extendActive(active: Set<object>, def: object): Set<object> {
 
 /** Export kind bytes, as the wasm export section spells them. */
 const KIND_FN = 0x00;
+/** A table export (v10: the optional externs' `rho_optional` dispatch table). */
+const KIND_TABLE = 0x01;
 const KIND_MEMORY = 0x02;
 /** A global export (v8: the core provider's runtime globals ride the export table too). */
 const KIND_GLOBAL = 0x03;
@@ -912,7 +924,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     for (let k = 0; k < count; k++) {
       const name = readName();
       const kindByte = readByte();
-      if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) throw new AbiOverrun();
+      if (kindByte !== KIND_FN && kindByte !== KIND_TABLE && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) throw new AbiOverrun();
       const paramCount = readU32();
       const params: RhoAbiValueType[] = [];
       const paramNames: string[] = [];
@@ -935,7 +947,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const result = hasResult === 1 ? readValue() : undefined;
       exports.push({
         name,
-        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : "fn",
+        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : kindByte === KIND_TABLE ? "table" : "fn",
         params,
         paramNames,
         ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
@@ -959,12 +971,21 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
       const result = hasResult === 1 ? readValue() : undefined;
+      // v10's optional cells: a 0 byte spells the hard import every earlier
+      // row carried; a 1 byte spells the `optional` extern, whose row then
+      // carries the slot's index in the module's exported `rho_optional`
+      // table — the loader binds the pair by writing that slot after
+      // instantiation, and leaves it null when the host omits the group.
+      const optionalByte = readByte();
+      if (optionalByte !== 0 && optionalByte !== 1) throw new AbiOverrun();
+      const optional = optionalByte === 1 ? { slot: readU32() } : undefined;
       imports.push({
         module: impModule,
         name: impName,
         params,
         paramNames,
         ...(result !== undefined ? { result } : {}),
+        ...(optional !== undefined ? { optional } : {}),
       });
     }
     // v7's type table: the `#[export]`-annotated types' shape records, one

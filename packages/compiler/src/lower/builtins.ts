@@ -195,6 +195,19 @@ return class extends Base {
         emitCall("rho_read_line", []);
         return;
       }
+      case "extern_bound": {
+        // The runtime helper walks the module's kept optional externs and
+        // answers whether the named pair's table slot is bound. The
+        // arguments evaluate like any call's (computed strings are legal —
+        // the comparison is content-based); the bool result lands in `dst`
+        // like any call answer, and a discarded call drops it through the
+        // ordinary discarded-result path.
+        const ns = this.evalToTemp(expr.args[0]!, "externBound.ns");
+        const name = this.evalToTemp(expr.args[1]!, "externBound.name");
+        if (ns === undefined || name === undefined) return;
+        emitCall("__rho_extern_bound", [ns.index, name.index]);
+        return;
+      }
       case "assert":
       case "debug_assert":
       case "unreachable": {
