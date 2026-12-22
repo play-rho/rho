@@ -15,11 +15,12 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin } from "../dist/index.js";
+import { checkAbiWithinRuntime, rhoAbiPairOf } from "@play-rho/cli/embed";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -227,5 +228,127 @@ describe("@play-rho/vite-plugin: installed rho packages", () => {
       await server.close();
     }
     assert.equal(printed.join("\n") + "\n", EXPECTED, "dev serves the same values");
+  });
+});
+
+
+describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
+  let gateDir;
+  let gateApp;
+
+  before(async () => {
+    const { compile } = await import(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href);
+    const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+    CORE_PROVIDER_WASM = Buffer.from(provider.wasm);
+    gateDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abigate-"));
+    const geomTgz = makeLib(gateDir, "geomlib", GEOMLIB);
+    gateApp = makeApp(gateDir, [geomTgz]);
+  });
+
+  after(() => {
+    if (gateDir) rmSync(gateDir, { recursive: true, force: true });
+  });
+
+  it("the pair check refuses a foreign major and a newer minor, naming both pairs and the fix", () => {
+    assert.deepEqual(rhoAbiPairOf({ major: 9, minor: 0 }), { major: 9, minor: 0 });
+    // The old single-number marker spelling reads as major.minor-zero.
+    assert.deepEqual(rhoAbiPairOf(9), { major: 9, minor: 0 });
+    assert.equal(rhoAbiPairOf("9"), undefined);
+    // A different major refuses either way.
+    assert.throws(
+      () => checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 8, minor: 9 }, "the package module"),
+      (err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        assert.match(message, /built for rho ABI 9\.0/);
+        assert.match(message, /@play-rho\/runtime provides ABI 8\.9/);
+        assert.match(message, /Rebuild the package/);
+        return true;
+      },
+    );
+    // A newer minor refuses; an older or equal minor loads (the check is
+    // stricter than the reader's law, and the reader never refuses a minor).
+    assert.throws(
+      () => checkAbiWithinRuntime({ major: 9, minor: 1 }, { major: 9, minor: 0 }, "the package module"),
+      (err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        assert.match(message, /built for rho ABI 9\.1/);
+        assert.match(message, /ABI minor is newer/);
+        assert.match(message, /9\.0/);
+        assert.match(message, /update @play-rho\/runtime to at least 9\.1/);
+        return true;
+      },
+    );
+    checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 9, minor: 0 }, "the package module");
+    checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 9, minor: 4 }, "the package module");
+  });
+
+  it("an installed package whose marker minor is newer than the runtime's fails the vite build naming both pairs", async () => {
+    const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    // The lib build's own marker spells the pair.
+    assert.deepEqual(pkg.rho.abi, { major: 9, minor: 0 }, `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
+    const saved = pkg.rho.abi;
+    pkg.rho.abi = { major: 9, minor: 1 };
+    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abinewer-"));
+    try {
+      await assert.rejects(
+        build({
+          root: gateApp,
+          logLevel: "silent",
+          plugins: [rhoPlugin()],
+          build: {
+            outDir,
+            emptyOutDir: true,
+            target: "es2022",
+            rollupOptions: { input: join(gateApp, "src", "index.ts") },
+          },
+        }),
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /built for rho ABI 9\.1/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 9\.0/);
+          assert.match(message, /Rebuild the package/);
+          return true;
+        },
+      );
+    } finally {
+      writeFileSync(pkgPath, JSON.stringify({ ...pkg, rho: { ...pkg.rho, abi: saved } }, null, 2));
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("an installed package of another ABI major fails the vite build naming both pairs", async () => {
+    const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const saved = pkg.rho.abi;
+    pkg.rho.abi = { major: 8, minor: 0 };
+    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abimajor-"));
+    try {
+      await assert.rejects(
+        build({
+          root: gateApp,
+          logLevel: "silent",
+          plugins: [rhoPlugin()],
+          build: {
+            outDir,
+            emptyOutDir: true,
+            target: "es2022",
+            rollupOptions: { input: join(gateApp, "src", "index.ts") },
+          },
+        }),
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /built for rho ABI 8\.0/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 9\.0/);
+          assert.match(message, /major differs/);
+          return true;
+        },
+      );
+    } finally {
+      writeFileSync(pkgPath, JSON.stringify({ ...pkg, rho: { ...pkg.rho, abi: saved } }, null, 2));
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 });

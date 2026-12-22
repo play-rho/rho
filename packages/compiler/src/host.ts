@@ -96,6 +96,18 @@ import { TRAP_RECORD_ADDR } from "./ir.js";
  */
 export const RHO_ABI_VERSION = 9;
 
+/**
+ * The section format version's MAJOR.MINOR spelling — the pair the
+ * ABI-versioning law carries (`abiMajor.abiMinor` versions the section),
+ * written into `rho build --lib`'s package marker (`rho.abi`) and
+ * declared by `@play-rho/runtime`'s own `rho.abi` field, whose build-time
+ * gate refuses a module of another major or a newer minor. Today's
+ * section is one integer, so the pair is the version and zero; the
+ * record grammar that separates the numbers renames both here, together.
+ */
+export const RHO_ABI_MAJOR = 9;
+export const RHO_ABI_MINOR = 0;
+
 
 /**
  * Thrown by the `proc_exit` shim when a module's `_start` wrapper ends the

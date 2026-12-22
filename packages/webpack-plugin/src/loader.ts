@@ -45,6 +45,7 @@ import {
   refusingStdResolver,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
+  rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
   rhoModuleSurface,
   RhoEmbedError,
@@ -58,45 +59,30 @@ import type { LoaderContext } from "webpack";
 /** The option keys the loader accepts, spelled once for the refusal below. */
 const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "std", "features", "dts", "strict"];
 
+/** A webpack error location: 1-based lines, 0-based columns, both ends spelled. */
+export interface RhoErrorLoc {
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+}
+
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
  * `message` carries file + line:col and the compiler's own words. The same
  * error family the vite and esbuild plugins raise — webpack surfaces it as
- * the module's build failure.
+ * the module's build failure, with `loc` naming the .rho line for the
+ * stats JSON and the editors that read it.
  */
 export class RhoCompileError extends Error {
-  constructor(message: string) {
+  /** The .rho source position the failure points at, when one is known. */
+  loc?: RhoErrorLoc;
+
+  constructor(message: string, loc?: RhoErrorLoc) {
     super(message);
     this.name = "RhoCompileError";
+    if (loc !== undefined) this.loc = loc;
   }
 }
 
-/** Options of the loader — set by the plugin from its own options; all optional. */
-export interface RhoLoaderOptions {
-  /** Module specifier of the externs host module (see the plugin's doc). */
-  externs?: string;
-  /** The pinned `rho.toml` the compile runs with, instead of the walk-up. */
-  config?: string | null;
-  /** The mode the plugin decided (the webpack context's resolution). */
-  modeDecision: ModeDecision;
-  /** The webpack build's own raw mode string, for the [profiles.<mode>] lookup. */
-  rawModeName?: string;
-  /** The explicit debug option (the plugin's spelling), when spelled. */
-  debug?: boolean | "full";
-  /** The std option (default true; false refuses std imports naming the setting). */
-  std?: boolean;
-  /** The wasm feature tiers the build declares (the integration's own gate). */
-  features?: string[];
-  /**
-   * The build-time constant overrides (the plugin's `define` option),
-   * layered over the manifest's `[build.define]` by the shared context.
-   */
-  define?: Record<string, string>;
-  /** Write the generated `.d.ts` beside each `.rho` source (default true). */
-  dts?: boolean;
-  /** Escalates the warning law to errors (the plugin already refused those). */
-  strict?: boolean;
-}
 
 /**
  * Compile one imported unit standalone for its own declarations: the
@@ -142,6 +128,45 @@ function writeImportedDts(
   } catch {
     // Only-project-compilable units get no declarations.
   }
+}
+
+/**
+ * The webpack loc shape for a located diagnostic (1-based lines, 0-based columns). */
+function locOf(
+  located: ReturnType<typeof rhoFirstDiagnosticLocation>,
+): RhoErrorLoc | undefined {
+  if (located === undefined) return undefined;
+  return {
+    start: { line: located.line, column: located.column },
+    end: { line: located.endLine, column: located.endColumn },
+  };
+}
+
+/** Options of the loader — set by the plugin from its own options; all optional. */
+export interface RhoLoaderOptions {
+  /** Module specifier of the externs host module (see the plugin's doc). */
+  externs?: string;
+  /** The pinned `rho.toml` the compile runs with, instead of the walk-up. */
+  config?: string | null;
+  /** The mode the plugin decided (the webpack context's resolution). */
+  modeDecision: ModeDecision;
+  /** The webpack build's own raw mode string, for the [profiles.<mode>] lookup. */
+  rawModeName?: string;
+  /** The explicit debug option (the plugin's spelling), when spelled. */
+  debug?: boolean | "full";
+  /** The std option (default true; false refuses std imports naming the setting). */
+  std?: boolean;
+  /** The wasm feature tiers the build declares (the integration's own gate). */
+  features?: string[];
+  /**
+   * The build-time constant overrides (the plugin's `define` option),
+   * layered over the manifest's `[build.define]` by the shared context.
+   */
+  define?: Record<string, string>;
+  /** Write the generated `.d.ts` beside each `.rho` source (default true). */
+  dts?: boolean;
+  /** Escalates the warning law to errors (the plugin already refused those). */
+  strict?: boolean;
 }
 
 /**
@@ -229,7 +254,14 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     this.addDependency(target);
   }
   if (!project.result.ok || project.result.wasm === undefined) {
-    this.callback(new RhoCompileError(rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules)));
+    // The refusal keeps the formatted text and gains the structured loc:
+    // the .rho line and 0-based columns of the offending span — webpack's
+    // stats JSON (and every editor problem matcher reading it) points at
+    // the rho source.
+    const located = rhoFirstDiagnosticLocation(project.result.diagnostics, project.modules);
+    this.callback(
+      new RhoCompileError(rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules), locOf(located)),
+    );
     return "";
   }
 

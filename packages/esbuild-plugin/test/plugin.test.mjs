@@ -92,6 +92,20 @@ describe("@play-rho/esbuild-plugin", () => {
           // The diagnostic names the file, the line:col and the caret line.
           assert.match(text, /bad\.rho:6:3: error\[E0200\]: undefined variable 'nope'/);
           assert.match(text, /6 \|   nope\n/);
+          // The structured location rides the error: the .rho file, the
+          // 1-based line and the 0-based column, the line's own text — an
+          // editor's problem list points at the rho source.
+          const location = err.errors[0].location;
+          assert.ok(location, "the refusal carries esbuild's location");
+          // esbuild normalizes location.file against the working
+          // directory; the .rho file must be named either way.
+          assert.ok(
+            location.file.endsWith(join("test", "fixture-broken", "bad.rho")),
+            `the location names the .rho file: ${JSON.stringify(location)}`,
+          );
+          assert.equal(location.line, 6, "the location points at the offending line");
+          assert.equal(location.column, 2, "the column is 0-based within the line");
+          assert.match(location.lineText, /nope/, "the line text rides the location");
           return true;
         },
       );

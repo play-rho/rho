@@ -79,6 +79,7 @@ import {
   lineStartsOf,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
+  rhoFirstDiagnosticLocation,
   rhoHostContextForFile,
   rhoModuleSurface,
   refusingStdResolver,
@@ -338,10 +339,34 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             ...context.projectOptions,
           });
           if (!project.result.ok || project.result.wasm === undefined) {
-            return { errors: [{ text: rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules) }] };
+            // The refusal keeps the formatted text and gains the structured
+            // location: the offending .rho file, the 1-based line, the
+            // 0-based column and the line's own text — the editor's problem
+            // list points at the rho source.
+            const text = rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules);
+            const location = rhoFirstDiagnosticLocation(project.result.diagnostics, project.modules);
+            return {
+              errors: [
+                {
+                  text,
+                  ...(location === undefined
+                    ? {}
+                    : {
+                        location: {
+                          file: location.file,
+                          line: location.line,
+                          column: location.column,
+                          length: location.length,
+                          lineText: location.lineText,
+                        },
+                      }),
+                },
+              ],
+            };
           }
+          const wasm = project.result.wasm;
           const { declaredImports, hasMain, methods } = rhoModuleSurface(
-            project.result.wasm,
+            wasm,
             displayPathOf(file),
             externs !== undefined,
           );
@@ -358,7 +383,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
               }
             : undefined;
-          const js = embedGlueModule(project.result.wasm, declaredImports, {
+          const js = embedGlueModule(wasm, declaredImports, {
             moduleName,
             hasMain,
             methods,
@@ -373,7 +398,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
               `// the default export is the module object.`,
           });
           if (options.dts !== false) {
-            writeModuleDeclarations(file, project.result.wasm, "@play-rho/esbuild-plugin");
+            writeModuleDeclarations(file, wasm, "@play-rho/esbuild-plugin");
           }
           return { contents: js, loader: "js" };
         } catch (err) {

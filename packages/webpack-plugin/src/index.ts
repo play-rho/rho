@@ -432,6 +432,25 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
       compiler.hooks.thisCompilation.tap("@play-rho/webpack-plugin", (compilation) => {
         const logger = compilation.getLogger("@play-rho/webpack-plugin");
         for (const line of logs) logger.info(line);
+        // The loader's compile refusals carry the .rho position on the
+        // error they hand `this.callback`; webpack wraps that error in its
+        // own ModuleBuildError without forwarding `loc`, so the position is
+        // copied onto the reported error here — the stats JSON (and every
+        // editor problem matcher reading it) then points at the .rho line.
+        compilation.hooks.finishModules.tap("@play-rho/webpack-plugin", (modules) => {
+          for (const module of modules) {
+            const errors: readonly Error[] = (module as { errors?: readonly Error[] }).errors ?? [];
+            for (const error of errors) {
+              const inner = (error as { error?: { loc?: unknown } }).error;
+              if (inner !== undefined && inner !== null && typeof inner === "object") {
+                const loc = (inner as { loc?: unknown }).loc;
+                if (loc !== undefined && (error as { loc?: unknown }).loc === undefined) {
+                  (error as { loc?: unknown }).loc = loc;
+                }
+              }
+            }
+          }
+        });
       });
     },
   };

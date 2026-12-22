@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { rhoPlugin } from "../dist/index.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
 const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
@@ -297,7 +298,7 @@ describe("@play-rho/vite-plugin in a browser", () => {
             wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
           };
         })()`);
-        assert.equal(report.printed, "176\n[72686f]\n", "the std import produced the documented output");
+        assert.equal(report.printed, "3\n176\n[72686f]\n", "the std import produced the documented output");
         assert.equal(report.status, 0, "main() answers its status");
         assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
         assert.ok(report.wasmUrl !== null, "the wasm asset was fetched by its build URL");
@@ -375,8 +376,67 @@ describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — t
       } finally {
         await closeBuild(loaded);
       }
+  it("a debug build's trap inside main renders with its rho location — main rides the glue wrapper", { skip }, async () => {
+    // The module's main entry is the glue's own method (validated, wrapped
+    // in the debug carry's try/catch) — a trap in the program body renders
+    // the located record, exactly like any other export's.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-maintrap-"));
+    try {
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "app"\n\n[profiles.dev]\ndebug = true\n',
+      );
+      writeFileSync(
+        join(dir, "app.rho"),
+        [
+          "fn main() -> i32 {",
+          "  let big = 2147483647;",
+          "  let mut s: i32 = 0;",
+          "  s += big;",
+          "  s += 1",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // The entry exposes main without running it: the trap is the test's
+      // to call for, not the import's accident.
+      writeFileSync(
+        join(dir, "index.mjs"),
+        [
+          'import { main } from "./app.rho";',
+          "export function runMain() {",
+          "  return main();",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const saved = process.env.NODE_ENV;
+      process.env.NODE_ENV = "development";
+      let outDir;
+      try {
+        outDir = await buildApp(dir, join(dir, "index.mjs"), {});
+      } finally {
+        if (saved === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = saved;
+      }
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        const report = await page.evaluate(`(() => {
+          let trap = "";
+          try { window.__mod.runMain(); } catch (err) { trap = String(err.message); }
+          return { trap };
+        })()`);
+        assert.match(
+          report.trap,
+          /integer overflow at app\.rho:\d+:\d+/,
+          `the trap in main renders with its rho location:\n${report.trap}`,
+        );
+      } finally {
+        await closeBuild(loaded);
+      }
     } finally {
-      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

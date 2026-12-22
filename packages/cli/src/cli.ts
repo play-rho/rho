@@ -44,6 +44,8 @@ import {
   RhoOOM,
   RhoRefused,
   RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
@@ -1535,7 +1537,7 @@ function writeLibPackage(
       sideEffects: false,
       license: "MIT",
       rho: {
-        abi: RHO_ABI_VERSION,
+        abi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR },
         module: `./${wasmName}`,
         core: { major: report.coreVersion.major, minor: report.coreVersion.minor },
       },

@@ -23,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, readRhoAbi, RHO_ABI_VERSION, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
+import { compile, readRhoAbi, RHO_ABI_VERSION, RHO_ABI_MAJOR, RHO_ABI_MINOR, DYNAMIC_POOL_BASE } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
 
@@ -139,15 +139,18 @@ describe("rho build --lib", () => {
       assert.equal(manifest.types, "./geomlib.d.ts");
       assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts", "geomlib.abi.json"]);
       assert.equal(manifest.sideEffects, false);
-      // The tooling marker: the module the package ships, the ABI it was
-      // built against, and the core version pair the section records.
+      // The tooling marker: the module the package ships, the ABI pair it
+      // was built against (the build-time gate reads it — a bundler build
+      // refuses a package whose pair leaves its runtime's), and the core
+      // version pair the section records.
       const wasm = readFileSync(join(project, "dist", "geomlib.wasm"));
       assert.deepEqual(manifest.rho, {
-        abi: RHO_ABI_VERSION,
+        abi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR },
         module: "./geomlib.wasm",
         core: { major: readRhoAbi(wasm).coreVersion.major, minor: readRhoAbi(wasm).coreVersion.minor },
       });
       assert.equal(RHO_ABI_VERSION, 9, "ABI v9 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind, v9 the build identity)");
+      assert.deepEqual({ major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, { major: 9, minor: 0 }, "the pair spells the section version: today's section is one integer, so the pair is the version and zero");
     });
   });
 

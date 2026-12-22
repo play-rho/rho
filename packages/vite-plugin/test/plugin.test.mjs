@@ -216,7 +216,11 @@ describe("@play-rho/vite-plugin", () => {
     // bundler's environment (NODE_ENV here) and hands them to the plugin;
     // the compiler checks each against the const's declared type and the
     // module carries the build's values at every use site.
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-app-"));
+    // Under the repo's scratch root, not the OS temp dir: the served module
+    // imports @play-rho/runtime (the glue's own imports), and a bare
+    // specifier resolves from the project's node_modules chain — which the
+    // OS temp dir has none of.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-define-app-"));
     try {
       const envValue = process.env.NODE_ENV === "production" ? "prod" : "dev";
       writeFileSync(
@@ -258,7 +262,7 @@ describe("@play-rho/vite-plugin", () => {
   });
 
   it("a define value that does not fit the declared type fails the build naming both sides", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-define-bad-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-define-bad-"));
     try {
       writeFileSync(
         join(dir, "app.rho"),
@@ -316,6 +320,13 @@ describe("@play-rho/vite-plugin", () => {
         const message = error instanceof Error ? error.message : String(error);
         assert.match(message, /app\.rho:3:\d+: error\[E\d+\]: .*expected 'i32', found 'string'/, `message must carry file:line:col and the compiler's words:\n${message}`);
         assert.match(message, /let x: i32 = "three";/, "the message carries the source snippet");
+        // The structured location rides the failure too: the .rho file and
+        // the 1-based line, so an editor (and the dev overlay) points at
+        // the rho source, not at the plugin.
+        assert.equal(error.loc.file, join(BROKEN, "app.rho"), `the location names the .rho file:\n${JSON.stringify(error.loc)}`);
+        assert.equal(error.loc.line, 3, "the location points at the offending line");
+        assert.equal(typeof error.loc.column, "number");
+        assert.match(error.frame, /let x: i32 = "three";/, "the frame carries the offending line's text");
         return true;
       },
     );

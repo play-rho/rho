@@ -115,6 +115,10 @@ import {
   lineStartsOf,
   rhoDiskResolver,
   rhoHostContextForFile,
+  rhoFirstDiagnosticLocation,
+  rhoAbiPairOf,
+  runtimeAbiPair,
+  checkAbiWithinRuntime,
   refusingStdResolver,
   writeModuleDeclarations,
 } from "@play-rho/cli/embed";
@@ -291,11 +295,30 @@ const KNOWN_KEYS = [
   "strict",
 ];
 
-/** A `.rho` module failed to compile; `message` carries file + line:col. */
+/**
+ * A `.rho` module failed to compile; `message` carries file + line:col and
+ * the compiler's own words. When the failure points at a source position
+ * (every diagnostics refusal does), `loc` names the .rho file and the
+ * 1-based line / 0-based column, `frame` carries the offending line's text
+ * and `id` the file — rollup's error conventions, so a vite build failure
+ * and the dev overlay point at the rho source, not at the plugin.
+ */
 export class RhoCompileError extends Error {
+  loc?: { file: string; line: number; column: number };
+  frame?: string;
+  id?: string;
+
   constructor(message: string) {
     super(message);
     this.name = "RhoCompileError";
+  }
+
+  /** Attach the structured location a compile refusal resolved to. */
+  at(located: NonNullable<ReturnType<typeof rhoFirstDiagnosticLocation>>, file: string): this {
+    this.loc = { file: located.file, line: located.line, column: located.column };
+    this.frame = located.lineText;
+    this.id = file;
+    return this;
   }
 }
 
@@ -388,9 +411,9 @@ const FROM_BASE64_JS = [
 
 /**
  * The exact member line the generated glue's returned object ends with (the
- * CLI glue exposes its methods plus the leak counter). `main` is injected
- * right after it, still inside the object; a glue whose shape moved must
- * fail the build loudly instead of shipping without `main`.
+ * CLI glue exposes its methods plus the leak counter), pinned so a glue
+ * whose shape moved fails the build loudly instead of shipping an object
+ * whose surface the epilogue assumed.
  */
 const GLUE_RETURN_ANCHOR = "    liveObjects: () => M.__rho_live_objects(),";
 
@@ -404,11 +427,15 @@ function glueLoadExport(loadName: string): string {
 }
 
 /**
- * Embed the CLI glue for one module: un-export its `load<P>` entry, and
- * inject `main` when the module has one. The generated text is otherwise
- * exactly what `rho build --web` writes — the WASI shims, the extern
- * wrappers and the per-call validation ride in unchanged. Returns the glue
- * text and the load function's name, which the epilogue calls.
+ * Embed the CLI glue for one module: un-export its `load<P>` entry. The
+ * generated text is otherwise exactly what `rho build --web` writes — the
+ * WASI shims, the extern wrappers and the per-call validation ride in
+ * unchanged, with `main` riding the glue's own wrapper (the embedding
+ * flavor opts the entry into the glue's method walk — validated like every
+ * other method, and inside the debug carry's try/catch so a debug build's
+ * trap in the program body renders with its rho location; no raw wasm
+ * export is ever reached around it). Returns the glue text and the load
+ * function's name, which the epilogue calls.
  */
 function embedGlue(
   wasm: Uint8Array,
@@ -419,6 +446,11 @@ function embedGlue(
 ): { js: string; loadName: string } {
   const glue = generateGlue(wasm, declaredImports, {
     moduleName,
+    // `main` rides the glue's own wrapper — validated like every other
+    // method and inside the debug carry's try/catch, so a debug build's
+    // trap in the program body renders with its rho location. No raw
+    // `M.main()` call reaches around the wrapper.
+    ...(hasMain ? { includeMain: true } : {}),
     ...(glueOpts?.views !== undefined ? { views: glueOpts.views } : {}),
     ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
     ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
@@ -440,11 +472,10 @@ function embedGlue(
   // The compile() entry joins the load entry on the un-export list (the
   // embedded module instantiates once at import; nothing compiles again).
   js = js.replace(`export function ${rhoTsNames(moduleName).compile}(source)`, `function ${rhoTsNames(moduleName).compile}(source)`);
-  if (hasMain) {
-    if (!js.includes(GLUE_RETURN_ANCHOR)) {
-      throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
-    }
-    js = js.replace(GLUE_RETURN_ANCHOR, `${GLUE_RETURN_ANCHOR}\n    main: () => M.main(),`);
+  if (hasMain && !js.includes(GLUE_RETURN_ANCHOR)) {
+    // The object's tail the epilogue's bindings assume is still the glue's:
+    // a shape move must fail the build loudly, not ship a half-bound module.
+    throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
   }
   return { js, loadName };
 }
@@ -578,12 +609,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   /**
    * The `rho build --lib` package a resolved file belongs to, when it is
    * one: walk up from the file to the nearest package.json and return its
-   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": <n> }`, the
+   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": … }`, the
    * skeleton `rho build --lib` writes) resolved against the package
    * directory — undefined for anything else, so ordinary JS packages fall
-   * through to vite untouched.
+   * through to vite untouched. `abiField` rides along for the build-time
+   * ABI gate.
    */
-  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string } | undefined {
+  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string; abiField: unknown } | undefined {
     let dir = path.dirname(file);
     for (;;) {
       let raw: string;
@@ -595,11 +627,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         dir = parent;
         continue;
       }
-      const manifest = JSON.parse(raw) as { rho?: { module?: string } };
+      const manifest = JSON.parse(raw) as { rho?: { module?: string; abi?: unknown } };
       const modulePath = manifest.rho?.module;
       if (modulePath !== undefined) {
         const wasmPath = path.resolve(dir, modulePath);
-        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm") };
+        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm"), abiField: manifest.rho?.abi };
       }
       // The marker could sit higher (a workspace hoist); keep walking, but a
       // node_modules boundary means the package is an ordinary one.
@@ -887,6 +919,21 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             `the installed package module '${displayPath(wasmPath, root)}' carries no rho_abi section`,
           );
         }
+        // The build-time ABI gate: the package marker's `rho.abi` pair must
+        // sit within what this build's @play-rho/runtime provides — a
+        // different major, or a minor newer than the runtime's, fails the
+        // build naming both pairs and the fix, before any glue is served.
+        const pkg = rhoPackageOf(wasmPath);
+        const marker = pkg?.abiField;
+        const pair = rhoAbiPairOf(marker);
+        if (pair === undefined) {
+          throw new RhoCompileError(
+            `the installed package '${moduleName}' carries no rho.abi version pair in its package.json — ` +
+              `the lib build's marker ("rho": { "abi": { "major": N, "minor": M }, "module": … }) names the ABI ` +
+              `the package was built for; reinstall the package`,
+          );
+        }
+        checkAbiWithinRuntime(pair, runtimeAbiPair(), `the installed package module '${displayPath(wasmPath, root)}'`);
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
@@ -1031,9 +1078,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         ...context.projectOptions,
       });
       if (!project.result.ok || project.result.wasm === undefined) {
-        throw new RhoCompileError(
-          diagnosticsMessage(file, project.result.diagnostics, project.modules, root),
-        );
+        // The refusal keeps the formatted message and gains the structured
+        // location — the .rho file and the 1-based line, so the build
+        // failure and the dev overlay point at the rho source.
+        const located = rhoFirstDiagnosticLocation(project.result.diagnostics, project.modules);
+        const error = new RhoCompileError(diagnosticsMessage(file, project.result.diagnostics, project.modules, root));
+        if (located !== undefined) error.at(located, located.file);
+        throw error;
       }
       for (const watchedFile of new Set(watched)) {
         this.addWatchFile(watchedFile);
