@@ -148,10 +148,12 @@ fn main() -> i32 {
   });
 
   it("stdin input is served line by line to readLine(), and then ends", async () => {
+    // io90's Option readLine: Some(line) without its newline, None at end
+    // of input — the lengths read through the matched lines.
     const source = `fn main() -> i32 {
-  let a = readLine();
-  let b = readLine();
-  let c = readLine();
+  let a = match readLine() { Option.Some(line) => line, Option.None => "" };
+  let b = match readLine() { Option.Some(line) => line, Option.None => "" };
+  let c = match readLine() { Option.Some(line) => line, Option.None => "" };
   return a.len() + b.len() + c.len();
 }
 `;
@@ -159,8 +161,8 @@ fn main() -> i32 {
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, new TextEncoder().encode("alpha\nbeta\n"), source);
     assert.equal(result.ok, true);
-    // readLine() keeps the newline: "alpha\n" (5) + "beta\n" (4), then end
-    // of input leaves the third read empty.
+    // readLine() answers the line without its newline: "alpha" (5) +
+    // "beta" (4), then end of input leaves the third read empty.
     assert.equal(result.value, "9");
   });
 
