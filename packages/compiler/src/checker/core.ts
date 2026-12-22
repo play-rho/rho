@@ -596,6 +596,15 @@ export class Checker {
    */
   exportMode: "explicit" | "default" = "default";
 
+  /**
+   * True once any `extern` declaration of the merged module carries the
+   * `optional` mark. The `externBound` builtin's check reads it: a probe of
+   * boundness in a module that declares no optional extern is a refusal —
+   * the answer would be a constant false and the program would carry a
+   * runtime lookup for a group it never declared.
+   */
+  optionalExternsDeclared = false;
+
   // ------------------------------------------------------------------
   // Generic declarations (monomorphized on use; see instantiateUserType)
   // ------------------------------------------------------------------
@@ -732,7 +741,7 @@ export class Checker {
    * The const collection consults it: a key naming a declared constant
    * replaces that constant's initializer with the parsed literal (a
    * mismatch is E0233, naming both), and a key naming nothing declared is
-   * the W0214 warning after the collection. Absent: every constant keeps
+   * the W0213 warning after the collection. Absent: every constant keeps
    * its source initializer.
    */
   readonly define: Readonly<Record<string, string>> | undefined;
@@ -1003,12 +1012,17 @@ export class Checker {
   /** Name spans the naming lint already reported (one warning per declaration). */
   namingWarned = new Set<string>();
 
-  /** Callee spans the deprecation lint already reported (one warning per call site). */
-  deprecatedWarned = new Set<number>();
+  /**
+   * Span-start-plus-width keys the float literal fit law already reported:
+   * one error per site per width, so the checker's replays (the method-sugar
+   * receiver replay, the overload adaptation's re-type) stay single-report
+   * while a genuine second width still speaks.
+   */
+  floatFitRefused = new Set<string>();
 
   /**
    * Then-branch spans the discarded-if-value lint already reported (one
-   * warning per site, the same law the two lints above state). The site
+   * warning per site, the same law the naming lint above states). The site
    * keying is what keeps the method-sugar receiver replay silent: the replay
    * re-checks a closure body, and an unkeyed warning there would fire twice.
    */
@@ -1082,7 +1096,6 @@ export interface Checker {
   ): void;
   requireStatedTiers(required: readonly string[], written: string, span: Span, useWord?: string): void;
   cfgClause(name: string): string;
-  lintDeprecatedBare(name: string, nameSpan: Span): void;
   lintName(
     name: string,
     nameSpan: Span,
@@ -1232,6 +1245,8 @@ export interface Checker {
   collectFromJsonImpl(decl: ImplDecl): void;
   primByName(name: string): RhoType;
   checkIntLiteral(lit: IntLitExpr, expected: RhoType | undefined): RhoType;
+  checkFloatLiteral(lit: FloatLitExpr, expected: RhoType | undefined): RhoType;
+  refuseFloatLiteralFit(lit: FloatLitExpr, width: "f32" | "f64"): void;
   unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType;
   unify(found: RhoType, expected: RhoType, span: Span, context: string, expr: Expr | undefined): RhoType;
   unify(

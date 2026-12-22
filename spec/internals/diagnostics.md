@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0232` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0234` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -56,7 +56,10 @@ The allocation policy:
   type-less collection family (a collection built where nothing names its
   element type — nothing defaults silently to i32), E0233 the build-time
   constant override family (a `--set`/`[build.define]` value that does not
-  fit the constant's declared type)), and the next
+  fit the constant's declared type), E0234 the float literal fit family (a
+  literal whose digits round to infinity, or a non-zero literal whose digits
+  round to zero, at its width's precision — the refusal names the nearest
+  representable neighbors)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -71,11 +74,14 @@ The allocation policy:
   its code outright, and every raise site carries exactly one family code (or the
   fallback).
 - `E0008` is phase-wide, not a family: it is the truncation note any phase appends
-  when it stops reporting. `W0200` is the warnings' fallback voice, `W0201` names
-  the naming-style lint and `W0202` the deprecation lint for the legacy bare
-  constructor builtins, and a message is pinned by at least one test. Lints keep
-  landing in `W02xx` under the same rules — the next lint family takes the next
-  free warning number. `rho lint` runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix] [--list]` — applying every mechanical fix in place under the formatter's never-lose-a-comment law.
+  when it stops reporting. `W0200` is the warnings' fallback voice and `W0201` names
+  the naming-style lint (the deprecation lint that held `W0202` left with the
+  bare constructor builtins it warned on — the block renumbered), and a message
+  is pinned by at least one test. Lints keep landing in `W02xx` under the same
+  rules — the next lint family takes the next free warning number. `rho lint`
+  runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix]
+  [--list]` — applying every mechanical fix in place under the formatter's
+  never-lose-a-comment law.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -120,22 +126,23 @@ The allocation policy:
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
 | `E0232` | type checker | collection construction without type information | a collection is built with no type information anywhere at the site — `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new()` / `Set.new()`, an empty array literal `[]`, or an empty map literal `{}`: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type |
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
+| `E0234` | type checker | float literal fit | a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — `1e999` is past f64's largest finite value, `1e-400` below its smallest non-zero magnitude, and the same law holds at `f32` for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with `inf` and `0.0` spelled explicitly |
+
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
-| `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's |
-| `W0203` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
-| `W0204` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
-| `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
-| `W0206` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
-| `W0207` | type checker | struct reference cycles | the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make `Weak[B]` |
-| `W0208` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
-| `W0209` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
-| `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
-| `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
-| `W0212` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
-| `W0213` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
-| `W0214` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
+| `W0202` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
+| `W0203` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
+| `W0204` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
+| `W0205` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
+| `W0206` | type checker | struct reference cycles | the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make `Weak[B]` |
+| `W0207` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
+| `W0208` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
+| `W0209` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
+| `W0210` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
+| `W0211` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
+| `W0212` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
+| `W0213` | type checker | unknown build-time overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name) |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

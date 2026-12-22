@@ -209,6 +209,13 @@ return class extends Base {
         case "ReturnStmt":
           if (stmt.value !== undefined) visitExpr(stmt.value);
           break;
+        case "DeferStmt":
+          // The deferred action's operands evaluate when the `defer` runs, so
+          // a loop expression inside them can jump out of the capture the
+          // same way an ordinary statement's expressions can — the walk sees
+          // them exactly there.
+          visitStmt(stmt.stmt);
+          break;
       }
     };
 

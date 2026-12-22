@@ -20,6 +20,7 @@ import {
   DEBUG_STEP_FIELD,
   DEBUG_STEP_FUNC,
   DEBUG_STEP_MODULE,
+  STATIC_STRING_DATA_OFFSET,
   align16,
 } from "./lower/shared.js";
 import { Lowerer } from "./lower/core.js";
@@ -83,8 +84,17 @@ const LowererFull =
  * frame — the borrow law for a rich parameter lives at the CALL SITES (rc.ts
  * keeps their argument slots' ownership because the lowerer marks the call
  * `borrowArgs`), not in a callee that does not exist.
+ *
+ * An OPTIONAL stub additionally interns its table payload into the static
+ * pool: the namespace and field literals (`__rho_extern_bound` compares
+ * arguments against them by content — immortal string objects, so the
+ * borrowed-twin comparison reads them without owning them), and the
+ * unbound-trap message's own literal (`unbound optional extern 'ns.name'` —
+ * the record's pool words name the extern the program missed). The slot is
+ * NOT assigned here: it numbers the KEPT optional externs, a set only the
+ * emitter's reachability walk fixes, so the emitter writes it.
  */
-function externStub(sig: FnSignature): IrFunc {
+function externStub(sig: FnSignature, lowerer: Lowerer): IrFunc {
   const params: IrLocal[] = sig.params.map((param, index) => ({
     index,
     name: param.name,
@@ -95,6 +105,35 @@ function externStub(sig: FnSignature): IrFunc {
     isTemp: false,
   }));
   const stated = sig.requires ?? [];
+  const externField = sig.extern!;
+  let optional: NonNullable<IrFunc["extern"]>["optional"];
+  if (externField.optional === true) {
+    // The table payload's literals intern into the static pool: the same
+    // immortal string objects every source literal becomes, deduplicated
+    // against them, so the borrowed comparisons and the trap message read
+    // stable addresses for the module's whole life.
+    const ns = lowerer.addPoolString(externField.module);
+    const name = lowerer.addPoolString(externField.name);
+    const msg = lowerer.addPoolString(
+      `unbound optional extern '${externField.module}.${externField.name}'`,
+    );
+    optional = {
+      // The namespace and field literals ride as string OBJECT addresses
+      // (the pool layout's object start) — `__rho_extern_bound` compares
+      // through `rho_str_eq_borrow`, which reads the header (+12) and the
+      // inline bytes (+20) the object law spells. The trap message rides
+      // the record's raw-bytes contract instead: its address starts at the
+      // object's data (+20), its length the byte count.
+      nsPtr: lowerer.poolBase + ns.offset,
+      nsLen: ns.len,
+      namePtr: lowerer.poolBase + name.offset,
+      nameLen: name.len,
+      msgPtr: lowerer.poolBase + msg.offset + STATIC_STRING_DATA_OFFSET,
+      msgLen: msg.len,
+      // Assigned by the emitter, over the KEPT optional externs.
+      slot: -1,
+    };
+  }
   return {
     name: sig.name,
     params,
@@ -104,7 +143,12 @@ function externStub(sig: FnSignature): IrFunc {
     body: [],
     declSpan: sig.nameSpan,
     ...(stated.length > 0 ? { requires: stated } : {}),
-    extern: { module: sig.extern!.module, name: sig.extern!.name, ...(sig.extern!.wasmName !== undefined ? { wasmName: sig.extern!.wasmName } : {}) },
+    extern: {
+      module: externField.module,
+      name: externField.name,
+      ...(externField.wasmName !== undefined ? { wasmName: externField.wasmName } : {}),
+      ...(optional !== undefined ? { optional } : {}),
+    },
   };
 }
 
@@ -151,7 +195,7 @@ export function lowerModule(
     const decl = check.fnDecls.get(name);
     if (decl === undefined) {
       // An extern: no rho body to lower — the import stub takes its place.
-      if (sig.extern !== undefined) funcs.push(externStub(sig));
+      if (sig.extern !== undefined) funcs.push(externStub(sig, lowerer));
       continue;
     }
     funcs.push(lowerer.lowerFunction(decl, sig));

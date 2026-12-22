@@ -73,7 +73,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   instantiateRho,
-  readRhoAbiVersion,
+  readRhoAbi,
   rhoClockGroupFor,
   RHO_CLOCK_NAMESPACE,
   RhoExit,
@@ -174,8 +174,9 @@ try {
   }
   check("custom sections carry `name` and `rho_abi`",
     custom.includes("name") && custom.includes("rho_abi"), `got ${custom.join(", ")}`);
-  check("rho_abi section names the current format version", readRhoAbiVersion(wasm) === 2,
-    `got ${readRhoAbiVersion(wasm)}`);
+  const abi = readRhoAbi(wasm);
+  check("rho_abi section names the current abiMajor", abi !== undefined && abi.abiVersion.major === 1,
+    `got ${abi === undefined ? "no section" : `${abi.abiVersion.major}.${abi.abiVersion.minor}`}`);
 
   const dts = readFileSync(dtsPath, "utf8");
   const dtsWanted = [

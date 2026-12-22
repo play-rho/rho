@@ -980,17 +980,33 @@ fn main() -> i32 {
 });
 
 describe("traps: the _start wrapper's name-section entry", () => {
-  it("the name section names main, __rho_live_objects and the _start wrapper", () => {
+  it("the name section names main, __rho_live_objects, the statistics getters and the _start wrapper", () => {
     const result = compile(`fn main() -> i32 { 0 }`);
     const names = nameSectionFunctionNames(result.wasm!);
     assert.ok(names.includes("main"), "main");
     assert.ok(names.includes("__rho_live_objects"), "the leak counter");
+    assert.ok(names.includes("__rho_stats_allocs"), "a statistics getter");
     assert.ok(names.includes("_start"), "the WASI command wrapper");
     // The full set for this shape: the imported proc_exit, the leak counter,
-    // the trap law's leak answer beside it, the depth check's trap writer,
+    // the trap law's leak answer beside the leak counter, the trap record's
+    // read side, the six statistics getters, the depth check's trap writer,
     // main, and the wrapper — exactly one entry each (map keying keeps
-    // indices unique; the `__rho_trap_leaked` entry rides the trap law).
-    assert.deepEqual(names.sort(), ["__rho_live_objects", "__rho_trap", "__rho_trap_leaked", "_start", "main", "proc_exit"]);
+    // indices unique).
+    assert.deepEqual(names.sort(), [
+      "__rho_live_objects",
+      "__rho_stats_allocs",
+      "__rho_stats_frees",
+      "__rho_stats_high_water",
+      "__rho_stats_hist",
+      "__rho_stats_live_bytes",
+      "__rho_stats_pages",
+      "__rho_trap",
+      "__rho_trap_leaked",
+      "_start",
+      "main",
+      "proc_exit",
+      "rho_trap",
+    ]);
   });
 });
 

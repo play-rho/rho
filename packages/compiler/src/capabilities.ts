@@ -149,7 +149,7 @@ export function isWasiExternName(name: string): boolean {
  * capability page and the bench records read, a runtime behavior of the
  * module's own code (no host support involved).
  */
-export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap"] as const;
+export const BUILD_POLICY_NAMES = ["allow-leaks", "overflow-trap", "optional-externs"] as const;
 
 /** One build-policy name. */
 export type BuildPolicyName = (typeof BUILD_POLICY_NAMES)[number];
@@ -159,6 +159,16 @@ export const ALLOW_LEAKS_POLICY: BuildPolicyName = "allow-leaks";
 
 /** The one build-policy name the release overflow opt-in records. */
 export const OVERFLOW_TRAP_POLICY: BuildPolicyName = "overflow-trap";
+
+/**
+ * The one build-policy name an `optional` extern records: the source spelled
+ * `extern "ns" optional fn …;`, so the module declares host functions the
+ * loader MAY bind (through the exported `rho_optional` table) and a host
+ * that binds none is a supported shape — the module instantiates and its
+ * unbound calls trap with the named record while `externBound` answers the
+ * fallback. Stated by the source, never a manifest knob.
+ */
+export const OPTIONAL_EXTERNS_POLICY: BuildPolicyName = "optional-externs";
 
 /**
  * The host group's short column label on the capability page and in

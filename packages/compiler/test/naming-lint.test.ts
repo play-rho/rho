@@ -336,11 +336,14 @@ describe("naming lint W0201: clean code stays silent", () => {
   });
 
   it("a program shadowing an accepted bare builtin keeps its spelling", () => {
+    // `str_len` is still a builtin's own name — the exemption covers it.
+    // The removed constructors left the exemption with the builtins they
+    // were: `array_new` is now an ordinary underscore name and warns, the
+    // renamed-names law right below.
     const source = `
-      fn array_new(cap: i32) -> i32 { return cap; }
-      fn s: string.len() -> i32 { return s.len(); }
+      fn str_len(x: i32) -> i32 { return x; }
       fn main() -> i32 {
-        return Array.new(3) + "ab".len();
+        return str_len(3) + "ab".len();
       }
     `;
     const result = check(source);

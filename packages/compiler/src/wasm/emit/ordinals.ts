@@ -186,6 +186,30 @@ export const FN_RHO_GC_CHILD = 85;
 export const FN_RHO_TRAP_LEAKED = 86;
 
 /**
+ * The memory statistics' counting helpers (ordinals appended so the existing
+ * ones never move; see STATS_BASE_ADDR in ir.ts for the region and the
+ * counting law). `__rho_stats_alloc`/`__rho_stats_free` are the helpers the
+ * allocation tail and the recycle sites call; the six getters are the
+ * specification exports every module carries beside `__rho_live_objects`
+ * (their bodies read the shared region, so a dynamic-core build imports
+ * them like any other non-module-shaped fixed helper).
+ */
+export const FN_RHO_STATS_ALLOC = 87;
+export const FN_RHO_STATS_FREE = 88;
+
+/**
+ * The trap record's read side (`rho_trap(ptr: i32, cap: i32) -> i32`,
+ * ordinal 95, appended so the existing ordinals never move): the frozen
+ * specification export every module carries beside `__rho_live_objects` and
+ * its trap-law twin — the host's one supported read of the trap record,
+ * copying the record's fixed 24 bytes (the six words the layout table
+ * documents) into the caller's buffer and answering 24, or answering 0 when
+ * no trap is pending. Reads one record and traps never; calls nothing (the
+ * getters at 89..94 carry no FN_ constants for the same reason).
+ */
+export const FN_RHO_ABI_TRAP_READ = 95;
+
+/**
  * Imported functions come first in the function index space: up to the four
  * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
  * when it writes output, `fd_read` when it reads input, `proc_exit` when it

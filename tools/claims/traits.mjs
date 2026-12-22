@@ -60,8 +60,8 @@ export const traits = [
   ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
   ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
   // The audit's lint: an explicit `as T` the widening already does is the
-  // W0212 warning, and the program still runs clean.
-  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0212", message: "cast to 'i64' is redundant", want: 0 }],
+  // W0211 warning, and the program still runs clean.
+  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0211", message: "cast to 'i64' is redundant", want: 0 }],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
   // ---- adversarial audit: weak cycles & drop timing ----
@@ -70,7 +70,7 @@ export const traits = [
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = Weak.new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match w.upgrade() { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
   // The cycle lint's exemption holds at runtime: a self-referential ENUM
   // (the standard cons spine) is the data shape — the struct-graph lint
-  // (W0207) stays silent, the program compiles warning-free, and the list
+  // (W0206) stays silent, the program compiles warning-free, and the list
   // builds and drops leak-free.
   ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));\n  return sum(l);\n}\n', "", 6],
   // The alloc-log side table (the leak report's data): a leaking mutual
@@ -364,6 +364,24 @@ fn main() -> i32 {
   ["drop/value-struct-refused", 'value struct P { x: i32 }\nimpl Drop for P {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for value struct 'P': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run" }],
   ["drop/enum-refused", 'enum E {\n  A,\n  B,\n}\nimpl Drop for E {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook" }],
   ["drop/plain-self-refused", 'struct S { n: i32 }\nimpl Drop for S {\n  fn drop(self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns" }],
+
+  // ---- defer: the block-scoped deferred actions ----
+  // Reverse order at the natural end, and the assignment form restoring a
+  // field on the way out while the return value answers first.
+  ["defer/reverse-order", 'struct Log {\n  lines: Array[string],\n}\nstruct Box {\n  n: i32,\n}\nfn natural(mut log: Log) {\n  log.lines.push("a");\n  defer log.lines.push("one");\n  defer log.lines.push("two");\n}\nfn rollBack(mut box: Box) -> i32 {\n  let saved = box.n;\n  defer box.n = saved;\n  box.n += 40;\n  box.n + 1\n}\nfn main() -> i32 {\n  let mut log = Log { lines: Array.new() };\n  natural(log);\n  let mut score = 0;\n  if log.lines.len() == 3 && log.lines.get(0) == "a" && log.lines.get(1) == "two" && log.lines.get(2) == "one" {\n    score += 1;\n  }\n  let box = Box { n: 2 };\n  if rollBack(box) == 43 && box.n == 2 {\n    score += 2;\n  }\n  return score;\n}\n', "", 3],
+  // Every exit kind: a return (the value answers before the actions), a
+  // break, a continue, and a `?` carrying a failure out — the loop body's
+  // registration rides the iteration, so the trail reads i1;i2;i3.
+  ["defer/exit-kinds", 'struct Log {\n  lines: Array[string],\n}\nfn loopExits(mut log: Log) -> i32 {\n  let mut i = 0;\n  let mut hits = 0;\n  while i < 4 {\n    i += 1;\n    defer log.lines.push("i${i}");\n    if i == 2 {\n      continue;\n    }\n    if i == 3 {\n      break;\n    }\n    hits += 1;\n  }\n  return hits;\n}\nfn tryExit(mut log: Log) -> Result[i32, string] {\n  defer log.lines.push("t1");\n  let bad: Result[i32, string] = Err("x");\n  let _ = bad?;\n  Ok(1)\n}\nfn main() -> i32 {\n  let mut log = Log { lines: Array.new() };\n  let mut score = 0;\n  if loopExits(log) == 1 && log.lines.len() == 3 && log.lines.get(0) == "i1" && log.lines.get(1) == "i2" && log.lines.get(2) == "i3" {\n    score += 1;\n  }\n  log.lines.clear();\n  let mut got = 0;\n  match tryExit(log) {\n    Ok(_) => {\n      got = 1;\n    }\n    Err(e) => {\n      got = if e == "x" { -1 } else { -2 };\n    }\n  }\n  if got == -1 && log.lines.len() == 1 && log.lines.get(0) == "t1" {\n    score += 2;\n  }\n  return score;\n}\n', "", 3],
+  // Per-iteration: the loop body's defer registers again each pass and the
+  // replay carries that pass's captured value; the binding stays usable.
+  ["defer/per-iteration", 'struct Log {\n  lines: Array[string],\n}\nfn eachPass(mut log: Log) -> i32 {\n  let mut sum = 0;\n  for n in [10, 20, 30] {\n    defer log.lines.push("pass${n}");\n    sum += n;\n  }\n  return sum;\n}\nfn main() -> i32 {\n  let mut log = Log { lines: Array.new() };\n  let sum = eachPass(log);\n  if sum != 60 {\n    return 0;\n  }\n  if log.lines.len() != 3 || log.lines.get(0) != "pass10" || log.lines.get(1) != "pass20" || log.lines.get(2) != "pass30" {\n    return 0;\n  }\n  7\n}\n', "", 7],
+  // Eval at the defer (Go's law): the replay carries the captured value even
+  // though the binding moved on, and the binding itself stays fully usable.
+  // A trap runs no defers: the registered action neither swallows the trap
+  // nor turns it into an exit — the record stays the bounds check's own.
+  ["defer/trap-still-traps", 'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  defer xs.push(99);\n  let mut i = 0;\n  while i < 5 {\n    xs.get(i);\n    i += 1;\n  }\n  return 0;\n}\n', "TRAP-OOB", [1, 1]],
+  ["defer/eval-at-defer", 'struct Log {\n  lines: Array[string],\n}\nfn captured(mut log: Log) -> i32 {\n  let mut word = "kept";\n  defer log.lines.push(word);\n  word = "changed";\n  word.len()\n}\nfn main() -> i32 {\n  let mut log = Log { lines: Array.new() };\n  let len = captured(log);\n  if len != 7 {\n    return 0;\n  }\n  if log.lines.len() != 1 || log.lines.get(0) != "kept" {\n    return 0;\n  }\n  9\n}\n', "", 9],
   ["drop/redeclare-refused", 'trait Drop {\n  fn drop(mut self);\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared" }],
   // A mutating requirement keeps the trait-object form: the vtable's thunk
   // takes the box as a borrowed view, the drop hook runs at the box's own

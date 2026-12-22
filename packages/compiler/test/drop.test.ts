@@ -510,18 +510,29 @@ describe("drop hooks: the byte-identity law", () => {
   // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
   // module is the one that sets an existing key, so rho_map_set's
   // modification-counter bump sequence leaves it; the other pins never
-  // overwrite and hold. Every pin re-pinned again (+1) when ABI v9
-  // appended the build identity — an empty name, one length byte — the
-  // hashes recomputed the same way. The trap law then moved every pin
-  // +86: the __rho_trap_leaked answer joins every module (its export
-  // entry, name-section entry and body) and main's prologue records the
-  // live count into the fixed entry word (eight bytes) — the hashes
-  // recomputed over the same sources on the trap-law composite.
+  // overwrite and hold.
+  // The bytes and hashes re-recorded three times: the rho_abi section's
+  // record grammar (the 8-byte prologue plus seven length-framed records,
+  // the frames' fixed-width lengths replacing the tail fields) reshaped
+  // the metadata, +42 bytes on every module, codegen untouched; the
+  // trap-law composite added its own +86 (the __rho_trap_leaked export
+  // entry, its name-section entry and body, and main's live-count store);
+  // the memory statistics then joined the six getters beside the leak
+  // counter in every module's export surface (each its export entry,
+  // name-section entry and body, with the counting helpers and the
+  // rho_alloc-tail count call riding the fixed runtime) — +602 on the
+  // bare module, the allocating pins' deltas carrying their own counting
+  // calls on top. The trap record's read side then joined the same frozen
+  // specification surface: `rho_trap(ptr, cap) -> len` is its own export
+  // entry, section sig row, name-section entry and body, plus the
+  // (i32,i32)->i32 type row where no other included helper already holds
+  // one — +172 on trivial/structs/weak, +166 on strings (its type table
+  // already carries the pair-i32 type, and its larger index fields
+  // re-encode one byte narrower). The entry law's record clear rides the
+  // existing prologue store slot and moves no user body.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "3a2f5793ca0a6f9868f16f79066eb000feaaf1ae62bc736fc0c921f52984aed6" },
-    {
-      name: "structs",
-      source: `struct Node { n: i32, next: Option[Node] }
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "d7fd747245c05af7fee2e5c5187ee88f59d84f1ae9bed4e61f32cfe7c7779712" },
+    { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
   let a = Node { n: 1, next: None };
@@ -537,13 +548,8 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`,
-      bytes: 5434,
-      sha256: "66bb9e4f099e55f51beca3741ad0184c96203f817c1b90786c96d186919ffba3",
-    },
-    {
-      name: "weak",
-      source: `struct S { n: i32 }
+`, bytes: 6581, sha256: "cb0428429275456869070502c0c04d8e27dbd52076ec0161cf99f80d654334cf" },
+    { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
   let w = Weak.new(s);
@@ -552,25 +558,8 @@ fn main() -> i32 {
   }
   0
 }
-`,
-      bytes: 4020,
-      sha256: "8c44892cad413859d43d8619384e432d12ca879bc113b3aa09b9235a87b411a7",
-    },
-    {
-      name: "strings",
-      // The inline-enums landing deliberately moved this module: the map
-      // get's Option[i32] answer rides the inline lookup flavor now, so the
-      // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes. The
-      // ergonomics batch's replace-in-place law moved this module (−13,
-      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
-      // modification counter and the counter's bump sequence leaves the
-      // module). All four re-pinned (+2) when ABI v8 appended the core
-      // version pair to the rho_abi section — two u32s, one LEB byte each —
-      // with the hashes recomputed over the same sources, and re-pinned
-      // again (+1) when ABI v9 appended the build identity — an empty
-      // name, one length byte — the hashes recomputed the same way.
-      source: `fn main() -> i32 {
+`, bytes: 5181, sha256: "8c33c7e26a6f4c7090d9a460e1b918ead667ed5fbb0585c19fff7c1bf32e84a8" },
+    { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
   while i < 30 {
@@ -587,10 +576,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`,
-      bytes: 7597,
-      sha256: "66c32bcb6dd94ea186d420e8467fe9389db96f888afbae215c1b2e8ffd0077d0",
-    },
+`, bytes: 8738, sha256: "f38313fd6dea2fad5d49ae515920eaa73666581579d601efc39cff67c5d56626" },
   ];
 
   for (const pin of PINS) {

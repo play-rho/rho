@@ -1,4 +1,4 @@
-// Naming and deprecation lint tables (W0201/W0202/W0207) with their suggestion helpers — moved verbatim from checker.ts.
+// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers — moved verbatim from checker.ts.
 
 import { KEYWORDS } from "../lexer.js";
 
@@ -10,8 +10,8 @@ import { KEYWORDS } from "../lexer.js";
  * instance — still warns each binding a single time):
  * - a function, method, parameter or local binding carrying an underscore
  *   anywhere in its name (`text_sub`), except `self` and the discard
- *   wildcard `_` (the language writes both) and the accepted bare builtins
- *   (a program shadowing `array_new` keeps the alias's spelling);
+ *   wildcard `_` (the language writes both) and the bare runtime primitives
+ *   (a std file shadowing `str_len` keeps the alias's spelling);
  * - a struct, enum or trait name that is not PascalCase with acronyms
  *   capitalized once (`CSVParser` warns, `CsvParser` does not);
  * - an enum member that is not PascalCase.
@@ -22,24 +22,8 @@ import { KEYWORDS } from "../lexer.js";
 export const NAMING_LINT_CODE = "W0201";
 
 /**
- * The deprecation lint (W0202), the checker's voice for the modernization of
- * the builtin constructor surface. spec/style.md names the `Type.new()`
- * spellings (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) the
- * constructor forms of the language, so the legacy bare spellings warn here.
- * Since the std-only law the bare names resolve only inside the standard
- * library's own files (STD_ONLY_PRIMITIVES below refuses them everywhere
- * else), so the lint's audience is the std tree itself — the one place the
- * aliases still compile. There the answer stays a WARNING, never an error:
- * modernization is convention in 0.1.x, reported rather than rejected.
- * Not reported here: a program shadowing one of the names (the call
- * resolves to the user's function, which is no alias at all), and the sugar
- * spellings themselves (they never pass through the bare dispatch).
- */
-export const DEPRECATION_LINT_CODE = "W0202";
-
-/**
  * The std-only law: the snake_case runtime primitives and the user surface
- * that replaces each. `array_new`, `str_from_bytes`, `weak_new`,
+ * that replaces each. `str_len`, `str_from_bytes`, `weak_new`,
  * `f64_from_bits` and their kin are the emitter's own vocabulary — the
  * runtime layer's function names, not the language's — so the checker
  * resolves them only inside the files the project loader resolved under the
@@ -62,18 +46,15 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["str_from_bytes", "string.fromBytes(b)"],
   ["str_from_bytes_lossy", "string.fromBytesLossy(b)"],
   ["str_into_bytes", "string.intoBytes(s)"],
-  ["array_new", "Array.new()"],
   ["array_push", "a.push(v)"],
   ["array_pop", "a.pop()"],
   ["array_get", "a.get(i)"],
   ["array_set", "a.set(i, v)"],
   ["array_len", "a.len()"],
-  ["bytes_new", "Bytes.new()"],
   ["bytes_push", "b.push(v)"],
   ["bytes_get", "b.get(i)"],
   ["bytes_set", "b.set(i, v)"],
   ["bytes_len", "b.len()"],
-  ["map_new", "Map.new()"],
   ["map_set", "m.set(k, v)"],
   ["map_get", "m.get(k)"],
   ["map_get_or", "m.getOr(k, d)"],
@@ -82,7 +63,6 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["map_remove", "m.remove(k)"],
   ["map_keys", "m.keys()"],
   ["map_values", "m.values()"],
-  ["set_new", "Set.new()"],
   ["set_add", "s.add(v)"],
   ["set_has", "s.has(v)"],
   ["set_len", "s.len()"],
@@ -104,6 +84,15 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["atomic_store_i64", "atomic.storeI64(a, v)"],
   ["atomic_add_i64", "atomic.addI64(a, v)"],
   ["atomic_cas_i64", "atomic.casI64(a, e, s)"],
+  // The memory statistics' primitives (std/memory is their only home):
+  // reads over the allocator's counters, no allocation, no host group.
+  ["mem_stats_live_objects", "memory.liveObjects()"],
+  ["mem_stats_allocs", "memory.allocations()"],
+  ["mem_stats_frees", "memory.deallocations()"],
+  ["mem_stats_live_bytes", "memory.liveBytes()"],
+  ["mem_stats_high_water", "memory.highWater()"],
+  ["mem_stats_pages", "memory.pages()"],
+  ["mem_stats_hist", "memory.classCount(i)"],
 ]);
 
 /**
@@ -147,18 +136,18 @@ export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The struct-reference-cycle lint (W0207), the checker's voice for the type
+ * The struct-reference-cycle lint (W0206), the checker's voice for the type
  * graph's leak shape: a strongly connected component of size > 1 in the
  * struct field-type graph whose every edge is a strong field. Reference
  * counting frees an object exactly when its strong count reaches zero, so
  * instances linked through mutual strong fields can strand each other forever
  * — the leak `rho run --leak-report` names at exit, caught here at the
- * declaration. The law (see the W0207 registry row for the full exemptions):
+ * declaration. The law (see the W0206 registry row for the full exemptions):
  * edges run from struct S to struct T when S declares a field whose type is
  * the heap struct T; `Weak[T]` fields are the fix and never edges; enum
  * payload references are the data shape (rho's List enum self-references) and
  * never edges; a struct field of its own type is a size-1 component — still
- * able to build acyclic chains, and the write-site lint W0206 catches the
+ * able to build acyclic chains, and the write-site lint W0205 catches the
  * actual self-store — so it stays silent; collections, tuples, fixed arrays
  * and generic instantiations are not graph nodes. The diagnostic names the
  * back edge — the first-declared member's first field pointing inside the
@@ -166,15 +155,19 @@ export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
  * like every checker lint: the shape permits leaks, it does not force them
  * (a null field breaks any instance graph at runtime).
  */
-export const CYCLE_LINT_CODE = "W0207";
+export const CYCLE_LINT_CODE = "W0206";
 
 /**
- * The legacy bare constructor builtins this lint warns on, each mapped to
- * the `Type.new()` spelling that replaces it. The bare spellings' own
- * methods (`a.push(v)` and friends) are the current surface and stay
- * silent — only the constructor forms modernized.
+ * The removed bare constructor spellings, each mapped to the `Type.new()`
+ * constructor spelling that replaces it. The four legacy aliases
+ * (`array_new`, `map_new`, `set_new`, `bytes_new`) left the language with
+ * the deprecation lint that used to warn on them — the pre-release has
+ * nothing published, so there was nothing to carry — and the name now
+ * refuses everywhere (the checker's dispatch answers it with this map's
+ * fix). The spellings' own methods (`a.push(v)` and friends) are the
+ * current surface and untouched.
  */
-export const DEPRECATED_BARE_BUILTINS: ReadonlyMap<string, string> = new Map([
+export const REMOVED_BARE_CONSTRUCTORS: ReadonlyMap<string, string> = new Map([
   ["array_new", "Array.new()"],
   ["map_new", "Map.new()"],
   ["set_new", "Set.new()"],
@@ -202,6 +195,7 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "assert",
   "debug_assert",
   "unreachable",
+  "externBound",
   "str_len",
   "str_chars",
   "str_char_at",
@@ -209,18 +203,15 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "str_from_bytes",
   "str_from_bytes_lossy",
   "str_into_bytes",
-  "array_new",
   "array_push",
   "array_pop",
   "array_get",
   "array_set",
   "array_len",
-  "bytes_new",
   "bytes_push",
   "bytes_get",
   "bytes_set",
   "bytes_len",
-  "map_new",
   "map_set",
   "map_get",
   "map_get_or",
@@ -230,7 +221,6 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "map_remove",
   "map_keys",
   "map_values",
-  "set_new",
   "set_add",
   "set_has",
   "set_len",

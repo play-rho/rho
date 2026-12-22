@@ -108,12 +108,12 @@ describe("build --set and [build.define]", () => {
     });
   });
 
-  it("an unknown --set name warns (W0214) and still builds", async () => {
+  it("an unknown --set name warns (W0213) and still builds", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "demo");
       const run = rhoIn(project, "build", "--set", "NOT_A_CONST=1");
       assert.equal(run.status, 0, run.stderr);
-      assert.match(run.stderr, /W0214/);
+      assert.match(run.stderr, /W0213/);
       assert.match(run.stderr, /'NOT_A_CONST'/);
     });
   });
@@ -176,7 +176,7 @@ describe("--build-id and --build-info", () => {
       const printed = rhoIn(project, "run", "--build-id=v2.3.1", "--build-info");
       assert.match(printed.stdout, /^build-id: v2\.3\.1$/m);
       // The section's other identity fields ride the same print.
-      assert.match(printed.stdout, /^abi: \d+, compiler: /m);
+      assert.match(printed.stdout, /^abi: \d+\.\d+, compiler: /m);
     });
   });
 

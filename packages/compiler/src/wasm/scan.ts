@@ -120,7 +120,8 @@ export function scanBodyCalls(body: Uint8Array): number[] {
       calls.push(target);
     } else if (op === OP_CALL_INDIRECT) {
       const [, afterType] = readU32(b, pc);
-      pc = afterType + 1; // type index LEB, then table index byte
+      const [, afterTable] = readU32(b, afterType);
+      pc = afterTable; // type index LEB, then the table index LEB
     } else if (op === OP_RETURN_CALL) {
       // The tail form names a target exactly like `call` — a helper the
       // emitter tail-called still needs its inclusion edge discovered.
@@ -129,11 +130,19 @@ export function scanBodyCalls(body: Uint8Array): number[] {
       calls.push(target);
     } else if (op === OP_RETURN_CALL_INDIRECT) {
       // The tier's other opcode: dispatches through the table like
-      // `call_indirect` (a type index LEB then the table byte, no function
-      // index to record). No lowered shape reaches it today — the walker
-      // decodes it so the tier's full vocabulary is known.
+      // `call_indirect` (a type index LEB then the table index LEB, no
+      // function index to record). No lowered shape reaches it today — the
+      // walker decodes it so the tier's full vocabulary is known.
       const [, afterType] = readU32(b, pc);
-      pc = afterType + 1;
+      const [, afterTable] = readU32(b, afterType);
+      pc = afterTable;
+    } else if (op === OP_TABLE_GET) {
+      // The optional externs' dispatch read: a table index LEB, then a
+      // funcref the caller immediately null-checks or dispatches on.
+      const [, next] = readU32(b, pc);
+      pc = next;
+    } else if (op === 0xd1) {
+      // ref.is_null: pops the reference, pushes the i32 — no immediate.
     } else if (op >= FIRST_MEMARG && op <= LAST_MEMARG) {
       // loads and stores: align + offset
       const [, afterAlign] = readU32(b, pc);
@@ -465,8 +474,19 @@ export function scanBodyMaxStack(
       // walk are unreachable. No height change (a pop cannot raise the peak).
     } else if (op === OP_BR_IF) {
       height -= 1;
-    } else if (op === OP_BR_TABLE || op === OP_TABLE_GET || op === OP_TABLE_SET) {
+    } else if (op === OP_BR_TABLE || op === OP_TABLE_SET) {
       throw new Error(`internal: the stack-depth scan met opcode 0x${op.toString(16)}, which the emitter never writes`);
+    } else if (op === OP_TABLE_GET) {
+      // The optional externs' dispatch read: the slot index pops, the
+      // table's funcref pushes (one slot, like any reference value).
+      const [, next] = readU32(b, pc);
+      pc = next;
+      height += 1 - 1; // pop the i32 index, push the funcref: net zero
+      note();
+    } else if (op === 0xd1) {
+      // ref.is_null: the reference pops, the i32 answer pushes — one slot
+      // either way, the guard's shape (`table.get; ref.is_null; if`).
+      height += 0;
     } else if (op === 0x10) {
       const [target, next] = readU32(b, pc);
       pc = next;
@@ -476,7 +496,8 @@ export function scanBodyMaxStack(
       note();
     } else if (op === 0x11) {
       const [typeIdx, afterType] = readU32(b, pc);
-      pc = afterType + 1; // type index LEB, then table index byte
+      const [, afterTable] = readU32(b, afterType);
+      pc = afterTable; // type index LEB, then the table index LEB
       const sig = indirectSig(typeIdx);
       height -= 1; // the table slot index
       for (const p of sig.params) height -= weightOf(p);
@@ -494,9 +515,10 @@ export function scanBodyMaxStack(
       for (const p of sig.params) height -= weightOf(p);
     } else if (op === 0x13) {
       // return_call_indirect: the same leave-the-frame law over the
-      // call_indirect encoding (type index LEB, then the table byte).
+      // call_indirect encoding (type index LEB, then the table index LEB).
       const [typeIdx, afterType] = readU32(b, pc);
-      pc = afterType + 1;
+      const [, afterTable] = readU32(b, afterType);
+      pc = afterTable;
       const sig = indirectSig(typeIdx);
       height -= 1; // the table slot index
       for (const p of sig.params) height -= weightOf(p);

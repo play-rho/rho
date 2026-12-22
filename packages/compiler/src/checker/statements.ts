@@ -10,6 +10,7 @@ import {
   CallExpr,
   CharLitExpr,
   ContinueStmt,
+  DeferStmt,
   DestructureElem,
   DestructurePattern,
   Expr,
@@ -77,11 +78,93 @@ return class extends Base {
         return this.checkBreakStmt(stmt);
       case "ContinueStmt":
         return this.checkContinueStmt(stmt);
+      case "DeferStmt":
+        return this.checkDeferStmt(stmt);
       case "ExprStmt": {
         const type = this.checkExpr(stmt.expr, undefined);
         return type;
       }
     }
+  }
+
+  /**
+   * `defer <statement>;` — the deferred action for the enclosing block. The
+   * inner statement checks right here, in the scope the `defer` sits in: its
+   * operands resolve against the names visible at the defer, and the values
+   * they answer at that point are the values every exit replay sees (the
+   * Go law — the arguments evaluate at the `defer`). The checker admits two
+   * statement forms — a call and an assignment; a `let`, a loop or a control
+   * transfer has no action the block's exits could replay. Two capture laws
+   * round the form off: a unit-typed operand has nothing the frame can hold
+   * (the call would re-run at every exit), and a call whose trailing
+   * arguments come from parameter defaults would evaluate those defaults at
+   * the exits, not at the defer — both refuse, naming the fix.
+   */
+  checkDeferStmt(stmt: DeferStmt): RhoType {
+    const inner = stmt.stmt;
+    let call: CallExpr | undefined;
+    if (inner.kind === "ExprStmt") {
+      if (inner.expr.kind !== "CallExpr") {
+        this.error(
+          "a defer carries a call or an assignment — its action runs at every exit of the enclosing block; a bare expression has nothing to replay",
+          inner.expr.span,
+          "E0200",
+          {
+            help: "write the effect as a call ('defer log.close();') or an assignment ('defer count = saved;')",
+          },
+        );
+        return this.ctx.unit;
+      }
+      call = inner.expr;
+    }
+    this.checkStmt(inner);
+
+    if (call !== undefined) {
+      const fills = this.defaultArgs.get(call) ?? [];
+      if (fills.length > 0) {
+        this.error(
+          "a deferred call carries every argument explicitly — trailing parameters answered by defaults would evaluate those defaults at the exits, not at the defer",
+          call.span,
+          "E0200",
+          {
+            help: "write the defaults out at the defer ('defer f(a, b);') or hoist the call into a closure value first",
+          },
+        );
+      }
+    }
+
+    // The capture law: every operand the exits would replay must be a value
+    // the frame can hold. A unit-typed operand has no storage — replaying the
+    // statement would re-run the operand's computation at every exit instead
+    // of the captured answer.
+    const operands: Expr[] = [];
+    if (call !== undefined) {
+      if (call.callee.kind === "FieldExpr") operands.push((call.callee as FieldExpr).object);
+      operands.push(...call.args);
+    } else {
+      const assign = inner as AssignStmt;
+      if (assign.target.kind === "FieldTarget") operands.push(assign.target.object);
+      if (assign.target.kind === "IndexTarget") {
+        operands.push(assign.target.object);
+        operands.push(assign.target.index);
+      }
+      operands.push(assign.value);
+    }
+    for (const operand of operands) {
+      const t = this.typeOf.get(operand);
+      if (t === undefined) continue;
+      if (t.kind === "prim" && t.name === "unit") {
+        this.error(
+          "a defer's operands are captured at the defer and replayed at every exit — a unit-typed operand has nothing to capture, so the call would run twice",
+          operand.span,
+          "E0200",
+          {
+            help: "hoist the unit computation into a binding before the defer ('let u = g(); defer f(u);') — the call then runs once, at the let",
+          },
+        );
+      }
+    }
+    return this.ctx.unit;
   }
 
   checkLetStmt(stmt: LetStmt): RhoType {

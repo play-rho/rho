@@ -277,13 +277,14 @@ export interface ImportDecl {
 /**
  * A host function the compiled module imports: `extern "env" fn now() -> f64;`.
  * The declaration has no body — the host provides one at instantiation — and
- * its signature may only use the exportable scalar set, so a call crosses the
- * boundary without any reference-counting or mapping layer. `module` is the
- * wasm import's module name, exactly as written between the quotes (dots and
- * any other content allowed); the wasm field name is the function's name.
- * Declared `pub` is accepted nowhere (like `pub import`): an extern is an
- * import, never an export, and an imported module's externs are used
- * qualified like its functions.
+ * its signature may only use the boundary value set (scalars, `string`,
+ * `Bytes`, `Array[byte]`, the typed scalar arrays and the composite kinds —
+ * parameters only; a rich parameter is a BORROW the host reads for the call).
+ * `module` is the wasm import's module name, exactly as written between the
+ * quotes (dots and any other content allowed); the wasm field name is the
+ * function's name. Declared `pub` is accepted nowhere (like `pub import`):
+ * an extern is an import, never an export, and an imported module's externs
+ * are used qualified like its functions.
  */
 export interface ExternDecl {
   kind: "ExternDecl";
@@ -291,6 +292,15 @@ export interface ExternDecl {
   attributes?: Attribute[];
   /** The wasm import module, as written between the quotes. */
   module: string;
+  /**
+   * Declared `optional` (`extern "env" optional fn now() -> f64;`): a host
+   * may omit the function. An optional extern contributes NO wasm import —
+   * the module carries it in its exported optional-extern table instead, the
+   * loader binds the slots it finds an import object entry for, and a call
+   * to an unbound slot traps with the located unbound-extern record while
+   * `externBound("ns", "name")` lets the program take a rho fallback.
+   */
+  optional?: boolean;
   name: string;
   /**
    * The wasm import's FIELD name when it differs from the merged function
@@ -404,7 +414,26 @@ export type Stmt =
   | ReturnStmt
   | BreakStmt
   | ContinueStmt
+  | DeferStmt
   | ExprStmt;
+
+/**
+ * `defer <statement>;` — a deferred action for the enclosing block. The
+ * action's operands (a call's receiver and arguments, an assignment's value
+ * and its target's base and index) evaluate when the `defer` statement runs;
+ * the action itself runs on every exit of the enclosing block — the natural
+ * end, every `break`/`continue` leaving it, every `return` and every `?`
+ * that leaves the function through it — last registered first. The inner
+ * statement is exactly an expression statement over a call or an assignment;
+ * every other statement form is refused (a `let`, a loop or a control
+ * transfer has no action the exits could replay).
+ */
+export interface DeferStmt {
+  kind: "DeferStmt";
+  /** The deferred action, kept as the written statement so printing round-trips. */
+  stmt: ExprStmt | AssignStmt;
+  span: Span;
+}
 
 export interface LetStmt {
   kind: "LetStmt";

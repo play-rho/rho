@@ -23,9 +23,11 @@ export type ScalarValue = number | bigint | boolean;
  * API. Mirrors `generateDeclarations`' `INTERNAL_EXPORTS` in
  * `@play-rho/compiler`: `main` runs through the page's Run button, not here,
  * the v2 boundary's alloc/free helpers serve the glue's string and
- * buffer parameters and results, not a panel row, and the trap law's
+ * buffer parameters and results, not a panel row, the trap law's
  * leak answer (`__rho_trap_leaked`, a specification export of every
- * module) answers the host's trap bookkeeping, not an API call.
+ * module) answers the host's trap bookkeeping, not an API call, and the
+ * memory statistics' six getters are the host's reading of the
+ * allocator's counters, not API.
  * A plain array, not a `Set` at module scope, so importing this module has
  * no side effects and bundlers can tree-shake it freely.
  */
@@ -33,6 +35,14 @@ const INTERNAL_EXPORT_NAMES = [
   "memory",
   "__rho_live_objects",
   "__rho_trap_leaked",
+  // The memory statistics' specification exports — every module carries
+  // them beside the leak counter; a panel row is the module's own API.
+  "__rho_stats_allocs",
+  "__rho_stats_frees",
+  "__rho_stats_live_bytes",
+  "__rho_stats_high_water",
+  "__rho_stats_pages",
+  "__rho_stats_hist",
   "main",
   "_start",
   "rho_abi_alloc",

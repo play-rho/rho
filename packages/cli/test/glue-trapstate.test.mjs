@@ -4,9 +4,10 @@
  * the trapped call's surviving allocations — the difference
  * `__rho_trap_leaked()` answers against the entry count the export boundary
  * recorded — and the SAME instance keeps answering further calls correctly
- * (a trap stops the call, never the instance; the record itself stays
- * pending across those clean calls, write-on-trap). The declarations carry
- * the member with its law, like `reset()`'s and `liveObjects()`'s.
+ * (a trap stops the call, never the instance; the next export entry's
+ * prologue clears the record at its door, so the pair is read between the
+ * trap and the recovery call, never after). The declarations carry the
+ * member with its law, like `reset()`'s and `liveObjects()`'s.
  */
 
 import { describe, it } from "node:test";
@@ -91,14 +92,14 @@ describe("the trap law in the web glue", () => {
       assert.ok(state.leaked >= 1, `the trapped call's survivors are counted (${state.leaked})`);
       assert.equal(state.leaked, m.liveObjects(), "the leaked count is the whole live set (the entry was an empty heap)");
       // Continued use of the SAME instance: exact outputs, and the clean
-      // call clears the pending record (a trap stops the call, never the
-      // instance — nothing stale reports as pending).
+      // call clears the pending record at its door (the entry law — a trap
+      // stops the call, never the instance; nothing stale reports as
+      // pending).
       assert.equal(m.probe(5), 20);
       assert.equal(m.liveObjects(), state.leaked, "the follow-up call leaked nothing");
-      // The record stays pending across clean calls (write-on-trap; a fresh
-      // main run clears it), so the pair is read right after the trap.
-      assert.equal(m.trapState().kind, 2);
-      assert.equal(m.trapState().leaked, 0, "the clean call's own difference is zero");
+      // The record is readable between the trap and the next export entry —
+      // exactly the window trapState() documents — and gone after it.
+      assert.deepEqual(m.trapState(), { kind: 0, leaked: 0 });
     }));
 
   it("a second trapped call reports only its own allocations", async () =>

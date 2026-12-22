@@ -35,7 +35,7 @@ through `rho build --web`.
 - **The naming law: user-visible names are camelCase or PascalCase;
   snake_case belongs to the runtime primitives and is never
   user-visible.** The snake_case functions the emitter's vocabulary is
-  written in (`array_new`, `str_from_bytes`, `weak_new`,
+  written in (`array_push`, `str_from_bytes`, `weak_new`,
   `f64_from_bits` and their kin) resolve only inside the files the
   project loader resolved under the `std` dependency; elsewhere the
   name is undefined (E0205) with the camelCase surface named, because
@@ -51,8 +51,11 @@ through `rho build --web`.
   the type names are PascalCase like every other type, and the lowercase
   `weak[T]` form refuses with the pointed error naming `Weak[T]`.
   Inside the standard library's own files the bare spellings stay
-  accepted (the deprecation lint W0202 still prefers the `Type.new()`
-  sugar there), and the checker's naming lint (W0201) warns on the
+  accepted for the runtime's own code; the four bare constructor
+  spellings are the exception — they left the language with the
+  deprecation lint that used to prefer the `Type.new()` sugar, and the
+  name refuses everywhere (std included) with the sugar named. The
+  checker's naming lint (W0201) warns on the
   underscore shapes this section outlaws.
 
 ## Files and imports
@@ -250,17 +253,16 @@ through `rho build --web`.
   once. The warning cites this file's naming laws and never fails a
   compile — naming stays convention in 0.1.x, reported rather than
   rejected. File and module names stay with the project driver.
-- The legacy bare constructor builtins are checked by the deprecation
-  lint, warning `W0202`: one warning per call site still spelling
-  `array_new`/`map_new`/`set_new`/`bytes_new`, suggesting the `Type.new()`
-  spelling this file prefers. Since the std-only law the lint's audience
-  is the standard library's own files — the one place the aliases still
-  resolve (everywhere else the name refuses, E0205, with the camelCase
-  spelling in the message). Like the naming lint it never fails a
-  compile — the aliases keep working where they resolve, reported rather
-  than rejected.
+- The legacy bare constructor spellings are gone: the pre-release carries
+  no deprecations (nothing is published, so there is nothing to carry),
+  so `array_new`, `map_new`, `set_new` and `bytes_new` were removed with
+  the deprecation lint that used to warn on them — the constructor sugar
+  (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) is the only
+  spelling, and the bare name refuses everywhere (E0205) with the sugar
+  named. The deprecation lint returns with the 0.1.0 freeze, when there
+  is a published surface to deprecate against.
 - The camelCase spelling of functions, methods, parameters and local
-  bindings is checked by the language server's lint, warning `W0203`: a
+  bindings is checked by the language server's lint, warning `W0202`: a
   declared name that starts uppercase (`fn Double(...)`, `let Total = ...`)
   — the shape neither W0201 check names, since the checker's lint owns the
   underscore shapes and the PascalCase type law.
@@ -271,7 +273,7 @@ through `rho build --web`.
   Like the other lints it never fails a compile — the name works,
   reported rather than rejected.
 - A value a statement computes and drops is checked by the language
-  server's lint, warning `W0204`: an expression statement whose value is
+  server's lint, warning `W0203`: an expression statement whose value is
   neither `unit` nor a call's result (`1 + 2;`, `n;`, `order.total;`) —
   a value no call produced, so nothing else can ever read it. The explicit
   discard spelling — `let _ = expr;` — is the fix the warning names.
@@ -282,7 +284,7 @@ through `rho build --web`.
   ignore its return (`a.pop();` in a shrink loop), and a bare constant
   statement (`0;`) is a no-op filler, not a lost value.
 - Exact equality between two computed floats is checked by the language
-  server's lint, warning `W0205`: `==` or `!=` whose operands are both
+  server's lint, warning `W0204`: `==` or `!=` whose operands are both
   computed `f32`/`f64` values — two numbers rounding built on separate
   paths, where exact equality almost never holds. rho's deliberate exact
   comparisons stay quiet: a written constant anchors one side (`x == 0.0`,
@@ -293,7 +295,7 @@ through `rho build --web`.
   never fails a compile — the comparison runs, reported rather than
   rejected.
 - An object stored into a slot of itself is checked by the language
-  server's lint, warning `W0206`: an assignment or `push` that puts a
+  server's lint, warning `W0205`: an assignment or `push` that puts a
   struct value into a field, element or buffer of that same object
   (`a.next = Option.Some(a);`, `a.kids.push(a);`) — a reference cycle the
   reference counter cannot free, since the object is reachable from itself
@@ -320,12 +322,12 @@ through `rho build --web`.
   the block through `E0212`, and the checker's build-feature-gates family
   takes `E0213` (top `E0213`); emit owns `E0900` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
-  checker's warnings open the warnings block at `W0200`–`W0202` (the
-  fallback voice, the naming-style lint, the deprecation lint), the
-  language server's lint voice continues it at `W0203` (camelCase
-  spelling), `W0204` (discarded results), `W0205` (float equality) and
-  `W0206` (direct reference cycles), and the checker's
-  struct-reference-cycle lint continues the block at `W0207` — one
+  checker's warnings open the warnings block at `W0200`–`W0201` (the
+  fallback voice, the naming-style lint), the
+  language server's lint voice continues it at `W0202` (camelCase
+  spelling), `W0203` (discarded results), `W0204` (float equality) and
+  `W0205` (direct reference cycles), and the checker's
+  struct-reference-cycle lint continues the block at `W0206` — one
   append-only warnings table the two voices share, a family taking the
   next free code whichever voice owns it.
 - A new family takes the next unallocated number in its phase's block —
@@ -334,7 +336,7 @@ through `rho build --web`.
   allocation moves with it. Two census tests keep the law: the compiler's
   table, spec/overview.md's Diagnostics section and the site's spec page
   must name exactly the allocated codes, and the language server's own
-  lint codes stay the contiguous `W0203`–`W0206` run its voice allocated.
+  lint codes stay the contiguous `W0202`–`W0205` run its voice allocated.
 - Shadowing is not a defect: an inner binding may reuse an outer name
   (`let x = 1; let x = x + 1;`), and no lint speaks against it — a
   shadow is one more immutable step in the same story, which rho's

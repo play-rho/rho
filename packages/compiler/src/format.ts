@@ -696,6 +696,14 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
       return "break;";
     case "ContinueStmt":
       return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
+    case "DeferStmt": {
+      const inner = stmt.stmt;
+      if (inner.kind === "AssignStmt") {
+        const head = `defer ${formatAssignTarget(ctx, inner.target, 0)} ${inner.op} `;
+        return flat(`${head}${formatExpr(ctx, inner.value, 0)};`);
+      }
+      return flat(`defer ${formatExpr(ctx, inner.expr, 0)};`);
+    }
     case "ExprStmt": {
       const isBlockLike =
         stmt.expr.kind === "IfExpr" ||
@@ -1218,6 +1226,16 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       return "break;";
     case "ContinueStmt":
       return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
+    case "DeferStmt": {
+      // The deferred action prints as the written statement behind the
+      // keyword; the width treatment accounts for the `defer ` prefix.
+      const inner = stmt.stmt;
+      if (inner.kind === "AssignStmt") {
+        const head = `defer ${formatAssignTarget(ctx, inner.target, level)} ${inner.op} `;
+        return `${head}${fmtW(ctx, inner.value, level, base + head.length, 0, semiAfter(inner.value))};`;
+      }
+      return `defer ${fmtW(ctx, inner.expr, level, base + 6, 0, 1)};`;
+    }
     case "ExprStmt": {
       const isBlockLike =
         stmt.expr.kind === "IfExpr" ||
@@ -1433,7 +1451,8 @@ function formatExternDecl(ex: ExternDecl): string {
   // carry them, and formatting never rewrites a declaration's tokens.
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
-  return `extern "${ex.module}" fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
+  const opt = ex.optional === true ? " optional" : "";
+  return `extern "${ex.module}"${opt} fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 /** Imports print through the run printer; every other item prints here. */
