@@ -95,9 +95,9 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "hash",
+  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
   "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-  "sort", "test", "text", "time", "toml", "unicode", "wasm",
+  "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
 ];
 
 /**
@@ -225,9 +225,10 @@ function libUnitPath(imported) {
   return [pkg, mod];
 }
 
-/** The import paths a rho source declares, in order. */
+/** The import paths a rho source declares, in order — aliased spellings
+ * (`import "std/io" as traits;`) carry the same path. */
 function importsOf(source) {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1]);
+  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1]);
 }
 
 const examples = new Map(

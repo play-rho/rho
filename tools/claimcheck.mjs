@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, wasiTierForFunction, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -10,6 +10,7 @@ import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diskResolver } from "./import-resolver.mjs";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -704,12 +705,36 @@ for (const [name, src, wantOut, wantRet] of P) {
           return parsed.transcript;
         });
       const webgpuGroup = rhoWebgpuGroupFor(pc.result.wasm.slice(), replayDeviceMakerForWebgpu(webgpuContexts));
+      // A module whose externs name preview1's fs-tier functions (std/fs)
+      // gets the probe host's byte shim over a root that does not exist:
+      // the fs functions are bound (a host binding none refuses at
+      // instantiate, the named-refusal law) but nothing preopens, so the
+      // prestat dance finds no root and every path call answers BadFd —
+      // the seam's declared no-root law, pinned right here.
+      const fsProbeHost = await (async () => {
+        const mod = await WebAssembly.compile(pc.result.wasm.slice());
+        let wants = false;
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.kind === "function" && imp.module === "wasi_snapshot_preview1" && wasiTierForFunction(imp.name) === "wasi-fs") {
+            wants = true;
+          }
+        }
+        if (!wants) return undefined;
+        return wasiByteImports(
+          (bytes, fd) => {
+            if (fd !== 2) pout += new TextDecoder().decode(bytes);
+          },
+          () => null,
+          { root: join(claimDir, "no-such-fs-root") },
+        );
+      })();
       const builtinImports = {
         ...(clockGroup ?? {}),
         ...(serialGroup === undefined ? {} : serialGroup.imports),
         ...(webcodecsGroup === undefined ? {} : webcodecsGroup.imports),
         ...(webglGroup === undefined ? {} : webglGroup.imports),
         ...(webgpuGroup === undefined ? {} : webgpuGroup.imports),
+        ...(fsProbeHost === undefined ? {} : { wasi_snapshot_preview1: fsProbeHost.imports.wasi_snapshot_preview1 }),
       };
       const opts = {
         ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
@@ -726,6 +751,7 @@ for (const [name, src, wantOut, wantRet] of P) {
       webcodecsGroup?.attach(pinst);
       webglGroup?.attach(pinst);
       webgpuGroup?.attach(pinst);
+      fsProbeHost?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
@@ -4248,6 +4274,46 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> N * 2 / -N / cast-chain constant expressions fold to exact values (0), division by zero refuses at compile time, a call initializer refuses with the E0217 law message");
+  }
+}
+
+// THE WASI SEAM'S ABI RECORD: a module whose sources declare preview1's
+// fd functions through std/stream records the `wasi-streams` tier, an
+// fs-tier program records `wasi-fs`, and a pure program records neither —
+// the capability list a host reads to refuse a tier by name.
+{
+  const name = "io/abi-tiers";
+  const fsSrc = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
+  const streamSrc = 'import "std/stream";\n\nfn main() -> i32 {\n  let mut w = stream.stdout();\n  w.write("x".intoBytes());\n  0\n}\n';
+  const pureSrc = "fn main() -> i32 { 0 }\n";
+  const why = [];
+  for (const [label, src, want] of [
+    ["fs", fsSrc, ["wasi-fs"]],
+    ["stream", streamSrc, ["wasi-streams"]],
+    ["pure", pureSrc, []],
+  ]) {
+    const pc = compileProject(src, {
+      path: join(claimDir, "tier-probe.rho"),
+      resolve: diskResolver(),
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+    });
+    if (!pc.result.ok) {
+      why.push(label + " compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 80) : "?"));
+      continue;
+    }
+    const abi = readRhoAbi(pc.result.wasm);
+    const caps = abi?.capabilities ?? [];
+    const got = caps.filter((cap) => cap === "wasi-streams" || cap === "wasi-fs").sort();
+    if (JSON.stringify(got) !== JSON.stringify([...want].sort())) {
+      why.push(label + " tiers " + JSON.stringify(got) + ", want " + JSON.stringify(want));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> rho_abi records wasi-fs for an fs-tier program, wasi-streams for a stream-tier one, neither for a pure one");
   }
 }
 

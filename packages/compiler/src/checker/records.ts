@@ -221,6 +221,7 @@ export interface BuiltinCallInfo {
   | "raw_store8"
   | "raw_mem_size"
   | "raw_mem_grow"
+  | "raw_bytes_ptr"
   | "raw_trap"
   // The panic hook's core-route vocabulary: `raw_string_from` builds the
   // string object a hook's TrapInfo carries from raw record bytes,

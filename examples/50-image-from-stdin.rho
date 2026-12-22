@@ -3,8 +3,8 @@
 // The input half of the playground's media loop: the page hands your file
 // to this program as stdin — base64 text, 76 columns per line. The base64
 // indirection is the honest bridge over rho 0.1's stdin being a TEXT law:
-// readLine() strips a \r before its \n and cannot tell an empty line from
-// end of input, so raw image bytes could not ride it unchanged; base64 is
+// readLine() strips a \r before its \n and answers None at end of input,
+// so raw image bytes could not ride the text stdin unchanged; base64 is
 // plain ASCII and survives every stage byte for byte. This program decodes
 // the lines back with std/base64, lets the magic bytes pick the parser —
 // a PNG signature or a binary PPM header — grays the picture with the
@@ -26,18 +26,24 @@ fn emit(b: Bytes) {
 // so nothing here ever concatenates a big string), each chunk appended.
 fn readAllInput() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
-  while true {
-    let line = readLine();
-    if line == "" {
-      break;
-    }
-    match base64.decode(line) {
-      Result.Ok(chunk) => {
-        bytesio.extendFrom(out, chunk);
+  let mut done = false;
+  while done == false {
+    let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => {
+        done = true;
+        ""
       },
-      Result.Err(e) => {
-        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
-      },
+    };
+    if done == false {
+      match base64.decode(line) {
+        Result.Ok(chunk) => {
+          bytesio.extendFrom(out, chunk);
+        },
+        Result.Err(e) => {
+          return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
+        },
+      }
     }
   }
   Result.Ok(out)

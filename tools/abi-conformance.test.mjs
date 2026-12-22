@@ -115,7 +115,10 @@ pub fn flags() -> Array[byte] {
 
 fn main() -> i32 {
   print("hello abi\\n");
-  let line = readLine();
+  let line = match readLine() {
+      Option.Some(l) => l,
+      Option.None => "",
+    };
   println("len=\${line.len()}");
   0
 }

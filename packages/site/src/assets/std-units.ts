@@ -48,9 +48,9 @@ function libPackageOf(unit: string): string | undefined {
  * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "hash",
+  "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
   "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-  "sort", "test", "text", "time", "toml", "unicode", "wasm",
+  "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */
@@ -126,9 +126,10 @@ function stdSiblingFileName(unit: string): string | undefined {
   return bare === null ? undefined : `${bare[1]}.rho`;
 }
 
-/** The import paths a rho source declares, in order. */
+/** The import paths a rho source declares, in order — aliased spellings
+ * (`import "std/io" as traits;`) carry the same path. */
 function importsOf(source: string): string[] {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1] ?? "");
+  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1] ?? "");
 }
 
 /**

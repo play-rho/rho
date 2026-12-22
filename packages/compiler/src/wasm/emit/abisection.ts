@@ -306,7 +306,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   if (keptExterns.some((fn) => fn.extern!.optional !== undefined)) policies.push(OPTIONAL_EXTERNS_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
-    keptExterns.map((fn) => fn.extern!.module),
+    keptExterns.map((fn) => {
+      const ext = fn.extern!;
+      // The tier derives from the WASM field name — the name the import
+      // section carries (preview1 binds by the plain declared name).
+      return { module: ext.module, name: ext.wasmName ?? ext.name };
+    }),
     policies,
   );
   const capabilitiesRecord = new ByteWriter();
@@ -391,7 +396,10 @@ export function emitAbiSection(input: AbiSectionInput): void {
   importsRecord.u32(keptExterns.length);
   keptExterns.forEach((fn, k) => {
     const ext = fn.extern!;
-    importsRecord.name(ext.module).name(ext.name);
+    // The row's function name is the WASM field name (the name the import
+    // section carries — preview1 binds by the plain declared name), which
+    // an extern whose rho name differs spells through `wasmName`.
+    importsRecord.name(ext.module).name(ext.wasmName ?? ext.name);
     importsRecord.u32(fn.params.length);
     fn.params.forEach((_p, i) => {
       writeEdge(importsRecord, importEdges[k]!.params[i]!);

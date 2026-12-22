@@ -1402,6 +1402,10 @@ function rewriteModule(
       // wasm import's field name becomes the qualified name — two modules
       // declaring `extern "env" fn add` then bind two distinct imports
       // instead of colliding on one.
+      // preview1's namespace binds by the plain declared name (the fixed
+      // vocabulary wasmtime carries natively); every other module keeps the
+      // unit-qualified field the rho_* groups are bound by.
+      if (item.module === "wasi_snapshot_preview1") item.wasmName = item.name;
       if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       for (const param of item.params) rewriteTypeExpr(param.type, ctx);
       if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
@@ -2384,6 +2388,37 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       coreRanges.push({ start: info.base, end: info.base + info.source.length });
     }
   }
+  // The WASI seam's reach: the two std files whose sources declare
+  // preview1's fd and path functions (the WASI seam's host surface). The
+  // checker resolves the raw bootstrap vocabulary at these sites too, so
+  // the seam units compose iovecs and result cells over their own scratch
+  // buffers. Only those two names, only under a std root: a user file of
+  // the same basename resolves nothing raw.
+  const seamRanges: { start: number; end: number }[] = [];
+  if (stdRoots.length > 0) {
+    for (const info of state.order) {
+      // The two seam file names, under a directory the std root names —
+      // matched by SUFFIX so the display spelling's shape (absolute,
+      // relative, or through a node_modules symlink) cannot hide the file:
+      // the roots normalize to their own basename, and the file must carry
+      // `std/<name>.rho` as its tail. A user file of the same basename
+      // under a `std`-named folder of its own resolves nothing raw — the
+      // seam law's reach is the std tree's two seam units.
+      const p = info.path.replace(/\\/g, "/");
+      const seamFile = p.endsWith("/stream.rho") || p.endsWith("/fs.rho")
+        ? p.slice(p.lastIndexOf("/") + 1)
+        : undefined;
+      if (seamFile === undefined) continue;
+      const underStd = isUnderAny(info.path, stdRoots) ||
+        stdRoots.some((r) => {
+          const base = r.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
+          return base !== "" && p.endsWith(`/${base}/${seamFile}`);
+        });
+      if (underStd) {
+        seamRanges.push({ start: info.base, end: info.base + info.source.length });
+      }
+    }
+  }
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
@@ -2392,6 +2427,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),
     ...(coreRanges.length > 0 ? { coreRanges } : {}),
+    ...(seamRanges.length > 0 ? { seamRanges } : {}),
   });
   // The lint voice: the documentation and style lints over the modules the
   // caller asked for (rho lint's per-file targets, the whole-compile voice,

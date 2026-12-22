@@ -87,9 +87,10 @@ function stdUnitName(imported) {
   return bare === null ? undefined : bare[1];
 }
 
-/** The import paths a rho source declares, in order. */
+/** The import paths a rho source declares, in order — aliased spellings
+ * (`import "std/io" as traits;`) carry the same path. */
 function declaredImportsOf(source) {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1] ?? "");
+  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1] ?? "");
 }
 
 /** The [package, module] pair a `<pkg>/<module>` need names, per the catalog. */

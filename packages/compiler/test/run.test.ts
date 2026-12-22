@@ -51,8 +51,8 @@ describe("run: the happy paths", () => {
     const ran = await run(
       `
       fn main() -> i32 {
-        let first = readLine();
-        let second = readLine();
+        let first = match readLine() { Option.Some(t) => t, Option.None => "<none>" };
+        let second = match readLine() { Option.Some(t) => t, Option.None => "<none>" };
         println("\${first}|\${second}");
         0
       }
@@ -63,10 +63,12 @@ describe("run: the happy paths", () => {
     assert.equal(ran.stdout, "alpha|beta\n");
   });
 
-  it("reads an empty stdin as end of input, not a failed instantiation", async () => {
-    const ran = await run("fn main() -> i32 { let line = readLine(); println(\"${line}\"); 0 }");
+  it("reads an empty stdin as end of input (None), not a failed instantiation", async () => {
+    const ran = await run(
+      'fn main() -> i32 { match readLine() { Option.None => { println("end"); 0 }, Option.Some(s) => { println(s); 0 } } }',
+    );
     assert.equal(ran.ok, true, ran.error);
-    assert.equal(ran.stdout, "\n");
+    assert.equal(ran.stdout, "end\n");
   });
 
   it("a unit main exits 0 with no value", async () => {

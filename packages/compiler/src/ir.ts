@@ -805,6 +805,14 @@ export interface IrFunc {
   extern?: {
     module: string;
     name: string;
+    /**
+     * The wasm import's field name when it differs from the rho name: an
+     * extern of a prefixed module spells the plain declared name here (the
+     * qualification pass captured it before the mangle), because preview1's
+     * namespace binds by the fixed vocabulary the engines carry natively —
+     * the import section and the section's import row read this name.
+     */
+    wasmName?: string;
     optional?: {
       nsPtr: number;
       nsLen: number;
