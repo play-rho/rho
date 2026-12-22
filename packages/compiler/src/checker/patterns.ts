@@ -362,7 +362,7 @@ return class extends Base {
   }
 
   /**
-   * Record the match for the W0213 lint voice when it spells the builtin
+   * Record the match for the W0212 lint voice when it spells the builtin
    * `unwrapOr` by hand: exactly two unguarded arms over the builtin
    * Option/Result, the carrying variant binding its payload and answering it
    * bare, the absent variant answering a fallback. The verdicts this reads
@@ -926,6 +926,10 @@ return class extends Base {
             "E0204",
           );
         }
+        // The fit law at the scrutinee's width: a pattern arm spelling a
+        // literal the width rounds past refuses like an expression site
+        // would — the arm could never match a representable value anyway.
+        this.refuseFloatLiteralFit(lit, expected.name as "f32" | "f64");
         // Float literal patterns never satisfy exhaustiveness: NaN matches no
         // literal and always falls to the wildcard.
         return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };

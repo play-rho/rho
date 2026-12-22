@@ -72,28 +72,28 @@ describe("formatter: doc runs with sections and fences", () => {
 
   it("a doc run glued above an item survives reformatting of the item's body", () => {
     const result = formatResult([
-      "/// Uses x.",
+      "/// Applies x.",
       "///",
       "/// # Example",
       "///",
       "/// ```rho",
-      "/// use(1)",
+      "/// apply(1)",
       "/// ```",
-      "pub fn use(v: i32) -> i32 {v}",
+      "pub fn apply(v: i32) -> i32 {v}",
       "",
     ].join("\n"));
     assert.equal(result.unplacedComments, 0);
     assert.equal(
       result.text,
       [
-        "/// Uses x.",
+        "/// Applies x.",
         "///",
         "/// # Example",
         "///",
         "/// ```rho",
-        "/// use(1)",
+        "/// apply(1)",
         "/// ```",
-        "pub fn use(v: i32) -> i32 {",
+        "pub fn apply(v: i32) -> i32 {",
         "  v",
         "}",
         "",

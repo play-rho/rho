@@ -14,7 +14,7 @@ fn frames() -> i32 {
 fn probe(width: i32, height: i32, frames: i32) -> i64 {
   let pixels = width * height;
   let len = pixels * 4;
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < len {
     buf.push(0);

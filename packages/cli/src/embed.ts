@@ -200,7 +200,7 @@ export interface RhoHostContextOptions {
    * define })`, the loaders' spelling): layered OVER the manifest's
    * `[build.define]` per key — the host's explicit configuration wins,
    * the way a CLI flag does. Values are the raw texts the compiler parses
-   * against each constant's declared type (E0233 on a mismatch, W0214 for
+   * against each constant's declared type (E0233 on a mismatch, W0213 for
    * a name nothing declares).
    */
   define?: Record<string, string>;
