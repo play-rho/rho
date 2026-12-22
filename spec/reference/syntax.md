@@ -37,6 +37,7 @@ any of the three surfaces.
 | method values and variants-as-functions — calls without calling | `let step = c.bumped` `apply(Tag.Id, 8)` | `tests/syntax/method-values.rho` |
 | top-level constants — const NAME: T = EXPR, inlined at every use | `const NAME: T = EXPR` | `tests/syntax/const.rho` |
 | aggregate constants — const NAME: T = [ ... ], nested literals and constant expressions, one static segment | `const NAME: T = [ ... ]` `const NAME: T = N * 2` | `tests/syntax/const-aggregates.rho` |
+| comptime constants — const NAME: T = comptime f(args), one pure function evaluated into a static segment | `const NAME: T = comptime f(args)` | `tests/syntax/comptime-constants.rho` |
 
 ## Control flow
 
@@ -120,7 +121,7 @@ any of the three surfaces.
 
 | construct | spellings | index program |
 | --- | --- | --- |
-| strings — concatenation, byte length, the char and byte surfaces | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
+| strings — concatenation, byte length, the char surface and the byte surface | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.byteLen()` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
 | string escapes — the control spellings inside literals | `"\x41"` `"\u{1F980}"` | `tests/syntax/string-escapes.rho` |
 | char -> string — the one heap-answer cast | `c as string` `s += c` | `tests/syntax/casts-char-string.rho` |
 | string interpolation — "${expr}" embeds a value in the string | `"${expr}"` | `tests/syntax/interpolation.rho` |

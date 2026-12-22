@@ -121,6 +121,13 @@ export const SYNTAX_INVENTORY = [
     spec: ["constant expression", "aggregate constant"],
     sections: ["Top-level constants"],
   },
+  {
+    file: "comptime-constants.rho",
+    group: "bindings",
+    spellings: ["const NAME: T = comptime f(args)"],
+    spec: ["comptime", "compile-time evaluation"],
+    sections: ["Top-level constants"],
+  },
 
   // --- flow ---------------------------------------------------------------
   {

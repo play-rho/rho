@@ -1887,6 +1887,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteBlock(expr.body, ctx, inner);
       return;
     }
+    case "ComptimeExpr":
+      // The comptime prefix's operand is an ordinary expression position:
+      // the wrapped call's callee and arguments rewrite like any call's, or
+      // the merged checker sees the unrewritten names and reports them
+      // undefined.
+      rewriteExpr(expr.expr, ctx, shadowed);
+      return;
     case "InterpStringExpr":
       for (const part of expr.parts) {
         if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
