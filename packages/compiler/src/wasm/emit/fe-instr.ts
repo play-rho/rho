@@ -11,7 +11,7 @@ import { TRAP_STAGE_FUNCS } from "./plan.js";
 import { poolBaseEmit } from "./state.js";
 import { RAW_INLINE } from "./fe-access.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
-import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
+import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, smEmit, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
@@ -177,6 +177,7 @@ return class extends Base {
     // call is out of scope here.
     if (this.plan.elementInline.has(instr)) return false;
     if (instr.covSlot !== undefined && covEmitBase >= 0) return false;
+    if (instr.smStmt !== undefined) return false;
     if (instr.debugStep !== undefined && debugStepEmit !== undefined) return false;
     if (instr.borrowArgs === true) return false;
     if (instr.argConv !== undefined && instr.argConv.some((c) => c !== undefined)) return false;
@@ -246,6 +247,24 @@ return class extends Base {
 
   emitInstr(instr: IrInstr): void {
     const w = this.w;
+    if (smEmit) {
+      // The source map's span-carrying instruction sites (the item's "every
+      // instruction that carries a span"): the call expressions' sites, the
+      // division/overflow operators' spans, the fn-value dispatches' sites
+      // and the allocations' sites — one mapping at the instruction's own
+      // first byte. The statement-boundary stamps (`smStmt`) answer inside
+      // the call case below; the hand-emitted trap calls mark through the
+      // `smSiteMark` collector inside their writers.
+      const site =
+        instr.k === "call" || instr.k === "callIndirect"
+          ? instr.span?.start
+          : instr.k === "binop"
+            ? instr.span?.start
+            : instr.k === "allocStruct" || instr.k === "allocEnum" || instr.k === "allocClosure" || instr.k === "allocDyn"
+              ? instr.site
+              : undefined;
+      if (site !== undefined) this.markSource(site);
+    }
     switch (instr.k) {
       case "const": {
         const dst = this.wIdx(instr.dst);
@@ -1247,9 +1266,20 @@ return class extends Base {
         // so the stamped call's name has no index to find and the stamp is
         // the whole instruction. When the step hook rides the same build
         // (`debugStep` stamp too), the increment lands first and the
-        // spill-and-call expansion below follows it.
+        // spill-and-call expansion below follows it. The source map's
+        // boundary marker (`smStmt` stamp) answers the same way: one mapping
+        // recorded, no code emitted — a source-map build declares no step
+        // extern either, so the stamp is the whole instruction.
         if (instr.covSlot !== undefined && covEmitBase >= 0) {
           this.bumpCoverage(instr.covSlot);
+        }
+        if (instr.smStmt !== undefined) {
+          this.markSource(instr.smStmt);
+        }
+        if (
+          (instr.covSlot !== undefined && covEmitBase >= 0) ||
+          instr.smStmt !== undefined
+        ) {
           if (instr.debugStep === undefined || debugStepEmit === undefined) return;
         }
         // The core route's raw memory inlines (the bootstrap vocabulary's
@@ -1480,6 +1510,7 @@ return class extends Base {
               w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
               w.byte(OP_I32_CONST).s32(0);
               w.byte(OP_I32_CONST).s32(0);
+              if (instr.span !== undefined) this.markSource(instr.span.start);
               w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
               w.byte(OP_END);
             } else {

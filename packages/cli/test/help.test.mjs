@@ -99,6 +99,7 @@ const FLAGS = [
   "--set",
   "--build-id",
   "--opt",
+  "--sourcemap",
   "--build-info",
   "--wasmtime",
   "--extern",

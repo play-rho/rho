@@ -535,6 +535,22 @@ export type IrInstr =
    */
       covSlot?: number;
   /**
+   * The source map's statement-boundary marker (`build.sourcemap`): the
+   * lowering inserts one zero-argument call stamped with the statement's
+   * span start (its composite source offset) at every statement boundary of
+   * a source-map build — the same synthetic `rho_debug.step` call shape the
+   * step hook and the coverage stamp ride, so every IR pass between here
+   * and the emitter treats it like any other void extern call. The emitter
+   * answers the stamp BEFORE any callee lookup by recording one mapping —
+   * the statement's line at the current body offset — and emitting nothing:
+   * no import exists (a source-map build declares no `rho_debug.step`
+   * extern), no bytes change anywhere, and the module's code is exactly the
+   * plain build's. The map's sites ride the emitted bytes' own order, so a
+   * copied stamp (unrolling, inlining) simply maps its copy's offset to the
+   * same statement's line.
+   */
+      smStmt?: number;
+  /**
    * A borrowed-RESULT element get: the indexed-place read the field-assignment
    * law writes through (`items[0].n = v` over a `let mut` Array binding). The
    * slot's reference belongs to the collection — the call is `rho_array_get`

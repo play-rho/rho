@@ -62,7 +62,7 @@ column is the memory of the alternative, for the implementer only.
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
 | Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag; **a run that leaks fails by default** | a mandatory collector — violates pay-for-what-you-use; a type-graph cycle lint — linked lists, trees and parent links are legitimate type cycles, the lint would be noise |
-| Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks (item 115) | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
+| Debugging | rho-native first: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground; **source maps as the browser DevTools layer** — breakpoints in `.rho` files and mapped console stacks | DWARF — Node and wasmtime only, and DevTools prefers it over source maps when both are present; source maps *instead of* the rho-native debugger — they cannot show a rho value |
 | Byte identity | "two builds of one source are byte-identical" means the same inputs: source, manifest, flags — including `--set` overrides (item 86) and `--build-id`. Correctness is judged by tests, never by comparing bytes across versions; cross-version byte differences are a size report (`rho build --compare`), never a gate | a pinned-byte canary — a legitimate optimizer change would turn it red and push a blind re-record; a double-build CI gate — the determinism pin already rides the suite |
 | Collection inference | `Array.new()`, `[]`, `Map.new()`, `{}` without any type information are an error naming the fix (`Array.new[C]()`, `Array.new(count, fill)`, an annotation); nothing defaults to `i32` silently | the silent `i32` default — the error surfaces at the first `push` as `expected 'i32', found 'C'` with no root cause; flow inference from later uses — a second inference engine for little gain |
 | Overflow | release wraps (the wasm law, documented); debug traps; `[build] overflow = "trap"` turns the i32/i64 traps on in release for the builds that want them (landed) | checked-by-default — every kernel pays for the protocol code's safety |
@@ -617,7 +617,7 @@ carry the law comments, not the author's); a long-running export blocks
 the calling thread with no worker variant; a rho function cannot be an
 event listener without item 80; the error a host receives is a
 `RhoRuntimeError` in debug and a bare `WebAssembly.RuntimeError` in
-release (item 115 carries the release stack); array parameters are typed
+release (the source-map glue carries the release stack); array parameters are typed
 `number[] | Int32Array` but a `readonly` array is refused, and
 `ArrayBuffer`/`DataView`/`Uint8ClampedArray` are refused where only the
 per-type typed array is taken.
@@ -628,8 +628,8 @@ answers a `Promise` from a worker instance of the same module, the result
 crossing by value. (3) A rho function (item 80) is attachable as an
 event listener with a typed `Event` from the `extern class`. (4) One
 typed error per host: the runtime package's `RhoError` family carries the
-rho source location in every build (release through item 115's offset
-table) and is the only error a consumer catches. (5) The `.d.ts` types
+rho source location in every build (release through the source map's
+offset table) and is the only error a consumer catches. (5) The `.d.ts` types
 array parameters as `readonly number[] | Int32Array` (and the per-type
 equivalents) and the glue accepts every `ArrayBufferView` over the right
 element type — `Uint8ClampedArray`, `DataView`, a view over a larger
@@ -1036,43 +1036,6 @@ change re-publishing, completion with an import edit, a `relatedInformation`
 note, the Testing panel's run and debug in the VS Code integration test,
 a conditional breakpoint in the DAP test); the feature-parity test lists
 the new capabilities.
-
-### 115. Source maps — the DevTools layer
-
-**Why.** In a browser, a release build's trap is a bare
-`WebAssembly.RuntimeError: unreachable` and the stack shows
-`wasm-function[42]:0x1a3` — no rho line anywhere, no `.rho` file in the
-Sources panel, no breakpoint in rho source; the debug build's location
-lives only in `RhoRuntimeError.message`, not clickable. V8 reads a
-`sourceMappingURL` custom section and maps wasm frames to the original
-files (its dialect: one map per module, a single-line `mappings`,
-generated column = module byte offset, line only); Firefox 69+ shows
-mapped sources and breakpoints (console mapping has open bugs). Source
-maps cannot show a rho value — the rho-native debugger stays primary
-(decisions table).
-
-**Change.** `rho build --sourcemap[=embedded|external]` emits
-`<name>.wasm.map` (Source Map v3 in V8's wasm dialect) and the
-`sourceMappingURL` section, independent of `debug` (code generation
-unchanged; the off build byte-identical): mappings at every instruction
-that carries a span (the trap sites already do), every statement boundary
-(the debug step sites' spans, collected without the spill machinery) and
-each function's entry; `sourcesContent` embedded by default. The same
-offset→line table rides the release glue (item 78's runtime package):
-`Error.stack`'s `wasm-function[N]:0x…` frames are translated to
-`fn (src/main.rho:12:3)` in `RhoError`, and the playground's error panel
-marks the line in release builds. Two probes precede the emitter work:
-the CDP `Location` encoding for wasm and the `Error.stack` offset base.
-The vite plugin serves the `.map` beside the wasm in dev and emits it in
-build; esbuild and webpack emit it likewise.
-
-**Acceptance.** The Chrome leg: a trapping program's console stack names
-the `.rho:line`, and a breakpoint set on a `.rho` URL (`Debugger.
-setBreakpointByUrl`) hits; the unit pin: the map maps the `rho_trap`
-call site's module offset to the trapping line, and the off build is
-byte-identical; the release glue's `RhoError.stack` carries rho frames
-in the Chrome leg; `spec/abi.md` gains "Source maps (optional)" and the
-Debugging page shows both layers.
 
 ### 116. The CLI's machine-readable surface
 
@@ -1667,7 +1630,7 @@ Wave 2 — the boundary
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
-  115 source maps · 126 the component face (the landed tuple and
+  126 the component face (the landed tuple and
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language

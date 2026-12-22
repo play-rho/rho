@@ -1512,6 +1512,15 @@ simd = false</code></pre>
             registers one and ends clean reports no leak — the armed closure is the
             runtime's own state.
           </p>
+          <p data-i18n-html="guide.debugging.sourcemaps">
+            Release builds have a second debugging layer: the browser DevTools.
+            <code>rho build --sourcemap</code> emits a Source Map in the wasm
+            dialect the browsers read and points the module's
+            <code>sourceMappingURL</code> section at it — DevTools shows the
+            <code>.rho</code> sources, a breakpoint on a source line stops in
+            the compiled code, and a trap's console stack names the
+            <code>.rho</code> lines.
+          </p>
           <p class="muted" data-i18n-html="guide.debugging.readme">
             The playground's own debugger panel (gutter breakpoints over the same protocol,
             phase 4 of the debugging item) is the next leg; the CLI help

@@ -296,7 +296,13 @@ export function compileProjectProgram(
   );
   const outcome: CompileOutcome =
     result.ok && result.wasm !== undefined
-      ? { ok: true, wasm: result.wasm, diagnostics: main, compileMs }
+      ? {
+          ok: true,
+          wasm: result.wasm,
+          diagnostics: main,
+          compileMs,
+          ...(result.sourceMap !== undefined ? { sourceMap: result.sourceMap } : {}),
+        }
       : { ok: false, diagnostics: main, compileMs };
   return {
     ok: outcome.ok,
@@ -324,6 +330,6 @@ export async function runProjectProgram(
   }
   return withExecution(
     compiled.outcome,
-    await executeProgram(compiled.outcome.wasm, input, compiled.composite),
+    await executeProgram(compiled.outcome.wasm, input, compiled.composite, undefined, compiled.outcome.sourceMap),
   );
 }
