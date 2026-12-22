@@ -266,13 +266,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (threadsOn) maxPages = threadsMaxPages(maxPages, initialPages);
   setOomEmit(oom);
   setFixedMemoryEmit(opts?.fixedMemory === true);
-  // The debug build's overflow checks (`EmitOptions.debug`): the sites the
-  // lowering stamped carry their per-op test and the kind-9 record; a
+  // The debug build's overflow checks (`EmitOptions.debug`), plus the
+  // release opt-in (`EmitOptions.overflow = "trap"`): the sites the
+  // lowering stamped carry their per-op test and the kind-9 record; a plain
   // release build stamps nothing, so the predicate can never fire and the
   // module stays byte-identical to the unchecked shape. The instrumented
   // `"full"` build carries every plain-debug instrument too.
   const debugOn = opts?.debug === true || opts?.debug === "full";
-  setOverflowChecksEmit(debugOn);
+  setOverflowChecksEmit(debugOn || opts?.overflow === "trap");
   // The same flag's shadow call stack: calls push (caller name, call site)
   // onto the linear-memory trace stack, returns pop. The name map comes from
   // the lowering (debug builds intern every function's name into the pool).
@@ -690,8 +691,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     noteDirectHelperCalls(fn);
   }
   // `__rho_live_objects` is exported from every module (the host's exit-time
-  // leak checks read it), so its helper is always in.
+  // leak checks read it), so its helper is always in. Its trap-law twin
+  // `__rho_trap_leaked` rides along — the specification export that answers
+  // the trapped call's surviving allocations (see FN_RHO_TRAP_LEAKED and the
+  // export surface's order).
   called.add("__rho_live_objects");
+  called.add("__rho_trap_leaked");
   // The gc exports: `rho_gc_collect` only in a cycle-collector build,
   // `rho_abi_reset` only in a heap-reset one. Either flag's registry
   // machinery (the alloc/link/dead writes) rides the allocator bodies, whose
@@ -1043,7 +1048,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const imports: WasmImport[] = [];
   if (wantsOom) {
     setFnRhoOom(imports.length);
-    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
+    // The hook receives the refused byte count and the allocation site — the
+    // same two facts the trap-mode record carries — so the host's RhoOOM can
+    // name the size and resolve the location. (A zero-arg host shim still
+    // binds: wasm checks the section's type, JS ignores extra arguments.)
+    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([ValType.I32, ValType.I32], []) });
   } else {
     setFnRhoOom(-1);
   }
@@ -1617,8 +1626,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       funcIndices,
       types,
       plans.get(fn)!,
+      // main's prologue clears any pending trap record (the record is
+      // otherwise write-on-trap and stays pending across clean calls); the
+      // trap law's entry recording follows the instance-entry set.
       fn.name === "main",
       countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
+      // The trap law's entry recording: `main` and every `pub fn` export —
+      // the same instance-entry set the stack-budget and trace resets
+      // follow — store g_live_objects into TRAP_ENTRY_LIVE in their
+      // prologues, so `__rho_trap_leaked()` answers the trapped call's
+      // surviving allocations.
+      fn.name === "main" || fn.exported === true,
     );
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;

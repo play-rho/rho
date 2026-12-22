@@ -33,7 +33,6 @@ import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -47,6 +46,7 @@ import {
   RHO_ABI_VERSION,
   RhoAbiMismatch,
 } from "../packages/compiler/dist/src/index.js";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
 
 // ---------------------------------------------------------------------------
 // The fixture: one program that exercises the whole static surface — a
@@ -506,11 +506,14 @@ function parseRhoAbiPayload(wasm, start, end) {
   const typeCount = u32();
   const types = [];
   for (let t = 0; t < typeCount; t++) types.push(readValue());
-  // v8's core version pair, the payload's last field: two u32s (major,
-  // then minor) — the toolchain identity the dynamic shape loads on.
+  // v8's core version pair: two u32s (major, then minor) — the toolchain
+  // identity the dynamic shape loads on.
   const coreVersion = { major: u32(), minor: u32() };
+  // v9's build identity, the payload's last field: one name — the build's
+  // EmitOptions.buildId ("" when the build named none).
+  const buildId = name();
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
-  return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
+  return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
 }
 
 /** Walk the custom sections; return the `rho_abi` payload's [start, end). */
@@ -726,15 +729,17 @@ describe("abi conformance (spec/abi.md leg a)", () => {
 
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
     // The identity fields (chapter 2's opening law): the current counter
-    // (v8's law — the core version pair and the global kind byte), the bare
-    // compile records no compiler version, a pure module records no feature
-    // and no capability, and the core pair is this toolchain's own.
+    // (v9's law — the core version pair, the global kind byte and the
+    // build identity), the bare compile records no compiler version, a pure
+    // module records no feature and no capability, and the core pair is
+    // this toolchain's own.
     assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION);
-    assert.equal(FIXTURE_ABI.version, 8, "the spec's counter is 8 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte)");
+    assert.equal(FIXTURE_ABI.version, 9, "the spec's counter is 9 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte, v9 the build identity)");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
     assert.deepEqual(FIXTURE_ABI.capabilities, []);
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records this toolchain's own core pair");
+    assert.equal(FIXTURE_ABI.buildId, "", "the bare build names no identity");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
     assert.deepEqual(FIXTURE_ABI.capabilities, []);
@@ -742,13 +747,14 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // grammar and the artifact cannot drift apart silently.
     assert.deepStrictEqual(FIXTURE_ABI, readRhoAbi(FIXTURE_WASM));
     // The export map's fixed order (chapter 7): memory, the leak counter,
-    // the boundary allocators, the entry pair, then the source names
-    // verbatim in declaration order.
+    // its trap-law twin, the boundary allocators, the entry pair, then the
+    // source names verbatim in declaration order.
     assert.deepEqual(
       FIXTURE_ABI.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
+        "__rho_trap_leaked",
         "rho_abi_alloc",
         "rho_abi_free",
         "rho_abi_alloc_obj",
@@ -869,7 +875,7 @@ function scaffoldFixture(root) {
 }
 
 describe("abi conformance: the application build (rho build)", () => {
-  const work = mkdtempSync(join(tmpdir(), "rho-abi-conformance-"));
+  const work = mkdtempSync(join(SCRATCH_ROOT, "rho-abi-conformance-"));
   after(() => rmSync(work, { recursive: true, force: true }));
 
   /** The wasm of a fresh `rho build` of the fixture project under `root`. */
@@ -944,7 +950,7 @@ pub fn sum(p: Pair) -> i32 {
 `;
 
 describe("abi conformance: the dynamic library (rho build --lib)", () => {
-  const work = mkdtempSync(join(tmpdir(), "rho-abi-dynamic-"));
+  const work = mkdtempSync(join(SCRATCH_ROOT, "rho-abi-dynamic-"));
   after(() => rmSync(work, { recursive: true, force: true }));
 
   /** Scaffold and build the dynamic fixture under `root`; return its dist dir. */
@@ -1042,7 +1048,7 @@ describe("abi conformance: the dynamic library (rho build --lib)", () => {
     // none today (no cross-module link exists).
     const sections = WebAssembly.Module.customSections(mod, "name");
     assert.equal(sections.length, 0, "the release artifact ships no name section");
-    const specNames = new Set(["memory", "__rho_live_objects", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
+    const specNames = new Set(["memory", "__rho_live_objects", "__rho_trap_leaked", "rho_abi_alloc", "rho_abi_free", "rho_abi_alloc_obj", "rho_abi_reset"]);
     const residual = WebAssembly.Module.exports(mod)
       .map((e) => e.name)
       .filter((name) => !specNames.has(name) && !["twice", "sum"].includes(name));

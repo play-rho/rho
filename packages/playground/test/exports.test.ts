@@ -71,6 +71,12 @@ describe("exportRows", () => {
       rows.map((row) => row.name),
       ["add", "widen", "halve", "clampByte", "toggle", "mix", "mark"],
     );
+    // The fixture's module really carries the trap law's specification
+    // export, and the panel filters it with the rest of the plumbing: the
+    // mirror of the compiler's INTERNAL_EXPORTS cannot lag the emitter.
+    const abiNames = api.readRhoAbi(compileOk(ALL_SCALARS))!.exports.map((exp) => exp.name);
+    assert.ok(abiNames.includes("__rho_trap_leaked"), "the module exports the trap law's leak answer");
+    assert.ok(!rows.some((row) => row.name === "__rho_trap_leaked"), "the leak answer is not a panel row");
   });
 
   it("carries the exact signature the abi records, unit results included", () => {

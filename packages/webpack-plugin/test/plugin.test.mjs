@@ -23,11 +23,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import webpack from "webpack";
 import { rhoWebpackPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = join(PACKAGE, "test", "fixture");
@@ -37,7 +37,7 @@ const TSC = join(PACKAGE, "node_modules", "typescript", "bin", "tsc");
 
 /** A fresh output dir per build, removed by the caller. */
 function outDir(name) {
-  return mkdtempSync(join(tmpdir(), `rho-webpack-${name}-`));
+  return mkdtempSync(join(SCRATCH_ROOT, `rho-webpack-${name}-`));
 }
 
 /**
@@ -302,7 +302,7 @@ describe("@play-rho/webpack-plugin", () => {
   it("unknown options are refused by name, in the plugin and in the loader", async () => {
     assert.throws(
       () => rhoWebpackPlugin({ featurz: ["simd"] }),
-      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, std, features, simd, link, strict/,
+      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, std, features, simd, link, define, strict/,
     );
     const out = outDir("loader-unknown");
     try {

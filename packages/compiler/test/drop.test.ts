@@ -497,9 +497,28 @@ describe("drop hooks: the byte-identity law", () => {
   // +198 (3737 → 3935), strings +220 (7295 → 7515, its map mutators carry
   // more push sites) — each pin's code delta is the guard's own bytes, the
   // hashes recomputed over the same sources. trivial stays byte-exact (no
-  // helper, no push).
+  // helper, no push). The OOM-site landing moved every pin whose module
+  // allocates: rho_alloc's site argument becomes universal (an i32.const
+  // at every call site where the alloc-log build used to be the only
+  // emitter of one, and the two-argument type leaves the type table where
+  // nothing else holds it), so the deltas are that signature's own
+  // arithmetic — structs +1 (5346 → 5347), weak −2 (3935 → 3933, the
+  // dropped two-argument type outweighs its one call's constant), strings
+  // +8 (7515 → 7523) — the hashes recomputed over the same sources.
+  // trivial stays byte-exact: the module allocates nothing, so no alloc
+  // call or signature ever reaches it. The ergonomics batch's
+  // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
+  // module is the one that sets an existing key, so rho_map_set's
+  // modification-counter bump sequence leaves it; the other pins never
+  // overwrite and hold. Every pin re-pinned again (+1) when ABI v9
+  // appended the build identity — an empty name, one length byte — the
+  // hashes recomputed the same way. The trap law then moved every pin
+  // +86: the __rho_trap_leaked answer joins every module (its export
+  // entry, name-section entry and body) and main's prologue records the
+  // live count into the fixed entry word (eight bytes) — the hashes
+  // recomputed over the same sources on the trap-law composite.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "3a2f5793ca0a6f9868f16f79066eb000feaaf1ae62bc736fc0c921f52984aed6" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -519,8 +538,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5346,
-      sha256: "4985d2d009069e122b7d2a48f808ad1861f6a55bde679bce5b46607a1ff92c85",
+      bytes: 5434,
+      sha256: "66bb9e4f099e55f51beca3741ad0184c96203f817c1b90786c96d186919ffba3",
     },
     {
       name: "weak",
@@ -534,18 +553,23 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3935,
-      sha256: "4ff5f7f9a9bf4929fb23d338a8717f88934f668b07a796ad0853be865497711d",
+      bytes: 4020,
+      sha256: "8c44892cad413859d43d8619384e432d12ca879bc113b3aa09b9235a87b411a7",
     },
     {
       name: "strings",
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). Every other pin stays at its pre-hook bytes. All four
-      // re-pinned (+2) when ABI v8 appended the core version pair to the
-      // rho_abi section — two u32s, one LEB byte each — with the hashes
-      // recomputed over the same sources.
+      // compiler). Every other pin stays at its pre-hook bytes. The
+      // ergonomics batch's replace-in-place law moved this module (−13,
+      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
+      // modification counter and the counter's bump sequence leaves the
+      // module). All four re-pinned (+2) when ABI v8 appended the core
+      // version pair to the rho_abi section — two u32s, one LEB byte each —
+      // with the hashes recomputed over the same sources, and re-pinned
+      // again (+1) when ABI v9 appended the build identity — an empty
+      // name, one length byte — the hashes recomputed the same way.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -564,8 +588,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7515,
-      sha256: "acfa1be67e786a2238608eec6f1c277fd40b10345df2d5ce3c170b11fca4435b",
+      bytes: 7597,
+      sha256: "66c32bcb6dd94ea186d420e8467fe9389db96f888afbae215c1b2e8ffd0077d0",
     },
   ];
 

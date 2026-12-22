@@ -43,6 +43,8 @@ import {
   replayEncoderMaker,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoEnvGroupFor,
+  rhoProcessGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
@@ -195,6 +197,15 @@ async function runDocBlock(file, block) {
   }
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
+    // The program environment, for the std/env fences: the fixed snapshot
+    // the harness answers (one argument after the program's own name, no
+    // environment), so an env-reading fence runs clean exactly the way
+    // `rho run fence.rho Ada` would.
+    ...(rhoEnvGroupFor(compiled.wasm, { args: ["main.rho", "Ada"], vars: [] }) ?? {}),
+    // The process surface, for the std/process fences: the cancellation
+    // poll answers false (a host that never sets it), exit ends the run,
+    // the interrupt registration refuses by name.
+    ...(rhoProcessGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
     ...(audioBinding?.imports ?? {}),
     ...(serialBinding?.imports ?? {}),

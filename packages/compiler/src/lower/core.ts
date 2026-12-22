@@ -104,6 +104,15 @@ export class Lowerer {
    */
   readonly debugEnabled: boolean;
   /**
+   * The release build's overflow-check opt-in (`EmitOptions.overflow ===
+   * "trap"`): the source-level i32/i64 `+`/`-`/`*` sites carry their
+   * operator's span exactly as a debug build stamps them, but no other
+   * debug instrument joins — `debug_assert` stays dropped, the shadow call
+   * stack stays off, and the step hook stays out. Independent of
+   * `debugEnabled`: a debug build stamps regardless of this flag.
+   */
+  readonly overflowTraps: boolean;
+  /**
    * The instrumented build's step-hook mode (`EmitOptions.debug ===
    * "full"`, the debug section's phase): every statement boundary of every
    * lowered body emits one zero-argument `rho_debug.step` extern call and
@@ -294,9 +303,16 @@ export class Lowerer {
      * STRING_POOL_BASE, or the dynamic shape's relocated pool base.
      */
     poolBase: number = STRING_POOL_BASE,
+    /**
+     * The release build's overflow-check opt-in (`EmitOptions.overflow ===
+     * "trap"`): stamps the source-level i32/i64 `+`/`-`/`*` sites like a
+     * debug build does, with no other debug instrument joining.
+     */
+    overflowTraps = false,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
+    this.overflowTraps = overflowTraps;
     this.debugFull = debugFull;
     this.covOn = coverage;
     this.poolBase = poolBase;
@@ -318,14 +334,20 @@ export class Lowerer {
    * every `+`, `-` and `*` on i32/i64 carries its operator's source site: the
    * marker the emitter keys its overflow checks on (trap kind 9) and the
    * constant-folding pass refuses to fold across, so a debug build keeps the
-   * run-time check on every arithmetic the source wrote. Release builds stamp
+   * run-time check on every arithmetic the source wrote. The release
+   * opt-in (`EmitOptions.overflow = "trap"`) stamps exactly the same sites
+   * with no other debug instrument joining. A plain release build stamps
    * nothing — the IR, and the wasm, stay byte-identical to the unchecked
    * shape. Arithmetic the lowering introduced itself (loop cursor steps,
    * strength-reduced addressing, the div-by-constant reduction) never
    * stamps: it is not a source operator, and parts of it wrap by design.
    */
   debugArithSpan(type: RhoType, span: Span): { span: Span } | Record<string, never> {
-    if (!this.debugEnabled || type.kind !== "prim" || (type.name !== "i32" && type.name !== "i64")) {
+    if (
+      !(this.debugEnabled || this.overflowTraps) ||
+      type.kind !== "prim" ||
+      (type.name !== "i32" && type.name !== "i64")
+    ) {
       return {};
     }
     return { span };

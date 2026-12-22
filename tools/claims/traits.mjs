@@ -40,12 +40,22 @@ export const traits = [
   ["widen/i32-i64-compare", 'fn main() -> i32 {\n  let n: i32 = 5;\n  if n < 3000000000i64 { return 1; }\n  return 0;\n}\n', "", 1],
   ["widen/bytes-get-i32-slot", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let v: i32 = buf.get(0);\n  return v;\n}\n', "", 200],
   ["widen/bytes-get-byte-kind", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let b = buf.get(0);\n  return b as i32;\n}\n', "", 200],
+  // A Bytes -> Array[i32] build reads without an `as` chain: the byte rides
+  // the widening into every element position.
+  ["widen/bytes-into-array-i32", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  buf.push(100);\n  let mut xs: Array[i32] = Array.new[i32]();\n  for byte in buf {\n    xs.push(byte);\n  }\n  let mut total = 0;\n  for v in xs {\n    total += v;\n  }\n  return total;\n}\n', "", 300],
   ["widen/shift-left-lifts", 'fn main() -> i32 {\n  let b: byte = 200;\n  return b << 1;\n}\n', "", 400],
   ["widen/narrowing-still-reject", 'fn main() -> i32 {\n  let n: i64 = 5;\n  let v: i32 = n;\n  return v;\n}\n', "DIAG", { message: "expected 'i32', found 'i64'" }],
-  // Generics and collections stay exact; overload resolution ranks
-  // widening below an exact match, and two widening-only members refuse.
-  ["widen/generic-exact-pins-T", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'byte' and 'i32'" }],
-  ["widen/collection-element-exact-reject", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return 0;\n}\n', "DIAG", { message: "Array.push value: expected 'i32', found 'byte'" }],
+  // The widening join: generic argument positions join through the lossless
+  // lattice (the wider type pins `T`, the narrower argument converts — the
+  // same widening a plain call boundary applies), collection element
+  // positions and `push` widen like any call boundary, and everything the
+  // lattice does not join (narrowing, unrelated types) still refuses.
+  ["widen/generic-join-lifts-T", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() * 100 + v }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n', "", 201],
+  ["widen/generic-join-both-orders", 'fn total[T](xs: Array[T], v: T) -> i32 { let mut t = 0; for x in xs { t += x; } return t + v; }\nfn main() -> i32 {\n  let b: byte = 200;\n  return total([1, 2], b);\n}\n', "", 203],
+  ["widen/push-byte-widens", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return xs.get(1);\n}\n', "", 200],
+  ["widen/collection-element-exact-reject", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  xs.push("s");\n  return 0;\n}\n', "DIAG", { message: "Array.push value: expected 'i32', found 'string'" }],
+  ["widen/generic-unrelated-reject", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  return pair(1, ["s"]);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'i32' and 'string'" }],
+  ["widen/generic-structural-narrow-reject", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let arr: Array[byte] = Array.new[byte]();\n  return pair(1, arr);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'i32' and 'byte'" }],
   ["widen/overload-exact-beats-widening", 'fn f(v: i32) -> i32 { 10 }\nfn f(v: i64) -> i32 { 20 }\nfn main() -> i32 {\n  let n: i32 = 5;\n  return f(n);\n}\n', "", 10],
   ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
   ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
@@ -422,8 +432,16 @@ fn main() -> i32 {
   ["op/cmp-string-no-leak", 'struct S {\n  name: string\n}\nimpl Cmp for S {\n  fn cmp(self, other: S) -> i32 {\n    if self.name.len() < other.name.len() {\n      return -1;\n    }\n    if self.name.len() > other.name.len() {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn main() -> i32 {\n  let a = S { name: "ab" };\n  let b = S { name: "abcd" };\n  if a < b && b > a && a <= a {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // A Cmp bound admits the ordering operators on the type parameter.
   ["op/cmp-generic-bound", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> i32 {\n    if self.n < other.n {\n      return -1;\n    }\n    if self.n > other.n {\n      return 1;\n    }\n    return 0;\n  }\n}\nfn bigger[T: Cmp](x: T, y: T) -> T {\n  if y > x {\n    return y;\n  }\n  return x;\n}\nfn main() -> i32 {\n  let r = bigger(V { n: 4 }, V { n: 9 });\n  return r.n;\n}\n', "", 9],
-  // Tuples are equality-only: no ordering on them, with or without intent.
-  ["op/tuple-ordering-reject", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  if a < b {\n    return 1;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // Tuples order through the synthesized structural walk since eqcmp60
+  // (the former equality-only refusal is retired with that landing): the
+  // walk is lexicographic in member order — the first member decides, the
+  // second breaks a tie — and a false comparison takes no branch.
+  ["op/tuple-ordering-runs", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  let c = (1, 9);\n  let d = (2, 0);\n  let mut acc = 0;\n  if a < b {\n    acc += 1;\n  }\n  if c < d {\n    acc += 10;\n  }\n  if b < a {\n    acc = 99;\n  }\n  return acc;\n}\n', "", 11],
+  // Tuples order lexicographically (the synthesized walk: members in
+  // declaration order), equality included — the old equality-only law
+  // flipped when the Eq/Cmp synthesis landed.
+  ["op/tuple-ordering", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (3, 4);\n  if a < b && b > a && a <= b && !(b < a) {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["op/tuple-equality", 'fn main() -> i32 {\n  let a = (1, 2);\n  let b = (1, 2);\n  let c = (1, 3);\n  if a == b && a != c && c >= a {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // Primitives keep their built-in comparisons: impl Cmp for i32 is rejected.
   ["op/cmp-primitive-reject", 'impl Cmp for i32 {\n  fn cmp(self, other: i32) -> i32 {\n    return self - other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // The Cmp contract is cmp(self, other: T) -> i32; another return type is

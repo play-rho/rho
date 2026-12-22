@@ -142,11 +142,15 @@ linear memory and how out of memory is reported:
 [build]
 # How a failed memory grow reports: "trap" (the default) fills the trap
 # record in the module's memory and traps; "hook" imports rho.oom and
-# throws a catchable error instead.
+# throws a catchable error instead. Either way the report names the
+# refused size, the allocating site where one exists, and the pages the
+# run reached against the maximum.
 oom = "trap"
 # Linear memory in 64 KiB pages: the initial size (1..65536, default 1),
 # an optional maximum, or fixed-memory = true to pin the maximum at the
-# initial size (memory never grows).
+# initial size (memory never grows). Set max-pages deliberately: an unset
+# maximum pins nothing, and a program that allocates in a loop runs until
+# it exhausts wasm32's whole 4 GiB (65,536-page) space.
 initial-pages = 1
 # max-pages = 16
 # fixed-memory = false
@@ -166,9 +170,11 @@ The optional `[profiles.<name>]` tables name whole build shapes and a
 command selects one with `--profile <name>` (`rho build`, `rho run`,
 `rho test`, `rho package`). A profile carries the same keys as `[build]` —
 `oom`, `initial-pages`, `max-pages`, `fixed-memory`, `stack-budget`,
-`module-name`, `dts`, `simd`, `debug` — where `simd = false` rejects every
+`module-name`, `dts`, `simd`, `debug`, `overflow` — where `simd = false` rejects every
 SIMD call at its site with E0213 (for engines without wasm SIMD support)
-and `debug = true` compiles the `debug_assert` checks. The precedence law
+and `debug = true` compiles the `debug_assert` checks. `overflow = "trap"`
+keeps the `i32`/`i64` `+`/`-`/`*` overflow traps in a release build (the
+default `"wrap"` is the wasm wrapping law). The precedence law
 is one chain, each
 layer overriding the previous: the compiler defaults, then `[build]`, then
 the selected profile (only the keys it spells), then the command's flags.

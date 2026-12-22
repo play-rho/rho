@@ -280,21 +280,19 @@ describe("CLI refusal paths", () => {
       assert.equal(once.status, 0, once.stderr);
     }));
 
-  it("an extra positional names the command and, for run, where program input really goes", () =>
+  it("an extra positional names the command; run's own extras are the program's argv", () =>
     inScratch((dir) => {
       const file = join(dir, "ok.rho");
       writeFileSync(file, OK_MAIN);
+      // run passes the operands to the program (std/env's argv), so its
+      // own extra positional is not an error — `check` takes one input and
+      // still refuses the second path by name.
       const run = rho("run", file, "extra");
-      assert.equal(run.status, 1);
-      assert.match(
-        run.stderr,
-        /error: unexpected argument 'extra' for 'rho run' — it takes one input file, and a program takes no argv — its input comes over stdin/,
-      );
+      assert.equal(run.status, 0, run.stderr);
       const check = rho("check", file, "other.rho");
       assert.equal(check.status, 1);
       assert.match(check.stderr, /error: unexpected argument 'other\.rho' for 'rho check' — it takes one input file/);
-      // The accepted-flags hint closes both, like the unknown-flag errors do.
-      assert.match(run.stderr, /accepted flags: --wasmtime/);
+      // The accepted-flags hint closes the refusal, like the unknown-flag errors do.
       assert.match(check.stderr, /accepted flags: --diagnostics json/);
     }));
 

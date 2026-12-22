@@ -32,6 +32,7 @@ import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
@@ -51,7 +52,9 @@ import {
   TRACE_STACK_COUNT,
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
-import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
+import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite, readMemoryLimits } from "./host.js";
+import { sha256Hex } from "./sha256.js";
+import { contentIdentityInput } from "./checker/builddefine.js";
 import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
@@ -111,6 +114,7 @@ export type {
   ResolvedModuleFile,
 };
 export { locateDiagnostic, unitImportHints };
+export { sha256Hex, sha256BytesHex } from "./sha256.js";
 export { moduleAtOffset } from "./project.js";
 // core.builtins' display path: the one synthetic module the loader appends to
 // every compile (todo 52 phase 3). Consumers that turn the loaded-module set
@@ -265,6 +269,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       features,
+      ...(opts?.build?.define !== undefined ? { define: opts.build.define } : {}),
       ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
@@ -390,6 +395,7 @@ function compileChecked(
   const ir = lowerModule(checked, {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
+    ...(opts?.build?.overflow !== undefined ? { overflow: opts.build.overflow } : {}),
     // The static data's base: the dynamic-core shape's relocated pool rides
     // the same build options the emitter reads — one value, two sides (the
     // lowering bakes every literal address with it; the emitter segments and
@@ -511,7 +517,16 @@ function compileChecked(
     };
   }
 
-  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, opts?.build);
+  // The `content` build-id mode resolves here, where the compile's own
+  // inputs are in hand: the composite source plus the defines (the identity
+  // inputs, contentIdentityInput's framing) digest to the recorded string.
+  // `module-hash` resolves inside the section writer — the only place the
+  // module's pre-section bytes exist. A literal id passes through.
+  let build = opts?.build;
+  if (build?.buildId === "content") {
+    build = { ...build, buildId: sha256Hex(contentIdentityInput(opts?.source ?? "", build.define)) };
+  }
+  const wasm = emitWasm(ir, opts?.modulePath ?? opts?.path, build);
   return {
     ok: true,
     wasm,
@@ -911,9 +926,8 @@ export function formatTraceLine(
  * composite source the same way compile diagnostics are: the offending
  * offset lands in the module whose base precedes it (one module for a
  * single-file run), and the root file prints under the display path the
- * caller gave. No offset, or one past the source's end (an out-of-memory
- * record always reads that way — an allocation has no source site) — no
- * location at all.
+ * caller gave. No offset, or one past the source's end — an allocation made
+ * inside a shared runtime helper reads that way — no location at all.
  */
 function runSiteLabel(
   offset: number,
@@ -936,11 +950,32 @@ function runSiteLabel(
 }
 
 /**
+ * The ` (pages X/Y)` suffix an out-of-memory report carries: X, the pages the
+ * run's memory reached when the failure surfaced; Y, the module's declared
+ * maximum — or wasm32's 65,536-page ceiling when the build declared none,
+ * which is exactly the number the manifest docs warn about (the default
+ * maximum is the ceiling, so a program without a `max-pages` runs until it
+ * exhausts 4 GiB).
+ */
+function runPagesSuffix(
+  instance: WebAssembly.Instance,
+  limits: { initial: number; maximum?: number } | undefined,
+): string {
+  const memory = instance.exports["memory"];
+  const current =
+    memory instanceof WebAssembly.Memory ? memory.buffer.byteLength / 65536 : (limits?.initial ?? 1);
+  const max = limits?.maximum ?? 65536;
+  return ` (pages ${current}/${max})`;
+}
+
+/**
  * The one-line reason a completed-instantiation run failed on: the checked
  * trap record's own text (the words `rho run` prints) located against the
- * source, the hook's out of memory, or the engine's message for a trap the
- * compiler did not instrument. `main`'s own return path never reaches here
- * — `proc_exit` inside the program reads as a completed run, not an error.
+ * source, the hook's out of memory — the refused bytes, the allocation site
+ * and the pages against the maximum, the same shape the record's branch
+ * renders — or the engine's message for a trap the compiler did not
+ * instrument. `main`'s own return path never reaches here — `proc_exit`
+ * inside the program reads as a completed run, not an error.
  */
 function runFailureReason(
   err: unknown,
@@ -948,8 +983,16 @@ function runFailureReason(
   composite: string,
   modules: ProjectModuleInfo[] | undefined,
   path: string | undefined,
+  limits: { initial: number; maximum?: number } | undefined,
 ): string {
-  if (err instanceof RhoOOM) return "out of memory";
+  if (err instanceof RhoOOM) {
+    // The hook path: the module's allocator called rho.oom(bytes, site), so
+    // the error carries what the trap-mode record carries. The site resolves
+    // against the source the same way a record offset does.
+    const what = err.bytes !== undefined ? `out of memory (${err.bytes} bytes)` : "out of memory";
+    const site = err.site !== undefined ? runSiteLabel(err.site, composite, modules, path) : undefined;
+    return `${what}${site === undefined ? "" : ` at ${site}`}${runPagesSuffix(instance, limits)}`;
+  }
   if (err instanceof WebAssembly.RuntimeError) {
     const mem = runMemory(instance);
     const kind = mem === undefined ? TRAP_KIND_NONE : mem.view.getUint32(TRAP_RECORD_ADDR, true);
@@ -958,12 +1001,14 @@ function runFailureReason(
       const length = mem!.view.getUint32(TRAP_RECORD_ADDR + 8, true);
       const offset = mem!.view.getUint32(TRAP_RECORD_ADDR + 12, true);
       let what: string;
+      let pages = false; // an out-of-memory report appends the pages it died at
       switch (kind) {
         case TRAP_KIND_INDEX_OOB:
           what = `index ${index} out of bounds (length ${length})`;
           break;
         case TRAP_KIND_OOM:
           what = `out of memory (${index} bytes)`;
+          pages = true;
           break;
         case TRAP_KIND_DIV_FAULT:
           what = `integer division fault (divisor ${index})`;
@@ -994,6 +1039,7 @@ function runFailureReason(
           // A negative constructor count (Array.new(count, fill) / Bytes.new
           // (count, fill)): the length the program computed rides `index`.
           what = `negative length (count ${index})`;
+          break;
         case TRAP_KIND_MAP_MUTATED:
           // The fail-fast iteration trap: a `for` over a Map/Set found its
           // table's modification counter past the generation it recorded at
@@ -1019,7 +1065,8 @@ function runFailureReason(
           return err.message;
       }
       const site = runSiteLabel(offset, composite, modules, path);
-      return site === undefined ? what : `${what} at ${site}`;
+      const located = site === undefined ? what : `${what} at ${site}`;
+      return pages ? `${located}${runPagesSuffix(instance, limits)}` : located;
     }
   }
   return err instanceof Error ? err.message : String(err);
@@ -1174,7 +1221,7 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
       diagnostics: compiled.diagnostics,
       wasm: compiled.wasm,
       instance,
-      error: runFailureReason(err, instance, composite, project?.modules, opts?.path),
+      error: runFailureReason(err, instance, composite, project?.modules, opts?.path, readMemoryLimits(compiled.wasm)),
       ...(trace !== undefined ? { trace } : {}),
     };
   }
@@ -1196,6 +1243,7 @@ export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
+export { reviveCheckResult } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
@@ -1207,10 +1255,14 @@ export { elideReadOnlyCallRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
-export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, readSharedMemoryImport, readMemoryLimits, trapState, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export type { WasiWrite, WasiRead, HostImports, RhoTrapState } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
+export { RHO_ENV_NAMESPACE, rhoEnvGroupFor, emptyEnvSnapshot } from "./env.js";
+export { RHO_PROCESS_NAMESPACE, rhoProcessGroupFor, INTERRUPT_REFUSAL_MESSAGE } from "./process.js";
+export type { RhoProcessOptions } from "./process.js";
+export type { RhoEnvSnapshot } from "./env.js";
 export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAMES, RENDER_QUANTUM, OfflineAudio, rhoWebAudioGroupFor, offlineAudioMaker, audioRegionBytes, webaudioWorkletProcessorSource } from "./webaudio.js";
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
 export { RHO_SERIAL_NAMESPACE, SERIAL_MIN_BAUD, PARITY_NONE, PARITY_EVEN, PARITY_ODD, FLOW_NONE, FLOW_HARDWARE, SERIAL_ENOENT, SERIAL_EBUSY, SERIAL_EBADF, SERIAL_EINVAL, SERIAL_EIO, SERIAL_EWOULDBLOCK, SerialReplay, rhoSerialGroupFor, replayDeviceMaker, emptyDeviceMaker, parseSerialTranscript, legalOpenRequest } from "./serial.js";
@@ -1222,7 +1274,7 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
@@ -1305,6 +1357,7 @@ export type {
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,
+  TRAP_ENTRY_LIVE,
   ALLOC_LOG_STATE_ADDR,
   ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,

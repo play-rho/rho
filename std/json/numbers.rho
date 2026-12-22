@@ -269,7 +269,7 @@ fn slowFloat(b: Bytes, t: NumTok, start: i32) -> Json {
       if c == 0x65 || c == 0x45 {
         j = end;
       } else {
-        d.push((c - 0x30) as byte);
+        d.push(c - 0x30);
       }
     }
     j += 1;

@@ -8,8 +8,9 @@ import { ByteWriter, ExportKind, SectionId } from "../encoder.js";
 import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
+import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
-import { ALLOW_LEAKS_POLICY, recordedCapabilities } from "../../capabilities.js";
+import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
 import type { EmitOptions } from "./options.js";
 
@@ -147,10 +148,15 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // host groups among the import table's namespaces, in canonical order —
   // the self-describing "what does this module need" list the capability
   // page and `rho doc --capabilities` read (capabilities.ts) — then the
-  // build-policy names: `allow-leaks` when the build opted out of the
-  // hosts' exit-time live-objects check (EmitOptions.allowLeaks), the
-  // record a conforming host reads to skip the check for this module.
-  const policies = opts?.allowLeaks === true ? [ALLOW_LEAKS_POLICY] : [];
+  // build-policy names, in the vocabulary's canonical order:
+  // `allow-leaks` when the build opted out of the hosts' exit-time
+  // live-objects check (EmitOptions.allowLeaks), the record a conforming
+  // host reads to skip the check for this module; `overflow-trap` when the
+  // build turned the release overflow checks on (EmitOptions.overflow ===
+  // "trap"), the record the capability page and the bench records read.
+  const policies: string[] = [];
+  if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
+  if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
     keptExterns.map((fn) => fn.extern!.module),
@@ -232,6 +238,21 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // trailing bytes instead of stepping over them.
   abiPayload.u32(coreVersion.major);
   abiPayload.u32(coreVersion.minor);
+  // The build identity (v9), the payload's last field: the build's
+  // `EmitOptions.buildId` — a literal the host spelled, or the `module-hash`
+  // mode's digest, computed HERE over every byte the module carries before
+  // this section (the digest cannot describe the section that records it —
+  // no self-describing fixed point — so it is defined as the hash of the
+  // plain module's other sections, and two builds of the same inputs hash
+  // the same bytes and record the same identity). The `content` mode
+  // resolved earlier in the pipeline (compileChecked, where the source and
+  // defines live). The empty string when the build names none — the
+  // byte-identity default. A literal "module-hash" in the host's own grammar
+  // names the mode; a build wanting that exact literal spells it otherwise
+  // (the CLI's documented grammar reserves the word).
+  const buildId =
+    opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
+  abiPayload.name(buildId);
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);

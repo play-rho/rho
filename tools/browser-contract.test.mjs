@@ -66,6 +66,26 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
+
+// The runtime package, bundled once for the page: the generated glue's
+// bare "@play-rho/runtime" import cannot resolve inside a blob module, so
+// the test ships the runtime as its own blob module and rewrites the
+// glue's import line to it (what a bundler does for a real consumer).
+import { build as esbuildBuild } from "esbuild";
+import { fileURLToPath } from "node:url";
+
+let runtimeText;
+async function bundleRuntimeForPage() {
+  if (runtimeText !== undefined) return runtimeText;
+  const out = await esbuildBuild({
+    entryPoints: [fileURLToPath(new URL("../packages/runtime/dist/index.js", import.meta.url))],
+    bundle: true,
+    format: "esm",
+    write: false,
+  });
+  runtimeText = out.outputFiles[0].text;
+  return runtimeText;
+}
 import { launchSafari } from "./safari-driver.mjs";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 
@@ -1053,9 +1073,17 @@ const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 // byte back out, nothing live. The glue is browser-usable by construction
 // (zero Node-only APIs); this is the check of that claim.
 const GLUE_RUNNER = `
-  async (glueText, wasmB64) => {
+  async (glueText, wasmB64, runtimeB64) => {
     const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([glueText], { type: "text/javascript" }));
+    // The glue imports its machinery from the bare "@play-rho/runtime"
+    // specifier; a blob module has no node_modules to walk, so the page
+    // gets the bundled runtime as its own blob module and the glue's one
+    // import line points at it — what a bundler does for a real consumer.
+    const runtimeUrl = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(runtimeB64), (c) => c.charCodeAt(0))], { type: "text/javascript" }),
+    );
+    const glued = glueText.replaceAll('"@play-rho/runtime"', JSON.stringify(runtimeUrl));
+    const url = URL.createObjectURL(new Blob([glued], { type: "text/javascript" }));
     try {
       const mod = await import(url);
       const seen = { text: null };
@@ -1122,10 +1150,19 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
     }));
     const generated = generateGlue(compiled, imports);
     assert.ok(generated !== undefined, "the glue generates");
-    const page = await browser.open({ url: "about:blank" });
+    const runtimeB64 = Buffer.from(await bundleRuntimeForPage()).toString("base64");
+    // A blob module has no origin of its own and an about:blank page is an
+    // opaque origin that refuses the fetch — the page opens on a loopback
+    // HTTP origin (the blob URLs then import against a real origin).
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end("<!doctype html><title>rho glue</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const page = await browser.open({ url: `http://127.0.0.1:${server.address().port}/` });
     try {
       const report = await page.evaluate(
-        `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))})`,
+        `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))}, ${JSON.stringify(runtimeB64)})`,
       );
       assert.equal(report.out, "rho", "the fetched payload crossed back as the string result");
       assert.equal(report.seen, "h\u00e9llo", "the string parameter arrived decoded, multi-byte intact");
@@ -1133,6 +1170,7 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

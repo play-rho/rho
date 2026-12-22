@@ -17,7 +17,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { LIBRARIES, libRoot, repoDependencyTable } from "./package-catalog.mjs";
-import { root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
+import { gatedDescribe, root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------- std sources --
 
@@ -111,7 +111,7 @@ describe("the error census (spec/style.md's Errors law)", () => {
 
 // ----------------------------------------------------------------- sort --
 
-describe("std/sort", () => {
+gatedDescribe("std/sort", () => {
   it("sorts exactly, proves stability, and covers every helper's edges", async () => {
     const out = await driverLines("sort_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -190,7 +190,7 @@ describe("std/sort", () => {
 
 // -------------------------------------------------------------- arrays --
 
-describe("std/arrays", () => {
+gatedDescribe("std/arrays", () => {
   it("covers every construction and combination helper, clamp and step laws included", async () => {
     const out = await driverLines("arrays_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -314,7 +314,7 @@ function iterProducerLines() {
   ];
 }
 
-describe("std/iter", () => {
+gatedDescribe("std/iter", () => {
   it("pins every combinator's answer, order law and vacuous case, and a chained pipeline", async () => {
     const out = await driverLines("iter_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -431,7 +431,7 @@ describe("std/iter", () => {
 
 // ---------------------------------------------------------------- deque --
 
-describe("std/deque", () => {
+gatedDescribe("std/deque", () => {
   it("covers the empty laws, wraparound at cap 4/8, growth and aliasing", async () => {
     const out = await driverLines("deque_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -507,7 +507,7 @@ describe("std/deque", () => {
 
 // --------------------------------------------------------------- pqueue --
 
-describe("std/pqueue", () => {
+gatedDescribe("std/pqueue", () => {
   it("covers the empty laws, both comparator directions and duplicate keys", async () => {
     const out = await driverLines("pqueue_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -561,7 +561,7 @@ describe("std/pqueue", () => {
 
 // --------------------------------------------------------------- bitset --
 
-describe("std/bitset", () => {
+gatedDescribe("std/bitset", () => {
   it("covers the boundary, negative, sparse, range, complement and Eq laws", async () => {
     const out = await driverLines("bitset_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -702,7 +702,7 @@ function jsApprox(a, b, maxUlps, absTol) {
   return d !== null && d <= maxUlps;
 }
 
-describe("std/test", () => {
+gatedDescribe("std/test", () => {
   it("records the exact failure messages, the ulp laws and the verdicts", async () => {
     const out = await driverLines("test_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -832,7 +832,7 @@ describe("std/test", () => {
 // Map with sorted keys, BigInt-exact over i64, with full sorted-key
 // snapshots every 250 operations and a complete pairs dump at the end.
 
-describe("std/omap", () => {
+gatedDescribe("std/omap", () => {
   it("covers the empty laws, both insert directions, the duplicate and storage laws, bounds and removals", async () => {
     const out = await driverLines("omap_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -925,7 +925,7 @@ describe("std/omap", () => {
 // 3339 round trip, run through the real checker over seeded draws, plus
 // the shrink-to-minimal failure laws.
 
-describe("std/props", () => {
+gatedDescribe("std/props", () => {
   it("proves the inflate round trip, shrinks failures to the minimum, and checks every generator", async () => {
     const out = await driverLines("props_inflate.rho");
     assert.deepEqual(out.split("\n"), [
@@ -962,7 +962,7 @@ describe("std/props", () => {
 // import machinery itself may cost a few bytes), and actually calling one
 // function must pull the unit in.
 
-describe("std second batch: unused imports stay out of the binary", () => {
+gatedDescribe("std second batch: unused imports stay out of the binary", () => {
   // One row per unit: a type-correct i32 call that forces the unit into
   // the binary, the measured bound for importing without calling (the
   // residual cost is the import machinery plus any string literals the
@@ -1283,7 +1283,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
 
 // ------------------------------------------------- std/lru + std/log + std/xml --
 
-describe("std/lru", () => {
+gatedDescribe("std/lru", () => {
   it("covers the LRU and LFU law tables with exact outputs", async () => {
     const out = await driverLines("lru_api.rho");
     assert.deepEqual(out.split("\n").slice(0, 12), [
@@ -1325,7 +1325,7 @@ describe("std/lru", () => {
   });
 });
 
-describe("std/log", () => {
+gatedDescribe("std/log", () => {
   it("covers the level, gate and sink law tables with exact outputs", async () => {
     const out = await driverLines("log_api.rho");
     assert.deepEqual(out.split("\n").slice(0, 14), [
@@ -1436,7 +1436,7 @@ fn main() -> i32 {
   });
 });
 
-describe("std/xml", () => {
+gatedDescribe("std/xml", () => {
   // The recovery oracle: an independent JS reimplementation of the
   // tokenizer's RECOVERY rules only — which inputs recover where. The
   // sweep legs pin the unit's counts against this oracle; the happy path

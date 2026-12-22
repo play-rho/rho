@@ -209,6 +209,13 @@ export interface LocalVar {
   isParameter?: boolean | undefined;
   /** The `let` statement that declared this binding; undefined for parameters. */
   letStmt?: LetStmt | undefined;
+  /**
+   * Set once the mutable-capture refusal fired for this binding (a mutable
+   * binding with no `let` statement has no cell to box, so its capture is
+   * refused). The flag makes the refusal idempotent per binding — one report
+   * for one root cause — the same once-only law `boxed` gives boxBinding.
+   */
+  captureRefused?: boolean | undefined;
 }
 
 export interface FnContext {
@@ -445,6 +452,29 @@ export class Checker {
    * reachability is the truth the set mirrors.
    */
   readonly showDefaults = new Set<string>();
+  /**
+   * The types whose `Eq` impl is a compiler-provided structural walk (see
+   * `ensureEqDefault`), keyed by the type's `typeName` spelling. The key
+   * law reads it: the user-`impl Eq` wall (E0231) must not fire for a
+   * synthesized walk — the table's field-walk hash and the synthesized
+   * equality agree by construction, and the set is how the two synthesis
+   * machines tell each other's impls from a user's.
+   */
+  readonly eqDefaults = new Set<string>();
+  /**
+   * The types whose `Cmp` impl is a compiler-provided structural walk (see
+   * `ensureCmpDefault`), keyed by the type's `typeName` spelling — the
+   * reachability truth editors read, as `showDefaults` is for printers.
+   */
+  readonly cmpDefaults = new Set<string>();
+  /**
+   * The types whose `Clone` impl is a compiler-provided deep copy (see
+   * `ensureCloneDefault`), keyed by the type's `typeName` spelling — the
+   * reachability truth editors read, as `eqDefaults`/`cmpDefaults` are for
+   * the compare walks: a type never cloned anywhere is absent, and a user
+   * `impl Clone` keeps its type out of the set.
+   */
+  readonly cloneDefaults = new Set<string>();
   /** The composite key walks (see `Checker.ensureKeyHelpers`), by boxed type name. */
   readonly keyHelpersMap = new Map<string, KeyHelperSet>();
   /** Fresh-local counter for the synthesized walk bodies (see `keyFresh`). */
@@ -696,6 +726,18 @@ export class Checker {
   readonly features: readonly string[] | undefined;
 
   /**
+   * The build's constant overrides (`EmitOptions.define` — the CLI's
+   * `--set`, the manifest's `[build.define]`, a bundler plugin's `define`),
+   * keyed by the constant's merged name, valued by the raw override text.
+   * The const collection consults it: a key naming a declared constant
+   * replaces that constant's initializer with the parsed literal (a
+   * mismatch is E0233, naming both), and a key naming nothing declared is
+   * the W0214 warning after the collection. Absent: every constant keeps
+   * its source initializer.
+   */
+  readonly define: Readonly<Record<string, string>> | undefined;
+
+  /**
    * The `#[cfg]`-dropped names the project driver (or the single-file path)
    * removed before checking, keyed by the merged name a use would spell
    * (`fast`, `simd.f32x4Splat` through a dropped import, `Type.method` for a
@@ -828,6 +870,7 @@ export class Checker {
     seamRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    define?: Readonly<Record<string, string>>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -836,6 +879,7 @@ export class Checker {
     this.seamRanges = opts?.seamRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
+    this.define = opts?.define;
   }
 
   /**
@@ -1073,6 +1117,7 @@ export interface Checker {
   captureOf(binding: LocalVar, name: string): ClosureCapture;
   capturedByActiveChain(binding: LocalVar): boolean;
   boxBinding(binding: LocalVar): void;
+  refuseUnboxableMutableCapture(binding: LocalVar, name: string, span: Span): boolean;
   checkTypeItemContracts(module: Module): void;
   collectTypeNames(module: Module): void;
   isGenericDecl(typeParams?: string[]): boolean;
@@ -1149,6 +1194,8 @@ export interface Checker {
     span: Span,
     what: string,
     pinned?: ReadonlySet<string>,
+    expr?: Expr,
+    binders?: Map<string, { expr: Expr; type: RhoType }>,
   ): void;
   partialFnExpected(
     te: TypeExpr,
@@ -1282,6 +1329,46 @@ export interface Checker {
   buildKeyCloneEnumDecl(box: EnumType, name: string): FnDecl;
   keyCall(callee: string | Expr, args: Expr[]): Expr;
   structLitFor(def: StructDef, value: (f: { name: string; type: RhoType }) => Expr): Expr;
+  canEq(type: RhoType, visiting: Set<string>): boolean;
+  canCmp(type: RhoType, visiting: Set<string>): boolean;
+  firstEqRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  firstCmpRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  ensureEqDefault(type: RhoType, span: Span): FnSignature | undefined;
+  ensureCmpDefault(type: RhoType, span: Span): FnSignature | undefined;
+  canClone(type: RhoType, visiting: Set<string>): boolean;
+  firstCloneRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  cloneMemberLaw(t: RhoType): string;
+  cloneReceiverNote(recvType: RhoType): string | undefined;
+  cloneRefusalMessage(recvType: RhoType, tName: string): string;
+  resolveCloneCall(recvType: RhoType, tName: string, span: Span, args: Expr[]): FnSignature | undefined;
+  refuseDynClone(recvType: DynType, tName: string, span: Span, args: Expr[]): boolean;
+  refuseFixArrayClone(tName: string, elemName: string, span: Span, args: Expr[]): boolean;
+  ensureCloneDefault(type: RhoType, span: Span): FnSignature | undefined;
+  clonePiece(expr: Expr, type: RhoType): Expr;
+  buildCloneDecl(type: RhoType, mangled: string): FnDecl | undefined;
+  cloneDeclShell(name: string, type: RhoType, stmts: Stmt[], tail: Expr): FnDecl;
+  cloneCollectionBody(type: RhoType): { stmts: Stmt[]; tail: Expr };
+  cloneStructLit(def: StructDef, piece: (f: { name: string; type: RhoType }) => Expr): Expr;
+  cloneEnumTail(type: EnumType, self: Expr): Expr;
+  eqWalkParam(type: RhoType, name: string): Param;
+  eqWalkDecl(name: string, type: RhoType, ret: "bool" | "i32", tail: Expr): FnDecl;
+  eqBin(a: Expr, b: Expr): Expr;
+  ltBin(a: Expr, b: Expr): Expr;
+  andBin(a: Expr, b: Expr): Expr;
+  cmpStep(a: Expr, b: Expr, rest: Expr): Expr;
+  cmpChain(members: [Expr, Expr][]): Expr;
+  eqChain(pairs: [Expr, Expr][]): Expr;
+  buildEqDecl(type: StructType | EnumType, mangled: string): FnDecl;
+  buildCmpDecl(type: StructType | EnumType, mangled: string): FnDecl;
+  enumEqTail(type: EnumType, self: Expr, other: Expr): Expr;
+  enumCmpTail(type: EnumType, self: Expr, other: Expr): Expr;
+  eqTypeExprFor(type: RhoType): TypeExpr;
   toJsonTraitInfo(): { name: string; jsonType: RhoType } | undefined;
   fromJsonTraitInfo(): { name: string; jsonType: RhoType; jerrType: RhoType } | undefined;
   jsonShapeEnum(type: RhoType): EnumType | undefined;
@@ -1401,8 +1488,8 @@ export interface Checker {
   ): RhoType | undefined;
   genericFirstParamMayAccept(decl: FnDecl, recvType: RhoType, arity: number): boolean;
   replaySafeReceiver(recv: Expr): boolean;
-  mutReceiverPlaceError(recv: Expr, methodName: string): string | undefined;
-  mutatorReceiverError(recv: Expr, methodName: string): string | undefined;
+  mutReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
+  mutatorReceiverError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutableBindingHint(name: string, local: LocalVar): string;
   checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType;
   checkEnumMethodCall(

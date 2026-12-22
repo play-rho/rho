@@ -11,6 +11,10 @@ import {
   type Hover,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
+import { SEMANTIC_TOKEN_TYPES } from "../src/analysis/semantic-tokens.js";
+
+/** The semantic token type index of `keyword` in the legend. */
+const KEYWORD_TOKEN_INDEX = SEMANTIC_TOKEN_TYPES.indexOf("keyword");
 
 /**
  * The editing surfaces around the struct-update syntax and user-defined
@@ -825,5 +829,221 @@ describe("show hover on default-printed types", () => {
     const text = String(hover.contents.value);
     assert.ok(text.includes("fn show(self: Never) -> string"), `the impl's signature: ${text}`);
     assert.ok(!text.includes("compiler-provided"), "no default-printer note rides the user impl");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The synthesized Eq/Cmp walks surface in the editor exactly as the default
+// printer does: completions after a compare site materialized them, hovers
+// on `eq`/`cmp` spell the walk's law, a source impl wins everywhere, and the
+// reserved `derive` keyword colors as a keyword.
+// ---------------------------------------------------------------------------
+
+describe("synthesized Eq/Cmp completions on compared types", () => {
+  const SOURCE = [
+    "struct P { x: i32, y: i32 }",
+    "struct Never { v: i32 }",
+    "impl Eq for Never {",
+    "  fn eq(self, other: Never) -> bool { return true; }",
+    "}",
+    "fn main() -> i32 {",
+    "  let p = P { x: 1, y: 2 };",
+    "  let q = P { x: 1, y: 3 };",
+    "  let n = Never { v: 3 };",
+    "  let m = Never { v: 4 };",
+    "  if p == q { return 1; }",
+    "  if p < q { return 3; }",
+    "  if n == m { return 2; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const URI = "file:///workspace/eqcmp-dot.rho";
+
+  it("a compared struct offers `eq` and `cmp` after the walk materialized", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let r = p.\n  0");
+    h.open(URI, source2);
+    const items = completionsAt(h, URI, source2, "let r = p.");
+    assert.ok(labelsOf(items).includes("eq"), `eq offered: ${labelsOf(items)}`);
+    assert.ok(labelsOf(items).includes("cmp"), `cmp offered: ${labelsOf(items)}`);
+    const eq = items.find((item) => item.label === "eq")!;
+    assert.equal(eq.detail, "fn eq(other: P) -> bool");
+    const cmp = items.find((item) => item.label === "cmp")!;
+    assert.equal(cmp.detail, "fn cmp(other: P) -> i32");
+  });
+
+  it("a user-impl type lists `eq` once — the impl's own item", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let r = n.\n  0");
+    h.open(URI, source2);
+    const items = completionsAt(h, URI, source2, "let r = n.");
+    const eqs = items.filter((item) => item.label === "eq");
+    assert.equal(eqs.length, 1, `exactly one eq: ${labelsOf(items)}`);
+    assert.equal(eqs[0]!.detail, "fn eq(other: Never) -> bool");
+  });
+
+  it("an uncompared type lists neither walk (reachability)", () => {
+    const h = createHarness();
+    const source2 = [
+      "struct Q { v: i32 }",
+      "fn main() -> i32 {",
+      "  let a = Q { v: 1 };",
+      "  let r = a.\n  0",
+      "}",
+    ].join("\n");
+    const uri2 = "file:///workspace/eqcmp-quiet.rho";
+    h.open(uri2, source2);
+    const items = completionsAt(h, uri2, source2, "let r = a.");
+    assert.ok(!labelsOf(items).includes("eq"), `no eq on an uncompared type: ${labelsOf(items)}`);
+    assert.ok(!labelsOf(items).includes("cmp"), `no cmp on an uncompared type: ${labelsOf(items)}`);
+  });
+});
+
+describe("synthesized Eq/Cmp hovers", () => {
+  const SOURCE = [
+    "struct P { x: i32, y: i32 }",
+    "fn main() -> i32 {",
+    "  let a = P { x: 1, y: 2 };",
+    "  let b = P { x: 1, y: 3 };",
+    "  if a == b { return 1; }",
+    "  if a < b { return 2; }",
+    "  0",
+    "}",
+  ].join("\n");
+  const URI = "file:///workspace/eqcmp-hover.rho";
+
+  it("`eq` on a compared struct hovers the walk's law signature", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let r = a.eq(b);\n  0");
+    h.open(URI, source2);
+    const hover = hoverAt(h, URI, source2, ".eq(b)", 3);
+    assert.ok(hover !== null, "the synthesized walk hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn eq(other: P) -> bool"), `the law signature: ${text}`);
+    assert.ok(text.includes("compiler-provided"), `the walk's note: ${text}`);
+  });
+
+  it("`cmp` on a compared struct hovers the lexicographic law", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let r = a.cmp(b);\n  0");
+    h.open(URI, source2);
+    const hover = hoverAt(h, URI, source2, ".cmp(b)", 3);
+    assert.ok(hover !== null, "the synthesized walk hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn cmp(other: P) -> i32"), `the law signature: ${text}`);
+    assert.ok(text.includes("lexicographic"), `the ordering law: ${text}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The synthesized deep copy surfaces in the editor exactly as the compare
+// walks do: `clone` completes after a clone site materialized it, hovers
+// spell the deep-copy law, a source impl wins, and an uncloned type lists
+// nothing.
+// ---------------------------------------------------------------------------
+
+describe("synthesized Clone completions and hovers", () => {
+  const CLONE_SOURCE = [
+    "struct P { x: i32, nums: Array[i32] }",
+    "struct Other { v: i32 }",
+    "impl Clone for Other {",
+    "  fn clone(self) -> Other { Other { v: self.v } }",
+    "}",
+    "fn main() -> i32 {",
+    "  let p = P { x: 1, nums: [1] };",
+    "  let o = Other { v: 2 };",
+    "  let c = p.clone();",
+    "  let u = o.clone();",
+    "  0",
+  ].join("\n");
+
+  it("a cloned struct offers `clone` with the deep-copy signature", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-dot.rho";
+    const source2 = CLONE_SOURCE.replace("  0", "  let r = p.\n  0");
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = p.");
+    assert.ok(labelsOf(items).includes("clone"), `clone offered: ${labelsOf(items)}`);
+    const clone = items.find((item) => item.label === "clone")!;
+    assert.equal(clone.detail, "fn clone() -> P");
+  });
+
+  it("a user-impl type lists `clone` once — the impl's own item", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-impl-dot.rho";
+    const source2 = CLONE_SOURCE.replace("  0", "  let r = o.\n  0");
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = o.");
+    const clones = items.filter((item) => item.label === "clone");
+    assert.equal(clones.length, 1, `exactly one clone: ${labelsOf(items)}`);
+    assert.equal(clones[0]!.detail, "fn clone() -> Other");
+  });
+
+  it("an uncloned type lists no clone (reachability)", () => {
+    const h = createHarness();
+    const source2 = [
+      "struct Q { v: i32 }",
+      "fn main() -> i32 {",
+      "  let a = Q { v: 1 };",
+      "  let r = a.\n  0",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/clone-quiet.rho";
+    h.open(uri, source2);
+    const items = completionsAt(h, uri, source2, "let r = a.");
+    assert.ok(!labelsOf(items).includes("clone"), `no clone on an uncloned type: ${labelsOf(items)}`);
+  });
+
+  it("`clone` on a cloned struct hovers the deep-copy law", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-hover.rho";
+    h.open(uri, CLONE_SOURCE);
+    const hover = hoverAt(h, uri, CLONE_SOURCE, ".clone()", 3);
+    assert.ok(hover !== null, "the synthesized copy hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn clone() -> P"), `the law signature: ${text}`);
+    assert.ok(text.includes("shares no heap object"), `the deep-copy note: ${text}`);
+  });
+
+  it("`clone` on a user-impl type hovers the impl's own signature — source wins", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/clone-impl-hover.rho";
+    h.open(uri, CLONE_SOURCE);
+    const hover = hoverAt(h, uri, CLONE_SOURCE, "o.clone()", 3);
+    assert.ok(hover !== null, "the user impl hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn clone(self: Other) -> Other"), `the impl's signature: ${text}`);
+    assert.ok(!text.includes("shares no heap object"), "no deep-copy note rides the user impl");
+  });
+});
+
+describe("the reserved `derive` keyword in the editor", () => {
+  it("semantic tokens color `derive` as a keyword", () => {
+    const source = ["fn main() -> i32 {", "  let derive = 1;", "  return 0;", "}"].join("\n");
+    const h = createHarness();
+    const uri = "file:///workspace/derive-tokens.rho";
+    h.open(uri, source);
+    const result = h.request("textDocument/semanticTokens/full", {
+      textDocument: { uri },
+    }) as { data?: number[] };
+    assert.ok(Array.isArray(result.data), "semantic tokens answer");
+    const tokens: Array<{ line: number; character: number; length: number; type: number }> = [];
+    const data = result.data ?? [];
+    let line = 0;
+    let character = 0;
+    for (let i = 0; i + 4 < data.length; i += 5) {
+      if (data[i] !== 0) character = 0;
+      line += data[i]!;
+      character += data[i + 1]!;
+      tokens.push({ line, character, length: data[i + 2]!, type: data[i + 3]! });
+    }
+    const lines = source.split("\n");
+    const keywordTexts = tokens
+      .filter((t) => t.type === KEYWORD_TOKEN_INDEX)
+      .map((t) => (lines[t.line] ?? "").slice(t.character, t.character + t.length));
+    assert.ok(
+      keywordTexts.includes("derive"),
+      `derive colors as a keyword: ${JSON.stringify(keywordTexts)}`,
+    );
   });
 });

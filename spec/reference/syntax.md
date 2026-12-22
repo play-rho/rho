@@ -27,7 +27,7 @@ any of the three surfaces.
 | let and let mut — immutable by default, mutable by declaration | `let x = v` `let mut x = v` | `tests/syntax/let-bindings.rho` |
 | compound assignment — every operator has its spelling | `x += v` `x -= v` `x *= v` `x /= v` `x %= v` | `tests/syntax/compound-assign.rho` |
 | deferred initialization — a binding declared before its value | `let x: T;` `x = v` | `tests/syntax/deferred-init.rho` |
-| destructuring let — let (a, b) = tuple, patterns nest | `let (a, b) = t` | `tests/syntax/destructure-let.rho` |
+| destructuring let — let (a, b) = tuple, patterns nest, let mut names | `let (a, b) = t` | `tests/syntax/destructure-let.rho` |
 | functions — typed parameters, recursion and early return | `fn f(x: T) -> R { }` | `tests/syntax/functions.rho` |
 | function overloads — one name, several parameter lists | `fn widen(x: i32) -> i64` `fn widen(x: i64) -> i64` | `tests/syntax/overloads.rho` |
 | default parameter values — a trailing `= expr` a call may omit | `fn pad(s: string, width: i32 = 0)` | `tests/syntax/defaults.rho` |
@@ -84,6 +84,7 @@ any of the three surfaces.
 | trait bounds — what a generic needs from its parameters | `fn draw[T: Shape](x: T)` `struct Box[T: Draw]` | `tests/syntax/trait-bounds.rho` |
 | dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` | `tests/syntax/dyn-trait.rho` |
 | operator overloading — the predefined traits behind the operators | `impl Add for Vec2` `fn cmp(self, other: T) -> i32` | `tests/syntax/operator-overload.rho` |
+| the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |
 | call-site type arguments — id[i32](5) and the zero-sample constructors | `id[i32](5)` `Map.new[string, i32]()` | `tests/syntax/generics-call-type-args.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |
@@ -97,7 +98,7 @@ any of the three surfaces.
 | Set — membership over the same hash table | `Set.new()` `s.add(v)` `s.contains(v)` | `tests/syntax/sets.rho` |
 | Bytes — the growable byte buffer | `Bytes.new()` `s.intoBytes()` | `tests/syntax/bytes.rho` |
 | collection literals — array, map and set spellings | `[1, 2, 3]` `{k: v}` `{}` | `tests/syntax/collection-literals.rho` |
-| constructor sugar — Type.new() beside the capacity forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
+| constructor sugar — Type.new() beside the capacity and type-argument forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
 | indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along | `a[i]` `a[i] = v` | `tests/syntax/indexing.rho` |
 | getUnchecked and setUnchecked — the explicit escape hatch | `xs.getUnchecked(i)` | `tests/syntax/get-unchecked.rho` |
 

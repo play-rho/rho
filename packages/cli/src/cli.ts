@@ -40,11 +40,15 @@ import {
   moduleAtOffset,
   offsetToLineCol,
   RhoAbiMismatch,
+  RhoExit,
   RhoOOM,
+  RhoRefused,
   RHO_ABI_VERSION,
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
+  RHO_ENV_NAMESPACE,
+  RHO_PROCESS_NAMESPACE,
   RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
   RHO_WEBCODECS_NAMESPACE,
@@ -59,6 +63,8 @@ import {
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
+  rhoEnvGroupFor,
+  rhoProcessGroupFor,
   rhoSerialGroupFor,
   rhoWebAudioGroupFor,
   rhoWebcodecsGroupFor,
@@ -69,10 +75,12 @@ import {
   replayEncoderMaker,
   replayContextMaker,
   type EncoderTranscript,
+  type RhoEnvSnapshot,
   type SerialTranscript,
   type WebglTranscript,
   type WebgpuTranscript,
   readRhoAbiVersion,
+  readMemoryLimits,
   readSharedMemoryImport,
   rhoTsNames,
   TRAP_KIND_ASSERT,
@@ -109,6 +117,7 @@ import {
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
+import { envBridgeWat, processBridgeWat } from "./envbridge.js";
 import { unifiedDiff } from "./diff.js";
 import {
   generateApiDoc,
@@ -1043,10 +1052,67 @@ interface BuildFlagOverrides {
   fixedMemory?: boolean;
   /** `--stack-budget N` in bytes (0 disables the check), overriding the manifest key. */
   stackBudget?: number;
+  /** `--set NAME=value` (repeatable), overriding the manifest's `[build.define]` per key. */
+  define?: Record<string, string>;
+  /** `--build-id <none|content|hash|string>`, mapped onto the compiler's EmitOptions.buildId. */
+  buildId?: string;
+}
+
+/**
+ * The `--set NAME=value` spellings a parsed argument set carries, as the
+ * override table the compiler's `EmitOptions.define` takes. Each entry
+ * splits at the FIRST `=` (a value may carry more); an entry without an `=`
+ * or with an empty name is a clean usage error naming the flag's shape.
+ */
+function setFlagValues(multiValues: Map<string, string[]>): Record<string, string> | undefined {
+  const entries = multiValues.get("--set");
+  if (entries === undefined) return undefined;
+  const define: Record<string, string> = {};
+  for (const entry of entries) {
+    const eq = entry.indexOf("=");
+    const name = eq === -1 ? entry : entry.slice(0, eq);
+    const value = eq === -1 ? undefined : entry.slice(eq + 1);
+    if (eq === -1 || name === "" || value === undefined) {
+      console.error(
+        `error: --set expects NAME=value — an override name, an '=', and the value ('${entry}' does not spell one)`,
+      );
+      process.exit(1);
+    }
+    if (define[name] !== undefined) {
+      console.error(`error: --set names '${name}' twice — one value per constant`);
+      process.exit(1);
+    }
+    define[name] = value;
+  }
+  return define;
+}
+
+/**
+ * The `--build-id` spelling, mapped onto the compiler's `EmitOptions.buildId`:
+ * `none` (the default when the flag is absent) is no identity at all,
+ * `content` and `hash` pass through as the compiler's two computed modes
+ * (`hash` is `module-hash` there — the digest over the module's pre-section
+ * bytes), and any other spelling is a literal recorded verbatim.
+ */
+function buildIdFlagValue(values: Map<string, string>): string | undefined {
+  const raw = values.get("--build-id");
+  if (raw === undefined) return undefined;
+  if (raw === "none") return undefined;
+  if (raw === "hash") return "module-hash";
+  if (raw === "content" || raw === "module-hash") return raw;
+  if (raw === "") {
+    console.error(`error: --build-id expects none, content, hash, or a literal identity string`);
+    process.exit(1);
+  }
+  return raw;
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
-function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): BuildFlagOverrides {
+function buildFlagOverrides(
+  flags: Set<string>,
+  values: Map<string, string>,
+  multiValues?: Map<string, string[]>,
+): BuildFlagOverrides {
   const overrides: BuildFlagOverrides = {};
   const initialPages = pagesFlagValue("--initial-pages", values);
   if (initialPages !== undefined) overrides.initialPages = initialPages;
@@ -1056,6 +1122,10 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
   if (flags.has("--oom-hook")) overrides.oomHook = true;
   const stackBudget = stackBudgetFlagValue("--stack-budget", values);
   if (stackBudget !== undefined) overrides.stackBudget = stackBudget;
+  const define = multiValues !== undefined ? setFlagValues(multiValues) : undefined;
+  if (define !== undefined) overrides.define = define;
+  const buildId = buildIdFlagValue(values);
+  if (buildId !== undefined) overrides.buildId = buildId;
   return overrides;
 }
 
@@ -1180,6 +1250,13 @@ function resolveBuildOptions(
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
   const allocLog = base.debug === true || base.debug === "full" || base.allocLog === true;
+  // The override table: the manifest's `[build.define]`, with the command's
+  // `--set` spellings over it per key (flags win last, the same chain every
+  // other build key rides).
+  const define =
+    overrides.define !== undefined || base.define !== undefined
+      ? { ...(base.define ?? {}), ...(overrides.define ?? {}) }
+      : undefined;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     ...(initialPages !== undefined ? { initialPages } : {}),
@@ -1189,12 +1266,15 @@ function resolveBuildOptions(
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.features !== undefined ? { features: base.features } : {}),
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
+    ...(base.overflow !== undefined ? { overflow: base.overflow } : {}),
     ...(base.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
     ...(base.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(base.heapReset === true ? { heapReset: true } : {}),
     ...(base.staticClosures === true ? { staticClosures: true } : {}),
     ...(base.allowLeaks === true ? { allowLeaks: true } : {}),
+    ...(define !== undefined ? { define } : {}),
+    ...(overrides.buildId !== undefined ? { buildId: overrides.buildId } : {}),
   };
 }
 
@@ -1591,6 +1671,20 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
+  // The process surface rides the preloaded bridge (exit forwards to the
+  // engine's own proc_exit, the cancellation poll answers 0) — except the
+  // interrupt registration, which no engine-host serves: a signal ends the
+  // wasmtime process itself, so there is nothing to register against. The
+  // refusal names the field and the alternative, before any spawn.
+  const interruptWanted = WebAssembly.Module.imports(mod).some(
+    (imp) => imp.kind === "function" && imp.module === RHO_PROCESS_NAMESPACE && imp.name.endsWith("armInterrupt"),
+  );
+  if (interruptWanted) {
+    console.error(
+      `error: module '${label}' registers an interrupt handler (${RHO_PROCESS_NAMESPACE}.armInterrupt) — wasmtime runs plain WASI commands and cannot dispatch one: a signal ends the engine's own process (drop the onInterrupt call — poll process.cancelled() and end with process.exit(code) — or drop --wasmtime to run with the built-in engine, where the registration refuses by name the same way)`,
+    );
+    process.exit(1);
+  }
   if (wanted.length === 0) return;
   const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
@@ -1684,6 +1778,12 @@ interface ParsedArgs {
   input: string;
   /** Every positional argument in order; `rho test` takes a list of paths. */
   inputs: string[];
+  /**
+   * The arguments after the input file, when the command passes them to the
+   * program (`rho run`'s operands become the program's argv, the input file
+   * itself leading). Empty for every other command.
+   */
+  programArgs: string[];
   /** The flags given that take no value. */
   flags: Set<string>;
   /** The values of flags that take one (`-o`). */
@@ -1706,6 +1806,8 @@ interface ParsedArgs {
  * `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are the
  * flags that must be followed by a value; a flag in `multiValueFlags` may be
  * repeated, each occurrence contributing one value to `multiValues` in order.
+ * With `programArgs` set, every positional past the input file is the
+ * program's own argument — `rho run` hands them to the module's argv.
  *
  * Three conventional spellings are accepted: `--` ends the flags, so a path
  * starting with `-` can be given; `--flag=value` attaches a value flag's
@@ -1721,6 +1823,7 @@ function parseArgs(
   multipleInputs = false,
   allowNoInput = false,
   multiValueFlags: string[] = [],
+  programArgs = false,
 ): ParsedArgs {
   const positional: string[] = [];
   const flags = new Set<string>();
@@ -1796,19 +1899,23 @@ function parseArgs(
     console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(1);
   }
-  if (positional.length > 1 && !multipleInputs) {
-    // The pointed fix: `rho run app.rho arg` reads like argv passthrough to a
-    // shell-raised user — say what actually happens to program input.
-    const note =
-      cmd === "run"
-        ? "it takes one input file, and a program takes no argv — its input comes over stdin"
-        : "it takes one input file";
+  if (positional.length > 1 && !multipleInputs && !programArgs) {
+    // The pointed fix: a path list where one input was wanted — say what the
+    // command accepts.
+    const note = "it takes one input file";
     console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
     console.error(hint);
     console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(1);
   }
-  return { input: positional[0] ?? "", inputs: positional, flags, values, multiValues };
+  return {
+    input: positional[0] ?? "",
+    inputs: positional,
+    programArgs: programArgs && positional.length > 1 ? positional.slice(1) : [],
+    flags,
+    values,
+    multiValues,
+  };
 }
 
 /** How many stdin bytes each `fd_read` refill asks the kernel for. */
@@ -1852,8 +1959,37 @@ function stdinSource(): () => Uint8Array | null {
  * module's memory and live counter after `main` is done with them (an
  * `imports` failure never instantiated, so it carries none). */
 type MainRun =
-  | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
-  | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
+  | {
+      ok: true;
+      ret: unknown;
+      printed: boolean;
+      instance: WebAssembly.Instance;
+      /**
+       * Set when the program ended ITSELF through std/process.exit: the
+       * status the module handed the host, truncated to the low byte. The
+       * run's own `ret` is meaningless then (main never returned), the
+       * exit-time leak check does not apply (the program abandoned its
+       * frames on purpose), and this status is the process's exit status.
+       */
+      exitStatus?: number;
+    }
+  | {
+      ok: false;
+      kind: "refused";
+      /** The refusal's own message (it names the surface and the alternative). */
+      reason: string;
+      instance: WebAssembly.Instance;
+    }
+  | { ok: false; kind: "no-main"; reason: string; instance: WebAssembly.Instance }
+  | {
+      ok: false;
+      kind: "oom";
+      reason: string;
+      /** The refused byte count and the allocation site the rho.oom hook passed (a pre-hook module's throw carries neither). */
+      bytes?: number;
+      site?: number;
+      instance: WebAssembly.Instance;
+    }
   | { ok: false; kind: "imports"; reason: string }
   | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
   | {
@@ -1973,8 +2109,9 @@ function trapWhat(trap: TrapRecord): string {
  * The message a checked runtime failure reports: the record's own text, plus
  * the file:line:col the compiler stamped into the record, resolved against the
  * project's composite source the same way compile diagnostics are. A record
- * with no resolvable offset — an out-of-memory record always reads that way,
- * since an allocation has no source site — reports no position at all.
+ * with no resolvable offset — an allocation that rode a shared runtime
+ * helper (raw buffer growth, string building) reads that way, the same 0-law
+ * the alloc-log's site column keeps — reports no position at all.
  */
 function trapMessage(
   trap: TrapRecord,
@@ -1997,6 +2134,24 @@ function trapMessage(
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
+}
+
+/**
+ * The ` (pages X/Y)` suffix an out-of-memory report carries: X, the pages the
+ * run's memory reached when the failure surfaced; Y, the module's declared
+ * maximum — or wasm32's 65,536-page ceiling when the build declared none,
+ * which is the law the manifest docs state: an unset `max-pages` runs until
+ * the program exhausts the whole 4 GiB wasm32 space.
+ */
+function oomPagesSuffix(
+  instance: WebAssembly.Instance | undefined,
+  limits: { initial: number; maximum?: number } | undefined,
+): string {
+  const memory = instance?.exports["memory"];
+  const current =
+    memory instanceof WebAssembly.Memory ? memory.buffer.byteLength / 65536 : (limits?.initial ?? 1);
+  const max = limits?.maximum ?? 65536;
+  return ` (pages ${current}/${max})`;
 }
 
 /** The runtime type tags the host names without the compile result's tables. */
@@ -2284,10 +2439,35 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
   try {
     ret = (main as () => unknown)();
   } catch (err) {
+    // The program ended itself through std/process.exit: a completed run
+    // whose status is the relayed code. No trap record was written (the
+    // host's throw is not a wasm trap), so this is not the trap path — the
+    // caller exits with the code and skips the exit-time leak check (the
+    // program abandoned its frames on purpose; whether its locals' defers
+    // and drops run is item 129's panic-mode law).
+    if (err instanceof RhoExit) {
+      return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
+    }
+    // A host-side refusal at the call (the process group's interrupt
+    // registration is the one today): the message names the surface and the
+    // alternative, no trap record was written, and the instance stays.
+    if (err instanceof RhoRefused) {
+      return { ok: false, kind: "refused", reason: err.message, instance };
+    }
     if (err instanceof RhoOOM) {
       // The program allocated beyond the memory limit; a clean runtime
-      // error instead of a bare trap.
-      return { ok: false, kind: "oom", reason: "out of memory", instance };
+      // error instead of a bare trap. The module's hook call passed the
+      // refused byte count and the allocation site — the same two facts the
+      // trap-mode record carries — and the reason names the size so every
+      // reporter reads one shape.
+      return {
+        ok: false,
+        kind: "oom",
+        reason: err.bytes !== undefined ? `out of memory (${err.bytes} bytes)` : "out of memory",
+        ...(err.bytes !== undefined ? { bytes: err.bytes } : {}),
+        ...(err.site !== undefined ? { site: err.site } : {}),
+        instance,
+      };
     }
     if (err instanceof WebAssembly.RuntimeError) {
       // The record is write-on-trap and main's entry cleared it, so a
@@ -2355,6 +2535,42 @@ function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
 }
 
 /**
+ * The `rho_env` function fields the module declares, in import order —
+ * std/env's group or a program's own externs declared in the namespace.
+ * Empty when the module names no `rho_env` import (or its bytes do not
+ * parse, letting the engine report the unreadable module).
+ */
+function declaredEnvFields(wasm: Uint8Array<ArrayBufferLike>): string[] {
+  try {
+    return WebAssembly.Module.imports(new WebAssembly.Module(wasm as Uint8Array<ArrayBuffer>))
+      .filter((imp) => imp.kind === "function" && imp.module === RHO_ENV_NAMESPACE)
+      .map((imp) => imp.name);
+  } catch {
+    return [];
+  }
+}
+
+/** The `rho_process` fields a module declares — the process bridge's export list. */
+function declaredProcessFields(wasm: Uint8Array<ArrayBufferLike>): string[] {
+  try {
+    return WebAssembly.Module.imports(new WebAssembly.Module(wasm as Uint8Array<ArrayBuffer>))
+      .filter((imp) => imp.kind === "function" && imp.module === RHO_PROCESS_NAMESPACE)
+      .map((imp) => imp.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * This process's environment as the snapshot's pair list: the entries whose
+ * value is a string (the type admits undefined for values Node never
+ * actually carries in `process.env`'s own reading).
+ */
+function processEnvVars(): [string, string][] {
+  return Object.entries(process.env).filter((pair): pair is [string, string] => pair[1] !== undefined);
+}
+
+/**
  * Instantiate a compiled module with the compiler's text host and call its
  * `main()` in-process — the engine `rho test` runs on: whatever the module
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
@@ -2395,6 +2611,7 @@ async function runMainText(
   webgl?: WebglTranscript[],
   webgpu?: WebgpuTranscript[],
   root?: string,
+  env?: RhoEnvSnapshot,
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
@@ -2421,18 +2638,20 @@ async function runMainText(
   // engine std/webaudio wraps, the rho_serial group is the replay
   // engine std/serial wraps over `serial`'s recorded devices, the
   // rho_webcodecs group is the frames-and-encoders engine web/webcodecs
-  // wraps over `webcodecs`'s recorded encoders, the rho_webgl group is
-  // the replay engine web/webgl wraps over `webgl`'s recorded contexts,
-  // and the rho_webgpu group is the replay engine web/webgpu wraps over
-  // `webgpu`'s recorded devices — each bound under every spelling the wasm
+  // wraps over `webcodecs`'s recorded encoders, the rho_webgl group is the
+  // replay engine web/webgl wraps over `webgl`'s recorded contexts,
+  // the rho_webgpu group is the replay engine web/webgpu wraps over
+  // `webgpu`'s recorded devices, and the rho_env group is the suite's own
+  // program environment (`env`'s snapshot — the suite's path as its argv[0],
+  // this process's environment) — each bound under every spelling the wasm
   // declares (a std extern arrives qualified — `clock.monotonicMs`,
   // `canvas.canvasCreateHost`, `webaudio.audioContextCreateHost`,
   // `serial.serialOpenHost`, `webcodecs.webcodecsFrameCreateHost`,
-  // `webgl.webglCreateHost`, `webgpu.webgpuCreateHost` — and the plain
-  // spelling is a program's own declaration), so a clock-, canvas-,
-  // audio-, serial-, webcodecs-, webgl- or webgpu-reading suite runs with
-  // no flag. Anything past the covered names still refuses with the
-  // missing-import line.
+  // `webgl.webglCreateHost`, `webgpu.webgpuCreateHost`, `env.envArgCount` —
+  // and the plain spelling is a program's own declaration), so a clock-,
+  // canvas-, audio-, serial-, webcodecs-, webgl-, webgpu- or env-reading
+  // suite runs with no flag. Anything past the covered names still refuses
+  // with the missing-import line.
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm);
   // The step hook binds as a no-op here too: a suite compiled with
@@ -2443,6 +2662,13 @@ async function runMainText(
   const webcodecsGroup = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
   const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
   const webgpuGroup = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
+  const envGroup = env !== undefined ? rhoEnvGroupFor(wasm, env) : undefined;
+  // The built-in process surface (std/process's group) binds under the
+  // same law: exit ends the run (the caller reads the relayed status off
+  // the RhoExit throw), the cancellation poll answers "never cancelled" —
+  // a run's own signals end the process — and the interrupt registration
+  // refuses by name.
+  const procGroup = rhoProcessGroupFor(wasm);
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
@@ -2452,6 +2678,8 @@ async function runMainText(
     webcodecsGroup !== undefined ||
     webglGroup !== undefined ||
     webgpuGroup !== undefined ||
+    envGroup !== undefined ||
+    procGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
@@ -2462,6 +2690,8 @@ async function runMainText(
             ...(webcodecsGroup?.imports ?? {}),
             ...(webglGroup?.imports ?? {}),
             ...(webgpuGroup?.imports ?? {}),
+            ...(envGroup ?? {}),
+            ...(procGroup ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -2527,7 +2757,8 @@ async function runMainText(
  * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
  * `externs` carries the extern shim functions, one group per wasm import
  * namespace, merged beside the host's own namespaces — the built-in
- * `rho_clock` clock under every plain run (merged by the caller), the
+ * `rho_clock` clock and the built-in `rho_env` program environment under
+ * every plain run (merged by the caller), the
  * built-in `rho_canvas` canvas, `rho_webaudio` audio graph, `rho_serial`
  * replay ports, `rho_webcodecs` frames-and-encoders, `rho_webgl` replay
  * contexts and `rho_webgpu` WebGPU devices bound HERE for exactly the
@@ -2811,8 +3042,9 @@ interface ExternSpec {
  * namespace rho's extern declarations use. An empty namespace, an empty
  * path, a reserved host namespace (`wasi_snapshot_preview1` — the WASI
  * shims; `rho` — the oom hook; `rho_debug` — the instrumented build's step
- * hook; the built-in `rho_clock` clock and `rho_canvas` canvas are NOT
- * reserved: naming either replaces the default group), or the same namespace
+ * hook; the built-in `rho_clock` clock, `rho_canvas` canvas and `rho_env`
+ * program environment are NOT reserved: naming any replaces the default
+ * group), or the same namespace
  * named twice across the command's specs is a clean exit-1 error: the
  * mapping law stays one shim module per namespace.
  */
@@ -2949,7 +3181,8 @@ function externGroupsFor(
  * host's own namespaces (`wasi_snapshot_preview1`, `rho`, and the
  * `rho_debug` step hook an instrumented module binds), the built-in
  * `rho_clock` clock, the built-in `rho_canvas` canvas, the built-in
- * `rho_webaudio` audio graph, nor a loaded `--extern` group provides.
+ * `rho_webaudio` audio graph, the built-in `rho_env` program environment,
+ * nor a loaded `--extern` group provides.
  * Undefined when everything wanted is at hand.
  * Without `--extern`, the message names the built-in groups as the only
  * extern surface `rho run` carries on its own; everything past them wants
@@ -2957,7 +3190,7 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment, the built-in rho_process surface (exit, the cancellation poll) and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -3114,6 +3347,26 @@ interface WasmtimeRun {
 }
 
 /**
+ * The program environment's spawn options: `argv` is the program's own
+ * argv (its name first — wasmtime's `--argv0` pins it, so the snapshot
+ * answers the name the user spelled, never the temp module path), and
+ * `inheritEnv` passes this process's environment through (`-S inherit-env`).
+ * `envFields` (non-empty) writes the `rho_env` bridge module beside the
+ * run's module and preloads it under the `rho_env` namespace: the bridge's
+ * own imports are the four WASI functions that carry argv and environ, its
+ * exports follow the fields the run module declares, and a module that
+ * reads the environment runs on the plain engine exactly as it does
+ * in-process. See envbridge.ts.
+ */
+interface WasmtimeEnvOptions {
+  argv?: string[];
+  inheritEnv?: boolean;
+  envFields?: string[];
+  /** The `rho_process` fields the module declares — the process bridge's exports follow them. */
+  procFields?: string[];
+}
+
+/**
  * Hand a compiled module to an external `wasmtime run` — the other engine
  * `rho run` and `rho test` share. The module exports a `_start` WASI-command
  * wrapper that calls main and relays its result through proc_exit, so
@@ -3131,12 +3384,51 @@ interface WasmtimeRun {
  * process and `timedOut` says so — the external engine cannot be interrupted
  * the way the in-process one is, so its kill has to ride the spawn.
  */
-function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean, timeoutMs?: number, root?: string): WasmtimeRun {
+function runWithWasmtime(
+  wasm: Uint8Array<ArrayBuffer>,
+  capture: boolean,
+  timeoutMs?: number,
+  root?: string,
+  env?: WasmtimeEnvOptions,
+): WasmtimeRun {
   const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
   const wasmPath = join(dir, "module.wasm");
   try {
     writeFileSync(wasmPath, wasm);
-    const proc = spawnSync("wasmtime", ["run", ...(root !== undefined ? ["--dir", root] : []), wasmPath], {
+    const spawnArgs = ["run"];
+    if (root !== undefined) {
+      // The fs tier's root: wasmtime preopens the same directory the
+      // in-process engine resolves the paths against, so a std/fs program
+      // answers byte-identical under both engines.
+      spawnArgs.push("--dir", root);
+    }
+    if (env?.envFields !== undefined && env.envFields.length > 0) {
+      const bridgePath = join(dir, "env-bridge.wat");
+      writeFileSync(bridgePath, envBridgeWat(env.envFields));
+      spawnArgs.push("--preload", `rho_env=${bridgePath}`);
+    }
+    if (env?.procFields !== undefined && env.procFields.length > 0) {
+      // The process bridge: exit forwards to the engine's own proc_exit and
+      // the cancellation poll answers 0. armInterrupt is exported by
+      // nothing — the CLI refuses the run naming it before the spawn.
+      const procPath = join(dir, "process-bridge.wat");
+      writeFileSync(procPath, processBridgeWat(env.procFields));
+      spawnArgs.push("--preload", `rho_process=${procPath}`);
+    }
+    if (env?.inheritEnv === true) {
+      spawnArgs.push("-S", "inherit-env=y");
+    }
+    if (env?.argv !== undefined && env.argv.length > 0) {
+      // argv[0] is the program's own name: wasmtime would answer the temp
+      // module path it was handed, and the convention every host keeps is
+      // the name the user spelled.
+      spawnArgs.push("--argv0", env.argv[0]!);
+    }
+    spawnArgs.push(wasmPath);
+    if (env?.argv !== undefined && env.argv.length > 1) {
+      spawnArgs.push(...env.argv.slice(1));
+    }
+    const proc = spawnSync("wasmtime", spawnArgs, {
       stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
       encoding: "utf8",
       ...(timeoutMs !== undefined && timeoutMs > 0 ? { timeout: timeoutMs } : {}),
@@ -3610,8 +3902,22 @@ export async function runOneTest(
     if (!hasMain) {
       return { name, passed: false, reason: "does not define a 'main' function" };
     }
+    // The fs tier's root and the program environment ride the external
+    // engine too: wasmtime preopens a temporary directory — the same root
+    // law the in-process leg keeps, removed when the run ends — and the
+    // suite's path is argv[0] with this process's environment behind it.
     const wasmtimeRoot = mkdtempSync(join(tmpdir(), "rho-test-"));
-    const run = runWithWasmtime(result.wasm.slice(), true, timeoutSec !== undefined && timeoutSec > 0 ? timeoutSec * 1000 : undefined, wasmtimeRoot);
+    const run = runWithWasmtime(
+      result.wasm.slice(),
+      true,
+      timeoutSec !== undefined && timeoutSec > 0 ? timeoutSec * 1000 : undefined,
+      wasmtimeRoot,
+      {
+        argv: [path],
+        inheritEnv: true,
+        envFields: declaredEnvFields(result.wasm),
+      },
+    );
     rmSync(wasmtimeRoot, { recursive: true, force: true });
     if (run.spawnError !== null) {
       return { name, passed: false, reason: `failed to run wasmtime: ${run.spawnError}` };
@@ -3656,6 +3962,12 @@ export async function runOneTest(
       webglTranscripts,
       webgpuTranscripts,
       fileRoot,
+      // The suite's own program environment: its path as argv[0] — the
+      // program's own name, the convention every host keeps (the file, never
+      // the display title a `// title:` line carries) — and this process's
+      // environment behind it. A suite that reads neither imports
+      // no rho_env group at all, so the snapshot costs nothing.
+      { args: [path], vars: processEnvVars() },
     );
   } catch (err) {
     rmSync(fileRoot, { recursive: true, force: true });
@@ -3701,6 +4013,16 @@ export async function runOneTest(
     return withCov({ name, passed: false, reason: run.reason, stdout });
   }
   const leakText = leakCheckActive ? renderLeakReport(run.instance, project, path) : undefined;
+  // A suite that ended itself through std/process.exit skips the leak
+  // check (the program abandoned its frames on purpose) and is judged by
+  // the status it handed the host: nonzero is a failed test, 0 passed.
+  if (run.exitStatus !== undefined) {
+    return withCov(
+      run.exitStatus !== 0
+        ? { name, passed: false, reason: `the suite exited with ${run.exitStatus} (std/process.exit)`, stdout }
+        : { name, passed: true },
+    );
+  }
   if (run.ret !== 0) {
     // Nonzero is the one verdict a test program itself can produce: a
     // failing check makes main() return the suite's nonzero exit code.
@@ -4447,15 +4769,17 @@ async function runCommand(): Promise<void> {
       "--profile",
       "--debug",
       "--wasm-opt",
+      "--set",
+      "--build-id",
       ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
     ];
-    const { input, flags, values } = parseArgs(
+    const { input, flags, values, multiValues } = parseArgs(
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -4464,13 +4788,16 @@ async function runCommand(): Promise<void> {
         "--compare",
         "--profile",
         "--wasm-opt",
+        "--set",
+        "--build-id",
         ...BUILD_VALUE_FLAGS,
       ],
       false,
       true,
+      ["--set"],
     );
     const json = diagnosticsMode("build", values);
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
     // The offline optimizer: the flag's level is validated up front, exactly
     // like the other flag validators — a bad spelling fails before the
     // compile. The manifest spelling (`[build] wasm-opt = true`) runs the
@@ -4755,15 +5082,16 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "run") {
-    const { input, flags, values, multiValues } = parseArgs(
+    const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", "--build-info", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --build-info, --set NAME=value, --build-id <none|content|hash|string>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook; the arguments after the input file are the program's argv",
+      ["--extern", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--workers", "--set", "--build-id", ...BUILD_VALUE_FLAGS],
       false,
       true,
-      ["--extern"],
+      ["--extern", "--set"],
+      true,
     );
     const useWasmtime = flags.has("--wasmtime");
     const wantRunReport = flags.has("--report");
@@ -4858,7 +5186,13 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
+    // `--build-info` prints the module's build identity — the `rho_abi`
+    // section's v9 field — and exits without running: a source or project
+    // input compiles with the resolved options (the manifest's
+    // `[build.define]`, the `--set` spellings, `--build-id`'s mode over
+    // them), a prebuilt module reads the section it already carries.
+    const wantBuildInfo = flags.has("--build-info");
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
     // into target/<name>/<name>.wasm and runs that module — the enclosing
@@ -4930,9 +5264,10 @@ async function runCommand(): Promise<void> {
       // nothing is compiled and nothing is configured — the oom hook rides
       // the module's own imports, and a build flag (or --profile/--debug, a
       // manifest concept) could only be a silent no-op, so those refuse by
-      // name.
-      for (const flag of ["--profile", "--debug", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
-        if (flags.has(flag) || values.has(flag)) {
+      // name. `--build-info` is a read, not a build shape — the section is
+      // already in the bytes — so it stays welcome here.
+      for (const flag of ["--profile", "--debug", "--report", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+        if (flags.has(flag) || values.has(flag) || (flag === "--set" && multiValues.has("--set"))) {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
           );
@@ -5006,10 +5341,30 @@ async function runCommand(): Promise<void> {
       label = input;
     }
 
+    if (wantBuildInfo) {
+      // The build identity the module's own section records — the compile's
+      // `--build-id` answer (a literal, the content digest, the module-hash
+      // digest), `none` when the build named none. The section's other
+      // identity fields print under it, so one command answers "what is
+      // this module and which build made it".
+      const info = readRhoAbi(wasm);
+      if (info === undefined) {
+        console.error(`error: '${displayPath(label)}' carries no rho_abi section — no build identity to print`);
+        process.exit(1);
+      }
+      console.log(`build-id: ${info.buildId !== "" ? info.buildId : "none"}`);
+      console.log(`abi: ${info.version}, compiler: ${info.compilerVersion !== "" ? info.compilerVersion : "unknown"}`);
+      process.exit(0);
+    }
+
     if (useWasmtime) {
       // A clock-reading module cannot run here — wasmtime links no host
       // functions, and the clock is one. The refusal comes before any spawn,
       // naming the pairs, the same clean shape the oom-hook refusal keeps.
+      // The program environment needs no refusal: `rho_env` is the one
+      // built-in group the external engine serves, through the preloaded
+      // bridge module (see runWithWasmtime's options) whose own imports are
+      // the WASI functions that carry argv and environ.
       refuseWasmtimeHostGroup(label, wasm.slice());
       // The external engine reports a runtime failure itself — its own crash
       // text on this stderr, naming the wasm functions (the name section) but
@@ -5020,8 +5375,16 @@ async function runCommand(): Promise<void> {
       // engine hands the memory back.
       // The fs tier's root rides too: wasmtime preopens the same working
       // directory the in-process engine resolves the paths against, so a
-      // std/fs program answers byte-identical under both engines.
-      const run = runWithWasmtime(wasm.slice(), false, undefined, process.cwd());
+      // std/fs program answers byte-identical under both engines. The
+      // program's argv (the input file leading) and this process's
+      // environment are the same snapshot the in-process engine answers
+      // `std/env`'s group from.
+      const run = runWithWasmtime(wasm.slice(), false, undefined, process.cwd(), {
+        argv: [label, ...programArgs],
+        inheritEnv: true,
+        envFields: declaredEnvFields(wasm),
+        procFields: declaredProcessFields(wasm),
+      });
       if (run.spawnError !== null) {
         console.error(`error: failed to run wasmtime: ${run.spawnError}`);
         process.exit(1);
@@ -5059,12 +5422,27 @@ async function runCommand(): Promise<void> {
     };
     // The extern groups bind under every run: the built-in rho_clock clock
     // (the pair std/clock wraps — the host's performance and epoch clocks)
-    // merged under any --extern tables, which replace it wholesale when the
-    // flag names the namespace. A shim loads only once the module is in hand
-    // (a load error is this command's own clean exit-1 line) — the same
-    // instant the flags are complete, so a bad flag or a bad build never
-    // leaves a shim half-loaded.
+    // and the built-in rho_env group (std/env's surface, answered from this
+    // process's own argv — the program's name, then the run's argument
+    // operands — and its environment), merged under any --extern tables,
+    // which replace a namespace wholesale when the flag names it. A shim
+    // loads only once the module is in hand (a load error is this command's
+    // own clean exit-1 line) — the same instant the flags are complete, so a
+    // bad flag or a bad build never leaves a shim half-loaded.
+    const envSnapshot: RhoEnvSnapshot = {
+      args: [label, ...programArgs],
+      vars: processEnvVars(),
+    };
+    const envGroup = rhoEnvGroupFor(wasm, envSnapshot);
+    // The built-in process surface rides the same merge (std/process's
+    // group — exit ends the run with the relayed status, the cancellation
+    // poll answers "never cancelled" on a run, the interrupt registration
+    // refuses by name); --extern replaces the namespace wholesale like
+    // every built-in group's.
+    const procGroup = rhoProcessGroupFor(wasm);
     const externs: WebAssembly.Imports = {
+      ...(envGroup ?? {}),
+      ...(procGroup ?? {}),
       ...rhoClockImports(),
       ...(externSpecs.length > 0 ? await externShims(externSpecs) : {}),
     };
@@ -5093,6 +5471,10 @@ async function runCommand(): Promise<void> {
             runReportText = renderRunReport(label, liveObjects, { funcs, counts });
           }
         : undefined;
+    // The module's declared memory ceiling, read once: an out-of-memory
+    // report prints the pages the run reached against it (an uncapped
+    // module's ceiling is wasm32's own).
+    const memLimits = readMemoryLimits(wasm);
     const run = await runMainBytes(
       wasm.slice(),
       writeRaw,
@@ -5129,8 +5511,13 @@ async function runCommand(): Promise<void> {
       } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
         // memory the trap record reports (hook-less trap mode) — names its
-        // kind and, when the record carries an offset, the source position.
-        console.error(`error: ${trapMessage(run.trap, project, label)}`);
+        // kind and, when the record carries an offset, the source position;
+        // an out-of-memory report adds the pages the run reached against the
+        // maximum, the two numbers a sized `max-pages` asks about.
+        const line = trapMessage(run.trap, project, label);
+        console.error(
+          `error: ${run.trap.kind === TRAP_KIND_OOM ? `${line}${oomPagesSuffix(run.instance, memLimits)}` : line}`,
+        );
         // Under it, the debug build's shadow call stack: the frames that were
         // in flight when the trap fired, innermost first. A release module
         // pushes no entries, so ordinary runs print nothing here.
@@ -5140,9 +5527,18 @@ async function runCommand(): Promise<void> {
         }
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "oom") {
-        // The hook path: the module's allocator called rho.oom and the shim
-        // threw RhoOOM — no record, no size, just the failure.
-        console.error(`error: ${run.reason}`);
+        // The hook path: the module's allocator called rho.oom(bytes, site)
+        // and the shim threw RhoOOM. The error carries what the trap-mode
+        // record carries, so the report reads the same shape — the size, the
+        // allocating site when the allocation rode a sited call, and the
+        // pages the run reached — under the shadow call stack a debug build
+        // kept.
+        const oomTrap: TrapRecord = { kind: TRAP_KIND_OOM, index: run.bytes ?? 0, length: 0, offset: run.site ?? 0 };
+        console.error(`error: ${trapMessage(oomTrap, project, label, run.reason)}${oomPagesSuffix(run.instance, memLimits)}`);
+        const trace = traceLine(run.instance, project, label);
+        if (trace !== undefined) {
+          console.error(trace);
+        }
         if (failedLeak !== undefined) console.error(failedLeak);
       } else if (run.kind === "workers") {
         // The threads pool refused or a worker failed: the reason names the
@@ -5169,31 +5565,40 @@ async function runCommand(): Promise<void> {
     // check reads the same live counter the module always exports; an
     // opted-out build (`[build] allow-leaks = true`, or the record a
     // prebuilt module carries) skips it, and `--leak-report` alone keeps
-    // its report-and-pass shape.
-    const leakText =
-      leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
-    if (leakText !== undefined) {
-      if (leakCheckActive) {
-        const live = liveObjectCount(run.instance);
-        console.error(
-          `error: '${label}' leaked — ${live} live object${live === 1 ? "" : "s"} alive at exit (a run that leaks fails by default)`,
-        );
+    // its report-and-pass shape. A run that ended ITSELF through
+    // std/process.exit skips the check too: the program abandoned its
+    // frames on purpose, its in-flight locals are the abort mode's law,
+    // and the status it handed the host is the whole verdict.
+    if (run.exitStatus === undefined) {
+      const leakText =
+        leakReport || leakCheckActive ? renderLeakReport(run.instance, project, label) : undefined;
+      if (leakText !== undefined) {
+        if (leakCheckActive) {
+          const live = liveObjectCount(run.instance);
+          console.error(
+            `error: '${label}' leaked — ${live} live object${live === 1 ? "" : "s"} alive at exit (a run that leaks fails by default)`,
+          );
+        }
+        console.error(leakText);
+        if (leakCheckActive) process.exit(1);
       }
-      console.error(leakText);
-      if (leakCheckActive) process.exit(1);
+      if (run.ret !== undefined && !run.printed) {
+        console.log(String(run.ret));
+      }
     }
-    if (run.ret !== undefined && !run.printed) {
-      console.log(String(run.ret));
-    }
-    // Exit with the status main() returned: i32 and i64 results truncated to
-    // the low byte, the way a WASI proc_exit truncates too, and 0 for a unit
-    // main. An i64 result arrives as a BigInt.
+    // Exit with the status the program handed the host: std/process.exit's
+    // relayed code when the module ended itself, else main()'s own return —
+    // i32 and i64 results truncated to the low byte, the way a WASI
+    // proc_exit truncates too, and 0 for a unit main. An i64 result arrives
+    // as a BigInt.
     const status =
-      typeof run.ret === "number"
-        ? run.ret & 255
-        : typeof run.ret === "bigint"
-          ? Number(run.ret & 255n)
-          : 0;
+      run.exitStatus !== undefined
+        ? run.exitStatus
+        : typeof run.ret === "number"
+          ? run.ret & 255
+          : typeof run.ret === "bigint"
+            ? Number(run.ret & 255n)
+            : 0;
     process.exit(status);
   }
 
@@ -5256,12 +5661,12 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--debug", "--set", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --webcodecs-transcripts <dir>, --webgl-transcripts <dir>, --webgpu-transcripts <dir>, --profile <name>, --debug, --set NAME=value, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--webcodecs-transcripts", "--webgl-transcripts", "--webgpu-transcripts", "--profile", "--set", ...BUILD_VALUE_FLAGS],
       true,
       false,
-      ["--filter"],
+      ["--filter", "--set"],
     );
     const listOnly = flags.has("--list");
     const quiet = flags.has("-q") || flags.has("--quiet");
@@ -5347,7 +5752,7 @@ async function runCommand(): Promise<void> {
     }
     const webgpuFlag = values.get("--webgpu-transcripts");
     const webgpuTranscripts = webgpuFlag !== undefined ? loadWebgpuTranscripts(webgpuFlag) : undefined;
-    const overrides = buildFlagOverrides(flags, values);
+    const overrides = buildFlagOverrides(flags, values, multiValues);
 
     // 'rho test' stays a source command: a compiled module named as a path is
     // refused here, by its extension alone and before any file is read — the
@@ -5871,6 +6276,12 @@ async function runCommand(): Promise<void> {
             );
           }
           failWithStdout(`error: '${label}' (${runLabel}) failed: ${run.reason}`, out);
+        }
+        if (run.exitStatus !== undefined) {
+          failWithStdout(
+            `error: '${label}' (${runLabel}) exited with ${run.exitStatus} (std/process.exit) — a bench file's main returns 0; an exit refuses the measurement`,
+            out,
+          );
         }
         if (run.ret !== 0) {
           failWithStdout(

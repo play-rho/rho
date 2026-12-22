@@ -49,6 +49,11 @@ function reject(source: string, messagePart: string): void {
   );
 }
 
+function accept(source: string): void {
+  const result = check(source);
+  assert.equal(result.ok, true, `expected the program to compile: ${JSON.stringify(result.diagnostics, null, 2)}`);
+}
+
 describe("tuples: literals, field access, types", () => {
   it("builds a tuple, reads t.0 / t.1, and leaks nothing", async () => {
     await runMain(
@@ -426,13 +431,28 @@ describe("tuples: rejections", () => {
     );
   });
 
-  it("rejects == on tuples holding an incomparable element type", () => {
-    reject(
+  it("compares tuples holding a struct element through the element's impl", () => {
+    accept(
       `
       struct P { x: i32 }
       fn main() -> i32 {
         let a = (1, P { x: 1 });
-        let b = (1, P { x: 2 });
+        let b = (1, P { x: 1 });
+        if a == b {
+          return 1;
+        }
+        return 0;
+      }
+    `,
+    );
+  });
+
+  it("rejects == on tuples holding an incomparable element type", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let a = (1, Map.new[i32, i32]());
+        let b = (1, Map.new[i32, i32]());
         if a == b {
           return 1;
         }
@@ -497,15 +517,66 @@ describe("tuples: rejections", () => {
     );
   });
 
-  it("rejects `let mut (a, b) = ...`", () => {
-    reject(
+  it("`let mut (a, b) = ...` declares writable names; the tuple itself stays immutable", async () => {
+    await runMain(
       `
       fn main() -> i32 {
         let mut (a, b) = (1, 2);
+        a = a + 10;
+        b += 20;
+        return a * 100 + b;
+      }
+    `,
+      1122,
+    );
+  });
+
+  it("a plain `let` destructure still refuses the element write", () => {
+    reject(
+      `
+      fn main() -> i32 {
+        let (a, b) = (1, 2);
+        a = 10;
         return a + b;
       }
     `,
-      "drop 'mut'",
+      "cannot assign to immutable variable 'a'",
+    );
+  });
+
+  it("a mutable capture of a `let mut` destructured element is refused, not silently copied", () => {
+    const result = check(
+      `
+      fn main() -> i32 {
+        let mut (a, b) = (1, 2);
+        let g = fn() -> i32 {
+          a = a + 1;
+          return a;
+        };
+        return g() + a;
+      }
+    `,
+    );
+    assert.equal(result.ok, false, "the capture must refuse");
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === "E0218" && d.message.includes("no single cell can carry the mutation"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a `let mut` destructure of a heap element rebinding leaks nothing", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut (s, n) = ("abc", 3);
+        s = s + "de";
+        n = s.len();
+        return n;
+      }
+    `,
+      5,
     );
   });
 });

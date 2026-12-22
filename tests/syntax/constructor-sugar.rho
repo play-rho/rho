@@ -1,6 +1,14 @@
-// title: constructor sugar — Type.new() beside the capacity forms
+// title: constructor sugar — Type.new() beside the capacity and type-argument forms
 
 import "std/test";
+
+fn sum(xs: Array[i32]) -> i32 {
+  let mut t = 0;
+  for v in xs {
+    t += v;
+  }
+  return t;
+}
 
 fn main() -> i32 {
   let s = test.suiteNew();
@@ -14,7 +22,35 @@ fn main() -> i32 {
   let b = Bytes.new();
   let s = test.eqI32(s, "Bytes.new() is the empty buffer", 0, b.len());
 
-  let mut sized = Array.new(64);
+  // The explicit type arguments are the constructor's own way to name the
+  // element type where no annotation reaches: nothing defaults silently.
+  let mut typed = Array.new[i32]();
+  let s = test.eqI32(s, "the type-argument spelling builds the typed array", 0, typed.len());
+  typed.push(9);
+  let s = test.eqI32(s, "the named element type drives the push", 9, typed.get(0));
+  let mut typedMap = Map.new[i32, string]();
+  typedMap.set(1, "one");
+  let s = test.eqStr(
+    s,
+    "Map.new[K, V]() names both slots",
+    "one",
+    typedMap.get(1).unwrapOr("none"),
+  );
+  let mut typedSet = Set.new[i64]();
+  typedSet.add(7i64);
+  let s = test.eqBool(s, "Set.new[T]() names the element", true, typedSet.has(7i64));
+  let mut concatd = Array.new[i32](4, 5);
+  for v in Array.new[i32](1, 5) {
+    concatd.push(v);
+  }
+  let s = test.eqI32(
+    s,
+    "the fill and tabulate forms name their element type too",
+    25,
+    sum(concatd),
+  );
+
+  let mut sized = Array.new[i32](64);
   let s = test.eqI32(s, "Array.new(n) is empty: capacity, not length", 0, sized.len());
   sized.push(1);
   sized.push(2);

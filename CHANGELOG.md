@@ -8,6 +8,172 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
+  that shares no heap object with `x` (assignment stays the retain). The
+  compiler synthesizes the copy on demand for every type whose members
+  themselves carry the law, exactly as it synthesizes a Show printer or a
+  structural `Eq` walk: every primitive copies (a string's pointer moves
+  with its retain — immutable, so sharing IS a deep copy); `Array`, `Map`,
+  `Set` and `Bytes` build a fresh container and clone their elements; a
+  heap struct, enum or tuple rebuilds member-wise, composite members
+  dispatching through their own `clone` (self-referential shapes resolve by
+  name); value structs, fixed arrays and inline enums copy flat. `Clone` is
+  a compiler-provided trait (`fn clone(self) -> Self`), a `T: Clone` bound
+  materializes the walk like a `T: Show` bound, and a user `impl Clone for
+  T` declared anywhere in the module wins — over the synthesized walk and
+  over a member refusal alike. The never-copy shapes refuse with their own
+  pointed wording: closures and function values (the value is its
+  environment), `Weak` (upgrade first), slices (clone the owning
+  collection), trait objects (`Clone` only through a `Clone` supertrait,
+  which the language does not carry yet), and a fixed-array receiver
+  (assignment is already the member-wise copy). A member that refuses the
+  walk refuses the owner's `.clone()` naming the member and the two ways
+  out — a user `impl Clone`, or another member type. The editor surfaces
+  ride the checker's `cloneDefaults` set (dot-completion and hover beside
+  `eq`/`cmp`'s); the alloc-log counters pin the copies in the compiler
+  suite's clone-synthesis tests, and the `tests/examples` clone suite holds
+  the deep-copy computation to its exact values (spec/reference/types.md's
+  "The deep copy" section states the law).
+
+- **build-time constants and build identity** — a `const NAME: T = …;` may
+  be overridden at build time: `rho build --set NAME=value` (repeatable, and
+  on `rho run` and `rho test`), `[build.define] NAME = "value"` in `rho.toml`
+  (the manifest's record of the overrides, so a rebuild with the same inputs
+  is the same bytes), and `define: { NAME: "value" }` on the vite, esbuild
+  and webpack plugins and the register hook, layered over the manifest's
+  table per key. The value is a literal (int — decimal, hex, octal or
+  binary, range-checked; float; bool; string, verbatim) checked against the
+  declared type at compile time: a mismatch is a compile error naming both
+  the constant and the value (E0233, page in docs/errors.md), and an
+  override of a constant the source does not declare is a warning naming the
+  name (W0214). The synthesized literal becomes the initializer, so both
+  const families (the source-inlined scalar literal and the folded
+  aggregate/expression family) carry the build's value to every use site —
+  a git hash, a build time, a version. The defines are identity inputs: two
+  builds of one source with the same table are byte-identical. Alongside,
+  `--build-id none|content|hash|<string>` (default `none`, the byte-identity
+  law) records a build identity into the `rho_abi` section's new trailing
+  field (ABI v9): a literal verbatim, `content` as the SHA-256 over the
+  compile's source plus the defines, `hash` as the SHA-256 over the module's
+  pre-section bytes (changing the section and nothing else, by
+  construction). `rho run --build-info` prints the identity (of a compile or
+  a prebuilt module), the generated glue reports it on its module object
+  (`buildId`), and `abi.json` repeats it under `abi.buildId`; the field is
+  spelled in spec/abi.md's section grammar, and std/wasm's conformance
+  reader reads it (its `RHO_ABI_VERSION` moves to 9 with the grammar).
+
+- **the trap law** — a trapped instance stays safe, and its leak is counted.
+  Every runtime kernel traps BEFORE it mutates a memory structure (the
+  allocator's grow path, a push's buffer swap, a map's rehash, the
+  disposal/trace/alloc-log table reservations), so after any trap the free
+  lists and every RC header are valid and the same instance answers further
+  calls correctly (the trap record itself stays pending across those clean
+  calls — write-on-trap, cleared only by `main`'s re-entry). Every export
+  entry (`main` and
+  every `pub fn` export) records the live-object count in its prologue, and
+  after a trap the new specification export `__rho_trap_leaked()` — in every
+  module, beside `__rho_live_objects` — answers the difference: the trapped
+  call's surviving allocations, an upper bound the host reads through
+  `trapState() -> { kind, leaked }` on the compiler's host API and the
+  generated web glue (item 94's `memory.stats()` reads the same record). The
+  guidance lands with the number: logical invariants may be broken, so a
+  stateful kernel is re-instantiated after a trap and a stateless one may
+  continue; resources held only by locals (files, handles) leak until
+  unwinding lands. The laws are pinned in spec/internals/memory.md and the
+  guide's debugging page, and by real programs trapping inside a push, a
+  set's overwrite drop hook, a rehash and a sort's permutation, each
+  continuing on the same instance with exact outputs and an exact leaked
+  count.
+- **the spec preambles** — the charter states the behavior laws the
+  reference assumes. `spec/charter.md` gains "What the language defines"
+  (arithmetic wraps in the default build — the two's-complement edge with
+  the byte's modulo-256 mask — while a debug build traps at the crossing;
+  the numeric casts truncate and saturate; every checked failure fills the
+  six-word trap record whose kinds are the ABI's table; and the sandbox has
+  one doorway to undefined behavior, the `*Unchecked` spellings used
+  outside their proof, with everything beyond the sandbox the host's word)
+  and "The determinism law" in its two layers (same compiler and same
+  inputs answer the same bytes, correctness judged by tests rather than
+  cross-version byte comparisons; one artifact answers the same on every
+  engine the matrix measures, with floating point following the engine's
+  IEEE arithmetic under the tier law and the hash collections' slot order
+  deterministic within a toolchain and unspecified across versions).
+  `spec/reference/types.md` states the float literal's value law (the IEEE
+  round-to-nearest of its digits at the type's own precision), and
+  `spec/style.md` gains the string-building rule: hot concatenation rebinds
+  through `+=` or gathers and joins — never a chained self-rebind, the
+  quadratic shape — citing the lab records that measured the amortized
+  in-place append and the per-character cost of the interpolated append.
+  `tools/preambles.test.mjs` is the freshness pin: the preamble's wrap
+  values compile and run through the real pipeline, the charter's trap-kind
+  count stays in step with `spec/abi.md`'s table, every unchecked builtin
+  row keeps its sandbox sentence, the hash-order and byte-identity
+  sentences stay tied to the sections they point at, and the style rule's
+  cited records still state what they are cited for. The site's style page
+  regenerates from the same `spec/style.md` through the site's build.
+- **synthesized `Eq` and `Cmp`, and `derive` as a reserved word** — a
+  struct, enum (payloads included, `Option`/`Result` and the inline and
+  value layouts with them), tuple and value struct whose members themselves
+  carry the law now compare and order with no source impl: the compiler
+  synthesizes the structural walks on demand exactly as it synthesizes a
+  Show printer. `==`/`!=` compare member-wise; the ordering operators
+  compare lexicographic in declaration order, enums by tag then payload;
+  a member with no law (a map or set field, a string under `<`, a function
+  value) refuses the owner's operator naming the member, and a user impl
+  declared anywhere in the module replaces the walk outright. The map/set
+  key law and `==` agree: the key table's field-walk hash and the
+  synthesized equality spell the same member sequence, so a value that can
+  key a table is a value `==` can compare (the E0231 user-`impl Eq` wall
+  stays — a user equality and the table walk could disagree). Tuples order
+  now (they were equality-only); a tuple element carrying an impl
+  dispatches to it under `==`, while `Array[T]` keeps the inline element
+  law and still refuses struct/enum elements. `derive` is a reserved
+  keyword — the lexer carries it and every identifier position refuses it
+  with the pin the word is saved for ("reserved for a future `#[derive]`
+  pin"; the attribute itself is not wired yet). The language server offers
+  `eq`/`cmp` on types whose walk it materialized, hovers the walk's law
+  signature, and colors the keyword; the grammar and the playground
+  highlighter color it with the keywords.
+
+- **the ergonomics batch** — the eight small walls a user hit in the first
+  week come down. Collections built without any type information refuse
+  with E0232 naming every fix (`Array.new[C]()`, `Array.new(count, fill)`,
+  an annotation on the binding; `Map.new[K, V]()`, a keyed or annotated
+  `{}`/`Map.new()`), the LSP offers a quick fix that annotates the binding
+  with the diagnostic's own example and the edited program compiles, and
+  nothing defaults silently to `i32`. A tuple bound through `let mut`
+  destructuring (`let mut (a, b) = …`) declares writable names — the
+  binding is the mutability, the tuple is still a value, and the
+  formatter's printers keep the binding's `mut` (both had dropped it,
+  silently changing the AST). `byte`, `u16`, `i8` and `i16` widen into
+  generic argument positions, collection element positions and `push`
+  (`u32`/`i32` into `i64`), the lossless widening call boundaries already
+  apply, so a `Bytes` → `Array[i32]` build reads without an `as` chain.
+  `Map.getOrInit(key, build)` takes a zero-parameter closure evaluated
+  only on a miss — on a hit nothing runs and nothing prints — and stores
+  its answer under the key. `Map.set` of an existing key during iteration
+  replaces in place (the iteration order law is unchanged) while
+  new-key insertion during a walk still traps. The immutable-binding
+  refusals point at the declaration — the `E0218` mutator, index-write and
+  field-write spans name the `let` the fix edits, where the diagnostic's
+  own "change its declaration" note lives.
+- **the prettier plugin** (`packages/prettier-plugin-rho`) — `.rho`
+  formatting through prettier: the plugin declares the `rho` language
+  (extension `.rho`, editor language id `rho`) and is a thin client over the
+  canonical formatter — a parser that runs the compiler's `formatResult` and
+  a printer that emits exactly that text, so its output is `rho fmt`'s byte
+  for byte and formatting it again changes nothing. The unplacedComments law
+  holds at the plugin boundary as it does for `rho fmt`: a parse error or a
+  comment the printer cannot place hands the source back untouched, never
+  dropped. The repository carries a `.prettierrc` naming the plugin, and
+  `prettier --check examples` is a fast-suite leg
+  (`tools/prettier.test.mjs`) alongside the VS Code agreement leg — the
+  language server's `textDocument/formatting`, the formatter the extension
+  drives, answering the plugin's bytes. Both old contracts (fixpoint,
+  parity) are pinned over every `examples/` and `std/` `.rho` file in the
+  package's own suite, through real prettier invocations, with the parity
+  leg also taken through the real `rho fmt` command. The plugin rides the
+  publish gate's public list; the root README's tarball recipe packs ten.
 - **the borrowed-receiver surface** — a mut method's receiver generalizes
   from a plain binding to a place: a chain of field, heap-index and `get`
   steps over a `let mut` root (`grid.rows[r].cells.get(c).bump()`), the
@@ -37,6 +203,205 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reference table keep their owned ABI, and the trap-parity and
   RC-balance verifiers judge the rewrite. The rcborrow A/B record
   (lab/results/rcborrow.json) gains the read-only row.
+- **the const-receiver refusal completes the mut place law** — a mut call
+  whose receiver's root is a constant now refuses under `E0218` for every
+  receiver carrier: the value-struct and inline-enum group ABI (whose
+  place walk answered no error for a constant root, so
+  `const p: Point = …; p.bump()` compiled and silently lost the write)
+  joins the heap-pointer and builtin-mutator walks that already refused
+  it, all three with the identical message and the bind-first fix
+  (`let mut c = <the constant>; c.bump();`). The immutable-`let` and
+  parameter roots of a group receiver keep their own voices beside it,
+  the `docs/errors.md` E0218 row names the constant root and its fix, and
+  a value-struct fixture's constant binds into a `let mut` to take the
+  write while the constant's own reads stay at the static value.
+- **the wall-pin load guard** — the fast suite never asserts wall-clock
+  against a loaded machine, on three layers, every guard's decision law
+  pinned by tests that drive it with synthetic numbers (no real sleeping,
+  no live-load dependence). The wall pins (`packages/compiler/test/wall-pins.ts`,
+  behind `constprop.test.ts`'s perf pin and `scaling.test.ts`'s cadence and
+  ceilings) run five guards: the fixed-kernel calibration gate and the
+  churn probe they had, plus the mid-pin re-validation every timed pin now
+  pays immediately before it asserts — the 1-minute load average against a
+  saturation bar, a kernel re-read, the pin's own round times
+  spread-checked, the gate's probe re-run against its gate-time floor —
+  and a bound that breaches skips on load or re-measures once on a
+  re-validated quiet clock before it throws, so the ceilings still bite a
+  real regression on a quiet machine. The scaling gate also anchors its
+  probe compile against the compile's own quiet reference — the guard for
+  same-priority load that leaves the calibration kernel at ~1.0x while
+  every compile inflates uniformly (no spread, no floor drift; the
+  compile itself is the signal). The saturation bar lives once in
+  `src/calibration.ts` next to the calibration kernel, and the spawn-heavy
+  legs (walls-retake, wasmparity, initool, reliability, the std-tests
+  drivers, the cli suite's test-run file) read it through
+  `tools/load-gate.mjs`'s pre-flight: on a saturated machine they skip
+  with a named reason and exit 0, because the observed failure there is
+  not a false red but a dead runner. `RHO_WALLPINS=1` forces the wall
+  pins past the spread guards and `RHO_LOADGATE=1` the spawn-heavy legs
+  past the load bar; neither can force past a misbiased calibration or an
+  inflated compile anchor.
+- **std/process — exit, cancellation and the interrupt registration** — a
+  program ends itself with a status and hears its host's stop request: the
+  unit reads the `rho_process` extern group (three scalar, allocation-free
+  functions — `procExitHost(code)` the exit handoff, `cancelPoll()` the
+  host's interruption flag, `armInterrupt()` the registration handshake;
+  exit deliberately rides this namespace because a std unit's extern arrives
+  module-qualified, so re-declaring the WASI `proc_exit` spelling would
+  break every host's fixed shim, the engine's own included) and answers
+  `exit(code: i32)`, `cancelled() -> bool` and
+  `onInterrupt(f: () -> ())`, each stating its behavior per host. Under
+  `rho run` and `rho test` the run ends at once and the CLI process exits
+  with `code` (truncated to the low byte, the way a WASI `proc_exit`
+  truncates; the exit-time leak check does not run — the program ended
+  itself, and its abandoned locals are the abort mode's law until item
+  129's `unwind` lands); under `rho run --wasmtime` the preloaded process
+  bridge forwards the status to the engine's own `proc_exit` and the engine
+  exits natively (the bridge serves the cancellation poll with a plain 0 —
+  an engine run is never cancelled); under a Node embedder (the register
+  hook, a library over the generated glue) and in the browser the call
+  throws `RhoExit(code)` — the shape the glue's `proc_exit` shim has always
+  thrown — for the caller to catch. Exit is never a trap: no trap record is
+  written, the instance stays usable, and the next export call runs.
+  `cancelled()` is the interruption that works everywhere: a process host
+  never sets it (its own signals end the process; the shell's law), the
+  generated glue's module object carries `setCancelled()` for the page or
+  embedder, the compiler group takes a host's own `cancelled` answer, and a
+  long loop polls at the cadence the unit states — one host call per poll,
+  the only stop a running kernel accepts, the cooperative path that lets a
+  polling program end cleanly (its objects dropped, the leak check zero)
+  where the page's hard stop is the worker's termination.
+  `onInterrupt(fn)` is the registration whose dispatch no host serves yet —
+  calling a rho handler back needs the core handler slot (the panic-hook
+  machinery, items 65 and 80) — so every host refuses it by name at the
+  call (`RhoRefused`, the message naming the function and the alternative:
+  poll `cancelled()`, end with `exit(code)`), leaving no trap record and a
+  usable instance; under `--wasmtime` the refusal comes one step earlier,
+  at the spawn, naming the field. The unit is a std system service: the
+  capability row rides the capability page's `process` column, the spec
+  page states the per-host table, and a host without the group refuses an
+  exit- or poll-reading module at instantiate naming the pair.
+
+- **std/env — the program's arguments and environment** — a command-line
+  tool's first inputs land: the unit reads the host's argv and environment
+  through the `rho_env` extern group (eight scalar, total,
+  allocation-free reads — length-then-bytes, every out-of-range index
+  answering -1, so even an engine with no custom-import support serves the
+  group through a fixed forwarding module) and answers `args() ->
+  Array[string]` (the program's own name first), `env(name) ->
+  Option[string]` (the last pair's value, the effective one a shell
+  answers), `has(name) -> bool` and `envAll() -> Array[(string, string)]`
+  (the host's order, duplicates kept). Every supported host binds the
+  group: `rho run` passes its own argv through — the arguments after the
+  input file become the program's argv, the input name leading — with
+  `process.env` behind it, and `rho test` binds the same shape (the
+  suite's path as argv[0]); wasmtime carries the same snapshot through the
+  WASI argv and environ it serves, via a generated bridge module the run
+  preloads (`rho run --wasmtime prog.rho a b` runs an env-reading program
+  exactly as the in-process engine does); the browser hosts answer the
+  playground's own program (the bare program name, no environment) — the
+  site's run paths, the debug worker and every glue the tooling generates
+  (Node's register hook and the esbuild/vite/webpack loads read the real
+  process argv and environment there). `--extern rho_env=<shim>` replaces
+  the group wholesale on every host, the namespace-level replace law the
+  clock keeps. A malformed-UTF-8 value decodes lossily (one U+FFFD per
+  maximal subpart, the WHATWG rule) rather than trapping, a host without
+  the group refuses at instantiate naming the import, and a module that
+  reads neither argv nor environment carries no `rho_env` import at all.
+  The unit is a std system service: declared, never implicit — its
+  capability row rides `rho doc --capabilities` and the capability page's
+  `env` column.
+
+- **overflow traps on a release build, opt-in** — `[build] overflow = "trap"`
+  turns the debug builds' `i32`/`i64` `+`/`-`/`*` overflow checks on in a
+  build that carries no other debug instrument: the same per-op test on the
+  wrapped result, the same located record (`integer overflow at
+  <file>:<line>:<col>`, the operands' low words riding the record), no
+  `debug_assert`, no shadow call stack — for the protocol and money code
+  that wants the trap in production too, the build shape a plain debug
+  build could not give it. The default stays `"wrap"` (the wasm wrapping
+  law, `2147483647 + 1` is `-2147483648`, silent and documented); the
+  compiler option is `EmitOptions.overflow`, the key rides the same
+  manifest plumbing debug does — `[build]` alone or layered through
+  `[profiles.dev]`/`[profiles.release]` in every host (the CLI's commands,
+  the vite/esbuild/webpack plugins and the register loader through the
+  shared per-file context), profiles overriding `[build]` key by key — and
+  a release build that opts in records the `overflow-trap` build-policy
+  name in the module's `rho_abi` capability list, so the capability page
+  and the bench records see it. The build bytes differ from the plain
+  release module only inside the functions that carry a source-level
+  arithmetic site (the report's per-function weights pin it), the
+  constant-folding pass keeps refusing the stamped sites, and the scaffold
+  template, `rho help build`'s key list, the site guide (both languages)
+  and the spec page's integer law all name the key. The cost is a number,
+  not a guess: the bench kernels under the opt-in, measured as an A/B
+  against the plain release build through wasmtime (min-of-7 per side,
+  machine loaded far past the quiet-window bar — load 65-113 — so the
+  absolute walls carry the load, the ratio is the record), run the
+  two-checked-adds-per-iteration `sumLoop` shape about 2.4-2.5x its plain
+  time (50M iterations, two i64 checks each) and the call-dominated
+  one-check-per-call `fib` shape 17-34% over plain (fib(35), one i32 check
+  per call) — the checks cost where the source-level adds sit: a tight
+  arithmetic loop pays per iteration, a call-dominated kernel pays per
+  call.
+
+- **the LSP's production floor** — every parse and type check of the
+  language server runs in a worker thread: the server thread does only
+  I/O and protocol, a job's file universe travels with it (the import
+  walk answers `need` rounds by reading the misses on the server
+  thread), and `$/cancelRequest` lands at the analysis checkpoints — a
+  superseded or cancelled run dies there instead of finishing in the
+  queue's order, a request that races an in-flight analysis defers and
+  answers RequestCancelled or from the freshest state, and a lost
+  worker degrades to inline analysis with a log line. The per-document
+  memo validates each served file by the law of where its text came
+  from (the disk file's mtime, the open buffer's exact text, the
+  recorded absence of a failed candidate), so a change re-checks the
+  changed file and the open documents whose check served it — the
+  instrumented re-check count per keystroke is exactly the changed file
+  plus its importers — while a same-text publish answers from the memo
+  without a job. The open-documents overlay sits in the one resolver
+  every check shares: an open buffer's current text answers before the
+  disk is touched, so an unsaved edit in an imported file shows its
+  diagnostic in the importer without a save. The extension registers
+  `ImplementationProvider` and `CallHierarchyProvider`, maps LSP code
+  action kinds onto `vscode.CodeActionKind` (the refactorings reach the
+  Refactor menu, organize imports the Source menu), passes
+  `context.only` through, and declares the editor context menu entries
+  and the Refactor/Source Action keybindings. `rho-lsp` runs the worker
+  by default (`RHO_LSP_INLINE=1` pins the inline mode), and the checker
+  tables a job returns revive across the worker boundary
+  (`reviveCheckResult`).
+- **`@play-rho/runtime`, and the glue's own hardening** — the toolchain's
+  runtime package holds the wire protocol the generated glue used to
+  re-implement inline: the `rho_abi` load gate (`readRhoAbiVersion`,
+  `moduleAbiVersion`, `checkAbiVersion`), the instantiate paths — raw
+  bytes, a `WebAssembly.Module` compiled once and instantiated many times
+  (every instance its own linear memory, heap and leak counter), and a
+  `Response` streamed through `WebAssembly.instantiateStreaming` with the
+  buffered read as the fallback — the WASI stream shims under the full
+  span law, the view cache that re-wraps when a grow replaces the buffer,
+  the import-boundary codec, the composite descriptor walk with its ABI
+  tables, and the error classes (`RhoOOM`, `RhoExit`, `RhoAbiMismatch`,
+  `RhoFeatureUnsupported`, `RhoRuntimeError`) exported at module level so
+  a consumer can `instanceof` them and the generated `.d.ts` can name
+  them. The generated glue becomes one import of the names it reaches plus
+  one wrapper per export, and `load()` accepts a compiled module while a
+  new `compile()` entry answers one, gated against the glue's own ABI
+  version. Default bindings for std's system-service groups — `rho_clock`
+  (`performance.now`/`Date.now`), `rho_securerandom`
+  (`crypto.getRandomValues`, chunked past the one-call cap), `rho_log`
+  (`console`, the level rank mapped to the console method) — ride the
+  glue's import loop, so a browser consumer of a `std/clock`,
+  `std/securerandom` or `std/log` library needs no shim, and an
+  `options.imports` entry overrides any default; the vite plugin demands
+  `externs` only for groups that are not built in. The sibling-wasm path
+  hands the fetch's `Response` to the streaming instantiate instead of
+  reading `arrayBuffer()` first. The package is browser-compatible by
+  construction; its suite pins the machinery over modules the real
+  compiler compiles, the boundary value proofs ride the cli suites, and
+  the publish gate packs the runtime into the consumer install the cli
+  tarball's glue resolves.
 - **aggregate constants** — a `const`'s initializer may be any literal of
   its declared type (array, struct, enum, tuple, nested) or a constant
   expression over scalar constants; the checker folds it once and the
@@ -151,6 +516,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   language server's write-site lint keep their shapes — the type graph
   itself is not linted (linked lists, trees and parent links are
   legitimate type cycles, and a graph lint over them would be noise).
+- **out of memory carries its source** — the OOM trap record's offset word
+  now holds the allocating expression's site: `rho_alloc` takes the site
+  as its third argument in every build (it was an alloc-log-only
+  argument), the failed-grow path files it into the kind-2 record in trap
+  mode and passes it to `rho.oom(bytes, site)` in hook mode, and the
+  generated glue's `RhoOOM` carries `bytes` and `site` — a debug glue also
+  renders the located message. `rho run` prints the report the record
+  deserves: the refused size, ` at file:line:col` where the allocation
+  rode a sited call (a heap struct, enum, closure or trait-object
+  construction), and ` (pages X/Y)` — the pages the run reached against
+  the module's declared maximum, wasm32's 65,536-page ceiling when it
+  declared none, which is the law the manifest docs and the site's guide
+  now state: set `max-pages` deliberately. A debug build adds the shadow
+  call stack under the same line, the frames the other trap kinds ride.
+  Allocations inside shared runtime helpers (raw buffer growth, string
+  building) still name no site — the same 0-law the leak report's site
+  column keeps — so a report with no position points at the collection
+  operation, not at nothing. The trap suite's OOM pins carry the site
+  (playground panel, CLI's sited and helper-shaped runs, and two
+  claimcheck probes that drive real programs past a 64-page maximum).
 - **the indexed-element read's RC elision** — the borrow sandwich's shape
   now reaches the element slot: a read `a[i]` of a heap element through an
   indexed path, whose window holds no call of any kind and whose array
@@ -1095,6 +1480,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the extract function action keeps writes** — a selection that rebinds
+  an outer binding (`x = v`, `x += v`) offers an extraction whose new fn
+  returns the written binding and whose call site rebinds it, so the edit
+  compiles and runs to the program's own answer (before, the write rode a
+  parameter copy and was silently lost, or the offered edit did not
+  compile at all); a write through a place (`xs[i] = v`) extracts with a
+  `mut` parameter riding the shared object, and several escapes still
+  refuse naming the count.
 - **the std's and the libraries' largest units split into readable pieces
   (todo 51)** — a split is cut and paste under the module law: every file
   of the tree shares one namespace, so no import edit and no call site

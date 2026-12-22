@@ -32,10 +32,10 @@ import sections read verbatim:
 
 | Fixture | Exports | Imports |
 | --- | --- | --- |
-| a library (no main) | `memory`, `__rho_live_objects`, `add` | none |
-| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
-| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
-| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
+| a library (no main) | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `add` | none |
+| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
+| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
+| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
 
 The membership law the rows show: `memory` and `__rho_live_objects` are
 in every module; `main` and `_start` (the WASI-command wrapper) only in
@@ -74,7 +74,7 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 
 | # | Function | Signature | Calls (fixed edges) |
 | --- | --- | --- | --- |
-| 0 | `rho_alloc` | (i32, i32) -> i32 | `__rho_class_size` |
+| 0 | `rho_alloc` | (i32, i32, i32) -> i32 | `__rho_class_size` |
 | 1 | `rho_dup` | (i32) -> () | — |
 | 2 | `rho_drop` | (i32) -> () | `__rho_drop_push`, `__rho_drop_child`, `__rho_class_index` |
 | 3 | `rho_alloc_string` | (i32, i32) -> i32 | `rho_alloc` |
@@ -160,6 +160,7 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 83 | `rho_gc_collect` | () -> i32 | `__rho_gc_pop`, `__rho_gc_trailer`, `__rho_gc_walk`, `__rho_gc_dispose_one` |
 | 84 | `rho_abi_reset` | () -> i32 | `__rho_gc_trailer` |
 | 85 | `__rho_gc_child` | (i32, i32, i32) -> i32 | `__rho_gc_push` |
+| 86 | `__rho_trap_leaked` | () -> i32 | — |
 
 ### The demand-included families
 

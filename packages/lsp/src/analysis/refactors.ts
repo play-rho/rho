@@ -698,15 +698,22 @@ function wordAt(doc: AnalysisDoc, offset: number): string | undefined {
  * - the tail's value — when the selection covers the block's tail
  *   expression, the new fn returns it and the call site is the tail
  *   expression `extractedFn(args)`;
- * - one escaped binding — when exactly one binding declared in the selection
- *   is used after it, the new fn returns it as its tail and the call site is
- *   `let name = extractedFn(args);` (`let mut` when the binding is one).
+ * - one escaped binding — when exactly one binding is left for the rest of
+ *   the fn — either one the selection declares and the rest uses, or one
+ *   outer binding the selection rebinds (`x = v`, `x += v`) and the rest
+ *   reads — the new fn returns it as its tail and the call site re-declares
+ *   it (`let name = extractedFn(args);`, `let mut` when the binding is one)
+ *   or rebinds it (`name = extractedFn(args);`), so the write is kept; a
+ *   rebind nothing reads afterwards stays local. A write through a place
+ *   (`xs[i] = v`, `p.n = v`) needs no return: it rides the object the
+ *   parameter shares with the caller, spelled `mut`.
  *
  * Refusals, each a readable message: the selection spans a block or match
  * boundary or covers only part of a statement; it carries a `return`, or a
  * `break`/`continue` targeting a loop outside the selection; it reads
- * `self`; several bindings escape; a free variable's type cannot be named;
- * or the enclosing fn lives in an imported module (extract edits one file).
+ * `self`; several bindings are left for the rest of the fn; a free
+ * variable's type cannot be named; or the enclosing fn lives in an imported
+ * module (extract edits one file).
  */
 export interface ExtractFunctionEdit {
   fnName: string;
@@ -788,18 +795,23 @@ function extractRegionInBlocks(
  * Every local binding the selection reads but does not declare, with the
  * offsets it is read at — the free variables that become parameters — plus
  * the bindings the selection declares that the rest of the fn uses (the
- * escapees).
+ * escapees), plus the outer bindings the selection rebinds (`x = v`,
+ * `x += v`): the rebind writes the parameter's copy, so the one the rest of
+ * the fn uses escapes through the new fn's return (the caller rebinds).
  */
 interface FreeReads {
   /** name -> the reads (each with the offset the name resolves from). */
   params: Map<string, { nameSpan: Span; reads: Span[]; isMut: boolean }>;
   /** name -> the escapee's binding, for the return-value spelling. */
   escapees: Map<string, { nameSpan: Span; isMut: boolean }>;
+  /** The outer bindings the selection rebinds, deduplicated by binding. */
+  writeThroughOuter: Array<{ name: string; nameSpan: Span; isMut: boolean }>;
 }
 
 function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion, fnEnd: number): FreeReads {
   const params = new Map<string, { nameSpan: Span; reads: Span[]; isMut: boolean }>();
   const escapees = new Map<string, { nameSpan: Span; isMut: boolean }>();
+  const writeThroughOuter: Array<{ name: string; nameSpan: Span; isMut: boolean }> = [];
   const considerUse = (span: Span, word: string): void => {
     const resolved = resolveIdent(doc, span.start, word);
     if (resolved === null || resolved.kind !== "local") return;
@@ -863,15 +875,45 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
       }
       case "AssignStmt": {
         // A write through a name: the site is recorded and judged after the
-        // parameters exist (see the markMut pass below the walk).
-        const spans: Span[] = [];
+        // parameters exist (see the markMut pass below the walk). A rebind of
+        // an OUTER binding (`x = v`, `x += v` — the name's binding lies
+        // outside the selection) writes the parameter's copy: the name joins
+        // the parameters (spelled mut, the body's text binds it) and the one
+        // the rest of the fn uses escapes through the new fn's return — the
+        // caller rebinds (`x = extractedFn(...)`), so the write is kept. A
+        // write through a place (`xs[i] = v`, `p.n = v`) reads the object the
+        // place names first: those idents join the uses (the parameter
+        // exists) and the write sites (the parameter spells mut), and the
+        // element write lands in the object the caller still references.
         if (stmt.target.kind === "VarTarget") {
-          writeSites.push({ span: stmt.target.span, word: stmt.target.name });
+          const resolved = resolveIdent(doc, stmt.target.span.start, stmt.target.name);
+          const outer =
+            resolved !== null &&
+            resolved.kind === "local" &&
+            !(resolved.nameSpan.start >= region.region.start && resolved.nameSpan.end <= region.region.end);
+          if (outer) {
+            if (!writeThroughOuter.some((e) => sameSpan(e.nameSpan, resolved!.nameSpan))) {
+              writeThroughOuter.push({ name: stmt.target.name, nameSpan: resolved!.nameSpan, isMut: true });
+            }
+            considerUse(stmt.target.span, stmt.target.name);
+            writeSites.push({ span: stmt.target.span, word: stmt.target.name });
+          } else {
+            writeSites.push({ span: stmt.target.span, word: stmt.target.name });
+          }
         } else {
-          collectIdentSpansInExpr(stmt.target.object, doc.text, spans);
+          const objectSpans: Span[] = [];
+          collectIdentSpansInExpr(stmt.target.object, doc.text, objectSpans);
+          for (const span of objectSpans) {
+            const word = doc.text.slice(span.start, span.end);
+            considerUse(span, word);
+            writeSites.push({ span, word });
+          }
+          if (stmt.target.kind === "IndexTarget") {
+            const indexSpans: Span[] = [];
+            collectIdentSpansInExpr(stmt.target.index, doc.text, indexSpans);
+            for (const span of indexSpans) considerUse(span, doc.text.slice(span.start, span.end));
+          }
         }
-        if (stmt.target.kind === "IndexTarget") collectIdentSpansInExpr(stmt.target.index, doc.text, spans);
-        for (const span of spans) writeSites.push({ span, word: doc.text.slice(span.start, span.end) });
         const valueSpans: Span[] = [];
         collectIdentSpansInExpr(stmt.value, doc.text, valueSpans);
         for (const span of valueSpans) considerUse(span, doc.text.slice(span.start, span.end));
@@ -972,7 +1014,7 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
       call.args.forEach((arg, i) => checkArg(i, arg));
     }
   }
-  return { params, escapees };
+  return { params, escapees, writeThroughOuter };
 }
 
 /** The checker signature of a call whose callee resolves by plain name. */
@@ -1040,8 +1082,19 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
   if (freeReads.params.has("self")) {
     return "the selection reads `self` — extracting a method's receiver is not supported";
   }
-  if (freeReads.escapees.size > 1) {
-    return `the selection declares ${freeReads.escapees.size} bindings the rest of the fn uses — extract a smaller selection`;
+  // A written-through outer binding whose value the rest of the fn reads
+  // escapes like a declared escapee: the new fn returns it and the call site
+  // rebinds, so the write is kept. A rebind nothing reads afterwards stays
+  // local — nothing would observe it.
+  const writeEscapes = freeReads.writeThroughOuter.filter((e) => {
+    const after = collectReferences(doc, { kind: "local", name: e.name, nameSpan: e.nameSpan }, false).filter(
+      (span) => span.start >= region.region.end && span.start <= fn.span.end,
+    );
+    return after.length > 0;
+  });
+  const escapeCount = freeReads.escapees.size + writeEscapes.length;
+  if (escapeCount > 1) {
+    return `the selection leaves ${escapeCount} bindings the rest of the fn uses — extract a smaller selection`;
   }
 
   // The parameters, in first-use order, each with a nameable type.
@@ -1077,8 +1130,17 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
     fnName = `extractedFn${n}`;
   }
 
-  // The return value: the tail's, one escaped binding's, or none.
-  const escapee = freeReads.escapees.size === 1 ? [...freeReads.escapees.entries()][0]! : undefined;
+  // The return value: the tail's, one escaped binding's, or none. The one
+  // escapee is either a binding the selection declares or an outer binding
+  // the selection rebinds — both return and both keep the rest of the fn's
+  // reads honest, the call site spelling differs (a re-declare vs a rebind).
+  const declared = freeReads.escapees.size === 1 ? [...freeReads.escapees.entries()][0]! : undefined;
+  const escapee =
+    declared !== undefined
+      ? { name: declared[0], isMut: declared[1].isMut, writtenThrough: false }
+      : writeEscapes.length === 1
+        ? { name: writeEscapes[0]!.name, isMut: writeEscapes[0]!.isMut, writtenThrough: true }
+        : undefined;
   let returnType: string | undefined;
   if (region.tail !== undefined) {
     const type = doc.analysis?.typeOf.get(region.tail);
@@ -1089,7 +1151,7 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
       returnType = formatRhoType(type);
     }
   } else if (escapee !== undefined) {
-    const binding = visibleLocalAt(fn, region.region.end, escapee[0], doc.analysis);
+    const binding = visibleLocalAt(fn, region.region.end, escapee.name, doc.analysis);
     returnType =
       binding?.typeText !== undefined && binding.typeText !== "unknown"
         ? binding.typeText
@@ -1097,7 +1159,7 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
           ? formatRhoType(binding.resolvedType)
           : undefined;
     if (returnType === undefined) {
-      return `cannot name the type of '${escapee[0]}' — write the annotation on the binding first`;
+      return `cannot name the type of '${escapee.name}' — write the annotation on the binding first`;
     }
   }
 
@@ -1120,7 +1182,7 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
     region.tail !== undefined
       ? ""
       : escapee !== undefined
-        ? `\n  ${escapee[0]}`
+        ? `\n  ${escapee.name}`
         : "";
   const paramsPart = paramTexts.length > 0 ? `${paramTexts.join(", ")}` : "";
   const retPart = returnType !== undefined && returnType !== "unit" ? ` -> ${returnType}` : "";
@@ -1139,14 +1201,17 @@ export function extractFunctionAction(doc: AnalysisDoc, range: LspRange): Extrac
     insertAt = prevStart;
   }
 
-  // The call site: a plain statement, a `let` for the escaped binding, or the
-  // tail expression without a semicolon.
+  // The call site: a plain statement, a `let` for the escaped binding (a
+  // rebind, no `let`, for a written-through outer binding), or the tail
+  // expression without a semicolon.
   const argsPart = paramNames.join(", ");
   let callText: string;
   if (region.tail !== undefined) {
     callText = `${fnName}(${argsPart})`;
+  } else if (escapee !== undefined && escapee.writtenThrough) {
+    callText = `${escapee.name} = ${fnName}(${argsPart});`;
   } else if (escapee !== undefined) {
-    callText = `${escapee[1].isMut ? "let mut " : "let "}${escapee[0]} = ${fnName}(${argsPart});`;
+    callText = `${escapee.isMut ? "let mut " : "let "}${escapee.name} = ${fnName}(${argsPart});`;
   } else {
     callText = `${fnName}(${argsPart});`;
   }

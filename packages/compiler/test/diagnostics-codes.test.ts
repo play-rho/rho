@@ -48,11 +48,12 @@ function tableCodes(): string[] {
  * spelling maps onto the same gate) and `lint` the lint voice.
  */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
-  const build = repro.features !== undefined
+  const gate = repro.features !== undefined
     ? { features: repro.features }
     : repro.simd !== undefined
       ? { simd: repro.simd }
-      : undefined;
+      : {};
+  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {
@@ -260,9 +261,12 @@ describe("diagnostics code census", () => {
     // file spellings family, E0225-E0228 the #[export] attribute and
     // export-closure families, E0229 the generic-declaration family (the
     // declaration and instantiation laws), E0230 closure inference (the
-    // light `=>` closure's wall), and E0231 the Map/Set key-type law; the
-    // next new family takes E0232.
-    for (let n = 200; n <= 231; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // light `=>` closure's wall), E0231 the Map/Set key-type law, E0232 the
+    // type-less collection construction family (the ergonomics landing —
+    // nothing defaults silently to i32), and E0233 the build-time constant
+    // override family (the build-define landing's mismatch law); the next
+    // new family takes E0234.
+    for (let n = 200; n <= 233; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the
@@ -272,9 +276,10 @@ describe("diagnostics code census", () => {
     // reference cycles; W0207 the struct-reference-cycle lint, W0208-W0210
     // the lint command's documentation-coverage and manual-index-loop lints,
     // W0211 the driver's module-shadowing lint, W0212 the redundant-widening
-    // cast, and W0213 the manual-unwrap-or style lint. The next lint family
-    // takes W0214.
-    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // cast, W0213 the manual-unwrap-or style lint, and W0214 the checker's
+    // unknown-build-time-override warning (the build-define landing). The
+    // next lint family takes W0215.
+    for (let n = 200; n <= 214; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {

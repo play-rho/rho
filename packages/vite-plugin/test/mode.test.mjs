@@ -19,15 +19,22 @@
  *
  * The Chrome leg (browser.test.mjs) pins the in-page console shape of the
  * dev trap and the page-unload leak report; everything here runs in Node.
+ *
+ * A final block pins the release overflow opt-in: the manifest's
+ * `[build] overflow = "trap"` reaches the vite compiles in every mode —
+ * the wasm bytes carry the checks and the rho_abi record — while the glue
+ * keeps the release shape (no debug carry), and a `[profiles.release]`
+ * override restores the wrap law byte for byte.
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, createServer } from "vite";
+import { readRhoAbi } from "@play-rho/compiler";
 import { rhoPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const FIXTURE = new URL("./fixture", import.meta.url).pathname;
 
@@ -118,7 +125,7 @@ async function buildApp(root, input, pluginOptions, env = undefined) {
     hasWarned: () => false,
     hasErrorLogged: () => false,
   };
-  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-mode-"));
+  const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-mode-"));
   try {
     await withEnv(env, async () => {
       await build({
@@ -170,7 +177,7 @@ async function serveBoom(root, pluginOptions) {
 
 describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () => {
   it("a [profiles.dev] debug = true project traps under vite serve with no plugin options — the glue renders the trap and the shadow stack", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-devprof-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-devprof-"));
     try {
       makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
       const served = await serveBoom(dir, {});
@@ -197,7 +204,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("release output is byte-identical: [profiles.dev] debug = true must not leak into vite build", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-rel-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-rel-"));
     try {
       // One project, built twice in place (the compile embeds the source
       // path for the trap record's labels, so a byte-identity pin stays
@@ -217,8 +224,8 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("NODE_ENV=development vite build turns debug on with an INFO line naming the source", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-devbuild-"));
-    const plain = mkdtempSync(join(tmpdir(), "rho-vite-devbuild-b-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-devbuild-"));
+    const plain = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-devbuild-b-"));
     try {
       makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
       makeApp(plain, {});
@@ -245,7 +252,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("NODE_ENV=production over [build] debug = true prints the WARNING; strict: true fails the build", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-prod-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-prod-"));
     try {
       makeApp(dir, { manifest: "[build]\ndebug = true\n" });
       const warned = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
@@ -264,7 +271,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("rhoPlugin({ std: false }) refuses a std import with the error naming the setting", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-nostd-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-nostd-"));
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "rho.toml"), '[package]\nname = "app"\n');
@@ -294,7 +301,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("an explicit debug option beats every manifest layer; mode: release over [profiles.dev] stays clean", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-explicit-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-explicit-"));
     try {
       makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
       // debug: false in the dev server: the release shape, no traps, and
@@ -316,7 +323,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
   });
 
   it("the manifest's [web.views] applies under vite — a viewable result crosses as a typed array over module memory", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rho-vite-views-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-views-"));
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(
@@ -351,6 +358,44 @@ describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () =>
       } finally {
         await server.close();
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest", () => {
+  it("[build] overflow = \"trap\" reaches the vite compiles in every mode; the wasm carries the checks and records the policy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-ovtrap-"));
+    try {
+      makeApp(dir, { manifest: '[build]\noverflow = "trap"\n' });
+      // The dev server compiles with the check on: boom() throws. No debug
+      // instrument rides along, so the glue carries no located rendering —
+      // the bare engine trap, the same shape every release trap takes.
+      const served = await serveBoom(dir, {});
+      assert.ok(served.trapped, "the opt-in's overflow check traps under the dev server");
+      assert.doesNotMatch(served.message, /integer overflow at/, "no debug carry: the glue stays the release shape");
+      assert.doesNotMatch(served.message, /at overflow \(/, "no shadow stack under the trap line");
+      // The release build carries the checks in the bytes and records the
+      // policy; the plain release build wraps instead. The compile embeds
+      // the source path, so the byte-identity pin builds in place: one
+      // directory, three manifests.
+      const opted = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(opted.failed, undefined, `${opted.failed?.message ?? ""}${opted.lines.join("\n")}`);
+      assert.ok(opted.wasmBytes, "the wasm asset emitted");
+      assert.deepEqual(readRhoAbi(new Uint8Array(opted.wasmBytes))?.capabilities, ["overflow-trap"]);
+      makeApp(dir, {});
+      const plainBuild = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(plainBuild.failed, undefined, `${plainBuild.failed?.message ?? ""}`);
+      assert.deepEqual(readRhoAbi(new Uint8Array(plainBuild.wasmBytes))?.capabilities, []);
+      assert.notDeepEqual(opted.wasmBytes, plainBuild.wasmBytes, "the opt-in changes the release bytes");
+
+      // A [profiles.release] override restores the wrap law byte for byte
+      // — the profile layers over [build] exactly as debug's does.
+      makeApp(dir, { manifest: '[build]\noverflow = "trap"\n\n[profiles.release]\noverflow = "wrap"\n' });
+      const overridden = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(overridden.failed, undefined, `${overridden.failed?.message ?? ""}${overridden.lines.join("\n")}`);
+      assert.deepEqual(overridden.wasmBytes, plainBuild.wasmBytes, "the override restores the release bytes");
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }

@@ -39,6 +39,51 @@ so the module stays a plain WASI command (the abort law — every runtime
 allocation happens before the state changes it enables, and the abort ends
 the call — is `spec/reference/modules.md`'s, under Runtime failures).
 
+## The trap law: a trapped instance stays safe, and its leak is counted
+
+A trap writes its record and stops the call — no `Drop`, no `defer`, no
+unwinding (item 129's build mode) — and the objects the stack's locals
+owned stay counted. Three laws make that safe to build on.
+
+**Memory safety, stated and pinned.** Every runtime operation traps BEFORE
+it mutates a memory structure: an allocation's grow path advances the bump
+pointer only after `memory.grow` answers, a `push` installs its new buffer
+(cap and data words) only after the reallocation succeeded, a hash table's
+rehash allocates the fresh slot and control arrays before the old table's
+header moves, the disposal/trace/collector stacks and the alloc-log table
+reserve before their state cells update, and every checked access compares
+before it stores. After any trap the free lists and every RC header are
+valid, so the instance is safe to call again — what may be half-changed is
+the program's LOGICAL state (an interrupted sort's permutation, a loop's
+progress), never the heap.
+
+**The leak is an upper bound the host can read.** Every export entry —
+`main` and every `pub fn` export, the same instance-entry set that resets
+the stack budget and the trace count — records the live-object count into
+a fixed memory word (`TRAP_ENTRY_LIVE`, the layout table in `ir.ts`) in
+its prologue. After a trap the specification export `__rho_trap_leaked()`
+answers the difference: the trapped call's surviving allocations, the
+objects its locals still owned when the frames were abandoned. The host
+side answers `trapState() -> { kind, leaked }` (kind 0 = nothing pending;
+`leaked` is reported only alongside a nonzero kind), and item 94's
+`memory.stats()` reads the same record. An export entry that calls another
+exported fn as ordinary code restarts the window at the inner entry —
+exact for every host-initiated call, and it never overstates the leak.
+Because every kernel traps before it mutates, the leaked blocks are
+counted and addressable, and the exit-time check (`__rho_live_objects`
+=== 0) reads only what genuinely survived.
+
+**The guidance, written.** Logical invariants may be broken: the user's
+data may be half-changed, so a STATEFUL kernel is re-instantiated after a
+trap and a STATELESS one may continue — the trap stops the call, never
+the instance, and every later export call runs to completion correctly.
+The record stays pending across those clean calls (write-on-trap; only
+`main`'s re-entry clears it), so a host reads the `trapState()` pair right
+after the trap it responded to. Resources held only by locals — files,
+locks, host handles — leak until unwinding lands (item 129): under
+`abort` there is no drop walk on the trap path, so the count includes
+whatever those wrappers owned.
+
 ## Escape promotion: non-escaping constructors never allocate
 
 A heap struct whose every use stays inside its function does not need to be

@@ -51,11 +51,14 @@ export interface EmitOptions {
   simd?: boolean;
   /**
    * How a failed memory grow reports. `"trap"` (the default) fills the trap
-   * record with kind 2 and traps: no import exists, so the module runs on any
-   * engine, and a host reads the record from the exported memory after the
-   * trap. `"hook"` emits the compiler's own `rho.oom` import and calls it;
-   * the host shim throws `RhoOOM`, a catchable error instead of a trap. A
-   * module that cannot allocate imports nothing in either mode.
+   * record with kind 2 — the refused size and the allocation site, which
+   * every `rho_alloc` call carries as its third argument — and traps: no
+   * import exists, so the module runs on any engine, and a host reads the
+   * record from the exported memory after the trap. `"hook"` emits the
+   * compiler's own `rho.oom(bytes, site)` import and calls it with the same
+   * two facts; the host shim throws `RhoOOM` carrying them, a catchable
+   * error instead of a trap. A module that cannot allocate imports nothing
+   * in either mode.
    */
   oom?: "trap" | "hook";
   /**
@@ -141,11 +144,14 @@ export interface EmitOptions {
    * span; `isOverflowCheckedBinop`) runs a per-op overflow test on the
    * wrapped result and traps through `__rho_trap` with kind 9, the operands'
    * low 32 bits and the operator's site — `integer overflow at
-   * file:line:col`, the division fault's shape. Release keeps the wasm
-   * wrapping contract: no test, no record, byte-identical to the unchecked
-   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
-   * strength-reduced address registers) never carries the stamp and is never
-   * checked in either build. With debug off a `debug_assert` call compiles
+   * file:line:col`, the division fault's shape. The overflow checks alone
+   * have a release spelling (`overflow: "trap"`, the opt-in that carries no
+   * other instrument); everything else here stays debug-only. A plain
+   * release build keeps the wasm wrapping contract: no test, no record,
+   * byte-identical to the unchecked shape. Arithmetic the lowering
+   * introduced itself (loop cursor steps, strength-reduced address
+   * registers) never carries the stamp and is never checked in either
+   * build. With debug off a `debug_assert` call compiles
    * to nothing: its condition was type-checked but is not evaluated, so a
    * debug_assert condition must be side-effect-free to stay meaningful in
    * release builds. Plain `assert` and `unreachable` are unaffected.
@@ -179,18 +185,37 @@ export interface EmitOptions {
    * host's leak report (default false). Every `rho_alloc` stores the block's
    * (type tag, allocation-site offset) at its address — the site is the
    * allocating expression's source offset where the lowering carries one,
-   * 0 for allocations inside shared runtime helpers — and every disposal
-   * removes the entry, so the table holds exactly the objects the exit-time
-   * leak counter counts. `rho run --leak-report` walks it after `main`
+   * 0 for allocations inside shared runtime helpers; the argument is
+   * universal (the failed-grow path files it into the trap record) and this
+   * flag adds the table that keeps it per block — and every disposal
+   * removes the entry, so the table holds exactly the objects the exit-time leak
+   * counter counts. `rho run --leak-report` walks it after `main`
    * returns and prints the histogram (`3 × Node (allocated at main.rho:42)`),
    * resolving each offset against the source it compiled. The state cells the
    * host reads live at the fixed address ALLOC_LOG_STATE_ADDR (ir.ts); the
    * table itself is a bump-reserved open-addressing hash set that grows by
-   * doubling. A build without the flag emits none of it — no third alloc
-   * argument, no table code, byte-identical to the unchecked shape, the same
+   * doubling. A build without the flag emits no table code — byte-identical
+   * to the logged shape minus the put/remove tails, the same
    * law `debug` keeps for its overflow checks.
    */
   allocLog?: boolean;
+  /**
+   * The release build's overflow-check opt-in (default `"wrap"`): `"trap"`
+   * turns the debug builds' i32/i64 `+`/`-`/`*` overflow checks on in a
+   * build that carries no other debug instrument — `debug_assert` stays
+   * dropped, the shadow call stack stays off, and the module is the release
+   * shape everywhere except the functions that carry a source-level
+   * arithmetic site, whose bodies grow the per-op test and the kind-9 trap
+   * record (`integer overflow at file:line:col`, the debug build's record —
+   * see `isOverflowCheckedBinop`). The default keeps the wasm wrapping
+   * contract: no test, no record, byte-identical to the unchecked shape.
+   * The setting is recorded in the `rho_abi` section's capability list (the
+   * `overflow-trap` build-policy name) so the capability page and the bench
+   * records see it. Arithmetic the lowering introduced itself (loop cursor
+   * steps, strength-reduced address registers) never carries the stamp and
+   * is never checked in either spelling.
+   */
+  overflow?: "wrap" | "trap";
   /**
    * Library build: the module's API is its `pub fn` exports alone. `main`
    * is NOT a reachability root and is not exported even when the source
@@ -419,6 +444,46 @@ export interface EmitOptions {
    * module records nothing and every host's exit check applies.
    */
   allowLeaks?: boolean;
+  /**
+   * Build-time constant overrides: `const NAME: T = …;` declarations whose
+   * initializer the BUILD supplies, keyed by the constant's (merged) name,
+   * valued by the raw text the host spells — the CLI's `--set NAME=value`,
+   * the manifest's `[build.define] NAME = "value"`, a bundler plugin's
+   * `define`. The checker parses each value against the constant's declared
+   * type at compile time: an int, float or bool constant takes the matching
+   * literal spelling, a string constant takes the text verbatim, and a
+   * mismatch is a compile error naming both the constant and the value
+   * (E0233); an override naming a constant the source does not declare is a
+   * warning (W0214). The overridden initializer is the synthesized literal —
+   * both const families (the source-inlined scalar literal and the folded
+   * aggregate/expression family) read it, so every use site sees the build's
+   * value and the module stays deterministic: the defines are identity
+   * inputs, and two builds of one source with the same defines are
+   * byte-identical. Absent: every constant keeps its source initializer.
+   */
+  define?: Record<string, string>;
+  /**
+   * The build identity recorded into the module's `rho_abi` section (ABI
+   * v9's trailing string, empty when unset). Three spellings:
+   *
+   * - a literal string: recorded verbatim (`--build-id=v2.3.1` or a git
+   *   hash) — the value the glue reports and the capability page shows;
+   * - `"content"`: the compiler digests the compile's own inputs — the
+   *   composite source plus each `define` entry in sorted-key order — with
+   *   SHA-256, so builds of the same content share the identifier and any
+   *   changed input (source or override) changes it;
+   * - `"module-hash"`: the emitter digests every byte the module carries
+   *   BEFORE the `rho_abi` section — the digest cannot include the section
+   *   that records it (no self-describing fixed point), so it is defined as
+   *   the hash of the plain module's other sections, and two builds of the
+   *   same inputs hash the same bytes and record the same identifier.
+   *
+   * Unset (the default, the byte-identity law): the section records the
+   * empty string and nothing else moves — `rho run --build-info` prints
+   * `none`. The `content` and `module-hash` spellings are reserved words in
+   * the CLI's `--build-id` grammar; any other spelling is a literal.
+   */
+  buildId?: string;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */

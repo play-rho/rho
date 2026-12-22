@@ -22,6 +22,7 @@
 import { typedExternImports } from "./typedexterns.js";
 import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./features.js";
 import { wasiTierForFunction } from "./capabilities.js";
+import { TRAP_RECORD_ADDR } from "./ir.js";
 
 /**
  * The `rho_abi` custom section's format version — the constant an ABI
@@ -74,7 +75,7 @@ import { wasiTierForFunction } from "./capabilities.js";
  * feature list — a u32 count and that many names: the feature list's wasm
  * tiers plus the built-in host groups (`rho_clock`, `rho_canvas`,
  * `rho_webaudio`, `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`,
- * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_debug`)
+ * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_env`, `rho_debug`)
  * among the import table's namespaces, in canonical order — the one
  * self-describing "what does this module need" list the capability page and
  * `rho doc --capabilities` read (see capabilities.ts). The import table
@@ -87,9 +88,14 @@ import { wasiTierForFunction } from "./capabilities.js";
  * and the section mirrors the wasm export section, globals included. Both
  * moves kept every existing field in place (additive appends) and both
  * moved the counter, because an old reader's law refuses trailing bytes
- * rather than stepping over them.
+ * rather than stepping over them. 9 appended the BUILD IDENTITY — one
+ * string after the core version pair, the `EmitOptions.buildId` the build
+ * spells (a literal, the content digest, or the module-hash digest; the
+ * empty string when the build names none, the byte-identity default) — the
+ * identity field `rho run --build-info` prints, the generated glue reports
+ * and the capability page shows.
  */
-export const RHO_ABI_VERSION = 8;
+export const RHO_ABI_VERSION = 9;
 
 
 /**
@@ -109,15 +115,42 @@ export class RhoExit extends Error {
 }
 
 /**
+ * Thrown by a host binding that refuses a surface the module asked for, at
+ * the call: the message names the surface and the working alternative (the
+ * process group's interrupt registration refuses this way — no host
+ * dispatches interrupt handlers yet). The throw unwinds the wasm call the
+ * way a host-side refusal always has: no trap record is written, the
+ * instance stays usable, and the next export call runs.
+ */
+export class RhoRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RhoRefused";
+  }
+}
+
+/**
  * Thrown by the `rho.oom` shim when the module's allocator cannot grow linear
  * memory far enough — the program has allocated beyond the memory limit. The
  * error surfaces as the program's runtime failure, in place of the bare trap
- * the raw `unreachable` would have raised.
+ * the raw `unreachable` would have raised. The module passes the same two
+ * facts the trap-mode record carries: `bytes`, the refused allocation's byte
+ * count, and `site`, the allocation site's composite source offset (0 where
+ * a shared runtime helper allocated — the same 0-law the trap record's
+ * offset word keeps). A host that compiled the source resolves `site` to
+ * `file:line:col` the way it resolves a trap record's.
  */
 export class RhoOOM extends Error {
-  constructor() {
-    super("out of memory");
+  /** The refused allocation's byte count, as the module reported it. */
+  readonly bytes: number | undefined;
+  /** The allocation site's composite source offset (0 = no source site). */
+  readonly site: number | undefined;
+
+  constructor(bytes?: number, site?: number) {
+    super(bytes !== undefined ? `out of memory (${bytes} bytes)` : "out of memory");
     this.name = "RhoOOM";
+    this.bytes = bytes;
+    this.site = site;
   }
 }
 
@@ -426,11 +459,12 @@ export function wasiImports(
       ...(opts?.oomHook === true
         ? {
             rho: {
-              // The allocator hits this when memory.grow refuses; the throw
-              // ends the run the way proc_exit ends it — never returning to
-              // the module.
-              oom(): never {
-                throw new RhoOOM();
+              // The allocator hits this when memory.grow refuses, passing the
+              // refused byte count and the allocation site — the same two
+              // facts the trap-mode record carries; the throw ends the run
+              // the way proc_exit ends it — never returning to the module.
+              oom(bytes: number, site: number): never {
+                throw new RhoOOM(bytes, site);
               },
             },
           }
@@ -689,6 +723,152 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
     p = bodyEnd;
   }
   return undefined;
+}
+
+/**
+ * The module's linear-memory limits in pages, read straight from the bytes:
+ * `{ initial, maximum }` where `maximum` is the declared cap (undefined when
+ * the module declares none — the engine's wasm32 ceiling, 65,536 pages, is
+ * then the law), or undefined when the module defines and imports no memory
+ * at all. An IMPORTED memory (the threads build's shared one) answers its
+ * import's limits — the module's only memory either way, so the first memory
+ * the walk meets is the answer. This is what a failure report reads to print
+ * the current pages against the maximum after an out of memory: the trap
+ * record names the refused bytes, the instance's memory names the pages the
+ * run reached, and this walk names the ceiling those pages hit. The walk is
+ * the ABI readers' discipline (bounds-checked, never throwing — a malformed
+ * section answers undefined).
+ */
+export function readMemoryLimits(wasm: Uint8Array): { initial: number; maximum?: number } | undefined {
+  let p = 8; // the fixed magic + version header
+  const u32 = (): number | undefined => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      if (p >= wasm.length) return undefined;
+      const byte = wasm[p++]!;
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return result;
+    }
+  };
+  const limits = (): { initial: number; maximum?: number } | undefined => {
+    if (p >= wasm.length) return undefined;
+    const flags = wasm[p++]!;
+    const initial = u32();
+    if (initial === undefined) return undefined;
+    if ((flags & 0x01) === 0) return { initial };
+    const maximum = u32();
+    if (maximum === undefined) return undefined;
+    return { initial, maximum };
+  };
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const size = u32();
+    if (size === undefined) return undefined;
+    const bodyEnd = p + size;
+    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
+    if (id === 2) {
+      // The import section: a memory import (kind 0x02) is the threads
+      // build's shared memory — the module's only memory — and its limits
+      // are the answer. Other import kinds skip past their payloads.
+      const count = u32();
+      if (count === undefined) return undefined;
+      for (let i = 0; i < count; i++) {
+        const moduleLen = u32();
+        if (moduleLen === undefined) return undefined;
+        if (p + moduleLen > wasm.length) return undefined;
+        p += moduleLen;
+        const fieldLen = u32();
+        if (fieldLen === undefined) return undefined;
+        if (p + fieldLen > wasm.length) return undefined;
+        p += fieldLen;
+        if (p >= wasm.length) return undefined;
+        const kind = wasm[p++]!;
+        if (kind === 0x02) return limits();
+        if (kind === 0x00) {
+          if (u32() === undefined) return undefined;
+        } else if (kind === 0x01) {
+          if (p >= wasm.length) return undefined;
+          const flags = wasm[p++]!;
+          if (u32() === undefined) return undefined;
+          if ((flags & 0x01) !== 0 && u32() === undefined) return undefined;
+          if (p >= wasm.length) return undefined;
+          p += 1; // the element type byte
+        } else if (kind === 0x03) {
+          if (p + 2 > wasm.length) return undefined;
+          p += 2;
+        } else {
+          // A tag import or anything newer: refuse the walk rather than
+          // guess — the engine's instantiate error is the honest voice.
+          return undefined;
+        }
+      }
+    } else if (id === 5) {
+      // The memory section: one defined memory is the ordinary build's
+      // shape; its limits are the answer.
+      const count = u32();
+      if (count === undefined) return undefined;
+      if (count < 1) return undefined;
+      return limits();
+    }
+    p = bodyEnd;
+  }
+  return undefined;
+}
+
+/**
+ * The trap law's host-side answer, read off a live instance: `kind` is the
+ * trap record's kind word (0 = nothing pending — a fresh instance, or one
+ * whose `main` has since re-entered and cleared the record), and `leaked`
+ * is the trapped call's surviving allocations — the difference
+ * `__rho_trap_leaked()` answers against the live-object count the export
+ * boundary recorded at entry. `leaked` is an UPPER BOUND on what the trap
+ * leaked: everything the call's locals still owned when the frames were
+ * abandoned. The record's remaining words (index, length, offset,
+ * msgPtr/msgLen) stay readable from the exported memory at
+ * `TRAP_RECORD_ADDR` for hosts that locate the failure; this helper covers
+ * the two questions every host asks first — what happened, and how much
+ * did it leave behind.
+ *
+ * THE GUIDANCE the number serves (spec/internals/memory.md): a trap leaves
+ * the HEAP valid — free lists and RC headers — but the program's logical
+ * state may be half-changed, so a STATEFUL kernel is re-instantiated after
+ * a trap and a STATELESS one may continue. Resources held only by locals
+ * (files, handles) leak until unwinding lands. The instance itself stays
+ * safe to call: any export runs to completion correctly after a trap, and
+ * the exit-time leak check reads only what genuinely survived.
+ *
+ * A module without the specification export (another producer's, or a
+ * hand-trimmed one) answers `leaked: 0` rather than guessing.
+ */
+export interface RhoTrapState {
+  /** The trap record's kind word: 0 none pending, 2 out of memory, 1 index
+   * out of bounds, and so on (the TRAP_KIND_* table in ir.ts). */
+  kind: number;
+  /** The trapped call's surviving allocations (0 when `kind` is 0). */
+  leaked: number;
+}
+
+/**
+ * Read `trapState()` off an instance (see `RhoTrapState`): the trap
+ * record's kind from the exported memory, and — only when a trap is
+ * actually pending — the leaked count from the `__rho_trap_leaked()`
+ * specification export. Calling it between calls (kind 0) reports no
+ * leak even though the export would answer the previous call's net
+ * allocation: the leaked count means something only alongside a trap.
+ */
+export function trapState(instance: WebAssembly.Instance): RhoTrapState {
+  const memoryExport = instance.exports["memory"];
+  if (!(memoryExport instanceof WebAssembly.Memory)) return { kind: 0, leaked: 0 };
+  // A fresh DataView per call: memory.grow replaces the buffer underneath
+  // any cached view, and this read is always about the current buffer.
+  const view = new DataView(memoryExport.buffer);
+  const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+  if (kind === 0) return { kind: 0, leaked: 0 };
+  const leakedFn = instance.exports["__rho_trap_leaked"];
+  const leaked = typeof leakedFn === "function" ? Number(leakedFn()) : 0;
+  return { kind, leaked };
 }
 
 /**

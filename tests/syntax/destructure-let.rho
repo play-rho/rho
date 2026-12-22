@@ -1,4 +1,4 @@
-// title: destructuring let — let (a, b) = tuple, patterns nest
+// title: destructuring let — let (a, b) = tuple, patterns nest, let mut names
 
 import "std/test";
 
@@ -25,6 +25,19 @@ fn main() -> i32 {
   let replaced = (1, 2);
   let replaced = (replaced.0 + 10, replaced.1);
   let s = test.eqI32(s, "tuples are immutable; a new one replaces the old whole", 11, replaced.0);
+
+  let mut (w1, w2) = (1, 2);
+  w1 = w1 + 10;
+  w2 += 20;
+  let s = test.eqI32(
+    s,
+    "let mut declares writable names; the tuple stays a value",
+    1122,
+    w1 * 100 + w2,
+  );
+  let mut (nested1, (nested2, _)) = (1, (2, 3));
+  nested2 = nested2 * 5;
+  let s = test.eqI32(s, "mut patterns nest like plain ones", 11, nested1 + nested2);
 
   println(test.report(s));
   test.exitCode(s)

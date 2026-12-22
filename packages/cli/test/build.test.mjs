@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantiateRho } from "@play-rho/compiler";
+import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -53,6 +53,34 @@ const SMALL = "fn main() -> i32 {\n  0\n}\n";
  */
 const OOM_PROGRAM =
   "fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
+
+/**
+ * A program whose every allocation comes from ONE source site: `make` builds
+ * its value only at the recursion's base (line 4's construction) and moves it
+ * up unchanged, so the wall always lands at `4:12` — and every element goes
+ * through the same `make(2)` → `make(1)` → `make(0)` recursion, so a debug
+ * run always has the same frames in flight when it dies. The builder-form
+ * `Array.new` preallocates its buffer once at the start (far from the cap),
+ * so no growth allocation can take the wall instead. Line math: the
+ * construction is at 4:12, the recursive call at 6:15, the closure's call at
+ * 10:41. The objects stay alive in `keep`, or the free list would absorb the
+ * blocks and the program would run forever. Never run it without a maximum.
+ */
+const BIG_OOM_PROGRAM = [
+  "struct Big { f0: i64, f1: i64, f2: i64, f3: i64, f4: i64, f5: i64, f6: i64, f7: i64, f8: i64, f9: i64, f10: i64, f11: i64 }",
+  "fn make(n: i32) -> Big {",
+  "  if n <= 0 {",
+  "    return Big { f0: 0, f1: 0, f2: 0, f3: 0, f4: 0, f5: 0, f6: 0, f7: 0, f8: 0, f9: 0, f10: 0, f11: 0 };",
+  "  }",
+  "  let inner = make(n - 1);",
+  "  return inner;",
+  "}",
+  "fn main() -> i32 {",
+  "  let keep = Array.new(300000, fn(i) => make(2));",
+  "  return keep.len();",
+  "}",
+  "",
+].join("\n");
 
 /** A project scaffolded by hand: `[package]` with `name`, plus `extra` appended. */
 function makeProject(dir, name, extra = "") {
@@ -363,7 +391,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
         ],
         ["[build]\ncoverage = 1\n", `'coverage' must be true or false, found integer`],
         [
@@ -375,6 +403,8 @@ describe("rho build options", () => {
         ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration`],
         ['[build]\nfeatures = ["simd", "simd"]\n', `'features' names 'simd' twice`],
         ['[build]\nfeatures = ["simd"]\nsimd = true\n', `'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from '[build]' and keep features = ["simd"]`],
+        ['[build]\noverflow = true\n', `'overflow' must be "wrap" or "trap", found boolean`],
+        ['[build]\noverflow = "saturate"\n', `'overflow' must be "wrap" or "trap", found string`],
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
@@ -430,26 +460,117 @@ describe("rho build options", () => {
       });
     }));
 
+  it("[build] overflow = \"trap\" builds a release module whose arithmetic traps; the default build wraps", () =>
+    inScratch(async (dir) => {
+      const SOURCE = "fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n";
+      const project = makeProject(dir, "ovt", '[build]\noverflow = "trap"\n');
+      writeFileSync(join(project, "src", "main.rho"), SOURCE);
+      const built = rhoIn(project, "build");
+      assert.equal(built.status, 0, built.stderr);
+      const wasm = new Uint8Array(readFileSync(join(project, "target", "ovt", "ovt.wasm")));
+      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["overflow-trap"], "the opt-in rides the rho_abi record");
+      const trapped = await instantiateRho(wasm, () => {});
+      assert.throws(() => trapped.exports["main"](), "the release build's arithmetic traps");
+
+      // The same source without the key: the wrap law, and no policy name.
+      const plain = makeProject(dir, "ovw", "");
+      writeFileSync(join(plain, "src", "main.rho"), SOURCE);
+      const plainBuilt = rhoIn(plain, "build");
+      assert.equal(plainBuilt.status, 0, plainBuilt.stderr);
+      const plainWasm = new Uint8Array(readFileSync(join(plain, "target", "ovw", "ovw.wasm")));
+      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, []);
+      const wrapped = await instantiateRho(plainWasm, () => {});
+      assert.equal(wrapped.exports["main"](), -2147483648, "the default build wraps silently");
+    }));
+
   // ------------------------------------------------------------------
   // Out of memory: the trap-record path and the rho.oom hook path.
   // ------------------------------------------------------------------
 
-  it("trap mode: an allocation past max-pages reports the record's size, in a project and single-file", () =>
+  it("trap mode: an allocation past max-pages reports the size and the pages it died at, in a project and single-file", () =>
     inScratch((dir) => {
       const project = makeProject(dir, "tight", '[build]\nmax-pages = 1\n');
       writeFileSync(join(project, "src", "main.rho"), OOM_PROGRAM);
       const result = rhoIn(project, "run");
       assert.equal(result.status, 1, result.stderr);
-      const match = /^error: out of memory \((\d+) bytes\)\n$/.exec(result.stderr);
+      const match = /^error: out of memory \((\d+) bytes\) \(pages 1\/1\)\n$/.exec(result.stderr);
       assert.ok(match !== null, `stderr should be the OOM message: ${JSON.stringify(result.stderr)}`);
       assert.ok(Number(match[1]) > 0, "the record should carry the failed allocation's size");
+      // This program's wall is the array's buffer growth — an allocation a
+      // shared runtime helper makes, which carries no source site — so the
+      // line names no position.
+      assert.ok(!result.stderr.includes(" at "), `a helper allocation names no site: ${JSON.stringify(result.stderr)}`);
 
       // The same path single-file, the cap coming from the flag.
       const file = join(dir, "oom.rho");
       writeFileSync(file, OOM_PROGRAM);
       const flagged = rho("run", file, "--max-pages", "1");
       assert.equal(flagged.status, 1);
-      assert.match(flagged.stderr, /^error: out of memory \(\d+ bytes\)\n$/);
+      assert.match(flagged.stderr, /^error: out of memory \(\d+ bytes\) \(pages 1\/1\)\n$/);
+    }));
+
+  it("a sited allocation past max-pages names the allocating line; the debug run adds the frames", () =>
+    inScratch((dir) => {
+      // Every rho_alloc call carries the allocating expression's source
+      // offset, and the grow refusal files it into the record, so the run
+      // names the line like every other checked failure. BIG_OOM_PROGRAM
+      // allocates only at one construction (the recursion's base) and always
+      // at the same depth, so both the site and the frames in flight are
+      // deterministic — the wall cannot land on a helper-side buffer growth
+      // or a different frame without the program itself changing.
+      writeFileSync(join(dir, "big.rho"), BIG_OOM_PROGRAM);
+      const release = rho("run", join(dir, "big.rho"), "--max-pages", "64");
+      assert.equal(release.status, 1, release.stderr);
+      assert.match(
+        release.stderr,
+        // A single-file run's label is the path given, a project run's the
+        // module path — either way it ends in big.rho.
+        /^error: out of memory \(\d+ bytes\) at .*big\.rho:4:12 \(pages \d+\/64\)\n$/,
+        `release stderr: ${JSON.stringify(release.stderr)}`,
+      );
+      // A release build pushes no shadow entries: no trace line.
+      assert.ok(!release.stderr.includes("\nat "), `release prints no frames: ${JSON.stringify(release.stderr)}`);
+
+      // The debug build's shadow call stack under the same line: the frames
+      // in flight when the allocation refused, innermost first — make's
+      // recursion (two callers in flight at this program's wall) under the
+      // builder closure, under main. The debug run's mode line rides first
+      // (the --debug selection logs itself), so the error line is found, not
+      // split off positionally.
+      const debug = rho("run", join(dir, "big.rho"), "--max-pages", "64", "--debug");
+      assert.equal(debug.status, 1, debug.stderr);
+      const errorLine = debug.stderr.split("\n").find((line) => line.startsWith("error: ")) ?? "";
+      assert.match(
+        errorLine,
+        /^error: out of memory \(\d+ bytes\) at .*big\.rho:4:12 \(pages \d+\/64\)$/,
+        `debug stderr: ${JSON.stringify(debug.stderr)}`,
+      );
+      assert.match(
+        debug.stderr,
+        /\nat make \(.*big\.rho:6:15\) ← make \(.*big\.rho:6:15\) ← closure\$0 \(.*big\.rho:10:41\) ← main\n$/,
+        `debug frames: ${JSON.stringify(debug.stderr)}`,
+      );
+    }));
+
+  it("the memory maximum's edges: a heap that fits it runs clean, one class past it refuses", () =>
+    inScratch((dir) => {
+      // A single 2 MiB buffer sits comfortably inside 64 pages (4 MiB): the
+      // growth reaches the declared maximum's neighborhood and the program
+      // completes.
+      const fits = join(dir, "fits.rho");
+      writeFileSync(fits, "fn main() -> i32 {\n  let a = Bytes.new(2000000);\n  return a.len() % 7;\n}\n");
+      const ok = rho("run", fits, "--max-pages", "64");
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.equal(ok.stdout, "0\n");
+
+      // The same shape one class up: the 4 MiB class plus the static data
+      // cannot sit inside 64 pages, and the very first bump refuses — the
+      // record still names the size and the run reports 1 of the 64 pages.
+      const over = join(dir, "over.rho");
+      writeFileSync(over, "fn main() -> i32 {\n  let a = Bytes.new(4194304);\n  return a.len() % 7;\n}\n");
+      const refused = rho("run", over, "--max-pages", "64");
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.match(refused.stderr, /^error: out of memory \(4194304 bytes\) \(pages 1\/64\)\n$/);
     }));
 
   it("hook mode: oom = \"hook\" (or --oom-hook) hits the rho.oom hook and reports a clean RhoOOM", () =>
@@ -459,14 +580,18 @@ describe("rho build options", () => {
       writeFileSync(join(project, "src", "main.rho"), OOM_PROGRAM);
       const result = rhoIn(project, "run");
       assert.equal(result.status, 1, result.stderr);
-      assert.equal(result.stderr, "error: out of memory\n");
+      // The hook call passes the refused size and the allocation site — the
+      // same facts the trap-mode record carries — so the report reads the
+      // same shape. This program's wall is a helper-side buffer growth: no
+      // site to name.
+      assert.match(result.stderr, /^error: out of memory \(\d+ bytes\) \(pages 1\/1\)\n$/);
 
       // From the flag, overriding a trap-mode manifest.
       const trapManifest = makeProject(dir, "overridden", '[build]\noom = "trap"\nmax-pages = 1\n');
       writeFileSync(join(trapManifest, "src", "main.rho"), OOM_PROGRAM);
       const flagged = rhoIn(trapManifest, "run", "--oom-hook");
       assert.equal(flagged.status, 1, flagged.stderr);
-      assert.equal(flagged.stderr, "error: out of memory\n");
+      assert.match(flagged.stderr, /^error: out of memory \(\d+ bytes\) \(pages 1\/1\)\n$/);
     }));
 
   it("rho test applies the build options: hook-mode and trap-mode OOMs are failed tests", () =>
@@ -475,7 +600,7 @@ describe("rho build options", () => {
 
       const hooked = rhoIn(dir, "test", "--oom-hook", "--max-pages", "1");
       assert.equal(hooked.status, 1, hooked.stdout + hooked.stderr);
-      assert.equal(hooked.stdout, "✘ boom.test.rho — out of memory\n0 passed, 1 failed\n");
+      assert.match(hooked.stdout, /^✘ boom\.test\.rho — out of memory \(\d+ bytes\)\n0 passed, 1 failed\n$/);
 
       const trapped = rhoIn(dir, "test", "--max-pages", "1");
       assert.equal(trapped.status, 1);

@@ -186,7 +186,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(dts.text.includes("  twice(n: number): number;"), "the pub fn is a method");
     assert.ok(!dts.text.includes("main("), "the glue flavor keeps the program entry off the surface");
     assert.ok(
-      dts.text.includes("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;"),
+      dts.text.includes("export declare function load(source: BufferSource | WebAssembly.Module, options?: LoadOptions): Promise<RhoModule>;"),
       "the load declaration ends the file",
     );
     // Named: every surface name carries the module's prefix — the shape two
@@ -196,7 +196,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(named.text.includes("export interface AppRhoImports {"), "the import interface is prefixed");
     assert.ok(named.text.includes("export interface AppRhoModule {"), "the module interface is prefixed");
     assert.ok(
-      named.text.includes("export declare function loadApp(source: BufferSource, options?: AppLoadOptions): Promise<AppRhoModule>;"),
+      named.text.includes("export declare function loadApp(source: BufferSource | WebAssembly.Module, options?: AppLoadOptions): Promise<AppRhoModule>;"),
       "the load entry is prefixed",
     );
   });
@@ -248,11 +248,32 @@ describe("cli: generateGlueDeclarations", () => {
     assert.ok(glue.js.includes("export async function loadOne("), "the JS carries the module-named glue entry");
     assert.ok(glue.dts.includes("one(x: number): number;"), "the declarations name the export");
     assert.ok(
-      glue.dts.includes("export declare function loadOne(source: BufferSource, options?: OneLoadOptions): Promise<OneRhoModule>;"),
+      glue.dts.includes("export declare function loadOne(source: BufferSource | WebAssembly.Module, options?: OneLoadOptions): Promise<OneRhoModule>;"),
       "the declarations carry the prefixed surface",
     );
     assert.equal(glue.exports, 1);
     assert.deepEqual(glue.skipped, []);
+  });
+
+  it("the glue's RhoOOM carries the bytes and the site; a debug carry also renders the location", () => {
+    // The rho.oom hook import receives (bytes, site) — the same two facts
+    // the trap-mode record carries — and the class keeps both as fields, so
+    // a host that compiled the source resolves `site` the way it resolves a
+    // record's offset. The message names the bytes in both flavors.
+    const wasm = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
+    const release = generateGlue(wasm, [], { moduleName: "one" });
+    assert.ok(release, "the glue generates");
+    assert.ok(release.js.includes("constructor(bytes, site)"), "the error constructor takes the hook's two facts");
+    assert.ok(release.js.includes("this.bytes = bytes;"), "the error carries the refused byte count");
+    assert.ok(release.js.includes("this.site = site;"), "the error carries the allocation site's raw offset");
+    assert.ok(release.js.includes('"out of memory (" + bytes + " bytes)"'), "the message names the bytes");
+    assert.ok(!release.js.includes("__LOC(site)"), "a release glue renders no location");
+    // A debug carry embeds the source table, and the constructor resolves
+    // the site through it the way __TRAP renders a record's.
+    const debug = generateGlue(wasm, [], { moduleName: "one", debug: { modules: [{ name: "main.rho", base: 0, lines: [0] }] } });
+    assert.ok(debug, "the debug glue generates");
+    assert.ok(debug.js.includes("__LOC(site)"), "a debug glue renders the located message");
+    assert.ok(debug.js.includes('at " + at'), "the message spells ` at <file:line:col>`");
   });
 
   it("the browserslist subpath answers the SIMD question and carries the remedy through", () => {
@@ -321,6 +342,50 @@ describe("cli: generateGlueDeclarations", () => {
       } finally {
         rmSync(bareDir, { recursive: true, force: true, maxRetries: 5 });
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("rhoHostContextForFile: the manifest's overflow opt-in rides the shared build options", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-embed-overflow-"));
+    try {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "rho.toml"),
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", 'overflow = "trap"', ""].join("\n"),
+      );
+      writeFileSync(join(dir, "src", "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const file = join(dir, "src", "main.rho");
+      const decision = { host: "test", modeDecision: { mode: "release", signal: "test" } };
+      // The manifest's key rides every host's shared mapping, whatever the
+      // mode: the option is a build shape, never a mode-varying gate.
+      const release = rhoHostContextForFile(file, decision);
+      assert.equal(release.projectOptions.build?.overflow, "trap");
+      const dev = rhoHostContextForFile(file, {
+        host: "test",
+        modeDecision: { mode: "dev", signal: "test" },
+      });
+      assert.equal(dev.projectOptions.build?.overflow, "trap");
+      // A profile layer overrides [build] key by key, the debug chain's law.
+      writeFileSync(join(dir, "rho.toml"), [
+        "[package]",
+        'name = "app"',
+        'version = "0.1.0"',
+        "",
+        "[build]",
+        'overflow = "trap"',
+        "",
+        "[profiles.release]",
+        'overflow = "wrap"',
+        "",
+      ].join("\n"));
+      const overridden = rhoHostContextForFile(file, decision);
+      assert.equal(overridden.projectOptions.build?.overflow, "wrap");
+      // Without the key the compiler default stands (no key in the options).
+      writeFileSync(join(dir, "rho.toml"), ['[package]', 'name = "app"', 'version = "0.1.0"', ""].join("\n"));
+      const plain = rhoHostContextForFile(file, decision);
+      assert.equal(plain.projectOptions.build?.overflow, undefined);
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }

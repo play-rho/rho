@@ -1,0 +1,33 @@
+/**
+ * @play-rho/runtime — the toolchain's runtime package: the wire protocol
+ * the generated glue shares, written once. Everything here is
+ * browser-usable by construction (no Node-only APIs); the generated glue
+ * imports its machinery from this package instead of re-implementing it
+ * inline, so a consumer can `instanceof` the error classes, share one
+ * compiled `WebAssembly.Module` across instances, and load a library that
+ * uses std's system services with no hand-written bindings.
+ */
+
+export {
+  RhoExit,
+  RhoOOM,
+  RhoAbiMismatch,
+  RhoFeatureUnsupported,
+  RhoRuntimeError,
+} from "./errors.js";
+export { RHO_ABI_VERSION, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion } from "./gate.js";
+export { makeViews, isDetached, type RhoMemoryViews } from "./views.js";
+export { makeImportCodec, type ImportCodec, type ImportCodecEnv } from "./codec.js";
+export {
+  makeCompositeWalk,
+  LEAF_EXPECTED,
+  ARRAY_INFO,
+  ELEM_CHECK,
+  descPhrase,
+  MAX_BYTES,
+  type CompositeEnv,
+  type ArrayRow,
+} from "./walk.js";
+export { wasiStreams, type WasiStreams, type WasiStreamsOptions, type WasiWrite, type WasiRead } from "./wasi.js";
+export { compileRhoModule, instantiateModule, type InstantiateOptions } from "./instantiate.js";
+export { defaultBinding, isBuiltinImport } from "./bindings.js";

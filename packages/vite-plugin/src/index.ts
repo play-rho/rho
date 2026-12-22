@@ -6,7 +6,8 @@
  * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
  * a build asset, and the import resolves to generated ES-module glue that
  * instantiates the module once at import time (top-level await) and exports
- * one function per `pub fn` plus `main`, `liveObjects` and `setWrite`.
+ * one function per `pub fn` plus `main`, `trapState`, `liveObjects` and
+ * `setWrite`.
  *
  *   import { twice, main } from "./app.rho";
  *   twice(21);   // the wasm export, arguments validated in JS
@@ -94,6 +95,7 @@
  * bytes loader branches on `process.versions.node`).
  */
 
+import { isBuiltinImport } from "@play-rho/runtime";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -253,6 +255,20 @@ export interface RhoPluginOptions {
    */
   link?: { separate?: string[] };
   /**
+   * Build-time constant overrides, applied to every `.rho` compile in this
+   * build: `rhoPlugin({ define: { GIT_HASH: "abc123", NODE_ENV: mode } })`
+   * — the same seam the manifest's `[build.define]` and the CLI's `--set`
+   * spell, layered OVER the manifest's table per key. Each value is the raw
+   * text the compiler parses against the constant's declared type at
+   * compile time: an int, float or bool constant takes the matching literal
+   * spelling, a string constant takes the text verbatim, a mismatch is a
+   * compile error naming both (E0233), and a key naming no declared
+   * constant is a warning (W0214). The defines are identity inputs: two
+   * builds of one source with the same table are byte-identical, and two
+   * builds with different values differ exactly where the values reach.
+   */
+  define?: Record<string, string>;
+  /**
    * Escalates the warning law to errors for CI: a release build with debug
    * (or alloc-log, or coverage) on fails the build instead of warning.
    * `RHO_STRICT=1` spells the same demand in the environment.
@@ -271,6 +287,7 @@ const KNOWN_KEYS = [
   "features",
   "simd",
   "link",
+  "define",
   "strict",
 ];
 
@@ -420,6 +437,9 @@ function embedGlue(
     );
   }
   let js = glue.js.replace(loadExport, `async function ${loadName}(`);
+  // The compile() entry joins the load entry on the un-export list (the
+  // embedded module instantiates once at import; nothing compiles again).
+  js = js.replace(`export function ${rhoTsNames(moduleName).compile}(source)`, `function ${rhoTsNames(moduleName).compile}(source)`);
   if (hasMain) {
     if (!js.includes(GLUE_RETURN_ANCHOR)) {
       throw new RhoCompileError("the generated glue's shape moved: no return-object anchor — update @play-rho/vite-plugin");
@@ -447,6 +467,11 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
   for (const method of methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  // The trap law's answer: the glue's module object carries `trapState`
+  // and the shared declaration writer declares it, so the epilogue binds
+  // it — a declared export the module does not serve is the drift the
+  // re-export surface pin exists to catch.
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   return `${lines.join("\n")}\n`;
 }
@@ -490,6 +515,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   if (options.std !== undefined && typeof options.std !== "boolean") {
     throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
+  if (options.define !== undefined) {
+    if (typeof options.define !== "object" || options.define === null || Array.isArray(options.define)) {
+      throw new Error(`rhoPlugin option 'define' must be an object of NAME: value-string pairs, found ${typeof options.define}`);
+    }
+    for (const [name, value] of Object.entries(options.define)) {
+      if (typeof value !== "string") {
+        throw new Error(
+          `rhoPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type ('${name}' carries ${typeof value})`,
+        );
+      }
+    }
+  }
 
   let root = process.cwd();
   let isBuild = false;
@@ -524,6 +561,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       stdSetting: "rhoPlugin({ std: false })",
       ...(featureDecision !== undefined ? { features: featureDecision } : {}),
       ...(options.simd !== undefined ? { simd: options.simd } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
     });
   }
 
@@ -852,6 +890,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
           new WebAssembly.Module(wasm.slice()),
         );
+        // The `rho_env` namespace joins the WASI shims in the exemption: the generated
+        // glue answers the built-in program environment itself (the process argv and
+        // environment on Node, the playground answers in a browser), so a module whose
+        // externs are std/env's alone needs no externs module.
         // A dynamic library package imports the shared
         // `rho.core` surface: the generated glue instantiates against a
         // PROVIDED core instance — the version refusal, the memory grow and
@@ -885,11 +927,20 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             poolBase: parsed.memory.staticDataBase ?? 0,
           };
         }
-        // The declared externs are every import key beyond the WASI subset
-        // and the dynamic shape's rho.core (the runtime's keys, not the
-        // source's extern namespaces — chapter 6's table).
+        // The declared externs are every import key beyond the WASI subset,
+        // the built-in program environment and process surface (the glue
+        // answers both) and the dynamic shape's rho.core (the runtime's
+        // keys, not the source's extern namespaces — chapter 6's table) —
+        // and beyond the system-service groups the runtime binds by default
+        // (std/clock, std/securerandom, std/log): a library using those
+        // loads with no externs configuration at all (item 78).
         const externPairs = declaredImports.filter(
-          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho.core",
+          (imp) =>
+            imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho_env" &&
+            imp.module !== "rho_process" &&
+            imp.module !== "rho.core" &&
+            !isBuiltinImport(imp.module, imp.name),
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;
@@ -996,7 +1047,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
         new WebAssembly.Module(wasm.slice()),
       );
-      const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+      // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+      // exemption: the generated glue answers the built-in program environment
+      // itself (the process argv and environment on Node, the playground
+      // answers in a browser) and the built-in process surface (the exit and
+      // cancelled laws), so a module whose externs are std/env's or
+      // std/process's alone needs no externs module.
+      const externPairs = declaredImports.filter(
+        (imp) =>
+          imp.module !== "wasi_snapshot_preview1" &&
+          imp.module !== "rho_env" &&
+          imp.module !== "rho_process",
+      );
       if (externPairs.length > 0 && options.externs === undefined) {
         const first = externPairs[0]!;
         throw new RhoCompileError(

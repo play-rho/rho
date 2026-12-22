@@ -1,9 +1,11 @@
-// title: examples — stdin, stderr, clocks, bench and calendar time
+// title: examples — stdin, stderr, clocks, the environment, bench and calendar time
 //
 // In-code pins for the host-boundary examples. A test run's stdin is already
 // at end of input — exactly the run the examples document — so the stdin
 // examples' EOF paths replay here as written; the clock examples run on the
-// same built-in rho_clock pair `rho run` binds. Each suite check replicates
+// same built-in rho_clock pair `rho run` binds; the greeting example's
+// decision law replays over fixed inputs, so the pin holds on any host's
+// argv and environment. Each suite check replicates
 // the example's computation and holds it to the exact value the example
 // answers (and, where it prints, the exact lines it writes).
 
@@ -290,6 +292,28 @@ fn externClockEx62() -> i32 {
   }
 }
 
+// --- 86-greet.rho: the argv-first greeting with the environment fallback ---
+
+// The example's greeting line, replayed byte for byte from fixed inputs.
+fn greetingLineEx86(name: string, fromEnv: bool) -> string {
+  let source = if fromEnv { " (from the environment)" } else { "" };
+  "hello, ${name}${source}"
+}
+
+// The example's fallback decision, replayed over the shapes it serves: an
+// argv argument wins over the environment, the environment over the
+// default, and the fromEnv flag rides only the environment branch.
+fn greetNameEx86(hasArg: bool, arg: string, envValue: Option[string]) -> (string, bool) {
+  if hasArg {
+    (arg, false)
+  } else {
+    match envValue {
+      Option.Some(v) => (v, true),
+      Option.None => ("world", false),
+    }
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -324,6 +348,25 @@ fn main() -> i32 {
 
   s.eqI32("62-extern-clock: all four host laws held", 4, externClockEx62());
   s.eqStr("62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
+
+  let (ada, adaEnv) = greetNameEx86(true, "Ada", Option.Some("Grace"));
+  s.eqStr(
+    "86-greet: the argv name wins over the environment",
+    "hello, Ada",
+    greetingLineEx86(ada, adaEnv),
+  );
+  let (grace, graceEnv) = greetNameEx86(false, "", Option.Some("Grace"));
+  s.eqStr(
+    "86-greet: the environment's name carries its flag",
+    "hello, Grace (from the environment)",
+    greetingLineEx86(grace, graceEnv),
+  );
+  let (world, worldEnv) = greetNameEx86(false, "", Option.None);
+  s.eqStr(
+    "86-greet: the default name when neither source carries one",
+    "hello, world",
+    greetingLineEx86(world, worldEnv),
+  );
 
   println(s.report());
   s.exitCode()

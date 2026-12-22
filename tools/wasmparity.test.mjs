@@ -27,6 +27,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { loadGateSkip } from "./load-gate.mjs";
 import {
   collectCorpus,
   engineClass,
@@ -37,10 +38,16 @@ import {
   wasmtimeLeg,
 } from "./wasmparity.mjs";
 
+// The load gate (tools/load-gate.mjs): the both-engines legs compile and
+// spawn every corpus program twice; on a saturated machine they skip with
+// a named line rather than pile their process storms onto the runner. A
+// missing wasmtime names its own more specific reason.
+const loadSkip = loadGateSkip();
+
 const skip =
   findWasmtime() === undefined
     ? "no wasmtime binary found (the reference engine the parity oracle needs; set RHO_WASMTIME)"
-    : false;
+    : loadSkip;
 
 /**
  * The representative subset: corpus labels, one list per source group.

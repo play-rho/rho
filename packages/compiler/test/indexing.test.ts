@@ -433,8 +433,8 @@ describe("indexing: rejected shapes", () => {
   };
 
   it("maps, sets and strings are not indexable, with the accessor named", () => {
-    mustFail("fn main() { let mut m = Map.new(); let _ = m[0]; }", "use m.get(k)");
-    mustFail("fn main() { let mut s = Set.new(); let _ = s[0]; }", "sets have no positions");
+    mustFail("fn main() { let mut m: Map[i32, i32] = Map.new(); let _ = m[0]; }", "use m.get(k)");
+    mustFail("fn main() { let mut s: Set[i32] = Set.new(); let _ = s[0]; }", "sets have no positions");
     mustFail(
       "fn main() { let _ = \"abc\"[0]; }",
       "use for..in to walk characters or s.charAt(i) for one",
@@ -450,11 +450,11 @@ describe("indexing: rejected shapes", () => {
 
   it("index assignment on a non-array, non-bytes value names the write to use", () => {
     mustFail(
-      "fn main() { let mut m = Map.new(); m[0] = 1; }",
+      "fn main() { let mut m: Map[i32, i32] = Map.new(); m[0] = 1; }",
       "use m.set(k, v) to write a map entry",
     );
     mustFail(
-      "fn main() { let mut s = Set.new(); s[0] = 1; }",
+      "fn main() { let mut s: Set[i32] = Set.new(); s[0] = 1; }",
       "only Array[T] and Bytes values support index assignment",
     );
   });

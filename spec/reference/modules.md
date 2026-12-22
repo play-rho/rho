@@ -279,12 +279,23 @@ compiler API — removes the check entirely, leaving the engine's overflow as th
 only backstop. Allocating past the linear
 memory limit does not import anything non-standard: the growth refusal compiles to a
 trap that carries the kind-2 failure record, so the module stays a plain WASI command
-(`rho run` prints `out of memory` on stderr and exits with status 1;
-`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`). A build with
-`oom = "hook"` opts into the other shape: the module imports a `rho.oom` host
+(`rho run` prints the refused size, the allocating expression's `file:line:col`
+where the allocation rode a sited call — a heap struct, enum, closure or
+trait-object construction — and the pages the run reached against the maximum;
+allocations inside shared runtime helpers — raw buffer growth, string building —
+name no site; `@play-rho/compiler` throws `RhoOOM` carrying `bytes` and `site`
+from `instantiateRho`). A build with
+`oom = "hook"` opts into the other shape: the module imports a `rho.oom(bytes, site)` host
 function and calls it when `memory.grow` refuses, for hosts that want to own the
 abort — that import is the one non-standard import rho has, and it is off by
 default (the module boundary, `spec/internals/abi.md`).
+
+The maximum is the program's own declaration, and the default is wasm32's
+ceiling: an unset `max-pages` pins nothing, so a leaking program runs until it
+exhausts the whole 4 GiB (65,536-page) wasm32 space — set `max-pages`
+deliberately on every build that allocates in a loop. The report's
+`(pages X/Y)` suffix names the pair, so a capped build's failure reads as the
+diagnosis it is: which allocation, where, and how close the run came.
 
 The abort is the whole out-of-memory contract. Every runtime allocation happens
 before the state changes it enables: an array's length and buffer pointer move only
@@ -293,11 +304,14 @@ operands are released. When the abort fires — the trap in a default build, the
 hook in a `oom = "hook"` build — no half-mutated collection exists. The abort ends
 the wasm call at that point, and the emitted code traps immediately after the call —
 so even a host shim that returns instead of throwing cannot resume the module. An
-aborted instance keeps no recoverable state: a caught `RhoOOM` means
-the program is gone, not paused, and re-calling its exports just fails again; the
-only response is to instantiate the module fresh (with a larger memory limit if one
-is warranted). Out of memory is not catchable from rho code, and no in-run recovery
-is offered.
+aborted instance keeps no recoverable program state: a caught `RhoOOM` means
+the call is gone, not paused, and its locals' objects stay stranded (the trap
+law's leaked count names them). The heap itself stays valid, so what a host may
+do next is the trap law's call, not this paragraph's: a stateful kernel is
+re-instantiated fresh (with a larger memory limit if one is warranted), and a
+stateless one may continue with calls that fit what remains
+(spec/internals/memory.md). Out of memory is not catchable from rho code, and
+no in-run recovery is offered.
 
 ### Tests
 

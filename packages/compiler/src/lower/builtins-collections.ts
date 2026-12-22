@@ -1041,6 +1041,183 @@ return class extends Base {
         this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
         return;
       }
+      case "map_get_or_init": {
+        // getOrInit's lowering is get's lookup, then — on the None arm only —
+        // the zero-parameter closure's call plus the set that stores its
+        // answer under the key. The closure object itself is materialized
+        // eagerly (evalArgs below — one allocation, no call), so a hit pays
+        // the object but never runs the body: the lazy law is about the
+        // CALL, not the closure value. The storing set is the same runtime
+        // call `set` lowers to (an existing key replaces in place, a new one
+        // inserts), and it carries this site so the iteration trap names the
+        // mutation line. RC: the receiver and a heap key are dup'd up front
+        // — the get consumes its own copies, the miss arm's set consumes the
+        // others — and a heap build result is dup'd before the set, so the
+        // destination keeps the reference it answers with.
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const opt = info.optionType!;
+        const keyType = info.typeArgs?.[0];
+        const valType = info.typeArgs?.[1];
+        // The receiver rides twice (get, then the miss arm's set): one dup
+        // up front, consumed by the set on the miss arm alone (the Some arm
+        // leaves it owned — a "maybe" the frame-end drop disposes of).
+        const mForSet = this.newTemp(args[0]!.type, "getOrInit.m2");
+        this.emit({ k: "dup", dst: mForSet.index, src: args[0]!.index });
+        // A heap key (string, Bytes) is the same story. A scalar key's two
+        // words are plain copies — no dup, no RC. A composite key stages
+        // once and both operations take their own dup'd reads of the
+        // staging (the clone/hash/eq helpers' own law).
+        const staged = stagedCompositeKey(keyType, args[1], "getOrInit");
+        let keyForSet: IrLocal | undefined;
+        let stagedForGet: IrLocal | undefined;
+        if (staged !== undefined) {
+          // The staged box feeds BOTH operations: the get consumes a dup,
+          // the miss arm's clone/hash/eq helpers take their own dup'd reads
+          // of the staging (whose law keeps it live for them).
+          stagedForGet = this.newTemp(staged.key.type, "getOrInit.keyGet");
+          this.emit({ k: "dup", dst: stagedForGet.index, src: staged.key.index });
+        } else if (keyType !== undefined && isHeap(keyType)) {
+          keyForSet = this.newTemp(args[1]!.type, "getOrInit.key2");
+          this.emit({ k: "dup", dst: keyForSet.index, src: args[1]!.index });
+        }
+        const optTemp = this.newTemp(opt, "getOrInitOpt");
+        if (staged !== undefined) {
+          const { h, eq } = stagedKeyHashEq(staged, "getOrInit");
+          if (opt.def.inline === true) {
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(valType)}_co`,
+              args: [args[0]!.index, stagedForGet!.index, h.index, eq.index],
+              ...(this.f32ResultConv(valType) !== undefined
+                ? { resultConv: this.f32ResultConv(valType) }
+                : {}),
+            });
+          } else {
+            const vHeap = this.emitConstI32(isHeapFlag(valType), "vHeap");
+            const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+            const optSize = this.emitConstI32(opt.def.size, "optSize");
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(valType)}_c`,
+              args: [args[0]!.index, stagedForGet!.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
+            });
+          }
+        } else {
+          const key = emitKeyArgs(keyType, args[1]!);
+          const kStr = this.emitConstI32(keyMode(keyType), "kStr");
+          const kHeap = this.emitConstI32(isHeapFlag(keyType), "kHeap");
+          const vHeap = this.emitConstI32(isHeapFlag(valType), "vHeap");
+          if (opt.def.inline === true) {
+            const inlineConv =
+              key.conv.some((c) => c !== undefined)
+                ? [undefined, ...key.conv, undefined, undefined]
+                : undefined;
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(valType)}_o`,
+              args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
+              ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
+              ...(this.f32ResultConv(valType) !== undefined
+                ? { resultConv: this.f32ResultConv(valType) }
+                : {}),
+            });
+          } else {
+            const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+            const optSize = this.emitConstI32(opt.def.size, "optSize");
+            const argConv =
+              key.conv.some((c) => c !== undefined)
+                ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
+                : undefined;
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(valType)}`,
+              args: [
+                args[0]!.index,
+                ...key.args,
+                kStr.index,
+                kHeap.index,
+                vHeap.index,
+                optTypeId.index,
+                optSize.index,
+              ],
+              ...(argConv !== undefined ? { argConv } : {}),
+            });
+          }
+        }
+        // The same tag test getOr runs: variant 0 carries the payload.
+        const tag = this.newTemp(I32_TYPE, "getOrInitTag");
+        this.emit({ k: "enumTag", dst: tag.index, local: optTemp.index });
+        const zero = this.emitConstI32(0, "getOrInitWant");
+        const carrying = this.newTemp(I32_TYPE, "getOrInitCarrying");
+        this.emit({ k: "binop", dst: carrying.index, op: "eq", wasm: "i32", lhs: tag.index, rhs: zero.index });
+        const carryingSlot = opt.def.variants[0]!.slots[0]!;
+        // The destination homes before the branch (the `?` law).
+        this.emit({ k: "declareLocal", local: dst.index });
+        const carryingList: IrInstr[] = [];
+        this.intoList(carryingList, () => {
+          // The stored value answers; the closure object never runs.
+          this.emit({
+            k: "loadPayload",
+            dst: dst.index,
+            local: optTemp.index,
+            slot: 0,
+            offset: carryingSlot.offset,
+            wasm: wasmOf(carryingSlot.type) as WasmVal,
+            heap: carryingSlot.heap,
+          });
+        });
+        const absentList: IrInstr[] = [];
+        this.intoList(absentList, () => {
+          // The build: the zero-parameter closure through its env slot, the
+          // answer landing in dst (owned).
+          const env = this.borrowedRead(args[2]!, "getOrInit.env");
+          if (env === undefined) return; // ill-typed callee (compile already failed)
+          this.emitCallIndirect(env, [], [], valType ?? I32_TYPE, dst, 0, undefined, true);
+          // Store the built value under the key — the same call `set`
+          // lowers to. A heap value dups first: dst keeps the reference it
+          // answers with, the table takes its own.
+          let setValue = dst;
+          if (valType !== undefined && isHeap(valType)) {
+            setValue = this.newTemp(valType, "getOrInit.val2");
+            this.emit({ k: "dup", dst: setValue.index, src: dst.index });
+          }
+          if (staged !== undefined) {
+            const vHeap = this.emitConstI32(isHeapFlag(valType), "vHeap");
+            const clone = stagedKeyClone(staged, "getOrInit.set");
+            const { h, eq } = stagedKeyHashEq(staged, "getOrInit.set");
+            this.emit({
+              k: "call",
+              func: `rho_map_set${slotSuffix(valType)}_c`,
+              args: [mForSet.index, clone.index, h.index, eq.index, setValue.index, vHeap.index],
+              ...(this.f32ArgConv(valType) !== undefined
+                ? { argConv: [undefined, undefined, undefined, undefined, this.f32ArgConv(valType), undefined] }
+                : {}),
+              span: expr.span,
+            });
+          } else {
+            const key = emitKeyArgs(keyType, keyForSet ?? args[1]!);
+            const kStr = this.emitConstI32(keyMode(keyType), "kStr");
+            const kHeap = this.emitConstI32(isHeapFlag(keyType), "kHeap");
+            const vHeap = this.emitConstI32(isHeapFlag(valType), "vHeap");
+            this.emit({
+              k: "call",
+              func: `rho_map_set${slotSuffix(valType)}`,
+              args: [mForSet.index, ...key.args, setValue.index, kStr.index, kHeap.index, vHeap.index],
+              ...(key.conv.some((c) => c !== undefined) || this.f32ArgConv(valType) !== undefined
+                ? { argConv: [undefined, ...key.conv, this.f32ArgConv(valType), undefined, undefined, undefined, undefined] }
+                : {}),
+              span: expr.span,
+            });
+          }
+        });
+        this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
+        return;
+      }
       case "map_has": {
         const args = evalArgs();
         const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "mapHas");

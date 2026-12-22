@@ -70,15 +70,16 @@ async function runMain<T = number>(source: string): Promise<{
 describe("end-to-end wasm execution", () => {
   it("the empty program compiles, instantiates clean, and exports no functions", async () => {
     // `""` is a valid module with no items: the pipeline answers with a
-    // module whose surface is exactly the runtime's own exports — memory
-    // and the leak probe — and no `main`, so a host that calls into it
-    // finds nothing to call and nothing leaks.
+    // module whose surface is exactly the runtime's own exports — memory,
+    // the leak probe, and (since the trap law) the trap-law twin
+    // `__rho_trap_leaked` beside it — and no `main`, so a host that calls
+    // into it finds nothing to call and nothing leaks.
     const result = compile("", { path: "empty.rho" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
     assert.equal(result.rcVerify?.ok, true, JSON.stringify(result.rcVerify?.diagnostics));
     const instance = await instantiateRho(result.wasm.slice(), () => {});
-    assert.deepEqual(Object.keys(instance.exports).sort(), ["__rho_live_objects", "memory"]);
+    assert.deepEqual(Object.keys(instance.exports).sort(), ["__rho_live_objects", "__rho_trap_leaked", "memory"]);
     assert.equal(instance.exports["main"], undefined, "no main exists to call");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
@@ -1303,7 +1304,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
     // call keeps reaching the builtin while lib's own qualified call runs
     // lib's body.
     const project = compileProject(
-      'import "lib";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib";\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -1327,7 +1328,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let mut a = Array.new();
+        let mut a: Array[i32] = Array.new();
         return u.array_new() * 10 + probe(0) + a.len();
       }
     `);
@@ -1735,7 +1736,9 @@ describe("the `_start` WASI-command wrapper", () => {
       WebAssembly.Module.exports(mod)
         .filter((e) => e.kind === "function")
         .map((e) => e.name),
-      ["__rho_live_objects", "main", "_start"],
+      // The trap law's `__rho_trap_leaked` rides every module's export
+      // surface, right after its leak-counter twin (lane-traplaw128).
+      ["__rho_live_objects", "__rho_trap_leaked", "main", "_start"],
     );
     assert.deepEqual(
       WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`),
@@ -2383,19 +2386,35 @@ describe("out-of-memory handling", () => {
     assert.ok(size <= 65536, `the recorded size is an allocation size, got ${size}`);
   });
 
-  it("surfaces a failed memory grow as RhoOOM('out of memory') from main() in hook mode", async () => {
+  it("surfaces a failed memory grow as RhoOOM carrying the bytes and the site from main() in hook mode", async () => {
     // Opt-in `oom: "hook"` restores the catchable error: the allocator calls
-    // the imported rho.oom and the host shim throws RhoOOM.
+    // the imported rho.oom(bytes, site) and the host shim throws RhoOOM
+    // carrying both — the same two facts the trap-mode record carries. This
+    // program's wall is the array's buffer growth, an allocation a shared
+    // runtime helper makes, so the site reads 0 (the same 0-law the trap
+    // record's offset word keeps); a host that compiled the source resolves
+    // a non-zero site to file:line:col the way it resolves a record's.
     const result = growPastOnePage({ oom: "hook" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const instance = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice(), () => {}, () => null, {
       oomHook: true,
     });
+    let oom: RhoOOM | undefined;
     assert.throws(
       () => (instance.exports["main"] as () => number)(),
-      (err: unknown) => err instanceof RhoOOM && err.message === "out of memory",
-      "a failed memory grow must surface as RhoOOM('out of memory'), not a bare trap",
+      (err: unknown) => {
+        if (err instanceof RhoOOM) {
+          oom = err;
+          return true;
+        }
+        return false;
+      },
+      "a failed memory grow must surface as RhoOOM, not a bare trap",
     );
+    assert.ok(oom !== undefined, "the thrown error is the RhoOOM shim's");
+    assert.ok(/^out of memory \(\d+ bytes\)$/.test(oom.message), `the message names the bytes: ${oom.message}`);
+    assert.ok((oom.bytes ?? 0) > 0, "the error carries the refused allocation's byte count");
+    assert.equal(oom.site, 0, "a helper-side allocation carries no site");
   });
 
   it("leaves the aborted instance unusable: calling main again aborts again instead of resuming", async () => {

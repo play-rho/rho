@@ -24,7 +24,7 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
   let mut work: Array[i64] = Array.new();
   i = 0;
   while i < n {
-    work.push(freqs[i] as i64);
+    work.push(freqs[i]);
     i += 1;
   }
   let mut running = true;

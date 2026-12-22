@@ -32,7 +32,9 @@ single source of truth — is `spec/internals/diagnostics.md`.
   `400`. The masking is the byte law only while BOTH operands are
   byte: the widening below lifts a byte operand into an `i32`/`i64` expression, whose
   arithmetic runs at the wider width unmasked.
-- Floats: `f32`, `f64`. Each float value carries the method surface the wasm
+- Floats: `f32`, `f64`. A literal's value is the IEEE round-to-nearest (ties to
+  even) of its digits at its type's precision — an `f32` literal answers `f32`'s
+  rounding of the digits, not the `f64` one. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
   `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
@@ -50,13 +52,18 @@ One conversion happens without a spell: the lossless widening. A `byte` value wi
 to `i32` or `i64`, an `i32` value to `i64`, an `f32` value to `f64`, wherever it
 flows into the wider slot — either operand of `+ - * / %` or of a comparison
 (`< <= > >= == !=`), a shift's left side, an argument, a `let` or assignment value, a
-return, a field initializer. The inserted widening cannot change the value, only its
+return, a field initializer — and the element position of every collection: a `byte`
+(or `u16`, `i8`, `i16`) value pushes into an `Array[i32]`, writes through an index,
+fills an `Array.new(count, fill)`, and rides a `Map`/`Set` element slot at the wider
+width; `u32` and `i32` widen into `i64` the same way. The inserted widening cannot change the value, only its
 width; narrowing goes the other way and stays explicit with `as` (see the cast table in
-the statements section). The boundaries: integers and floats never mix implicitly, and neither
+the statements section). A generic type parameter joins through the same lattice: the
+arguments pin `T` to the WIDEST candidate any argument carries (a `byte` beside an
+`Array[i32]` parameter widens to `i32` and `T` is `i32`), and an argument whose type
+is carried structurally — an `Array[T]` element, a closure's return — never converts
+after the fact, so an `Array[byte]` beside an `i32` still refuses. The other boundaries: integers and floats never mix implicitly, and neither
 do `char` and int; `&`, `|`, `^` stay exact (one type on both sides — the mismatch
-error says to cast); a generic `T` never widens (an argument IS the inference, so it
-fixes `T` exactly); collections demand exact element types (`byte` does not push into
-`Array[i32]`); a compound assignment widens only its value into the place (`b += i`
+error says to cast); a compound assignment widens only its value into the place (`b += i`
 with `b: byte` stays a byte add, masked); and an overload resolved only through
 widening loses to any exact-match member — two members both reachable only by
 widening are an ambiguity, not a pick. Where an explicit `as T` repeats what the
@@ -187,8 +194,9 @@ generics section) ride the same machinery: `impl Add for Vec2
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches
   statically to the impl of the concrete type the parameter was instantiated with. A
   bound may name an imported trait qualified, like every imported type: `T: json.ToJson`.
-- Synthesized impls: the compiler writes impls the way it writes the Show printer — no
-  derive, no attribute syntax (item 32's answer). The json tree contracts live beside
+- Synthesized impls: the compiler writes impls the way it writes the Show printer —
+  the synthesis lives in the compiler, never in a source-level expansion (the
+  generics section's operator-traits law). The json tree contracts live beside
   the `Json` type in std/json as ordinary traits: `trait ToJson { fn toJson(self) -> Json; }`,
   and `trait FromJson` whose one method is a conversion like `From`'s — the impl header
   names the type and `fn fromJson(v: Json) -> Result[T, JErr]` takes no `self`. A
@@ -274,13 +282,20 @@ generics section) ride the same machinery: `impl Add for Vec2
   `getOr(key, fallback)` answers the value when `key` is present and `fallback` when it
   is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call, with the fallback
   an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments).
-  `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
+  `getOrInit(key, build)` is the lazy twin: `build` is a `fn() -> V` called only on a
+  miss, its value stored under `key` and answered; on a hit the stored value comes back
+  and `build` never runs. `set(key, value)` stores `value` under `key` — an existing
+  key's entry is overwritten IN PLACE: the entry keeps its slot, its key and its
+  position, and only the value word moves. `has`, `remove` and `len` are the other
+  operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
   snapshot of the live entries; `for (k, v) in map` iterates the live table (the statements
 section) —
-  the fail-fast rule: a `set`, an `add` of a new element or a removal of a present key
+  the fail-fast rule: a `set` of a NEW key, an `add` of a new element or a removal of a
+  present key
   on the same table while a loop iterates it is a
-  kind-11 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  kind-11 trap ("map changed during iteration") naming the loop; an overwrite of an
+  existing key changes no slot the walk visits, so it iterates without a trap. Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
   kind-9 trap ("map changed during iteration") naming the loop. Keys are KEY types:
   `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — plus any tuple, struct
@@ -288,7 +303,11 @@ section) —
   `Result` included. A composite key hashes and compares through a member walk the
   compiler synthesizes for the type (strings and `Bytes` by content), and an insert
   stores a deep copy, so mutating the caller's object afterwards leaves the entry
-  reachable only under its old content; iteration yields the stored copies. A type
+  reachable only under its old content; iteration yields the stored copies. That
+  walk and the structural `Eq` the compiler synthesizes for the same type spell
+  the same member sequence, so a composite key's `==` (synthesized, or no impl
+  at all) and its table probe agree by construction — a value that can key a
+  table is a value `==` can compare, under one law. A type
   with a user `impl Eq` is not a key — its equality and the table's field-walk hash
   could disagree, and E0231 says so with the reason — and neither are floats (a
   float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
@@ -307,6 +326,66 @@ section) —
   value's low eight bits — the same store `push` writes with. Two buffers compare
   equal with `==` exactly when their lengths match and every byte pair matches —
   bytewise, the hash tables' own key comparator.
+
+### The deep copy: `x.clone()`
+
+*Landed 2026-12-22 (item 60's Clone half; the compiler suite's clone-synthesis
+pins and the `tests/examples` clone suite hold the laws below. The item's Eq,
+Cmp and `derive` work landed with the statements section's operator law and
+the generics section's operator traits.)*
+
+Assignment is the retain: `let y = x` binds the same object and raises its
+count, so a composite value has no way to answer an independent copy on its
+own. `x.clone()` is the deep copy — the explicit question — and the answer
+shares no heap object with `x`: a write to one never reaches the other.
+
+`Clone` is a compiler-provided trait (`fn clone(self) -> Self`, no
+declaration to write, a user `trait Clone` refused as a duplicate), and an
+`impl Clone for T { fn clone(self) -> T { ... } }` needs no trait of its
+own. With no user impl, the compiler synthesizes the deep copy on demand,
+exactly as it synthesizes a Show printer or a structural `Eq` walk: the copy
+exists only where the program asks for one (a `.clone()` site or a
+`T: Clone` bound), one synthesis per type, and a module that never clones a
+type pays nothing. A user impl declared anywhere in the module wins — over
+the synthesized walk AND over a member refusal: the impl defines what
+copying the type means, and may share whatever it likes.
+
+The member law, the shapes the walk accepts:
+- every primitive copies (scalars flat; a string's pointer moves with its
+  retain — immutable, so sharing IS a deep copy; the alloc log shows the
+  retention: a string never allocates twice);
+- `Array[T]`, `Map[K, V]`, `Set[T]` and `Bytes` copy when their contents do:
+  a fresh container presized to the original's length, the elements (a
+  map's keys and values both) cloned member-wise into it, a `Bytes` buffer
+  rebuilt byte by byte;
+- a heap struct, enum (the boxed layout) or tuple rebuilds member-wise in
+  declaration order, every composite member dispatching through its own
+  `clone` (user first, synthesized on demand — the nested-printer law), so
+  self-referential shapes (`struct Node { next: Option[Node] }`) resolve by
+  name;
+- a `value struct`, a fixed array `[T; N]` and an inline enum are groups of
+  non-heap members — their member-wise copy already shares nothing, so they
+  copy flat and never refuse a member.
+
+The shapes that never clone, each with the law's own wording at the call
+site: closures and function values (the value IS its environment, and
+assignment already shares it), `Weak[T]` (a borrow count, not a value —
+`upgrade()` to the strong `Option` and clone that), `Slice[T]` (a borrowed
+view over a region it does not own — clone the owning collection), a trait
+object (`dyn Trait` is `Clone` only when its trait declares `Clone` as a
+supertrait, and the supertrait form is not in the language yet — clone the
+concrete value before the cast), and a fixed-array receiver (the inline
+group's member-wise copy is what every assignment and binding already
+makes; `toArray()` is the explicit copy to a heap `Array[T]`).
+
+A field (or enum payload) whose type refuses the walk refuses the owner's
+`.clone()` naming the member and the two ways out: write a user `impl Clone`
+for the owner (taking over the copy), or change the member's type. The
+builtin collections refuse with the element wording (their names name no
+declaration, so the impl route is the element type's alone). The editor
+surfaces ride the same truth the compare walks publish: the checker's
+`cloneDefaults` set answers the `clone` dot-completion and hover for the
+types a copy was materialized for.
 
 ### Collection literals and constructor sugar
 

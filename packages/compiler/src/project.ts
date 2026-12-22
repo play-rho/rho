@@ -2420,6 +2420,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
+    ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

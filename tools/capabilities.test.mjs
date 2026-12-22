@@ -570,9 +570,12 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the binding set is exactly the groups a page-side run binds", () => {
     // The marking's truth rides this constant matching hostRunOptions'
-    // three groups; the playground package's core test pins the run
+    // four groups; the playground package's core test pins the run
     // behavior both ways, this pin the set's exact shape.
-    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_webaudio"]);
+    assert.deepEqual(
+      [...BOUND_HOST_GROUPS].sort(),
+      ["rho_canvas", "rho_clock", "rho_env", "rho_process", "rho_webaudio"],
+    );
   });
 });
 

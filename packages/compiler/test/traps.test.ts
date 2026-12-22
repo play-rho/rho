@@ -13,10 +13,13 @@ import {
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
+  OVERFLOW_TRAP_POLICY,
   compile,
+  type EmitReport,
   formatTraceLine,
   instantiateRho,
   offsetToLineCol,
+  readRhoAbi,
   readTraceStack,
   type TraceStackFrame,
 } from "../src/index.js";
@@ -32,7 +35,8 @@ import {
  *   and `stackBudget: false` removes it entirely, globals included).
  * - kind 5: assert/debug_assert/unreachable, whose message lives in the
  *   static string pool and rides the record's msgPtr/msgLen words.
- * - kind 9 (debug builds only): a source-level `+`, `-` or `*` on i32/i64
+ * - kind 9 (debug builds, and a release build through the `overflow =
+ *   "trap"` opt-in): a source-level `+`, `-` or `*` on i32/i64
  *   whose wrapped result failed the per-op overflow test — the same record
  *   shape as the division fault, with the operands' low words and the
  *   operator's site.
@@ -983,9 +987,10 @@ describe("traps: the _start wrapper's name-section entry", () => {
     assert.ok(names.includes("__rho_live_objects"), "the leak counter");
     assert.ok(names.includes("_start"), "the WASI command wrapper");
     // The full set for this shape: the imported proc_exit, the leak counter,
-    // the depth check's trap writer, main, and the wrapper — exactly one
-    // entry each (map keying keeps indices unique).
-    assert.deepEqual(names.sort(), ["__rho_live_objects", "__rho_trap", "_start", "main", "proc_exit"]);
+    // the trap law's leak answer beside it, the depth check's trap writer,
+    // main, and the wrapper — exactly one entry each (map keying keeps
+    // indices unique; the `__rho_trap_leaked` entry rides the trap law).
+    assert.deepEqual(names.sort(), ["__rho_live_objects", "__rho_trap", "__rho_trap_leaked", "_start", "main", "proc_exit"]);
   });
 });
 
@@ -1259,6 +1264,165 @@ describe("traps: integer overflow in debug builds (kind 9)", () => {
   });
 });
 
+describe("traps: the release overflow opt-in (build.overflow = \"trap\")", () => {
+  // The release build's opt-in turns the debug builds' i32/i64
+  // `+`/`-`/`*` overflow checks on without any other instrument joining.
+  // The default stays "wrap" — the wasm law — so the same program wraps
+  // under the default and traps with the debug build's located kind-9
+  // record under "trap"; the rho_abi section records the opt-in (the
+  // `overflow-trap` build-policy name) so the capability page and the bench
+  // records see it.
+
+  it("the same program wraps under the default and traps with a located record under the opt-in", async () => {
+    const source = `fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`;
+    const wrapped = await runMain(source);
+    assert.equal(wrapped, -2147483648, "the default release build wraps silently");
+    const rec = await trapRecord(source, { build: { overflow: "trap" } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, 1, "the right operand");
+    assert.equal(rec.length, 2147483647, "the left operand");
+    assert.ok(rec.offset > 0, "the operator site's offset");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+    assert.equal(loc.col, 3);
+    assert.ok(source.slice(rec.offset, rec.offset + 8).startsWith("big + 1"), "the offset names the operator's site, like the debug record");
+  });
+
+  it("i64 crosses the boundary with its own site under the opt-in", async () => {
+    const source = `fn main() -> i64 {
+  let a: i64 = 9223372036854775807i64;
+  a + 1i64
+}`;
+    const rec = await trapRecord(source, { build: { overflow: "trap" } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, 1, "the right operand's low word");
+    assert.equal(rec.length, 4294967295, "MAX's low word (unsigned read of -1)");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+  });
+
+  it("a compound assignment carries its own site under the opt-in", async () => {
+    const source = `fn main() -> i32 {
+  let mut x = 2147483647;
+  x += 1;
+  x
+}`;
+    const rec = await trapRecord(source, { build: { overflow: "trap" } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+  });
+
+  it("in-range arithmetic stays silent under the opt-in, byte arithmetic keeps wrapping", async () => {
+    assert.equal(
+      await runMain(`fn main() -> i32 {
+  let max = 2147483647;
+  let min = -2147483647 - 1;
+  max + min
+}`, { build: { overflow: "trap" } }),
+      -1,
+    );
+    assert.equal(
+      await runMain(`fn main() -> i32 {
+  let a = 255 as byte;
+  let b = 1 as byte;
+  (a + b) as i32
+}`, { build: { overflow: "trap" } }),
+      0,
+      "the byte masking law keeps wrapping modulo 256",
+    );
+  });
+
+  it("no other debug instrument rides the opt-in", async () => {
+    // debug_assert compiles to nothing (its condition never evaluated) —
+    // the same release law — while the overflow checks still sit at the
+    // arithmetic the program wrote; and the module's global section, the
+    // shadow-stack cells' shape, stays the release one.
+    const assertSource = `fn main() -> i32 {
+  debug_assert(false, "never checked");
+  7
+}`;
+    assert.equal(
+      await runMain(assertSource, { build: { overflow: "trap" } }),
+      7,
+      "debug_assert stays dropped under the opt-in",
+    );
+    const rec = await trapRecord(`fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`, { build: { overflow: "trap" } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW, "the overflow checks themselves are on");
+    const release = compile(`fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`);
+    assert.ok(release.ok && release.wasm !== undefined);
+    const opted = compile(`fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`, { build: { overflow: "trap" } });
+    assert.ok(opted.ok && opted.wasm !== undefined);
+    assert.equal(globalCount(opted.wasm!), globalCount(release.wasm!), "no global joins or leaves");
+    const instance = await instantiateRho(opted.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // The trap is the point.
+    }
+    assert.deepEqual(readTraceStack(instance), [], "the shadow call stack stays off");
+  });
+
+  it("the build bytes differ only inside the functions that carry the checks", async () => {
+    // `pure` carries no source-level arithmetic (the multiplication folds
+    // to a shift-free constant? no — it stays), `risky` carries the check.
+    // Inlining may move either body into main, so the pin is the report
+    // shape: every function whose body the opt-in does not touch keeps its
+    // exact byte weight, and at least one function grows.
+    const source = `fn pure(n: i32) -> i32 {
+  n * 2 - n
+}
+fn risky(n: i32) -> i32 {
+  n + 1
+}
+fn main() -> i32 {
+  risky(pure(5))
+}`;
+    let releaseReport: EmitReport | undefined;
+    let optedReport: EmitReport | undefined;
+    const release = compile(source, { build: { onReport: (r) => (releaseReport = r) } });
+    const opted = compile(source, { build: { overflow: "trap", onReport: (r) => (optedReport = r) } });
+    assert.ok(release.ok && opted.ok);
+    assert.ok(releaseReport && optedReport);
+    const releaseSizes = new Map(releaseReport.functions.map((f) => [f.name, f.bodyBytes]));
+    const optedSizes = new Map(optedReport.functions.map((f) => [f.name, f.bodyBytes]));
+    assert.equal(releaseSizes.size, optedSizes.size, "the same functions are kept");
+    let grew = 0;
+    for (const [name, size] of releaseSizes) {
+      const optedSize = optedSizes.get(name)!;
+      if (optedSize > size) grew += 1;
+      else assert.equal(optedSize, size, `${name} carries no check and keeps its exact weight`);
+      assert.ok(optedSize >= size, "no function shrinks");
+    }
+    assert.ok(grew > 0, "at least one function carries a check and grows");
+  });
+
+  it("the rho_abi section records the overflow-trap policy under the opt-in and nothing under the default", () => {
+    const source = `fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`;
+    const release = compile(source);
+    assert.ok(release.ok);
+    assert.deepEqual(readRhoAbi(release.wasm!.slice())?.capabilities, [], "the wrapping default records no policy");
+    const opted = compile(source, { build: { overflow: "trap" } });
+    assert.ok(opted.ok);
+    assert.deepEqual(readRhoAbi(opted.wasm!.slice())?.capabilities, [OVERFLOW_TRAP_POLICY]);
+  });
+});
+
 describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () => {
   it("a set() inside the loop fills the record: kind 11, both generations, the loop's site, the fixed message", async () => {
     const source = `fn main() -> i32 {
@@ -1297,24 +1461,26 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
     assert.equal(MAP_MUTATED_TRAP_MESSAGE, "map changed during iteration");
   });
 
-  it("an overwrite (same key, same value) is a counted mutation too", async () => {
+  it("an overwrite (existing key) is not a counted mutation: the loop completes, the visit count and the untouched entry stay put, the new value reads back", async () => {
     const source = `fn main() -> i32 {
   let mut m: Map[i32, i32] = Map.new();
   m.set(1, 10);
   m.set(2, 20);
-  let mut n = 0;
+  let mut count = 0;
+  let mut seen2 = 0;
   for (k, v) in m {
-    n += v;
-    m.set(1, 10);
+    count += 1;
+    if k == 2 { seen2 = v; }
+    m.set(1, 100);
   }
-  n
+  count * 100 + seen2 + m.get(1).unwrapOr(0)
 }`;
-    const rec = await trapRecord(source);
-    assert.equal(rec.kind, TRAP_KIND_MAP_MUTATED);
-    assert.equal(rec.index, 2);
-    assert.equal(rec.length, 3);
-    const loc = offsetToLineCol(source, rec.offset);
-    assert.equal(loc.line, 6, "the loop's own site — where the check ran");
+    // The visit order is the table's slot order and deliberately unspecified,
+    // so the answer reads only the order-free facts: exactly two visits (200),
+    // the entry the overwrite never touched read 20, and the overwritten
+    // value reads back 100 — no trap in between.
+    const value = await runMain(source);
+    assert.equal(value, 320);
   });
 
   it("a remove() inside the loop traps at the loop's check", async () => {
