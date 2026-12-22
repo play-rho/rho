@@ -10,10 +10,12 @@
 // body.
 
 import { boundaryAbiValue } from "../../abi.js";
+import { doorNameOf } from "../../link.js";
 import { IrFunc } from "../../ir.js";
 import { ByteWriter, ExportKind, ValType } from "../encoder.js";
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, isModuleShapedFixed } from "./dynamiccore.js";
 import { AbiExportEntry, ExportSig } from "./abisection.js";
+import { linkDoorKeysOf } from "./linkplan.js";
 
 /** A demand-family helper as the registration lists carry it. */
 type HelperDef = {
@@ -349,6 +351,32 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
     // carry); the bare `#[export]` and the default mode's `pub fn` exports
     // keep the rho name verbatim.
     exports.push({ name: fn.exportName ?? fn.name, kind: ExportKind.Func, index: idx, sig });
+  }
+  // The link doors (a library build only): beside every host export, the
+  // `$name` door another rho module calls — the SAME function index under a
+  // name no rho identifier can spell, no boundary signature row (the door's
+  // surface lives in the section's link record, keyed by its signature
+  // content hash; the export table stays the host's surface). The walk is
+  // the link record's own (linkplan.ts's list), so the wasm export section
+  // and the record never drift.
+  if (input.libraryBuild) {
+    for (const { key, fn } of linkDoorKeysOf(input.keptFuncs)) {
+      const idx = funcIndices.get(fn.name);
+      if (idx === undefined) {
+        throw new Error(`internal: link door '${key}' names function '${fn.name}', which was not indexed`);
+      }
+      // The door's row carries the same boundary signature the host export's
+      // does (the section is the truth the consumer's compiler type-checks
+      // against); the `$` prefix is what keeps every declaration walk —
+      // dts, the glue, abi.json's API rows — from declaring it.
+      const boundary = fn.exportOf !== undefined ? input.allFuncs.get(fn.exportOf) ?? fn : fn;
+      const doorSig: ExportSig = {
+        params: boundary.params.map((p) => boundaryAbiValue(p.type)!),
+        paramNames: boundary.params.map((p) => p.name ?? ""),
+      };
+      if (boundary.wasmRet !== "none") doorSig.result = boundaryAbiValue(boundary.retType)!;
+      exports.push({ name: doorNameOf(key), kind: ExportKind.Func, index: idx, sig: doorSig });
+    }
   }
   return exports;
 }

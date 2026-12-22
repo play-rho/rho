@@ -45,7 +45,11 @@ function compileRepro(repro) {
     : repro.simd !== undefined
       ? { simd: repro.simd }
       : {};
-  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
+  const build = {
+    ...gate,
+    ...(repro.define !== undefined ? { define: repro.define } : {}),
+    ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
+  };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     const result = check(repro.source, {
@@ -62,6 +66,7 @@ function compileRepro(repro) {
     ...(repro.scopes !== undefined ? { scopes: repro.scopes } : {}),
     ...(build !== undefined ? { build } : {}),
     ...(lints !== undefined ? { lints } : {}),
+    ...(repro.linkDeps !== undefined ? { linkDeps: repro.linkDeps } : {}),
     resolve: (candidate) => files[candidate] ?? null,
   });
   return { diagnostics: project.diagnostics, modules: project.modules };

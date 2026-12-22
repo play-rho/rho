@@ -1770,6 +1770,17 @@ export interface FnSignature {
    * section, so the generated declarations and the glue read it back
    * verbatim; the rho-side function name (call sites, the IR) never changes.
    */
+  /**
+   * The link door key (the library build's cross-module surface): present on
+   * a `[lib.instantiate]` instantiation compiled into the module without a
+   * call site — the canonical key the manifest listed (`map__i32`, the
+   * checker's own mangled spelling). The instance roots the dead-code walk
+   * and owns a `$name` door in the section's link record (the value the
+   * consumer's compiler resolves the dependency's generic item through); it
+   * never joins the host's export surface. Set only by the instantiate-list
+   * seeding.
+   */
+  doorKey?: string;
   exportName?: string;
   /**
    * When the function is a method that comes from a `trait` impl block, the

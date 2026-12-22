@@ -256,6 +256,26 @@ return class extends Base {
             ...this.consts.keys(),
           ];
           const suggestion = closestName(name, candidates);
+          // A link dependency's generic item called through an unlisted
+          // spelling (the door surface offers only the listed
+          // instantiations, under their `__`-mangled names): E0236 names the
+          // two fixes — depend on the package's sources, or ask its owner to
+          // list the instantiation — instead of a plain undefined name.
+          const dot = name.indexOf(".");
+          if (dot > 0) {
+            const head = name.slice(0, dot);
+            const item = name.slice(dot + 1);
+            const items = this.linkDepGenericItems?.get(head);
+            if (items !== undefined && items.includes(item)) {
+              this.error(
+                `'${item}' is a generic item of the binary dependency '${head}', and no listed instantiation answers this call — a binary package offers only the instantiations its [lib.instantiate] lists, each under its own mangled door name. Fix one of two ways: depend on the package's sources (a source dependency compiles the instantiation into your program), or ask its owner to list it under [lib.instantiate] in its rho.toml and rebuild`,
+                expr.callee.span,
+                "E0236",
+              );
+              for (const arg of expr.args) this.checkExpr(arg, undefined);
+              return { kind: "error" };
+            }
+          }
           this.error(
             `undefined function '${name}'${this.cfgClause(name)}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
             expr.callee.span,

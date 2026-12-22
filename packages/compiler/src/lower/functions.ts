@@ -166,6 +166,10 @@ return class extends Base {
       const defaults = sig.params.map((p) => p.defaultValue);
       if (defaults.some((d) => d !== undefined)) fn.paramDefaults = defaults;
     }
+    // A `[lib.instantiate]` door (the library build's cross-module surface)
+    // rides the IR: the door-keyed function roots the dead-code walk and
+    // owns a `$name` door in the section's link record, never a host export.
+    if (sig.doorKey !== undefined) fn.doorKey = sig.doorKey;
     // The Show printer the Result-main Err epilogue renders through keeps its
     // calls: the epilogue sits on main's trap path, where the printer's
     // splice cannot be proven balanced (see IrFunc.noInline).

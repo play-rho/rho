@@ -53,7 +53,11 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
     : repro.simd !== undefined
       ? { simd: repro.simd }
       : {};
-  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
+  const build = {
+    ...gate,
+    ...(repro.define !== undefined ? { define: repro.define } : {}),
+    ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
+  };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {
@@ -69,6 +73,7 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
     ...(repro.scopes !== undefined ? { scopes: repro.scopes as ProjectScope[] } : {}),
     ...(build !== undefined ? { build } : {}),
     ...(lints !== undefined ? { lints } : {}),
+    ...(repro.linkDeps !== undefined ? { linkDeps: repro.linkDeps } : {}),
     resolve: (candidate: string) => files[candidate] ?? null,
   });
 }
@@ -243,7 +248,7 @@ describe("diagnostics code census", () => {
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0231: one code per family, no
+    // The checker block is contiguous E0200..E0238: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
     // rejection), E0214 the value-type placements family (value structs and
     // the SIMD vector, the inline-group law), E0215 the
@@ -267,9 +272,14 @@ describe("diagnostics code census", () => {
     // override family (the build-define landing's mismatch law), E0234
     // the float literal fit family (a literal that rounds to infinity, or a
     // non-zero literal that rounds to zero, refuses naming the neighbors),
-    // and E0235 the panic hook's composite-only registration family; the
-    // next new family takes E0236.
-    for (let n = 200; n <= 235; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // and E0235 the panic hook's composite-only registration family, E0236
+    // the binary dependency link families (no readable section or link
+    // record, an unlisted generic call), E0237 the [lib.instantiate]
+    // instantiation list family (a key that is not an instantiation
+    // spelling of the package), and E0238 the link door boundary family
+    // (an instantiation whose signature leaves the flat boundary set); the
+    // next new family takes E0239.
+    for (let n = 200; n <= 238; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

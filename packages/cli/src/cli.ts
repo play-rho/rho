@@ -35,6 +35,8 @@ import {
   formatDiagnostic,
   formatResult,
   generateDeclarations,
+  linkImportModule,
+  pruneLinkedModule,
   instantiateRho,
   locateDiagnostic,
   moduleAtOffset,
@@ -113,6 +115,7 @@ import {
   EmitReport,
   generateAbiJson,
   DYNAMIC_POOL_BASE,
+  compile as compilerCompile,
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
@@ -503,11 +506,135 @@ function gatePrebuiltModule(input: string, wasm: Uint8Array<ArrayBuffer>): void 
     return; // let instantiate report an unreadable module
   }
   if (WebAssembly.Module.imports(mod).some((imp) => imp.module === "rho.core")) {
+    // A LINKED APP (the consumer side of the link) names rho.core too — its
+    // link manifest sits beside it, and 'rho run' chains the load: core
+    // instance, dependencies, app. A bare dynamic library (no manifest) is
+    // still what it always was, refused with the package loader named.
+    if (readLinkManifest(input) !== undefined) return;
     console.error(
-      `error: '${displayPath(input)}' is a dynamic rho library (its import section names rho.core, a core instance's exports) — 'rho run' runs static modules; load it against a core instance through the package loader the lib build shipped (the artifact set's <name>.js)`,
+      `error: '${displayPath(input)}' is a dynamic rho library (its import section names rho.core, a core instance's exports) — 'rho run' runs static modules; load it against a core instance through the package loader the lib build shipped (the artifact set's <name>.js), or build the app that links it with 'rho build' (the link manifest beside the app's module chains the load)`,
     );
     process.exit(1);
   }
+}
+
+/**
+ * The shape of one `<name>.link.json` (the link build's manifest): the
+ * app's heap-start fact, and each linked dependency's pruned module, import
+ * key, doors and memory-law facts.
+ */
+interface LinkManifest {
+  app: { heapStart: number };
+  dependencies: { name: string; wasm: string; key: string; doors: string[]; staticDataBase: number; heapStart: number }[];
+}
+
+/** The link manifest beside a built module, or undefined when none sits there. */
+function readLinkManifest(wasmPath: string): LinkManifest | undefined {
+  const manifestPath = join(dirname(wasmPath), `${basename(wasmPath).replace(/\.wasm$/, "")}.link.json`);
+  if (!existsSync(manifestPath)) return undefined;
+  try {
+    return JSON.parse(readFileSync(manifestPath, "utf8")) as LinkManifest;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to read '${displayPath(manifestPath)}': ${msg}`);
+    process.exit(1);
+  }
+}
+
+/**
+ * The linked app's load chain (the consumer side of the link, at run time):
+ * one core instance first — a core provider build the compiler produces —
+ * then every linked dependency against it (its imports ride the same
+ * shared memory and the same runtime helpers), the shared bump heap aimed
+ * above every module's static pool, then the app, whose `rho.core` and
+ * `rho.link.<dep>` imports the returned object binds. The app's own WASI
+ * shims are the run's own — this object carries only the chain.
+ */
+async function loadLinkChain(
+  input: string,
+  manifest: LinkManifest,
+  write: (text: string, fd: number) => void,
+  read: WasiRead,
+  /** Set the moment any chain instance writes to fd 1 (the quiet-status law's chain leg). */
+  chainPrinted?: { on: boolean },
+): Promise<WebAssembly.Imports> {
+  // The core provider: the compiler's provider shape over a trivial anchor
+  // program — every module-independent fixed helper exports, the four
+  // runtime globals, the shared memory and the identity export. Built
+  // fresh per run: a tiny module, the compile costs less than any cache
+  // would.
+  const provider = compilerCompile("pub fn anchor() -> i32 {\n  7\n}\n", {
+    build: { coreProvider: true, library: true },
+  });
+  if (!provider.ok) {
+    console.error(`error: the core provider build failed: ${provider.diagnostics.map((d) => d.message).join("; ")}`);
+    process.exit(1);
+  }
+  if (provider.wasm === undefined) {
+    console.error("error: the core provider build answered no module — this is a compiler bug");
+    process.exit(1);
+  }
+  // The core's own helpers (rho_print and friends) call the WASI subset
+  // through THIS instance's imports — the run's own sinks, so a print a
+  // core helper formats lands on the run's stdout, not a no-op shim.
+  const coreInstance = await instantiateRho(
+    provider.wasm,
+    (text, fd) => {
+      if (fd === 1 && chainPrinted !== undefined) chainPrinted.on = true;
+      write(text, fd);
+    },
+    read,
+    {},
+  );
+  const core = coreInstance.exports;
+  if (typeof core.__rho_core_version !== "function" || !(core.g_heap_ptr instanceof WebAssembly.Global)) {
+    console.error("error: the core provider build does not carry the core instance's surface (identity export, globals, memory) — this is a compiler bug");
+    process.exit(1);
+  }
+  // The shared memory grows over every module's relocated static pool
+  // before anything instantiates against it — the memory law the glue's
+  // loader keeps for one module, spelled for the chain over the highest
+  // heap-start fact the manifest carries.
+  const heapTop = Math.max(manifest.app.heapStart, ...manifest.dependencies.map((d) => d.heapStart));
+  {
+    const memory = core.memory ?? (core.mem as WebAssembly.Memory | undefined);
+    if (memory instanceof WebAssembly.Memory) {
+      const need = Math.ceil(heapTop / 65536);
+      if (memory.buffer.byteLength < heapTop) {
+        memory.grow(need - memory.buffer.byteLength / 65536);
+      }
+    }
+  }
+  // Every linked dependency against the core: its pruned module's imports
+  // (rho.core, the WASI subset it declared) bind here — the same shared
+  // memory, the same runtime helpers, so its heap pointers name the core's
+  // bytes and its `$name` doors answer the app's imports.
+  const depImports: WebAssembly.Imports = {};
+  for (const dep of manifest.dependencies) {
+    // The manifest's wasm path is relative to the manifest's own directory
+    // (the app's output directory), spelled that way at the write.
+    const depPath = join(dirname(input), dep.wasm.includes("/") ? dep.wasm : `${basename(input).replace(/\.wasm$/, "")}.deps/${dep.wasm}`);
+    let depWasm: Uint8Array;
+    try {
+      depWasm = new Uint8Array(readFileSync(depPath));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read the linked module '${displayPath(depPath)}': ${msg}`);
+      process.exit(1);
+    }
+    // The dependency imports the CORE instance's surface directly (its
+    // rho.core key resolves against `core`) — the app's imports of THIS
+    // dependency's doors ride the key the manifest names.
+    const depInstance = await instantiateRho(depWasm, (text, fd) => write(text, fd), read, {
+      imports: { "rho.core": core },
+    });
+    depImports[dep.key] = depInstance.exports;
+  }
+  // The shared bump heap aims above every module's static pool — the
+  // highest heap-start fact the link manifest carries.
+  const heapStart = Math.max(manifest.app.heapStart, ...manifest.dependencies.map((d) => d.heapStart));
+  (core.g_heap_ptr as WebAssembly.Global).value = heapStart;
+  return { "rho.core": core, ...depImports };
 }
 
 /**
@@ -1753,6 +1880,271 @@ function unitsToModules(units: Array<{ path: string; base: number; source: strin
   })) as unknown as ProjectModuleInfo[];
 }
 
+/**
+ * One binary dependency the build links through the doors: a `[dependencies]`
+ * entry whose package ships `*.wasm` and its `abi.json` (the lib build's
+ * artifact set) with no rho sources beside them — source stays the default,
+ * so a package that carries sources still compiles from them.
+ */
+interface BinaryDep {
+  name: string;
+  /** The absolute path of the dependency's wasm (the build copies the pruned module beside the app's output). */
+  wasmPath: string;
+  /** The dependency's module bytes. */
+  wasm: Uint8Array;
+  /** The dep's abi.json facts (the memory law): static pool base and the heap start the loader aims the shared bump pointer above. */
+  staticDataBase: number;
+  heapStart: number;
+}
+
+/** The byte address one 64 KiB page up from (the dynamic window's page granularity). */
+function nextDynamicPage(addr: number): number {
+  return Math.max(DYNAMIC_POOL_BASE, Math.ceil(addr / 65536) * 65536);
+}
+
+/**
+ * The binary dependencies of one manifest: for each `[dependencies]` entry,
+ * a package root that carries `<name>.wasm` and no `.rho` source under it is
+ * a binary dependency — read its wasm and its `abi.json` (the memory law a
+ * consumer's link needs; a package without the json is refused naming the
+ * rebuild). A root with sources compiles from them as always.
+ */
+function resolveBinaryDeps(manifest: Manifest): BinaryDep[] {
+  const deps: BinaryDep[] = [];
+  for (const dep of manifest.dependencies) {
+    if (dep.kind !== "path" || dep.root === "") continue;
+    const wasmPath = join(dep.root, `${dep.name}.wasm`);
+    if (!existsSync(wasmPath)) continue;
+    if (hasRhoSourceUnder(dep.root)) continue;
+    const abiJsonPath = join(dep.root, `${dep.name}.abi.json`);
+    if (!existsSync(abiJsonPath)) {
+      console.error(
+        `error: the binary dependency '${dep.name}' (${displayPath(dep.root)}) ships no ${dep.name}.abi.json beside its ${dep.name}.wasm — the consumer's link reads the memory law from it; rebuild the package with 'rho build --lib'`,
+      );
+      process.exit(1);
+    }
+    let wasm: Uint8Array;
+    try {
+      wasm = new Uint8Array(readFileSync(wasmPath));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
+      process.exit(1);
+    }
+    let facts: { memory?: { staticDataBase?: number; heapStart?: number } };
+    try {
+      facts = JSON.parse(readFileSync(abiJsonPath, "utf8"));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read '${displayPath(abiJsonPath)}': ${msg}`);
+      process.exit(1);
+    }
+    const staticDataBase = facts.memory?.staticDataBase;
+    const heapStart = facts.memory?.heapStart;
+    if (typeof staticDataBase !== "number" || typeof heapStart !== "number") {
+      console.error(
+        `error: the binary dependency '${dep.name}' (${displayPath(abiJsonPath)}) carries no memory block — a dynamic library's abi.json always does; rebuild the package with 'rho build --lib'`,
+      );
+      process.exit(1);
+    }
+    deps.push({ name: dep.name, wasmPath, wasm, staticDataBase, heapStart });
+  }
+  // The one-shared-memory window law: every linked module relocates its
+  // static pool into the dynamic window, and two pools that overlap corrupt
+  // each other's literals. Today every `rho build --lib` relocates to the
+  // same DYNAMIC_POOL_BASE, so a second binary dependency always collides —
+  // refused with the standing fix (link from sources; the all-source build
+  // compiles both into one module).
+  if (deps.length > 1) {
+    const windows = deps.map((d) => `${d.name} [${d.staticDataBase}, ${d.heapStart})`).join(", ");
+    console.error(
+      `error: the build links more than one binary dependency (${windows}) — every linked module relocates its static pool into the same dynamic window, and the pools collide; depend on the packages' sources (the all-source build compiles them into one module), or link one package at a time`,
+    );
+    process.exit(1);
+  }
+  return deps;
+}
+
+/** Whether any `.rho` file sits under a dependency root (recursively). */
+function hasRhoSourceUnder(root: string): boolean {
+  let found = false;
+  const walk = (dir: string): void => {
+    if (found) return;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (found) return;
+      const at = join(dir, entry.name);
+      if (entry.isDirectory()) walk(at);
+      else if (entry.isFile() && entry.name.endsWith(".rho")) found = true;
+    }
+  };
+  walk(root);
+  return found;
+}
+
+/**
+ * The `[link] separate` builder: a named SOURCE dependency builds as its
+ * own dynamic module (the lib shape, its own manifest's [lib.instantiate]
+ * applying) and links through the doors — the application build's separate
+ * shape. The dependency's module and abi.json land in a staging directory
+ * beside the app's output, and the returned BinaryDep joins the link the
+ * binary path already drives (the one-shared-memory window law applies the
+ * same way).
+ */
+function buildSeparateDependency(manifest: Manifest, stagingDir: string, name: string): BinaryDep {
+  const entry = manifest.dependencies.find((d) => d.name === name);
+  if (entry === undefined || entry.kind !== "path" || entry.root === "") {
+    console.error(
+      `error: [link] separate names '${name}', which no path dependency of this project declares — the separate shape builds a dependency's sources as their own module; declare it under [dependencies] first`,
+    );
+    process.exit(1);
+  }
+  const manifestPath = join(entry.root, "rho.toml");
+  if (!existsSync(manifestPath)) {
+    console.error(
+      `error: [link] separate names '${name}', whose dependency at ${displayPath(entry.root)} carries no rho.toml — the separate shape builds the dependency's own manifest`,
+    );
+    process.exit(1);
+  }
+  const depManifest = withManifestErrors(() => loadManifest(manifestPath));
+  const report: { heapStart?: number; coreVersion?: { major: number; minor: number } } = {};
+  const libOpts: EmitOptions = {
+    library: true,
+    dynamicCore: true,
+    poolBase: DYNAMIC_POOL_BASE,
+    ...(depManifest.libInstantiate.length > 0 ? { libInstantiate: depManifest.libInstantiate } : {}),
+    names: false,
+    onReport: (r) => {
+      report.heapStart = r.heapStart;
+      report.coreVersion = r.coreVersion;
+    },
+  };
+  const built = compileManifestEntry(depManifest, libOpts);
+  const wasm = built.result.wasm!;
+  if (report.heapStart === undefined) {
+    console.error(`error: the separate build of '${name}' answered no heap start — its module cannot be linked`);
+    process.exit(1);
+  }
+  const abiJson = generateAbiJson(wasm, {
+    moduleName: depManifest.name,
+    dynamic: { staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart },
+  });
+  try {
+    mkdirSync(stagingDir, { recursive: true });
+    writeFileSync(join(stagingDir, `${name}.wasm`), wasm);
+    if (abiJson !== undefined) writeFileSync(join(stagingDir, `${name}.abi.json`), abiJson, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to write the separate build of '${name}' into '${displayPath(stagingDir)}': ${msg}`);
+    process.exit(1);
+  }
+  console.log(`separate: built '${name}' as its own module (${wasm.length} bytes) — it links through its doors`);
+  return { name, wasmPath: join(stagingDir, `${name}.wasm`), wasm, staticDataBase: DYNAMIC_POOL_BASE, heapStart: report.heapStart };
+}
+
+/**
+ * The consumer's link driver: after the app's module compiled with
+ * `linkDeps`, prune every binary dependency to the doors the program
+ * reached — bodies `unreachable`, unreferenced data segments dropped,
+ * module and section rewritten together — and write the pruned modules and
+ * the link manifest beside the app's output. `rho run` reads the manifest
+ * to chain the load (core instance, then the dependencies, then the app).
+ */
+function writeLinkedArtifacts(
+  output: string,
+  wasm: Uint8Array,
+  deps: BinaryDep[],
+  appHeapStart: number,
+): void {
+  // The doors the program reached, off the app's own import section: every
+  // (module = rho.link.<dep>, field = $door) pair is a reached door.
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm.slice());
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: the built module does not parse (${msg})`);
+    process.exit(1);
+  }
+  const imports = WebAssembly.Module.imports(mod);
+  const outDir = dirname(output);
+  const stem = basename(output).replace(/\.wasm$/, "");
+  const depsDir = join(outDir, `${stem}.deps`);
+  const manifestRows: unknown[] = [];
+  try {
+    mkdirSync(depsDir, { recursive: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to create '${displayPath(depsDir)}': ${msg}`);
+    process.exit(1);
+  }
+  for (const dep of deps) {
+    const key = linkImportModule(dep.name);
+    const doors = imports.filter((imp) => imp.module === key).map((imp) => imp.name);
+    const depAbi = readRhoAbi(dep.wasm);
+    if (depAbi === undefined || depAbi.link === undefined) {
+      console.error(
+        `error: the binary dependency '${dep.name}' carries no link record — a linked package always does; rebuild it with 'rho build --lib'`,
+      );
+      process.exit(1);
+    }
+    // The link verification: every door the program imports must exist in
+    // the dependency's record, and its signature content hash must match the
+    // hash the dep's own section keys it by — the two are the same section,
+    // so this holds for an intact package; a mismatch names the rebuild.
+    for (const door of doors) {
+      const row = depAbi.link.doors.find((d) => d.name === door);
+      if (row === undefined) {
+        console.error(
+          `error: the program imports door '${door}' of '${dep.name}', which the dependency's link record does not carry — the shipped module does not offer the surface the program was checked against; rebuild against the dependency's current artifact`,
+        );
+        process.exit(1);
+      }
+    }
+    const pruned = pruneLinkedModule(dep.wasm, doors);
+    const depOut = join(depsDir, `${dep.name}.wasm`);
+    try {
+      writeFileSync(depOut, pruned.wasm);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write '${displayPath(depOut)}': ${msg}`);
+      process.exit(1);
+    }
+    manifestRows.push({
+      name: dep.name,
+      wasm: displayPath(depOut) === depOut ? basename(depOut) : `${stem}.deps/${dep.name}.wasm`,
+      key,
+      doors,
+      staticDataBase: dep.staticDataBase,
+      heapStart: dep.heapStart,
+      prunedFunctions: pruned.prunedFuncs,
+      droppedSegments: pruned.droppedSegments,
+    });
+    console.log(
+      `linked ${dep.name}: ${doors.length} door${doors.length === 1 ? "" : "s"} reached, ${pruned.prunedFuncs} function${pruned.prunedFuncs === 1 ? "" : "s"} pruned to unreachable, ${pruned.droppedSegments} data segment${pruned.droppedSegments === 1 ? "" : "s"} dropped`,
+    );
+  }
+  const linkManifest = {
+    rho: 1,
+    app: { heapStart: appHeapStart },
+    dependencies: manifestRows,
+  };
+  const manifestPath = join(outDir, `${stem}.link.json`);
+  try {
+    writeFileSync(manifestPath, JSON.stringify(linkManifest, null, 2) + "\n", "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to write '${displayPath(manifestPath)}': ${msg}`);
+    process.exit(1);
+  }
+  console.log(`wrote ${displayPath(manifestPath)} (the link manifest — 'rho run' chains the load from it)`);
+}
+
 function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
@@ -1764,6 +2156,17 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
   // name and never mention the key that removed it). The throw surfaces as
   // the one-line error the other manifest mistakes print.
   const resolve = manifestResolver(manifest);
+  // The binary dependencies (the link doors' consumers): the synthesized
+  // surface modules the checker type-checks the program's calls against —
+  // plus the `[link] separate` builds' staged modules (their wasm landed
+  // beside the app's output at the build arm's own staging step; a staged
+  // module stands in for the dependency's sources here).
+  const linkDeps = resolveBinaryDeps(manifest).map((dep) => ({ name: dep.name, wasm: dep.wasm }));
+  for (const name of manifest.linkSeparate) {
+    const staged = join(manifest.dir, "target", manifest.name, "separate", `${name}.wasm`);
+    if (!existsSync(staged)) continue;
+    linkDeps.push({ name, wasm: new Uint8Array(readFileSync(staged)) });
+  }
   // The display path varies with the working directory (diagnostics print it
   // relative to the caller); the module's own identity path stays the
   // manifest-relative entry, so the emitted bytes — the trap record's source
@@ -1780,6 +2183,9 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
       scopes: manifestScopes,
       // The std/dependency unit names, for the forgotten-import diagnostic.
       dependencyUnits: dependencyUnitsFor(manifestScopes),
+      // The binary dependencies' surface modules (an empty list shapes
+      // nothing): the calls through them lower to the `$name` door imports.
+      ...(linkDeps.length > 0 ? { linkDeps } : {}),
     });
   } catch (err) {
     if (err instanceof RhoEmbedError) {
@@ -2878,6 +3284,8 @@ async function runMainBytes(
   webgpu?: WebgpuTranscript[],
   workers = 0,
   root?: string,
+  /** The chain's own printed flag: a linked app's prints flow through the CORE instance's fd_write (rho_print is the core's helper), so the quiet-status law reads this too. */
+  chainPrinted?: () => boolean,
 ): Promise<MainRun> {
   // The built-in canvas, audio, serial, webcodecs, webgl and webgpu
   // groups bind for exactly the modules that declare them; a caller's own
@@ -2980,7 +3388,22 @@ async function runMainBytes(
   try {
     const bound = await WebAssembly.instantiate(wasm, {
       ...stepGroup,
-      ...externGroups?.groups,
+      // The caller's raw externs bind first: a linked app's rho.core
+      // carries the shared memory and the runtime globals — non-function
+      // imports the groups' walk (functions only) never binds.
+      ...effectiveExterns,
+      // The per-function groups then merge PER NAMESPACE over them: the
+      // groups carry the dotted-field spellings the raw namespace tables
+      // cannot name (an extern declared in an imported file imports as
+      // `file.name`, and the raw table's plain `name` would leave it
+      // unbound), while the raw namespace's non-function bindings — the
+      // chain's memory and runtime globals — survive the merge.
+      ...Object.fromEntries(
+        Object.entries(externGroups?.groups ?? {}).map(([ns, group]) => [
+          ns,
+          { ...(effectiveExterns ?? {})[ns], ...group },
+        ]),
+      ),
       ...hostImports,
     });
     instance = bound.instance;
@@ -3031,7 +3454,7 @@ async function runMainBytes(
     }
   }
   if (workers === 0) {
-    return callModuleMain(instance, () => printed, afterMain);
+    return callModuleMain(instance, () => printed || (chainPrinted?.() === true), afterMain);
   }
   const pool: Worker[] = [];
   const workerUrl = new URL("./run-worker.js", import.meta.url);
@@ -4957,6 +5380,36 @@ async function runCommand(): Promise<void> {
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
+      // The link dependencies (a `[dependencies]` entry shipping `*.wasm`):
+      // the app compiles in the dynamic shape — its heap values are
+      // meaningless outside the core instance's shared linear memory — with
+      // its own static pool relocated one page above the dependency's
+      // window. The link manifest's app.heapStart rides the build's report.
+      const binaryDeps = resolveBinaryDeps(manifest);
+      // The `[link] separate` list: the named source dependencies build as
+      // their own modules (the lib shape) and join the link — the
+      // application build's separate shape, one module per shared memory
+      // like every other linked dependency.
+      if (manifest.linkSeparate.length > 0) {
+        const stagingDir = join(manifest.dir, "target", manifest.name, "separate");
+        for (const name of manifest.linkSeparate) {
+          binaryDeps.push(buildSeparateDependency(manifest, stagingDir, name));
+        }
+      }
+      const linkReport: { heapStart?: number } = {};
+      if (binaryDeps.length > 0) {
+        const priorReport = buildOpts.onReport;
+        const depTop = Math.max(...binaryDeps.map((d) => d.heapStart));
+        buildOpts = {
+          ...buildOpts,
+          dynamicCore: true,
+          poolBase: nextDynamicPage(depTop),
+          onReport: (r) => {
+            priorReport?.(r);
+            linkReport.heapStart = r.heapStart;
+          },
+        };
+      }
       if (libMode) {
         // The dynamic shape: the library's module imports
         // the shared core surface, carries its static data at the dynamic
@@ -4970,6 +5423,7 @@ async function runCommand(): Promise<void> {
           library: true,
           dynamicCore: true,
           poolBase: DYNAMIC_POOL_BASE,
+          ...(manifest.libInstantiate.length > 0 ? { libInstantiate: manifest.libInstantiate } : {}),
           names: flags.has("--names"),
           onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
         };
@@ -4989,9 +5443,11 @@ async function runCommand(): Promise<void> {
         });
         process.exit(0);
       }
-      if (reportValue !== undefined || comparePath !== undefined) {
+      if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
         // A reporting build compares emission facts the cache does not
-        // carry — it always compiles.
+        // carry — it always compiles. A link build reads the dependency's
+        // current bytes (the link verification wants today's artifact, not
+        // a cached compile's), so it always compiles too.
         compiled = compileManifestEntry(manifest, buildOpts, json);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
@@ -5033,6 +5489,13 @@ async function runCommand(): Promise<void> {
         manifestWasmOpt: base.wasmOpt,
       });
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
+      if (binaryDeps.length > 0) {
+        if (linkReport.heapStart === undefined) {
+          console.error("error: the link build's report answered no heap start — the link manifest cannot be written");
+          process.exit(1);
+        }
+        writeLinkedArtifacts(output, wasm, binaryDeps, linkReport.heapStart);
+      }
       // Declarations are wanted when the flag says so or the active build
       // configuration ([build], with the selected profile's keys over it)
       // opted in — either one is enough; there is no --no-dts.
@@ -5073,6 +5536,9 @@ async function runCommand(): Promise<void> {
           library: true,
           dynamicCore: true,
           poolBase: DYNAMIC_POOL_BASE,
+          ...(fileManifest !== undefined && fileManifest.libInstantiate.length > 0
+            ? { libInstantiate: fileManifest.libInstantiate }
+            : {}),
           names: flags.has("--names"),
           onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
         };
@@ -5234,6 +5700,13 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "run") {
+    // The link manifest a prebuilt module carries beside it (the link
+    // build's consumer artifact): the chain loads before the externs
+    // object assembles, the dependencies' exports joining the import
+    // object beside the run's own shims.
+    let pendingLinkManifest: LinkManifest | undefined = undefined;
+    let pendingLinkManifestChain: WebAssembly.Imports | undefined = undefined;
+    const chainPrinted = { on: false };
     const { input, flags, values, multiValues, programArgs } = parseArgs(
       "run",
       args.slice(1),
@@ -5437,6 +5910,10 @@ async function runCommand(): Promise<void> {
       gatePrebuiltModule(input, bytes);
       wasm = bytes;
       label = input;
+      // The link manifest beside a linked app: the chain loads once the
+      // run's own write/read paths exist (the dependencies' WASI subset
+      // rides the same raw sinks), before the externs object assembles.
+      pendingLinkManifest = readLinkManifest(input);
       oomHook = importsRhoOom(bytes);
       // The exit check reads the module's own record: a build that spelled
       // `[build] allow-leaks = true` carries the `allow-leaks` name in its
@@ -5601,7 +6078,11 @@ async function runCommand(): Promise<void> {
     // refuses by name); --extern replaces the namespace wholesale like
     // every built-in group's.
     const procGroup = rhoProcessGroupFor(wasm);
+    if (pendingLinkManifest !== undefined) {
+      pendingLinkManifestChain = await loadLinkChain(input, pendingLinkManifest, (text, fd) => writeRaw(new TextEncoder().encode(text), fd), stdinSource(), chainPrinted);
+    }
     const externs: WebAssembly.Imports = {
+      ...(pendingLinkManifestChain ?? {}),
       ...(envGroup ?? {}),
       ...(procGroup ?? {}),
       ...rhoClockImports(),
@@ -5652,6 +6133,7 @@ async function runCommand(): Promise<void> {
       // The fs tier's root is the process's working directory: the paths a
       // std/fs program names resolve from where the run was launched.
       process.cwd(),
+      () => chainPrinted.on,
     );
     if (!run.ok) {
       // `--leak-report` rides every failed run that left an instance — the
@@ -7452,6 +7934,71 @@ async function runCommand(): Promise<void> {
     console.log(
       `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
     );
+    process.exit(0);
+  }
+
+  if (cmd === "abi") {
+    // `rho abi <file.wasm>` — the module's self-description, spelled out for
+    // a consumer that holds only the bytes: the declarations (.d.ts), the
+    // abi.json (identity, memory law, boundary), and the capability list on
+    // stdout. Any rho module — a program, a library, a pruned link — reads
+    // through the one reader; a module without the section refuses naming
+    // it.
+    const { values } = parseArgs(
+      "abi",
+      args.slice(1),
+      ["--out"],
+      "accepted flags: --out <dir>",
+      ["--out"],
+      false,
+      true,
+    );
+    const input = args[1];
+    if (input === undefined) {
+      console.error("error: 'rho abi' needs a module file — rho abi <file.wasm>");
+      process.exit(1);
+    }
+    const wasmPath = resolve(process.cwd(), input);
+    let wasm: Uint8Array;
+    try {
+      wasm = new Uint8Array(readFileSync(wasmPath));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
+      process.exit(1);
+    }
+    let refuse: string | undefined;
+    const abi = readRhoAbi(wasm, { refuse: (reason) => { refuse = reason; } });
+    if (abi === undefined) {
+      console.error(`error: '${displayPath(wasmPath)}' carries no readable rho_abi section${refuse !== undefined ? ` — ${refuse}` : " (it is not a rho module)"}`);
+      process.exit(1);
+    }
+    const outDir = values.has("--out") ? resolve(process.cwd(), values.get("--out")!) : dirname(wasmPath);
+    const stem = basename(wasmPath).replace(/\.wasm$/, "");
+    const dts = generateDeclarations(wasm, { moduleName: stem });
+    if (dts === undefined) {
+      console.error(`error: '${displayPath(wasmPath)}' carries no readable rho_abi section — no declarations to write`);
+      process.exit(1);
+    }
+    const dtsPath = join(outDir, `${stem}.d.ts`);
+    const abiJson = generateAbiJson(wasm, { moduleName: stem });
+    const abiJsonPath = join(outDir, `${stem}.abi.json`);
+    try {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(dtsPath, dts.text, "utf8");
+      if (abiJson !== undefined) writeFileSync(abiJsonPath, abiJson, "utf8");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to write the ABI artifacts into '${displayPath(outDir)}': ${msg}`);
+      process.exit(1);
+    }
+    console.log(`module ${displayPath(wasmPath)} — rho ABI ${abi.abiVersion.major}.${abi.abiVersion.minor}, core ${abi.coreVersion.major}.${abi.coreVersion.minor}`);
+    console.log(`wrote ${displayPath(dtsPath)} (declarations)`);
+    if (abiJson !== undefined) console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    console.log(`capabilities: ${abi.capabilities.length > 0 ? abi.capabilities.join(" ") : "none — a pure module"}`);
+    if (abi.link !== undefined) {
+      console.log(`link doors: ${abi.link.doors.length > 0 ? abi.link.doors.map((d) => d.name).join(" ") : "none"}`);
+    }
     process.exit(0);
   }
 

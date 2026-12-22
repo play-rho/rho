@@ -34,7 +34,7 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0234` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0238` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
@@ -62,7 +62,16 @@ The allocation policy:
   representable neighbors), E0235 the panic hook's registration family (a
   `setPanicHook` registration in a compile that carries no core route — the
   single-file path, whose module has no composite and therefore no fire path
-  for the trap body to dispatch)), and the next
+  for the trap body to dispatch), E0236 the binary dependency link family
+  (a link through a binary dependency that cannot answer it — its bytes
+  carry no readable `rho_abi` section or no link record, or a call under an
+  instantiation its `[lib.instantiate]` list does not ship), E0237 the
+  `[lib.instantiate]` instantiation list family (a key that is not an
+  instantiation spelling of the package — not `item[T]`, naming no generic
+  function, the wrong arity, or an unresolvable type argument), E0238 the
+  link door boundary family (an instantiation whose signature leaves the
+  flat boundary set the two modules' shared-heap call hands over raw)),
+  and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -131,6 +140,9 @@ The allocation policy:
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
 | `E0234` | type checker | float literal fit | a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — `1e999` is past f64's largest finite value, `1e-400` below its smallest non-zero magnitude, and the same law holds at `f32` for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with `inf` and `0.0` spelled explicitly |
 | `E0235` | type checker | the panic hook's registration surface | a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a `rho.toml` naming the files) or drop the registration |
+| `E0236` | type checker, project driver | binary dependency link surfaces | a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable `rho_abi` section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship, so no door answers the call; rebuild the dependency with `rho build --lib`, depend on its sources, or ask its owner to list the instantiation |
+| `E0237` | type checker | `[lib.instantiate]` instantiation lists | a `[lib.instantiate]` key that is not an instantiation spelling of the package — not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its `$name` link door, so anything else has no door to write |
+| `E0238` | type checker | the link door boundary | a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling |
 
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

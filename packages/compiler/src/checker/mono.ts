@@ -51,6 +51,8 @@ export function isTypelessCollectionCtor(expr: Expr): boolean {
   return head.kind === "IdentExpr" && (head.name === "Array" || head.name === "Map" || head.name === "Set");
 }
 import { formatConstDefault } from "../format.js";
+import { parse } from "../parser.js";
+import { flatDoorValue } from "../abi.js";
 import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
@@ -122,6 +124,86 @@ return class extends Base {
   // ------------------------------------------------------------------
   // Monomorphization: user-generic types and functions
   // ------------------------------------------------------------------
+
+  /**
+   * Seed the `[lib.instantiate]` doors (the library build's cross-module
+   * surface): for each listed key — the item's name with its type arguments
+   * in the bracket spelling (`map[i32]`, `Pair[i32, string]`) or the
+   * checker's own mangled one (`map__i32`) — instantiate the generic item
+   * and mark the instance with the door key. The instance compiles into the
+   * module although no wasm-side call site reaches it (the consumer's
+   * import is the caller, resolved at link time): it roots the dead-code
+   * walk and owns a `$name` door in the section's link record, never a
+   * host export. A key that names no generic item of the package refuses
+   * with E0237 naming the fix.
+   */
+  seedLinkInstantiations(keys: readonly string[]): void {
+    for (const key of keys) {
+      const parsed = parseLinkInstantiationKey(key);
+      if (parsed === undefined) {
+        this.error(
+          `the [lib.instantiate] key '${key}' is not an instantiation spelling — write the item's name with its type arguments in brackets ('map[i32]', 'Pair[i32, string]') and rebuild the package's library`,
+          ZERO_SPAN,
+          "E0237",
+        );
+        continue;
+      }
+      const decl = this.genericFns.get(parsed.name);
+      if (decl === undefined || decl.typeParams === undefined) {
+        this.error(
+          `the [lib.instantiate] key '${key}' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key`,
+          ZERO_SPAN,
+          "E0237",
+        );
+        continue;
+      }
+      if (parsed.args.length !== decl.typeParams.length) {
+        this.error(
+          `the [lib.instantiate] key '${key}' carries ${parsed.args.length} type argument(s) but '${parsed.name}' declares ${decl.typeParams.length}`,
+          ZERO_SPAN,
+          "E0237",
+        );
+        continue;
+      }
+      const bindings = new Map<string, RhoType>();
+      let bad = false;
+      decl.typeParams.forEach((param, i) => {
+        const arg = resolveSpellingToType(parsed.args[i]!, this);
+        if (arg === undefined) {
+          this.error(
+            `the [lib.instantiate] key '${key}' spells the type argument ${i + 1} as '${parsed.args[i]}', which does not resolve as a rho type of this package`,
+            ZERO_SPAN,
+            "E0237",
+          );
+          bad = true;
+          return;
+        }
+        bindings.set(param, arg);
+      });
+      if (bad) continue;
+      const sig = this.instantiateGenericFn(decl, bindings, 1);
+      // The door boundary: a door's signature carries the flat set only —
+      // the kinds a shared-heap call hands over raw (the scalars, string,
+      // the buffers). A fn value has no door spelling (the callee would
+      // call it through a table the two modules do not share — the handle
+      // wave's business), and the same refusal covers every other
+      // non-boundary shape, naming the type and the fix.
+      const doorValues = [...sig.params.map((p) => p.type), sig.returnType];
+      for (const value of doorValues) {
+        if (flatDoorValue(value) === undefined) {
+          this.error(
+            `the [lib.instantiate] door '${key}' cannot carry '${typeName(value)}' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key`,
+            ZERO_SPAN,
+            "E0238",
+          );
+          bad = true;
+          break;
+        }
+      }
+      if (bad) continue;
+      sig.doorKey = key;
+    }
+  }
 
   /**
    * Instantiate a user-generic struct or enum for concrete `args`.
@@ -1383,8 +1465,13 @@ return class extends Base {
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
-        if (this.fnWantsExport(decl)) {
-          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none"), decl.nameSpan, "E0201");
+        // The `[lib.instantiate]` carve-out: a library build that lists the
+        // item's instantiations compiles each one into the module with its
+        // own `$name` door (the seeding marks the instances) — the
+        // "an export has none" objection does not apply, and the door keys,
+        // not the host export surface, carry the concrete surface.
+        if (this.fnWantsExport(decl) && !(this.libInstantiateKeys ?? []).some((k) => k === decl.name || k.startsWith(`${decl.name}[`) || k.startsWith(`${decl.name}__`))) {
+          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none (a library build that ships the generic item lists its instantiations under [lib.instantiate])"), decl.nameSpan, "E0201");
         }
         if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
           this.error(
@@ -1895,3 +1982,89 @@ return class extends Base {
  */
 
 /** The fold's outcome: a value, a refusal that already reported, or a plain refusal. */
+
+
+// ----------------------------------------------------------------------
+// The `[lib.instantiate]` door keys: the manifest spelling and the type
+// arguments' resolution (the seeding's parsing half).
+// ----------------------------------------------------------------------
+
+/** The zero span (the manifest keys carry no source span). */
+const ZERO_SPAN = makeSpan(0, 0);
+
+/** A rho identifier's spelling (the item name the key names). */
+function isIdentSpelling(text: string): boolean {
+  if (text.length === 0) return false;
+  const first = text[0]!;
+  if (!((first >= "A" && first <= "Z") || (first >= "a" && first <= "z") || first === "_")) return false;
+  for (const ch of text) {
+    if (!((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_")) return false;
+  }
+  return true;
+}
+
+/** Split a bracket list's comma-separated spellings on top-level commas only. */
+function splitTopLevelArgs(inner: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of inner) {
+    if (ch === "[") depth++;
+    else if (ch === "]") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim().length > 0 || out.length > 0) out.push(cur.trim());
+  return out.filter((a) => a.length > 0);
+}
+
+/**
+ * Parse one `[lib.instantiate]` key: the item's name with its type
+ * arguments — the bracket spelling (`map[i32]`, `Pair[i32, string]`) or the
+ * checker's own mangled one (`map__i32`). Undefined when the key is neither.
+ */
+function parseLinkInstantiationKey(key: string): { name: string; args: string[] } | undefined {
+  const bracket = key.indexOf("[");
+  if (bracket > 0 && key.endsWith("]")) {
+    const name = key.slice(0, bracket);
+    if (!isIdentSpelling(name)) return undefined;
+    const args = splitTopLevelArgs(key.slice(bracket + 1, key.length - 1));
+    return { name, args };
+  }
+  if (key.includes("__")) {
+    const parts = key.split("__");
+    const name = parts[0]!;
+    const args = parts.slice(1);
+    if (!isIdentSpelling(name) || args.some((a) => !isIdentSpelling(a) && !a.includes("["))) return undefined;
+    return { name, args };
+  }
+  return undefined;
+}
+
+/**
+ * Resolve one type-argument spelling to a RhoType through the real parser
+ * and the checker's own type resolver — the same resolution a written type
+ * annotation gets. Undefined (with the seed module's diagnostics rolled
+ * back) when the spelling does not parse or names nothing; the seeding
+ * emits its own pointed E0237 instead of a mislabeled one.
+ */
+function resolveSpellingToType(
+  spelling: string,
+  checker: { resolveTypeExpr: (te: TypeExpr) => RhoType; diagnostics: unknown[] },
+): RhoType | undefined {
+  const parsed = parse(`fn __link_seed__() -> ${spelling} {}`);
+  if (parsed.diagnostics.length > 0) return undefined;
+  const item = parsed.module.items[0];
+  if (item === undefined || item.kind !== "FnDecl" || item.returnType === undefined) return undefined;
+  const before = checker.diagnostics.length;
+  const type = checker.resolveTypeExpr(item.returnType);
+  if (type.kind === "error") {
+    checker.diagnostics.length = before;
+    return undefined;
+  }
+  return type;
+}

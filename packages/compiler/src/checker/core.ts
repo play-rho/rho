@@ -893,6 +893,10 @@ export class Checker {
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
     define?: Readonly<Record<string, string>>;
+    /** The library build's `[lib.instantiate]` keys (see the seeding). */
+    libInstantiate?: readonly string[];
+    /** The link dependencies' generic items, by surface module internal name. */
+    linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -902,7 +906,15 @@ export class Checker {
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
     this.define = opts?.define;
+    this.libInstantiateKeys = opts?.libInstantiate;
+    this.linkDepGenericItems = opts?.linkDepGenericItems;
   }
+
+  /** The link dependencies' generic items, by surface module internal name. */
+  linkDepGenericItems: ReadonlyMap<string, readonly string[]> | undefined;
+
+  /** The library build's `[lib.instantiate]` keys, when the build named any. */
+  libInstantiateKeys: readonly string[] | undefined;
 
   /**
    * Whether a call site sits inside a file the project loader resolved under

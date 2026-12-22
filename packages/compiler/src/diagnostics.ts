@@ -115,6 +115,18 @@ export interface DiagnosticRepro {
    * Absent: no overrides.
    */
   define?: Record<string, string>;
+  /**
+   * `[lib.instantiate]` instantiation keys for the repro's compile, exactly
+   * as a rho.toml `[lib.instantiate]` table lists them (`build.libInstantiate`).
+   * Absent: no seeding.
+   */
+  libInstantiate?: string[];
+  /**
+   * Binary link dependencies for a project-shaped repro, exactly as
+   * `ProjectOptions.linkDeps` takes them (`{ name, wasm }`). Absent: the
+   * compile links no binary dependency.
+   */
+  linkDeps?: Array<{ name: string; wasm: Uint8Array }>;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -905,6 +917,61 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0236",
+    name: "binary-dependency-link",
+    phase: "type checker, project driver",
+    family: "binary dependency link surfaces",
+    summary:
+      "a link through a binary dependency that cannot answer it: the dependency's bytes carry no readable `rho_abi` section (or no link record), or the program calls one of its generic items under an instantiation its `[lib.instantiate]` list does not ship",
+    cause:
+      "a binary dependency offers its surface only through its own `rho_abi` section's link record — the doors it shipped, each keyed by a signature content hash — and only the instantiations its rho.toml listed under `[lib.instantiate]` exist as doors; a module without the record is not a linkable package, and a call whose instantiation was never listed has no door to bind",
+    fix:
+      "rebuild the dependency with `rho build --lib` (a linked package always ships the section and the record), or — for a generic call — depend on the package's sources so the instantiation compiles into your program, or ask its owner to list the instantiation under `[lib.instantiate]` in its rho.toml and rebuild",
+    example:
+      "the binary dependency 'image' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'",
+    repro: {
+      source: 'import "image";\nfn main() -> i32 { 0 }',
+      files: {},
+      linkDeps: [{ name: "image", wasm: new Uint8Array(0) }],
+    },
+  },
+  {
+    code: "E0237",
+    name: "lib-instantiate-key",
+    phase: "type checker",
+    family: "[lib.instantiate] instantiation lists",
+    summary:
+      "a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve",
+    cause:
+      "each listed key seeds one compiled instantiation of a generic function the package ships, marked with its `$name` link door — so a key must spell a generic item the package declares with exactly as many type arguments as it declares, each argument resolving as a rho type of the package; anything else has no instantiation to compile and no door to write",
+    fix:
+      "spell the key as the item's name with its type arguments in brackets (`map[i32]`, `Pair[i32, string]`) naming a generic function of the package with the matching arity, or drop the key",
+    example:
+      "the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key",
+    repro: {
+      source: "fn main() -> i32 { 0 }",
+      libInstantiate: ["map[i32]"],
+    },
+  },
+  {
+    code: "E0238",
+    name: "link-door-boundary",
+    phase: "type checker",
+    family: "the link door boundary",
+    summary:
+      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
+    cause:
+      "a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door",
+    fix:
+      "drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door",
+    example:
+      "the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key",
+    repro: {
+      source: "struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }",
+      libInstantiate: ["make[S]"],
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1194,8 +1261,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code",
-    next: "E0236",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the binary dependency link families, E0237 the [lib.instantiate] instantiation lists, E0238 the link door boundary) and the next checker family takes the table's next code",
+    next: "E0239",
   },
   {
     prefix: "E03",

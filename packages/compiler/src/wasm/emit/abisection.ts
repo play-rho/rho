@@ -19,7 +19,25 @@ import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
 import { ALLOW_LEAKS_POLICY, CANONICAL_FLAT_POLICY, OPTIONAL_EXTERNS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
 import { IrFunc } from "../../ir.js";
+import { fnv1a64, fnv1a64Hex } from "../../link.js";
 import type { EmitOptions } from "./options.js";
+
+/**
+ * The link plan (emit/linkplan.ts) the section writer spells into the link
+ * and core records: a library build's `$name` doors keyed by signature
+ * content hash, the per-function callee and segment lists the consumer's
+ * link prunes from, and the rho.core registry names the core record
+ * carries. Present only when the build is a library.
+ */
+export interface LinkPlan {
+  /** The wasm function-index base the internal functions sit above (the import count). */
+  importFuncCount: number;
+  doors: { name: string; funcIndex: number; signatureHash: string }[];
+  /** One row per internal function (the kept functions' body order maps onto the code section's). */
+  funcs: { callees: number[]; segments: number[] }[];
+  keptSegments: number[];
+  coreRequires: string[];
+}
 
 /**
  * One export's boundary signature, recorded in the `rho_abi` section. The
@@ -85,6 +103,13 @@ export interface AbiSectionInput {
    * (the clear must-understand bit, the forward-compatibility law).
    */
   hookPath: boolean;
+  /**
+   * The link plan (a library build only): the doors, the pruning edges and
+   * the core negotiation the link (9) and core (10) records spell. Absent
+   * on every other build — a program module carries no link surface and
+   * its section ends at the optional records.
+   */
+  link?: LinkPlan;
 }
 
 /**
@@ -126,25 +151,25 @@ export function emitAbiSection(input: AbiSectionInput): void {
   interface PoolEntry {
     /** The canonical encoding the node dedups (and hashes) by. */
     canonical: string;
+    /**
+     * The node's STRUCTURAL encoding: the shape with every composite child
+     * resolved whole and the module-local runtime tag EXCLUDED — the
+     * encoding two separately compiled modules that name the same type
+     * spell identically, and the registry key (the link record's row)
+     * hashes.
+     */
+    structural: string;
     /** FNV-1a over the canonical encoding's UTF-8 bytes. */
     hash: bigint;
     /** The node's kind (the pool holds composite shapes only). */
     kind: "struct" | "enum" | "option" | "result";
+    /** The node's runtime type tag (the module-local id the registry row carries). */
+    tag: number;
     /** The node body: the kind's payload with edges as pool references. */
     body: ByteWriter;
   }
   const pool: PoolEntry[] = [];
   const poolByCanonical = new Map<string, number>();
-
-  /** FNV-1a (64-bit) over a canonical encoding's UTF-8 bytes. */
-  const structuralHash = (canonical: string): bigint => {
-    let hash = 0xcbf29ce484222325n;
-    for (const byte of new TextEncoder().encode(canonical)) {
-      hash ^= BigInt(byte);
-      hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
-    }
-    return hash;
-  };
 
   /**
    * Intern one composite value: its descendants first (smaller ids), then
@@ -153,16 +178,21 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const internComposite = (value: Extract<RhoAbiValueType, { kind: "struct" | "enum" | "option" | "result" }>): number => {
     const body = new ByteWriter();
     let canonical: string;
+    let structural: string;
     if (value.kind === "struct") {
       const fields = value.fields.map((f) => ({ name: f.name, offset: f.offset, edge: internEdge(f.value) }));
       body.name(value.name).u32(value.size).u32(value.tag).u32(fields.length);
       for (const field of fields) {
         body.name(field.name).u32(field.offset);
-        writeEdge(body, field.edge);
+        writeEdge(body, field.edge.spelling);
       }
       canonical =
         `struct ${JSON.stringify(value.name)} ${value.size} ${value.tag} [` +
-        fields.map((f) => `${JSON.stringify(f.name)}@${f.offset}=${f.edge}`).join(",") +
+        fields.map((f) => `${JSON.stringify(f.name)}@${f.offset}=${f.edge.spelling}`).join(",") +
+        "]";
+      structural =
+        `struct ${JSON.stringify(value.name)} ${value.size} [` +
+        fields.map((f) => `${JSON.stringify(f.name)}@${f.offset}=${f.edge.structural}`).join(",") +
         "]";
     } else if (value.kind === "enum") {
       const variants = value.variants.map((v) => ({
@@ -174,32 +204,40 @@ export function emitAbiSection(input: AbiSectionInput): void {
         body.name(variant.name).u32(variant.payloads.length);
         for (const payload of variant.payloads) {
           body.u32(payload.offset);
-          writeEdge(body, payload.edge);
+          writeEdge(body, payload.edge.spelling);
         }
       }
       canonical =
         `enum ${JSON.stringify(value.name)} ${value.size} ${value.tag} [` +
         variants
-          .map((v) => `${JSON.stringify(v.name)}(${v.payloads.map((p) => `${p.offset}=${p.edge}`).join(",")})`)
+          .map((v) => `${JSON.stringify(v.name)}(${v.payloads.map((p) => `${p.offset}=${p.edge.spelling}`).join(",")})`)
+          .join(",") +
+        "]";
+      structural =
+        `enum ${JSON.stringify(value.name)} ${value.size} [` +
+        variants
+          .map((v) => `${JSON.stringify(v.name)}(${v.payloads.map((p) => `${p.offset}=${p.edge.structural}`).join(",")})`)
           .join(",") +
         "]";
     } else if (value.kind === "option") {
       const inner = internEdge(value.inner);
       body.u32(value.size).u32(value.tag).u32(value.offset);
-      writeEdge(body, inner);
-      canonical = `option ${value.size} ${value.tag} ${value.offset}=${inner}`;
+      writeEdge(body, inner.spelling);
+      canonical = `option ${value.size} ${value.tag} ${value.offset}=${inner.spelling}`;
+      structural = `option ${value.size} ${value.offset}=${inner.structural}`;
     } else {
       const ok = internEdge(value.ok);
       const err = internEdge(value.err);
       body.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
-      writeEdge(body, ok);
-      writeEdge(body, err);
-      canonical = `result ${value.size} ${value.tag} ${value.okOffset} ${value.errOffset} ok=${ok} err=${err}`;
+      writeEdge(body, ok.spelling);
+      writeEdge(body, err.spelling);
+      canonical = `result ${value.size} ${value.tag} ${value.okOffset} ${value.errOffset} ok=${ok.spelling} err=${err.spelling}`;
+      structural = `result ${value.size} ok@${value.okOffset}=${ok.structural} err@${value.errOffset}=${err.structural}`;
     }
     const existing = poolByCanonical.get(canonical);
     if (existing !== undefined) return existing;
     const id = pool.length;
-    pool.push({ canonical, hash: structuralHash(canonical), kind: value.kind, body });
+    pool.push({ canonical, structural, hash: fnv1a64(canonical), kind: value.kind, tag: value.tag, body });
     poolByCanonical.set(canonical, id);
     return id;
   };
@@ -207,23 +245,37 @@ export function emitAbiSection(input: AbiSectionInput): void {
   /**
    * One pool edge, interned: a leaf value rides inline (its own kind byte
    * plus payload), a composite value references its pool node through a
-   * `type-ref` leaf. The returned spelling is the edge's canonical text —
-   * the part of the node's canonical encoding its children contribute.
+   * `type-ref` leaf. The spelling rides the node's canonical encoding (the
+   * wire and the dedup key); the structural spelling rides the registry's
+   * — the child resolved whole, its module-local tag excluded, so two
+   * separately compiled modules that name the same type spell it
+   * identically.
    */
-  type EdgeSpelling = string;
+  interface EdgeSpelling {
+    spelling: string;
+    structural: string;
+  }
   const internEdge = (value: RhoAbiValueType): EdgeSpelling => {
     if (
       value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result"
     ) {
       const id = internComposite(value);
-      return `ref(${id})`;
+      return { spelling: `ref(${id})`, structural: pool[id]!.structural };
     }
-    if (value.kind === "scalar") return `scalar:${value.name ?? ""}`;
-    return value.kind;
+    if (value.kind === "scalar") {
+      return { spelling: `scalar:${value.name ?? ""}`, structural: `s(${value.name ?? ""})` };
+    }
+    if (value.kind === "type-ref") {
+      // A hand-built tree may still carry an unresolved reference; the
+      // canonical spelling keeps the node id (the pool's own law), the
+      // structural one repeats it — never a cross-module key.
+      return { spelling: `ref(${value.node})`, structural: `ref(${value.node})` };
+    }
+    return { spelling: value.kind, structural: value.kind };
   };
 
   /** Write one interned edge's wire bytes: the leaf, or the type-ref leaf. */
-  const writeEdge = (out: ByteWriter, spelling: EdgeSpelling): void => {
+  const writeEdge = (out: ByteWriter, spelling: string): void => {
     if (spelling.startsWith("ref(")) {
       out.byte(ABI_VALUE_KIND_CODES["type-ref"]).u32(Number(spelling.slice(4, -1)));
       return;
@@ -252,12 +304,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   // byte is written — the pool record (the first to emit) must already
   // carry every node the tables reference.
   const exportEdges = exports.map((exp) => ({
-    params: exp.sig?.params.map((p) => internEdge(p)) ?? [],
-    result: exp.sig?.result !== undefined ? internEdge(exp.sig.result) : undefined,
+    params: exp.sig?.params.map((p) => internEdge(p).spelling) ?? [],
+    result: exp.sig?.result !== undefined ? internEdge(exp.sig.result).spelling : undefined,
   }));
   const importEdges = keptExterns.map((fn) => ({
-    params: fn.params.map((p) => internEdge(boundaryAbiValue(p.type)!)),
-    result: fn.wasmRet === "none" ? undefined : internEdge(boundaryAbiValue(fn.retType)!),
+    params: fn.params.map((p) => internEdge(boundaryAbiValue(p.type)!).spelling),
+    result: fn.wasmRet === "none" ? undefined : internEdge(boundaryAbiValue(fn.retType)!).spelling,
   }));
 
   // -- the records ---------------------------------------------------------
@@ -429,6 +481,46 @@ export function emitAbiSection(input: AbiSectionInput): void {
     }
   });
   emitRecord(ABI_RECORD.imports, importsRecord);
+
+  // 9 link, and only on a library build: the cross-module surface — the
+  // `$name` doors keyed by signature content hash, the per-function callee
+  // and segment lists the consumer's link prunes from, the module-level
+  // kept segments, and the type registry rows (every pool node's runtime
+  // tag beside the tag-free structural hash of its shape). A program
+  // module carries no link surface: without the record its section ends at
+  // the optional records, byte-identical to the shape that never knew the
+  // grammar.
+  if (input.link !== undefined) {
+    const linkPayload = new ByteWriter();
+    linkPayload.u32(input.link.importFuncCount);
+    linkPayload.u32(input.link.doors.length);
+    for (const door of input.link.doors) {
+      linkPayload.name(door.name).u32(door.funcIndex).u64(BigInt("0x" + door.signatureHash));
+    }
+    linkPayload.u32(input.link.funcs.length);
+    for (const row of input.link.funcs) {
+      linkPayload.u32(row.callees.length);
+      for (const callee of row.callees) linkPayload.u32(callee);
+      linkPayload.u32(row.segments.length);
+      for (const seg of row.segments) linkPayload.u32(seg);
+    }
+    linkPayload.u32(input.link.keptSegments.length);
+    for (const seg of input.link.keptSegments) linkPayload.u32(seg);
+    linkPayload.u32(pool.length);
+    for (const node of pool) {
+      linkPayload.u32(node.tag).u64(BigInt("0x" + fnv1a64Hex(node.structural)));
+    }
+    emitRecord(ABI_RECORD.link, linkPayload);
+
+    // 10 core: the rho.core registry names this dynamic module imports —
+    // the negotiation list a host provisions a core instance against, the
+    // same set the loader's field-set validation checks. Library builds
+    // only, beside the link record.
+    const corePayload = new ByteWriter();
+    corePayload.u32(input.link.coreRequires.length);
+    for (const name of input.link.coreRequires) corePayload.name(name);
+    emitRecord(ABI_RECORD.core, corePayload);
+  }
 
   // 11 panicHook, and only when the flag stands (a hook-less build records
   // nothing — the section ends at the imports record, byte-identical to the

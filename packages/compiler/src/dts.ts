@@ -309,6 +309,9 @@ function declarableMethods(
   const taken = new Set<string>();
   for (const exp of abi.exports) {
     if (exp.kind !== "fn") continue;
+    // A `$`-prefixed name is a link door (the section's link record is its
+    // surface, keyed by signature content hash) — never a declared API row.
+    if (exp.name.startsWith("$")) continue;
     if (INTERNAL_EXPORTS.has(exp.name) && !(opts?.includeMain === true && exp.name === "main")) continue;
     if (!TS_IDENTIFIER.test(exp.name) || TS_RESERVED.has(exp.name) || taken.has(exp.name)) {
       skipped.push(exp.name);
