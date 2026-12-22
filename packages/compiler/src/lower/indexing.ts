@@ -17,6 +17,7 @@ import {
   TRAP_KIND_INDEX_OOB,
 } from "../ir.js";
 import {
+  FixArrayType,
   FnSignature,
   RhoType,
   SliceType,
@@ -28,10 +29,11 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { groupArrayLayout } from "../grouparray.js";
+import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
 import {
   I32_TYPE,
   arrayElemSuffix,
+  fixArrayElementStride,
   irOpForCompoundAssign,
   isByteType,
   isStringType,
@@ -186,39 +188,57 @@ return class extends Base {
    * exactly as the equivalent `.get` call reports its own span.
    */
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void {
-    // Fixed-array read: the checker's E0215 law guarantees a literal index
-    // in 0..N, so the read is plain `groupGet`s — member-wise, no memory, no
-    // runtime call, no bounds check (there is nothing to check: the index
-    // was proven at compile time). A multi-member element (a nested array, a
-    // value struct) reads one `groupGet` PER member into the destination's
-    // own group, each instruction naming its dstMember slot; a scalar
-    // element is the single-member case of the same loop.
+    // Fixed-array read. A literal index in 0..N is the static path: plain
+    // `groupGet`s — member-wise, no memory, no runtime call, no bounds check
+    // (there is nothing to check: the index was proven at compile time). A
+    // multi-member element (a nested array, a value struct) reads one
+    // `groupGet` PER member into the destination's own group, each
+    // instruction naming its dstMember slot; a scalar element is the
+    // single-member case of the same loop. A non-literal index is the
+    // RUNTIME path the checker's law admitted: over a group receiver the
+    // read is one index `switch` — case k reads member k, the fallback is
+    // the OOB trap (an out-of-range or negative index dispatches there); over
+    // a memory-backed receiver (a fixed-array field of a heap object) the
+    // read rides the `rho_fix_getg` helper's own compare-and-trap, then
+    // address arithmetic. A discarded read keeps both paths' trap: the
+    // dispatch runs, only the result goes nowhere.
     const objType = this.typeOf(expr.object);
     if (isFixArray(objType)) {
       const fa = objType.def.fixArray!;
-      const obj = this.evalToTemp(expr.object, "idxRecv");
       const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
-      if (obj === undefined || literal === undefined || literal < 0 || literal >= fa.n) {
-        // Checker-rejected site (or a discarded receiver): nothing to emit.
-        if (obj === undefined && dst === undefined) return;
-        if (expr.index.kind !== "IntLitExpr") this.evalExpr(expr.index, undefined);
+      if (literal !== undefined && literal >= 0 && literal < fa.n) {
+        const obj = this.evalToTemp(expr.object, "idxRecv");
+        if (obj === undefined) return;
+        if (dst === undefined || dst.wasm === "none") return; // unit element / discarded
+        const span = valueStructFieldSpan(objType.def, String(literal));
+        if (span === undefined || span.count === 0) return;
+        const all = valueStructMembers(objType.def);
+        for (let k = 0; k < span.count; k++) {
+          const m = all[span.start + k]!;
+          this.emit({
+            k: "groupGet",
+            dst: dst.index,
+            src: obj.index,
+            member: span.start + k,
+            wasm: m.wasm,
+            ...(span.count > 1 ? { dstMember: k } : {}),
+          });
+        }
         return;
       }
-      if (dst === undefined || dst.wasm === "none") return; // unit element / discarded
-      const span = valueStructFieldSpan(objType.def, String(literal));
-      if (span === undefined || span.count === 0) return;
-      const all = valueStructMembers(objType.def);
-      for (let k = 0; k < span.count; k++) {
-        const m = all[span.start + k]!;
-        this.emit({
-          k: "groupGet",
-          dst: dst.index,
-          src: obj.index,
-          member: span.start + k,
-          wasm: m.wasm,
-          ...(span.count > 1 ? { dstMember: k } : {}),
-        });
+      if (literal !== undefined) {
+        // Checker-rejected site (an out-of-range literal): evaluate for
+        // effect, emit nothing.
+        this.evalExpr(expr.object, undefined);
+        return;
       }
+      // The runtime paths: the checker's recorded decision names the shape.
+      const site = this.check.indexSites.get(expr);
+      if (site?.kind === "fix_get" && site.fixPath === "memory") {
+        this.emitFixArrayMemoryRead(expr, objType, dst);
+        return;
+      }
+      this.emitFixArraySwitchRead(expr, objType, dst);
       return;
     }
     const info = this.check.indexSites.get(expr);
@@ -289,6 +309,103 @@ return class extends Base {
       return;
     }
     // Unresolved site (checker already reported): nothing to emit.
+  }
+
+  /**
+   * The runtime-indexed read over a MEMORY-BACKED receiver: the field path's
+   * heap base evaluates once (an owned read — the helper releases it), the
+   * index evaluates, and one `rho_fix_getg<sig>(base, off, idx, len)` call
+   * does the whole access — the helper's unsigned compare against the static
+   * length, the OOB trap with this site's span, and the member loads at
+   * `base + off + idx * stride`. A discarded read still calls (the check and
+   * the release run); only the result goes nowhere.
+   */
+  emitFixArrayMemoryRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void {
+    const fa = objType.def.fixArray!;
+    const place = this.resolveGroupMemoryPlace(expr.object);
+    if (place === undefined) return;
+    const idx = this.evalToTemp(expr.index, "idxArg");
+    if (idx === undefined) return;
+    const off = this.emitConstI32(place.byteOffset, "fixOff");
+    const len = this.emitConstI32(fa.n, "fixLen");
+    const stride = this.emitConstI32(fixArrayElementStride(objType.def), "fixStride");
+    const elem = fa.elem;
+    const func = fixArrayHelperName("get", this.fixArrayElemWidths(elem));
+    if (dst !== undefined && dst.wasm !== "none") {
+      this.emit({
+        k: "call",
+        dst: dst.index,
+        func,
+        args: [place.base.index, off.index, idx.index, len.index, stride.index],
+        resultConv: this.f32ResultConv(elem),
+        span: expr.span,
+      });
+    } else {
+      this.emit({
+        k: "call",
+        func,
+        args: [place.base.index, off.index, idx.index, len.index, stride.index],
+        span: expr.span,
+      });
+    }
+  }
+
+  /**
+   * The runtime-indexed read over a GROUP receiver: one index `switch` whose
+   * case k reads element k member-wise into the destination (`groupGet`s,
+   * the same shape the literal path spells) and whose fallback is the OOB
+   * trap — one dispatch, zero allocations, and the out-of-range or negative
+   * index lands in the fallback (the `br_table` reads the cond unsigned, so
+   * a negative index wraps past the table). The receiver resolves to a group
+   * place when the chain roots at a binding (the cases read the binding's
+   * own members — no copy) and to a fresh group temp otherwise (a call
+   * result, a copied-out field).
+   */
+  emitFixArraySwitchRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void {
+    const fa = objType.def.fixArray!;
+    const binding = this.resolveGroupBindingPlace(expr.object);
+    const recv = binding !== undefined ? binding.local : this.evalToTemp(expr.object, "idxRecv");
+    const idx = this.evalToTemp(expr.index, "idxArg");
+    if (recv === undefined || idx === undefined) return;
+    const start = binding !== undefined ? binding.start : 0;
+    const all = valueStructMembers(objType.def);
+    const hasDst = dst !== undefined && dst.wasm !== "none";
+    const cases = [];
+    for (let k = 0; k < fa.n; k++) {
+      const body: IrInstr[] = [];
+      if (hasDst) {
+        const span = valueStructFieldSpan(objType.def, String(k));
+        if (span !== undefined && span.count > 0) {
+          this.intoList(body, () => {
+            for (let m = 0; m < span.count; m++) {
+              const member = all[span.start + m]!;
+              this.emit({
+                k: "groupGet",
+                dst: dst!.index,
+                src: recv.index,
+                member: start + span.start + m,
+                wasm: member.wasm,
+                ...(span.count > 1 ? { dstMember: m } : {}),
+              });
+            }
+          });
+        }
+      }
+      cases.push({ body });
+    }
+    const fallback: IrInstr[] = [];
+    this.intoList(fallback, () => {
+      const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "oobKind");
+      const len = this.emitConstI32(fa.n, "oobLen");
+      const spanOff = this.emitConstI32(expr.span.start, "oobSpan");
+      const zero = this.emitConstI32(0, "oobZero");
+      this.emit({
+        k: "call",
+        func: "__rho_trap",
+        args: [kind.index, idx.index, len.index, spanOff.index, zero.index, zero.index],
+      });
+    });
+    this.emit({ k: "switch", cond: idx.index, base: 0, cases, fallback });
   }
 
   /**

@@ -157,6 +157,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **fixed arrays index by a runtime expression and print through Show** —
+  `a[i]` on a `[T; N]` compiles for any integer expression, the
+  length static so the check is one compare against `N` and an out-of-range
+  value traps (the kind-1 index-out-of-bounds record naming the index and
+  the length); the lowering picks the shape the receiver can carry — a
+  group binding of at most 16 elements (`FIX_INDEX_SWITCH_MAX`) dispatches
+  member-wise through the IR switch over the index (the fallback arm the
+  trap, zero allocation), a heap-object field path (a fixed-array field of
+  a heap struct, at any depth, at any length) reads and writes through the
+  new `rho_fix_getg`/`rho_fix_setg` helper family — object, offset, index,
+  length, stride — with the compare-and-trap inside the helper (the stride
+  an explicit argument: a `.field` step below the index narrows the
+  addressed slot while the stride stays the element's own fact; a literal
+  step above a runtime one folds into a flat index exactly), and a longer
+  local group refuses with a pointed E0215 naming `for v in arr`, the
+  heap-object route and `arr.toArray()` — while an out-of-range LITERAL
+  stays the compile-time E0215 (a literal the compiler can already judge
+  never reaches a runtime trap). Writes take the same shapes, compound
+  assignment included, the value side evaluated once before either. `for v
+  in arr` (and `for i, v`) no longer unrolls at the lowering step: the loop
+  is ONE real body indexing by a cursor — a short array (up to the dispatch
+  budget) rides the group temp with zero allocations, a longer one
+  snapshots its elements once into a heap buffer released at the loop's
+  end (`[f64; 4096]` sums in one loop body where the old lowering expanded
+  4,096 copies), and break/continue/labeled jumps ride the real loop's
+  machinery; the unroll pass's budget may still unroll a body it qualifies,
+  and the fixed-array read shapes (a switch, a helper call) are not flat
+  bodies, so a loop that reads its elements stays one body. Show is
+  synthesized for fixed arrays — the `[a, b, c]` printer, elements joined
+  by `, `, nested arrays and value-struct elements printing their own forms
+  inside — and therefore structs holding them; `println([1, 2, 3])` prints
+  and `.show()` rides the synthesized impl like any method call (heap
+  elements stay refused, so the printer's recursion terminates). Pins: the
+  compiler suite's fixed-arrays describe grows the runtime-index and Show
+  set (dispatch read and trap record, computed write, heap-field path at
+  any length, the nested flat fold and composed read, member steps above a
+  runtime index, the 4096 loop, the short zero-allocation loop, the Show
+  prints, the jump laws); the claimcheck probe
+  `fixarr/runtime-index-and-show` runs the whole surface through the real
+  pipeline; spec/reference/types.md's fixed-array chapter, the builtins
+  page, the diagnostics registry and the site spec port carry the law.
+
 - **the threads tier's examples** — `examples/` carries the tier's two
   shapes as real jobs, both on the showcase's law (general capabilities
   only, no new language surface): `90-parallel-filter.rho` — the pool

@@ -280,16 +280,25 @@ describe("interpolation format specs: refusals", () => {
     );
   });
 
+  it("a fixed array prints through its Show printer, the piece riding the composite law", () => {
+    // The fixed-array printer landed (the runtime-index item): the array
+    // renders through its own Show default, and the spec's scalar knobs stay
+    // their own law — a composite piece takes only the refusals the type
+    // words name, so a precision passes and prints unchanged.
+    const r = compile('fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let s = "${a}"; println(s); return 0; }');
+    assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  });
+
   it("refuses a type with neither a builtin form nor Show, naming the trait", () => {
     const d = diagOf(
-      'fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let s = "${a:.2}"; println(s); return 0; }',
+      'fn main() -> i32 { let f = fn(x: i32) -> i32 { x }; let s = "${f}"; println(s); return 0; }',
     );
     assert.equal(d.code, "E0200");
-    // Show-era voice: fixed arrays have no default printer yet, but Show is
-    // the path a type takes to become printable, so the refusal names it.
+    // A function value is not Show-able and never will be: the refusal keeps
+    // the plain voice (Show is not a thing for it).
     assert.equal(
       d.message,
-      "cannot put a value of type '[i32; 3]' in a string; implement 'Show' (fn show(self) -> string) to print it",
+      "cannot put a value of type '(i32) -> i32' in a string; only numbers, bool, char and string can be embedded",
     );
   });
 

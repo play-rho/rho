@@ -204,13 +204,32 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
         return { kind: "array", elem: fa.elem };
       }
+      if (methodName === "show" && expr.args.length === 0) {
+        // The synthesized printer rides the Show trait's own resolution: a
+        // user `impl Show for [T; N]` cannot exist (the printed spelling
+        // reaches no impl header), so the compiler-provided printer is the
+        // only impl — synthesized on demand when the element carries Show.
+        // The call registers where a user method call registers: the
+        // receiver is the array value itself (the flattened members), the
+        // printer's `self` parameter exactly.
+        const sig = this.ensureShowDefault(recvType, callee.fieldSpan);
+        if (sig !== undefined) {
+          this.methodCalls.set(expr, sig.name);
+          return this.ctx.string;
+        }
+        this.error(
+          `cannot put a value of type '${typeName(recvType)}' in a string; implement 'Show' (fn show(self) -> string) to print it`,
+          callee.fieldSpan,
+        );
+        return { kind: "error" };
+      }
       if (methodName === "clone" && expr.args.length === 0) {
         if (this.refuseFixArrayClone(typeName(recvType), typeName(fa.elem), callee.fieldSpan, expr.args)) {
           return { kind: "error" };
         }
       }
       this.error(
-        `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's only method is 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]'); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
+        `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's methods are 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]') and 'show()' (the '[a, b, c]' printer); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
         callee.fieldSpan,
         "E0206",
       );

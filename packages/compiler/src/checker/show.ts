@@ -29,6 +29,7 @@ import { Span } from "../span.js";
 import {
   ArrayType,
   EnumType,
+  FixArrayType,
   FnSignature,
   MapType,
   RhoType,
@@ -149,8 +150,10 @@ return class extends Base {
     visiting.add(tName);
     let ok: boolean;
     if (type.kind === "struct") {
+      // A fixed array prints when its element does (the recursion rides the
+      // element's own printer, synthesized on demand like any other).
       if (type.def.fixArray !== undefined) {
-        ok = false; // a fixed array's printer is not a named shape; not wired
+        ok = this.canShow(type.def.fixArray.elem, visiting);
       } else {
         ok = type.def.fields.every((f) => this.canShow(f.type, visiting));
       }
@@ -295,6 +298,13 @@ return class extends Base {
       case "bytes":
         return { kind: "NamedType", name: "Bytes", typeArgs: [], span: z };
       case "struct": {
+        // A fixed array spells the [T; N] type syntax itself — the
+        // parameter's writable type expression (the length is part of the
+        // type, exactly as the source spells it).
+        if (type.def.fixArray !== undefined) {
+          const fa = type.def.fixArray;
+          return { kind: "ArrayTypeExpr", elem: this.typeExprFor(fa.elem), lengthText: String(fa.n), length: fa.n, span: z };
+        }
         // A tuple has no writable name: its parameter spells the tuple type
         // itself, element expressions in field order.
         if (type.def.isTuple) {
@@ -396,8 +406,12 @@ return class extends Base {
     switch (type.kind) {
       case "enum":
         return this.buildEnumShowDecl(type);
-      case "struct":
+      case "struct": {
+        if (type.def.fixArray !== undefined) {
+          return this.buildFixArrayShowDecl(type as FixArrayType);
+        }
         return this.buildStructShowDecl(type);
+      }
       case "array":
         return this.buildArrayShowDecl(type);
       case "map":
@@ -409,6 +423,27 @@ return class extends Base {
       default:
         return undefined;
     }
+  }
+
+  /**
+   * A fixed-array printer: `[1, 2, 3]` — elements in array order, `", "`
+   * between, each rendered by the member piece rules (scalars raw, composites
+   * through their own printers). The loop is the by-index `for i, v in self`
+   * lowering — the printer's parameter is the array value itself, so the
+   * dispatch (or the snapshot read, past the dispatch budget) rides the same
+   * machinery any user loop over a fixed array rides; the empty bracket pair
+   * cannot occur (`[T; 0]` is refused at the type law).
+   */
+  buildFixArrayShowDecl(type: FixArrayType): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const loop = this.showSeparatorLoop(self, "i", "v", () =>
+      this.showRenderPiece({ kind: "IdentExpr", name: "v", span: showZeroSpan() }, type.def.fixArray.elem),
+    );
+    return showPrinterWithBody(`${typeName(type)}__show`, this.showSelfParam(type), [
+      showLetMut("out", "["),
+      loop,
+      showAppend("out", "]"),
+    ]);
   }
 
   /**

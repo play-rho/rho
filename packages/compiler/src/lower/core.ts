@@ -67,6 +67,7 @@ import {
   ClosureDef,
   DynType,
   FieldLayout,
+  FixArrayType,
   FnSignature,
   FnType,
   RhoType,
@@ -602,17 +603,21 @@ export interface Lowerer {
   emitDefersAll(): void;
   emitDeferAction(reg: DeferReg): void;
   lowerBreak(stmt: BreakStmt): void;
-  lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void;
   lowerContinue(stmt: ContinueStmt): void;
   lowerLet(stmt: LetStmt): void;
   lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void;
   emitDestructureReads(elems: DestructureElem[], holder: IrLocal, def: StructDef): void;
   lowerBoxedLet(stmt: LetStmt, valueType: RhoType, cellDef: StructDef): void;
-  resolveTarget(target: AssignTarget): | { kind: "local"; local: IrLocal } | { kind: "cell"; slot: CellSlot } | { kind: "capturedCell"; slot: CaptureSlot } | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | undefined;
+  resolveTarget(target: AssignTarget): | { kind: "local"; local: IrLocal } | { kind: "cell"; slot: CellSlot } | { kind: "capturedCell"; slot: CaptureSlot } | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
   resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined;
-  resolveFixArrayIndexTarget(target: IndexTarget): | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | undefined;
+  resolveFixArrayIndexTarget(target: IndexTarget): | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
   resolveGroupBindingPlace(expr: Expr): { local: IrLocal; start: number } | undefined;
   resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined;
+  resolveFixArrayRuntimeWrite(target: AssignTarget): | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType } | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType } | undefined;
+  fixArrayElemWidths(elem: RhoType): WasmVal[];
+  emitFixTrapFallback(idx: IrLocal, n: number, spanStart: number): IrInstr[];
+  lowerFixSwitchWrite(stmt: AssignStmt, r: { local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }): void;
+  lowerFixMemWrite(stmt: AssignStmt, r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }): void;
   groupMemberByteOffset(def: StructDef, fieldName: string): number;
   lowerAssign(stmt: AssignStmt): void;
   lowerCellAssign(stmt: AssignStmt, slot: CellSlot): void;
@@ -634,8 +639,6 @@ export interface Lowerer {
   tableHeapFlag(position: "key" | "val", t: RhoType): number | undefined;
   flatPairNames(pat: DestructurePattern): [string | undefined, string | undefined] | undefined;
   lowerFixArrayFor(stmt: ForStmt, srcType: StructType): void;
-  blockContainsPlainBreak(block: BlockExpr): boolean;
-  scanExprForPlainBreak(expr: Expr, visitStmt: (s: Stmt) => void, found: { hit: boolean }): void;
   declareDestructuredLoopVars(pat: DestructurePattern, pair: IrLocal): void;
   lowerForZip(stmt: ForStmt): void;
   zipSideOf(expr: Expr, elemType: RhoType, bindName: string): { enter(): void; emitHasNext(dst: IrLocal, ordinal: IrLocal): void; perIteration(): void; bind(ordinal: IrLocal): void; step(): void; } | undefined;
@@ -688,6 +691,8 @@ export interface Lowerer {
   lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void;
   lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void;
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void;
+  emitFixArrayMemoryRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
+  emitFixArraySwitchRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
   emitSliceAccessParts(slice: IrLocal, idx: IrLocal, span: Span, checked: boolean): { owner: IrLocal; addr: IrLocal };
   lowerSliceIndexAssign(stmt: AssignStmt, target: IndexTarget, objType: SliceType): void;
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;

@@ -26,9 +26,27 @@ import {
   RhoType,
   StructDef,
   WasmVal,
+  valueStructMembers,
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
+
+/**
+ * The byte stride between consecutive elements of a fixed array's def — the
+ * distance the `rho_fix_*g` helpers multiply the runtime index by. Uniform
+ * by construction (every field has the same type), read off the first two
+ * elements' offsets; a one-element array never multiplies a passing index by
+ * it (only index 0 survives the length check), so the whole data span is a
+ * safe stand-in there.
+ */
+export function fixArrayElementStride(def: StructDef): number {
+  const fields = def.fields;
+  if (fields.length >= 2) return fields[1]!.offset - fields[0]!.offset;
+  const members = valueStructMembers(def);
+  const last = members[members.length - 1];
+  if (last === undefined) return 4;
+  return last.offset + last.size;
+}
 
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
@@ -397,7 +415,7 @@ export interface DeferFrame {
 }
 
 export interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString" | "forZip";
+  kind: "while" | "forRange" | "forArray" | "forTable" | "forString" | "forZip";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
@@ -420,16 +438,6 @@ export interface LoopCtx {
    * the side records.
    */
   zip?: ZipSide[] | undefined;
-  /**
-   * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
-   * `break` inside, guarding the copies after the breaking one);
-   * `escapeFlags` is the full guard list — the own flag plus every labeled
-   * flag jumps inside the body may have set (this loop's and outer loops'),
-   * all of which must skip the remaining copies. Copies whose guard list is
-   * empty emit unguarded.
-   */
-  brkFlag?: IrLocal | undefined;
-  escapeFlags?: IrLocal[] | undefined;
   /**
    * forString only: the byte step the decoder answered this iteration (1..4).
    * `emitForStep` advances the byte cursor by it, at the body end and at

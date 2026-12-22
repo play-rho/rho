@@ -22,7 +22,7 @@ import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
 import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
-import { buildGroupArrayHelper } from "./groups.js";
+import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
 import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
@@ -32,7 +32,7 @@ import { buildNameSection } from "./namesection.js";
 import { buildDataSegments, serializeDataSection } from "./datasection.js";
 import { emitStartBody } from "./io.js";
 import { isPlainIntegerDivision } from "./traps.js";
-import { parseGroupArrayHelper } from "../../grouparray.js";
+import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 import { recordedCapabilities } from "../../capabilities.js";
 import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
 import { planConstPoolSegments } from "./constpool.js";
@@ -893,6 +893,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (const helper of groupDefs) {
     for (const dep of helper.calls) called.add(dep);
   }
+  // The fixed-array access family (the runtime index over a memory-backed
+  // receiver): the same inclusion law, read off `called` after the group
+  // family's fixpoint. Its dependencies are fixed runtime names only.
+  const fixDefs = [...called]
+    .filter((name) => parseFixArrayHelper(name) !== undefined)
+    .sort()
+    .map((name) => buildFixArrayHelper(name));
+  for (const helper of fixDefs) {
+    for (const dep of helper.calls) called.add(dep);
+  }
   // The optional-extern lookup's inclusion edges, before the fixed graph closes.
   if (called.has(OPTIONAL_EXTERN_HELPER)) {
     called.add("rho_str_eq_borrow");
@@ -1254,13 +1264,23 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
+  // Fixed-array access variants, registered after the group-array bodies and
+  // under the same multi-result law: a get answers one wasm value per member.
+  const fixBase = groupBase + groupDefs.length;
+  fixDefs.forEach((helper: { name: string; params: number[]; results: number[]; calls: string[]; body: (indexOf: (name: string) => number) => Uint8Array; }, n: number) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(fixBase + n));
+    runtimeGroupResults.set(helper.name, helper.results.length);
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
   // The optional-extern lookup (`__rho_extern_bound`): one per-module body
   // over the kept optional externs' interned literals and table slots.
   const optionalExternDefs = optionalExternHelperDef(called.has(OPTIONAL_EXTERN_HELPER));
   registerOptionalExternHelper(
     optionalExternDefs,
     optionalExterns,
-    groupBase + groupDefs.length,
+    fixBase + fixDefs.length,
     types,
     funcTypeIndices,
     funcIndices,

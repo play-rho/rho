@@ -40,13 +40,16 @@ import {
   IrFieldInit,
   IrInstr,
   IrLocal,
+  TRAP_KIND_INDEX_OOB,
 } from "../ir.js";
 import {
   FieldLayout,
+  FIX_INDEX_SWITCH_MAX,
   RhoType,
   StructDef,
   TYPE_TAG_OFFSET,
   WasmVal,
+  groupTypeMembers,
   isFixArray,
   isHeap,
   isValueStruct,
@@ -54,11 +57,14 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
+import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
 import {
   BOOL_TYPE,
   CaptureSlot,
   CellSlot,
+  I32_TYPE,
   LoopCtx,
+  fixArrayElementStride,
   irOpForCompoundAssign,
   isStringType,
   narrowLawOf,
@@ -181,15 +187,6 @@ return class extends Base {
     // frames up to and including the target loop's body, each
     // last-registered first.
     this.emitDefersForJump(targetCtx);
-    // The unrolled fixed-array loop has no wasm loop to branch to: every
-    // break is flag-based (the loop's own flag for plain breaks and breaks
-    // naming this loop; the target's flag for jumps crossing to an outer
-    // loop) plus a leaveBlock out of this copy's region. See
-    // lowerFixArrayFor for the copy-guard scheme.
-    if (ctx?.kind === "forFixArray") {
-      this.lowerFixArrayJump(stmt, ctx, true);
-      return;
-    }
     if (stmt.label !== undefined) {
       const target = this.check.labelTargets.get(stmt);
       if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
@@ -215,31 +212,6 @@ return class extends Base {
   }
 
   /**
-   * A `break`/`continue` inside an unrolled fixed-array `for`. A break —
-   * plain, or labeled with THIS loop's name — sets the loop's escape flag
-   * (every later copy's guard then skips) and leaves the current copy's
-   * region. A continue naming this loop only leaves the region: the next
-   * copy IS the next element, and no flag is involved. A labeled jump
-   * naming an OUTER loop sets that loop's flag (its body-end machinery
-   * consumes it) and leaves this copy the same way.
-   */
-  lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void {
-    if (stmt.label !== undefined) {
-      const target = this.check.labelTargets.get(stmt);
-      if (target !== undefined && ctx.node !== target) {
-        const flags = this.labelFlags.get(stmt.label);
-        const flag = isBreak ? flags?.brk : flags?.cont;
-        if (flag !== undefined) this.emitFlagSet(flag);
-      } else if (isBreak && ctx.brkFlag !== undefined) {
-        this.emitFlagSet(ctx.brkFlag);
-      }
-    } else if (isBreak && ctx.brkFlag !== undefined) {
-      this.emitFlagSet(ctx.brkFlag);
-    }
-    this.emit({ k: "leaveBlock" });
-  }
-
-  /**
    * `continue` / `continue label`. A plain continue steps the desugared for's
    * counter or index, then branches to the loop head. A labeled continue
    * targeting an outer loop sets that loop's continue flag and breaks out of
@@ -259,10 +231,6 @@ return class extends Base {
     // The iteration this continue ends replays its defers first: the frames
     // up to and including the target loop's body, each last-registered first.
     this.emitDefersForJump(targetCtx);
-    if (ctx?.kind === "forFixArray") {
-      this.lowerFixArrayJump(stmt, ctx, false);
-      return;
-    }
     let plain = true;
     if (stmt.label !== undefined) {
       const target = this.check.labelTargets.get(stmt);
@@ -445,6 +413,8 @@ return class extends Base {
     | { kind: "capturedCell"; slot: CaptureSlot }
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -461,6 +431,8 @@ return class extends Base {
     // the binding's own member slots, `heap.field[i] = v` writes the
     // containing object's inline words at the member's absolute offset.
     if (target.kind === "IndexTarget") {
+      // lowerAssign routed only the fixed-array index shapes here; undefined
+      // is a checker-rejected site (the value emits for effect).
       return this.resolveFixArrayIndexTarget(target);
     }
     const objType = this.typeOf(target.object);
@@ -499,13 +471,17 @@ return class extends Base {
       // the absolute offset, because it dispatches on the FIELD's own type
       // (the emitter expands a group-typed storeField member-wise).
       const place = this.resolveGroupMemoryPlace(target.object);
-      if (place === undefined) return undefined;
-      const subOffset = this.groupMemberByteOffset(objType.def, target.field);
-      return {
-        kind: "field",
-        objTemp: place.base,
-        field: { ...field, offset: place.byteOffset + subOffset },
-      };
+      if (place !== undefined) {
+        const subOffset = this.groupMemberByteOffset(objType.def, target.field);
+        return {
+          kind: "field",
+          objTemp: place.base,
+          field: { ...field, offset: place.byteOffset + subOffset },
+        };
+      }
+      // A runtime-indexed fixed-array step inside the chain
+      // (`heap.field[i].x = v`): the place is the helper family's.
+      return this.resolveFixArrayRuntimeWrite(target);
     }
     const objTemp = this.resolveBorrowedIndexedFieldObject(target.object);
     if (objTemp !== undefined) return { kind: "field", objTemp, field };
@@ -543,11 +519,20 @@ return class extends Base {
   ):
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
     const literal = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
-    if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) return undefined;
+    if (literal === undefined) {
+      // The runtime paths the checker's law admitted: the member dispatch
+      // over a group receiver, or the address family over a memory-backed
+      // one. A literal index below 0 or past N is checker-rejected and the
+      // ordinary path emits nothing.
+      return this.resolveFixArrayRuntimeWrite(target);
+    }
+    if (literal < 0 || literal >= objType.def.fixArray!.n) return undefined;
     const span = valueStructFieldSpan(objType.def, String(literal));
     if (span === undefined || span.count === 0) return undefined;
     if (target.object.kind === "IdentExpr") {
@@ -570,7 +555,11 @@ return class extends Base {
     // A chain over heap objects: evaluate the base once, write at the
     // absolute offset.
     const place = this.resolveGroupMemoryPlace(target.object);
-    if (place === undefined) return undefined;
+    if (place === undefined) {
+      // A runtime-indexed step inside the chain (`heap.rows[i][0] = v`): the
+      // literal folds into the flat index the helper family checks.
+      return this.resolveFixArrayRuntimeWrite(target);
+    }
     const m = valueStructMembers(objType.def)[span.start]!;
     const slot = objType.def.fields[literal]!;
     const pseudo: FieldLayout = {
@@ -583,6 +572,385 @@ return class extends Base {
       weak: false,
     };
     return { kind: "field", objTemp: place.base, field: pseudo };
+  }
+
+  /**
+   * The runtime-indexed fixed-array write place — `a[i] = v` (i a computed
+   * expression) and the shapes a static step above it spells:
+   * `heap.field[i].x = v`, `g.rows[i][2] = v`, `a[i].x += v`. The walk peels
+   * the static steps above the runtime one (field steps and in-range literal
+   * index steps), resolves the chain BELOW it to a place, and answers one of
+   * the two lowering shapes the checker's law admitted:
+   *
+   * - `fixSwitchWrite`: the chain below roots at a group BINDING and the
+   *   length is within the dispatch budget — case k writes member
+   *   `start + span(k) + delta`, the out-of-range index taking the trap
+   *   fallback. Zero copies, the write lands in the binding's own locals.
+   * - `fixMemWrite`: the chain below resolves to a memory place (a heap
+   *   base) — one `rho_fix_setg` call writes the addressed slot at
+   *   `base + off + idxArg * stride`, the helper's own compare-and-trap
+   *   carrying the bounds law. A literal index step above the runtime one
+   *   folds into a FLAT index (`idxArg = idx * n_inner + lit`, the flat
+   *   length `n * n_inner`) — exact because the outer element stride equals
+   *   `n_inner` inner strides (no padding between packed equal elements),
+   *   and the flat check still bounds both components when the literal is
+   *   in range (a negative runtime index wraps huge unsigned and traps).
+   *
+   * Undefined for every shape the checker refused (a longer local group, a
+   * second runtime step, an out-of-range literal above the runtime one) —
+   * the caller emits the value for effect, exactly like its other
+   * checker-rejected recoveries.
+   */
+  resolveFixArrayRuntimeWrite(
+    target: AssignTarget,
+  ):
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType }
+    | undefined {
+    // The static steps above the runtime one, peeled OUTSIDE-IN (the fold
+    // below walks them reversed, receiver-first). The AssignTarget head
+    // contributes its own step; the rest of the chain is an Expr walk.
+    type Step = { kind: "field"; field: string } | { kind: "index"; lit: number };
+    const steps: Step[] = [];
+    // The walk answers { recv, idx } at the runtime step, undefined on a
+    // checker-rejected literal, null when the chain is all static.
+    const walk = (expr: Expr): { recv: Expr; idx: Expr } | undefined | null => {
+      if (expr.kind === "FieldExpr") {
+        steps.push({ kind: "field", field: expr.field });
+        return walk(expr.object);
+      }
+      if (expr.kind === "IndexExpr") {
+        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+        if (lit !== undefined && lit >= 0) {
+          steps.push({ kind: "index", lit });
+          return walk(expr.object);
+        }
+        if (lit !== undefined) return undefined; // out of range: checker-rejected
+        return { recv: expr.object, idx: expr.index };
+      }
+      return null; // a binding or any other head: all static below
+    };
+    let found: { recv: Expr; idx: Expr } | undefined | null;
+    if (target.kind === "FieldTarget") {
+      steps.push({ kind: "field", field: target.field });
+      found = walk(target.object);
+    } else if (target.kind === "IndexTarget") {
+      const lit = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+      if (lit !== undefined && lit >= 0) {
+        steps.push({ kind: "index", lit });
+        found = walk(target.object);
+      } else if (lit !== undefined) {
+        return undefined; // checker-rejected literal index
+      } else {
+        found = { recv: target.object, idx: target.index };
+      }
+    } else {
+      return undefined;
+    }
+    if (found === null || found === undefined) return undefined;
+    const objType = this.typeOf(found.recv);
+    if (!isFixArray(objType)) return undefined;
+    const fa = objType.def.fixArray!;
+    const idx = this.evalToTemp(found.idx, "fixIdx");
+    if (idx === undefined) return undefined;
+
+    // The step fold, receiver-first. A field step addresses a member within
+    // the current element (a value struct); a literal index step descends
+    // into the element's own fixed array.
+    const foldSteps = (): {
+      addressed: RhoType;
+      offDelta: number;
+      memberDelta: number;
+      flatMul: number;
+      litAdd: number;
+      len: number;
+      stride: number;
+    } | undefined => {
+      let addressed: RhoType = fa.elem;
+      let offDelta = 0;
+      let memberDelta = 0;
+      let flatMul = 1;
+      let litAdd = 0;
+      let len = fa.n;
+      // The stride the helper multiplies the (possibly flat) index by: the
+      // RECEIVER level's element stride, narrowing to the inner level's own
+      // stride as a literal index step descends into the element's array.
+      let stride = fixArrayElementStride(objType.def);
+      for (let s = steps.length - 1; s >= 0; s--) {
+        const step = steps[s]!;
+        if (step.kind === "field") {
+          const def = addressed.kind === "struct" ? addressed.def : undefined;
+          if (def === undefined) return undefined;
+          const span = valueStructFieldSpan(def, step.field);
+          if (span === undefined || span.count === 0) return undefined;
+          offDelta += valueStructMembers(def)[span.start]!.offset;
+          memberDelta += span.start;
+          addressed = def.fields.find((f) => f.name === step.field)!.type;
+        } else {
+          if (!isFixArray(addressed)) return undefined;
+          const innerFa = addressed.def.fixArray!;
+          if (step.lit >= innerFa.n) return undefined; // checker-refused; emit nothing
+          flatMul *= innerFa.n;
+          litAdd = litAdd * innerFa.n + step.lit;
+          len *= innerFa.n;
+          stride = fixArrayElementStride(addressed.def);
+          memberDelta += valueStructFieldSpan(addressed.def, String(step.lit))?.start ?? 0;
+          addressed = innerFa.elem;
+        }
+      }
+      return { addressed, offDelta, memberDelta, flatMul, litAdd, len, stride };
+    };
+
+    // The memory shape: the helper family over the chain's heap base.
+    const place = this.resolveGroupMemoryPlace(found.recv);
+    if (place !== undefined) {
+      const folded = foldSteps();
+      if (folded === undefined) return undefined;
+      const widths = this.fixArrayElemWidths(folded.addressed);
+      let idxArg = idx;
+      if (folded.flatMul !== 1 || folded.litAdd !== 0) {
+        const mulT = this.newTemp(I32_TYPE, "fixFlatMul");
+        this.emit({ k: "const", dst: mulT.index, wasm: "i32", value: folded.flatMul });
+        const prod = this.newTemp(I32_TYPE, "fixFlatProd");
+        this.emit({ k: "binop", dst: prod.index, op: "mul", wasm: "i32", lhs: idx.index, rhs: mulT.index });
+        const addT = this.newTemp(I32_TYPE, "fixFlatAdd");
+        this.emit({ k: "const", dst: addT.index, wasm: "i32", value: folded.litAdd });
+        idxArg = this.newTemp(I32_TYPE, "fixFlat");
+        this.emit({ k: "binop", dst: idxArg.index, op: "add", wasm: "i32", lhs: prod.index, rhs: addT.index });
+      }
+      return { kind: "fixMemWrite", base: place.base, off: place.byteOffset + folded.offDelta, idx: idxArg, len: folded.len, stride: folded.stride, widths, type: folded.addressed };
+    }
+
+    // The switch shape: the chain below roots at a group binding and the
+    // length fits the dispatch budget. The steps above fold into a member
+    // delta within the element's own member span.
+    if (fa.n > FIX_INDEX_SWITCH_MAX) return undefined;
+    const binding = this.resolveGroupBindingPlace(found.recv);
+    if (binding === undefined) return undefined;
+    const folded = foldSteps();
+    if (folded === undefined) return undefined;
+    return {
+      kind: "fixSwitchWrite",
+      local: binding.local,
+      start: binding.start,
+      n: fa.n,
+      idx,
+      memberDelta: folded.memberDelta,
+      count: groupTypeMembers(folded.addressed)?.length ?? 1,
+      elemType: fa.elem,
+    };
+  }
+
+  /**
+   * The flattened member widths one fixed-array element (or any addressed
+   * member type) occupies — the layout the `rho_fix_*g` helper name spells.
+   * Shared with the read path in the indexing mixin.
+   */
+  fixArrayElemWidths(elem: RhoType): WasmVal[] {
+    const layout = groupArrayLayout(elem);
+    if (layout !== undefined) return layout.members.map((m) => m.wasm);
+    return [wasmOf(elem) as WasmVal];
+  }
+
+  /**
+   * The OOB trap fallback one runtime dispatch spells: `__rho_trap` with the
+   * index-ob record's (kind, index, static length, the site's span start) —
+   * the same record shape the checked runtime helpers report.
+   */
+  emitFixTrapFallback(idx: IrLocal, n: number, spanStart: number): IrInstr[] {
+    const body: IrInstr[] = [];
+    this.intoList(body, () => {
+      const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "oobKind");
+      const len = this.emitConstI32(n, "oobLen");
+      const spanOff = this.emitConstI32(spanStart, "oobSpan");
+      const zero = this.emitConstI32(0, "oobZero");
+      this.emit({
+        k: "call",
+        func: "__rho_trap",
+        args: [kind.index, idx.index, len.index, spanOff.index, zero.index, zero.index],
+      });
+    });
+    return body;
+  }
+
+  /**
+   * The runtime-indexed write over a GROUP binding: one index `switch` whose
+   * case k writes element k's addressed members (`groupSet`s into the
+   * binding's own slots — no copy, the binding's other members keep their
+   * values) and whose fallback is the OOB trap. The value evaluates ONCE
+   * before the dispatch; a compound form reads the addressed members,
+   * applies the operator (the plain binop on a scalar slot, or the
+   * overloaded impl call on a whole-element value-struct write), and writes
+   * back — all inside each case, so every case is self-contained.
+   */
+  lowerFixSwitchWrite(
+    stmt: AssignStmt,
+    r: { local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType },
+  ): void {
+    this.devirtFacts.delete(r.local.index);
+    const def = r.local.type.kind === "struct" ? r.local.type.def : undefined;
+    if (def === undefined || r.count === 0) {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const members = valueStructMembers(def);
+    const spanOf = (k: number) => valueStructFieldSpan(def, String(k));
+    const overloaded = stmt.op !== "=" ? this.check.compoundAssignCalls.get(stmt) : undefined;
+    const rhs = stmt.op !== "=" ? this.evalToTemp(stmt.value, "rhs") : undefined;
+    if (stmt.op !== "=" && rhs === undefined) return;
+    const value = stmt.op === "=" ? this.evalToTemp(stmt.value, "fixVal") : undefined;
+    if (stmt.op === "=" && value === undefined) return;
+    const wholeCompound = overloaded !== undefined && r.count > 1;
+    const cases = [];
+    for (let k = 0; k < r.n; k++) {
+      const span = spanOf(k);
+      const body: IrInstr[] = [];
+      if (span !== undefined && span.count > 0) {
+        this.intoList(body, () => {
+          if (wholeCompound) {
+            // The whole-element compound: read the element into its own
+            // group temp, call the impl, write the result's members back.
+            const cur = this.newTemp(r.elemType, "fixCur");
+            for (let m = 0; m < r.count; m++) {
+              const member = members[r.start + span.start + r.memberDelta + m]!;
+              this.emit({
+                k: "groupGet",
+                dst: cur.index,
+                src: r.local.index,
+                member: r.start + span.start + r.memberDelta + m,
+                wasm: member.wasm,
+                ...(r.count > 1 ? { dstMember: m } : {}),
+              });
+            }
+            const result = this.newTemp(r.elemType, "assignOp");
+            this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs!.index] });
+            for (let m = 0; m < r.count; m++) {
+              const member = members[r.start + span.start + r.memberDelta + m]!;
+              const piece = this.newTemp(member.type, "assignOp.member");
+              this.emit({ k: "groupGet", dst: piece.index, src: result.index, member: m, wasm: member.wasm });
+              this.emit({ k: "groupSet", dst: r.local.index, member: r.start + span.start + r.memberDelta + m, src: piece.index, wasm: member.wasm });
+            }
+            return;
+          }
+          for (let m = 0; m < r.count; m++) {
+            const member = members[r.start + span.start + r.memberDelta + m]!;
+            const slot = r.start + span.start + r.memberDelta + m;
+            if (stmt.op === "=") {
+              // A scalar value writes straight in; a group value extracts
+              // each member into a piece first (the group read law).
+              if (r.count === 1) {
+                this.emit({ k: "groupSet", dst: r.local.index, member: slot, src: value!.index, wasm: member.wasm });
+              } else {
+                const piece = this.newTemp(member.type, "fixValPiece");
+                this.emit({ k: "groupGet", dst: piece.index, src: value!.index, member: m, wasm: member.wasm });
+                this.emit({ k: "groupSet", dst: r.local.index, member: slot, src: piece.index, wasm: member.wasm });
+              }
+              continue;
+            }
+            const cur = this.newTemp(member.type, "fixCur");
+            this.emit({ k: "groupGet", dst: cur.index, src: r.local.index, member: slot, wasm: member.wasm });
+            const irOp = irOpForCompoundAssign(stmt.op, member.type);
+            if (irOp === undefined) continue;
+            let rhsOperand = rhs!;
+            if (stmt.op === "<<=" || stmt.op === ">>=") rhsOperand = this.convertShiftCount(rhs!, member.type);
+            const result = this.newTemp(member.type, "assignOp");
+            this.emit({
+              k: "binop",
+              dst: result.index,
+              op: irOp,
+              wasm: member.wasm,
+              lhs: cur.index,
+              rhs: rhsOperand.index,
+              ...(narrowLawOf(member.type) !== undefined ? { mask: narrowLawOf(member.type)! } : {}),
+              ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+              ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(member.type, stmt.span) : {}),
+            });
+            this.emit({ k: "groupSet", dst: r.local.index, member: slot, src: result.index, wasm: member.wasm });
+          }
+        });
+      }
+      cases.push({ body });
+    }
+    this.emit({ k: "switch", cond: r.idx.index, base: 0, cases, fallback: this.emitFixTrapFallback(r.idx, r.n, stmt.span.start) });
+  }
+
+  /**
+   * The runtime-indexed write over a MEMORY-BACKED receiver: one
+   * `rho_fix_setg` call — the helper's compare-and-trap carries the bounds
+   * law, the member stores land at `base + off + idx * stride`. The value
+   * evaluates once; a compound form reads through the get helper, applies
+   * the operator, and writes the result back through the set helper.
+   */
+  lowerFixMemWrite(
+    stmt: AssignStmt,
+    r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; widths: WasmVal[]; type: RhoType },
+  ): void {
+    const off = this.emitConstI32(r.off, "fixOff");
+    const len = this.emitConstI32(r.len, "fixLen");
+    const stride = this.emitConstI32(r.stride, "fixStride");
+    const setCall = (valueMembers: number[]): void => {
+      this.emit({
+        k: "call",
+        func: fixArrayHelperName("set", r.widths),
+        args: [r.base.index, off.index, r.idx.index, len.index, stride.index, ...valueMembers],
+        span: stmt.span,
+      });
+    };
+    const valuePieces = (value: IrLocal): number[] => {
+      if (r.widths.length === 1) return [value.index];
+      // The value's members extract member-wise into their own temps (the
+      // group read law): a group source's member m rides groupGet's member.
+      const members = r.type.kind === "struct" ? valueStructMembers(r.type.def) : [];
+      const pieces: number[] = [];
+      for (let m = 0; m < r.widths.length; m++) {
+        const piece = this.newTemp(members[m]!.type, "fixValPiece");
+        this.emit({ k: "groupGet", dst: piece.index, src: value.index, member: m, wasm: r.widths[m]! });
+        pieces.push(piece.index);
+      }
+      return pieces;
+    };
+    if (stmt.op === "=") {
+      const value = this.evalToTemp(stmt.value, "fixVal");
+      if (value === undefined) return;
+      setCall(valuePieces(value));
+      return;
+    }
+    // Compound: read, apply, write back.
+    const cur = this.newTemp(r.type, "fixCur");
+    this.emit({
+      k: "call",
+      dst: cur.index,
+      func: fixArrayHelperName("get", r.widths),
+      args: [r.base.index, off.index, r.idx.index, len.index, stride.index],
+      resultConv: this.f32ResultConv(r.type),
+      span: stmt.span,
+    });
+    const overloaded = this.check.compoundAssignCalls.get(stmt);
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    if (overloaded !== undefined && r.widths.length > 1) {
+      const result = this.newTemp(r.type, "assignOp");
+      this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs.index] });
+      setCall(valuePieces(result));
+      return;
+    }
+    const irOp = irOpForCompoundAssign(stmt.op, r.type);
+    if (irOp === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") rhsOperand = this.convertShiftCount(rhs, r.type);
+    const result = this.newTemp(r.type, "assignOp");
+    this.emit({
+      k: "binop",
+      dst: result.index,
+      op: irOp,
+      wasm: wasmOf(r.type) as WasmVal,
+      lhs: cur.index,
+      rhs: rhsOperand.index,
+      ...(narrowLawOf(r.type) !== undefined ? { mask: narrowLawOf(r.type)! } : {}),
+      ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+      ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(r.type, stmt.span) : {}),
+    });
+    setCall([result.index]);
   }
 
   /**
@@ -826,6 +1194,15 @@ return class extends Base {
     }
     if (resolved.kind === "capturedCell") {
       this.lowerCapturedCellAssign(stmt, resolved.slot);
+      return;
+    }
+
+    if (resolved.kind === "fixSwitchWrite") {
+      this.lowerFixSwitchWrite(stmt, resolved);
+      return;
+    }
+    if (resolved.kind === "fixMemWrite") {
+      this.lowerFixMemWrite(stmt, resolved);
       return;
     }
 

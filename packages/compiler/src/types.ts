@@ -582,6 +582,19 @@ export function isFixArray(type: RhoType): type is FixArrayType {
 }
 
 /**
+ * The longest fixed array whose runtime-indexed element access dispatches
+ * through the index `switch` (one `br_table` over the group's member reads,
+ * the out-of-range index taking the trap fallback). A group of wasm locals
+ * has no address, so a runtime index over one must either dispatch member by
+ * member — compact while the member count is small — or ride a memory-backed
+ * receiver (a heap struct's inline field). Past this length a group-valued
+ * receiver refuses with E0215 naming the workarounds; a memory-backed
+ * receiver of any length addresses by arithmetic through the `rho_fix_getg`/
+ * `rho_fix_setg` family, whose per-element cost does not grow with N.
+ */
+export const FIX_INDEX_SWITCH_MAX = 16;
+
+/**
  * A slice type `Slice[T]` — the narrowed view `isSlice` guards to. It names
  * exactly the structs whose def carries the `slice` marker, so the
  * predicate's FALSE branch keeps plain structs (and every other kind) in

@@ -1493,6 +1493,7 @@ export interface Checker {
     expected: RhoType | undefined,
   ): RhoType;
   literalIndexValue(expr: Expr): number | undefined;
+  fixArrayRuntimeIndexPath(object: Expr, fa: { elem: RhoType; n: number }): "switch" | "memory" | undefined;
   checkIndexExpr(expr: IndexExpr): RhoType;
   maybeTypeArgsHint(expr: IndexExpr): void;
   checkSliceExpr(expr: SliceExpr): RhoType;

@@ -15,7 +15,7 @@ import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChe
 import { emitAllocSiteArg } from "./alloc.js";
 import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
-import { parseGroupArrayHelper } from "../../grouparray.js";
+import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
 
 /**
  * Clamp the i32 sitting on the operand stack into 0..255, using `dst` as
@@ -1310,7 +1310,8 @@ return class extends Base {
           groupHelper !== undefined &&
           !groupHelper.unchecked &&
           (groupHelper.kind === "get" || groupHelper.kind === "set" || groupHelper.kind === "pop");
-        if (TRAP_STAGE_FUNCS.has(instr.func) || groupTrapStaged) {
+        const fixTrapStaged = parseFixArrayHelper(instr.func) !== undefined;
+        if (TRAP_STAGE_FUNCS.has(instr.func) || groupTrapStaged || fixTrapStaged) {
           w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
           w.byte(OP_GLOBAL_SET).u32(GLOBAL_TRAP_OFFSET);
         }

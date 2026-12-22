@@ -802,7 +802,7 @@ Return the number of elements of an array. User surface: `a.len()`.
 
 ### `[T; N]`
 
-Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
+Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); a literal index outside 0..N-1 is a type error (E0215), any other integer expression bounds-checks at run time and traps out of range, and `for v in arr` iterates the elements in order. `show()` prints the `[a, b, c]` form (the Show trait's default printer). Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
 
 #### `toArray`
 
@@ -1028,7 +1028,7 @@ What a registered panic hook receives on every trap: `kind` (the trap record's k
 trait Show { fn show(self) -> string; }
 ```
 
-The one printing contract: `println`/`print`/`eprint`/`eprintln` and the `${...}` interpolation render any non-scalar value through it. Implement it to control how a type prints; types without an impl print through the compiler-provided default printer, synthesized when the program first needs it — a struct or enum in source shape (`P { x: 1, y: 2 }`, `Fork(Tip, 20, Tip)`), tuples (`(3, "wasm")`), containers (`[1, 2, 3]`, `{"rho": 4}` in loop order), `Bytes` as `0x`-prefixed hex, and `Option`/`Result` as `Some(..)`/`Ok(..)`/`Err(..)`. Two rendering laws: a string printed directly is raw, while a string nested inside a composite prints quoted with the lexer's escapes (`["a", "b"]` is unambiguous); a `Map` or `Set` prints in its loop order. A user impl always replaces the default.
+The one printing contract: `println`/`print`/`eprint`/`eprintln` and the `${...}` interpolation render any non-scalar value through it. Implement it to control how a type prints; types without an impl print through the compiler-provided default printer, synthesized when the program first needs it — a struct or enum in source shape (`P { x: 1, y: 2 }`, `Fork(Tip, 20, Tip)`), tuples (`(3, "wasm")`), containers (`[1, 2, 3]` — a heap array or a fixed `[T; N]` alike, `{"rho": 4}` in loop order), `Bytes` as `0x`-prefixed hex, and `Option`/`Result` as `Some(..)`/`Ok(..)`/`Err(..)`. Two rendering laws: a string printed directly is raw, while a string nested inside a composite prints quoted with the lexer's escapes (`["a", "b"]` is unambiguous); a `Map` or `Set` prints in its loop order. A user impl always replaces the default.
 
 #### `show`
 

@@ -649,7 +649,9 @@ follow-up — inline enums — LANDED 2026-12-20 as the section below.
 *Landed 2026-12-18 (the second ship of the data-layout trio; the compiler
 suite's fixed-arrays pins and the claimcheck probe
 `fixarr/inline-copy-and-index-law` hold the laws below. Slices, the third
-ship, complete the trio.)*
+ship, complete the trio. The runtime index and the Show printer extended
+the ship 2026-12-23 — the probe `fixarr/runtime-index-and-show` and the
+compiler suite's runtime-index pins hold those laws.)*
 
 `[T; N]` is an inline, unboxed sequence of exactly `N` elements — the value
 struct's law over `N` same-typed members, so no new representation was built:
@@ -675,14 +677,33 @@ compare equal with `==` member-wise (the builtin structural law the
 statements section's operators spell — since the elements are always scalars or
 groups, the expansion is straight-line compares, no loop).
 
-The checker's central rule: indexing is `a[i]` with `i` a compile-time
-integer literal in `0..N`, on reads and writes alike. An index outside that
-range is a TYPE error — family E0215, the message naming the length and the
-valid range — never a runtime trap, because there is no bounds check behind
-the store and so nothing to recover from; a non-literal index is a type
-error in the same family, naming the honest alternatives (`for v in arr`
-for element iteration, `arr.toArray()` for a computed position on a heap
-array). A fixed-array literal is the array literal spelling under a
+The checker's central rule: indexing is `a[i]` with `i` judged at compile
+time when it is a literal and bounds-checked at run time when it is not, on
+reads and writes alike. A literal outside `0..N` is a TYPE error — family
+E0215, the message naming the length and the valid range — a literal the
+compiler can already judge never reaches a runtime trap. A non-literal
+index unifies to `i32` and carries the same family's check at the point of
+use: the length is static, so the check is one compare against `N` and an
+out-of-range value traps (the index-out-of-bounds `__rho_trap` record
+naming the index and the length). The lowering picks the shape the receiver
+can carry: a group binding of at most 16 elements (the dispatch budget,
+`FIX_INDEX_SWITCH_MAX`) dispatches member-wise through an IR switch over
+the index, the fallback arm the trap, zero allocation; a receiver the
+compiler addresses through a heap object's field path (a fixed-array field
+of a heap struct, at any depth, at any length) reads and writes through the
+`rho_fix_getg`/`rho_fix_setg` helper family — object, offset, index,
+length, stride — with the compare-and-trap inside the helper; the stride is
+an explicit argument because a `.field` step below the index narrows the
+addressed slot while the stride stays the element's own fact, and a literal
+step above a runtime one folds into a flat index exactly (the outer stride
+is the inner length times the inner stride). A longer local group (more
+than the dispatch budget, no heap root) refuses the runtime index with a
+pointed message — a group of wasm locals has no address and no compact
+dispatch past the budget — naming the moves: iterate with `for v in arr`,
+move the data under a heap object, or copy to a heap array with
+`arr.toArray()`. Writes take the same shapes, compound assignment included:
+the read-modify-write happens inside the chosen dispatch case or through
+the helper pair, the value side evaluated once before either. A fixed-array literal is the array literal spelling under a
 `[T; N]` expectation: the element count must equal `N` exactly (the count
 is part of the type), and the element types unify the way array literals'
 do; without the expectation the same spelling stays the heap `Array[T]`
@@ -707,15 +728,19 @@ whole-group element (`[[i32; 2]; 2]`'s row) has no arithmetic of its own —
 refused with the pointed message, because no impl can be written on the
 `[T; N]` spelling.
 
-Iteration is `for v in arr` (and `for i, v in arr`): the loop lowers as an
-UNROLLED element sequence — the iterable evaluates once into a group temp,
-then `N` straight-line body copies follow, copy `i` binding the loop
-variable to element `i` and the index to the constant `i`. A `break` sets
-the loop's escape flag so every later copy's guard skips (the guard list
-carries the outer labels' flags too, so a labeled jump out of the unrolled
-loop abandons the remaining copies the same way); a `continue` only exits
-the current copy's region — the next copy IS the next element; a body with
-no jumps emits `N` unguarded copies. Destructuring the loop variable is
+Iteration is `for v in arr` (and `for i, v in arr`): the iterable evaluates
+once and the loop lowers as ONE real body indexing by a cursor — no
+lowering-time unrolling; the unroll pass's budget may still unroll a body
+it qualifies, and the fixed-array read shapes (a member-dispatch switch, a
+bounds-check helper call) are not flat bodies, so a loop that reads its
+elements stays one body (`[f64; 4096]` sums in one loop body where the
+unrolled lowering expanded 4,096 copies). A short array — up to the
+dispatch budget — rides the group temp with zero allocations; a longer
+array snapshots its elements once into a heap buffer (one allocation,
+released at the loop's end by the RC pass) and reads each element through
+the helper family's borrowed twin, so the snapshot's count never moves
+under the loop. `break`, `continue` and labeled jumps ride the real loop's
+machinery exactly as a `while`'s do. Destructuring the loop variable is
 refused (a fixed array yields elements, not tuple fields). Allowed
 placements mirror the value-struct list: locals (deferred init included),
 `let mut` element and member writes through the index (`a[i] = v`,
@@ -730,20 +755,31 @@ return law with `N` same-typed members, zero RC ops on the move. Refused,
 each with a pointed E0214 diagnostic naming the carrier and the workaround:
 closure captures, `dyn Trait` boxing (the printed
 `[T; N]` spelling reaches no impl header, so a composite carrying one is
-the refusable route), `Array` elements and `Map`/`Set` values (the message
-names `toArray()` — as a key the group is fine, riding the same member-wise
-boxing a `value struct` key does), enum payloads, `Weak[T]`, and the `pub fn` export /
-the refusable route), `Array`/`Map`/`Set` elements and keys (the message
-names `toArray()`), enum payloads, `Weak[T]`, and the `pub fn` export /
-`extern` boundary. Lowering adds no new IR shapes and no new runtime
-functions: the value-struct group shapes (`groupInit` for the literal,
+the refusable route), `Map`/`Set` values (collection slots are
+reference-sized words — the message names `toArray()` or a plain struct;
+an `Array` element, a `Set` element and a table key ride the inline-array
+law and the key walk's member-wise boxing), enum payloads, `Weak[T]`,
+and the `pub fn` export / `extern` boundary.
+
+Show is synthesized for a fixed array the way it is for a value struct: the
+printer appends `[`, the element printers joined by `, `, then `]` —
+`println([1, 2, 3])` prints `[1, 2, 3]`, a struct holding a fixed array
+prints that field through the same printer, nested arrays and value-struct
+elements print their own forms inside it, and the recursion terminates
+because the eligibility law already refuses a heap-typed element (the
+printer cannot chase what cannot be stored). A `.show()` call rides the
+synthesized impl like any method call; the shape is a law, not a choice.
+Lowering keeps the value-struct group shapes (`groupInit` for the literal,
 `groupGet`/`groupSet` for element and member traffic, the emitter's slot
-expansion) and the existing array-allocation path carry all of it. Zero
-heap allocations are pinned by an IR scan (the probe's workload compiles to
-no `allocStruct`/`allocEnum`/`rho_alloc` at all). Out of scope for 0.1.x:
-the refused placements above stay refused for the whole 0.1.x line, as do
-heap-typed elements (the disposal walk's per-element loop is the named
-prerequisite) and `[T; 0]`.
+expansion) and adds the runtime-index shapes: the IR switch's member
+dispatch, the `rho_fix_getg`/`rho_fix_setg` helper family beside the group
+family, and the long loop's one-snapshot buffer. Zero heap allocations stay
+pinned by an IR scan for the short-array shapes (the probe's workload
+compiles to no `allocStruct`/`allocEnum`/`rho_alloc` at all); the long
+loop's snapshot is the one named exception, one allocation per loop. Out of
+scope for 0.1.x: the refused placements above stay refused for the whole
+0.1.x line, as do heap-typed elements (the disposal walk's per-element loop
+is the named prerequisite) and `[T; 0]`.
 
 ### Slices
 
