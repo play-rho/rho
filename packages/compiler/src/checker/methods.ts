@@ -1875,7 +1875,16 @@ return class extends Base {
     // by — the mutation lands in the payload object the box still holds, so
     // a fresh temporary's box would die at the statement's end and the
     // mutation with it).
-    const returnType = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+    // The boxed-result object form: a requirement answering the plain
+    // `Self` gives the call the trait's own object type — the vtable entry's
+    // thunk calls the impl method (which answers the concrete type) and
+    // boxes the answer into a fresh `dyn Trait`.
+    const boxesSelf = req.returnType?.kind === "NamedType" && req.returnType.name === "Self";
+    const returnType = boxesSelf
+      ? this.ctx.internDyn(recvType.traitName)
+      : req.returnType
+        ? this.resolveTypeExpr(req.returnType)
+        : this.ctx.unit;
     let mutDispatch: boolean | undefined;
     if (req.params[0]?.mutSelf === true) {
       const placeError = this.mutReceiverPlaceError(callee.object, req.name);
@@ -1891,6 +1900,7 @@ return class extends Base {
       paramTypes,
       returnType,
       ...(mutDispatch !== undefined ? { mutDispatch } : {}),
+      ...(boxesSelf ? { boxesSelf: true as const } : {}),
     });
     return returnType;
   }

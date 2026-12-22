@@ -210,9 +210,11 @@ export function makeDropTraitDecl(): TraitDecl {
  * `impl Eq` precedent: the impl defines what copying the type means, and a
  * member whose own type refuses the walk (a closure field, a `Weak`) no
  * longer refuses the owner once the impl exists. The signature names `Self`
- * in the receiver and the result, so `dyn Clone` has no object form — a
- * trait object is `Clone` only through its trait's own `Clone` supertrait,
- * a form the trait system does not carry yet. The deep-copy walk itself is
+ * in the receiver and the result, so `dyn Clone` exists through the
+ * boxed-result object form: a clone of a trait object dispatches through the
+ * vtable, the impl's deep copy answers the concrete type, and the entry's
+ * thunk boxes the fresh copy into a new object — `d.clone()` answers another
+ * `dyn Clone` holding its own deep copy. The deep-copy walk itself is
  * the checker's synthesis (`Checker.ensureCloneDefault`): strings retain,
  * collections clone their elements, value structs copy flat.
  */
@@ -243,16 +245,43 @@ export function makeCloneTraitDecl(): TraitDecl {
   };
 }
 
-/** The one name a trait object's flat vtable cannot resolve for a trait. */
+/**
+ * The one name a trait object's flat vtable cannot resolve in a PARAMETER
+ * position. A `Self` RESULT is the exception the boxed form carries: the
+ * vtable's entry calls the concrete method (which answers the implementing
+ * type) and boxes the answer into a fresh `dyn Trait` object, so a trait
+ * using `Self` only in the receiver position or as the result of a
+ * Self-free method keeps its object form.
+ */
 export const SELF_ONLY: readonly string[] = ["Self"];
 
 /**
+ * Whether a method's return type keeps the object form: Self-free anywhere,
+ * or the one PLAIN `Self` spelling (the boxed result). `Array[Self]` and
+ * friends name a shape the vtable entry cannot spell (the box holds one
+ * value), so they refuse like a parameter `Self` does.
+ */
+function objectSafeReturnType(method: TraitMethodSig): boolean {
+  if (method.returnType === undefined) return true;
+  if (typeExprMentionsAny(method.returnType, SELF_ONLY)) {
+    return method.returnType.kind === "NamedType" && method.returnType.name === "Self";
+  }
+  return true;
+}
+
+/**
  * Whether `dyn Trait` can be written for this trait. A trait object's flat
- * vtable needs every method signature concrete, and one that names `Self`
- * (the predefined operator traits all do) is only known per implementing
- * type. A trait that declares associated types or consts has no object form
- * for the same reason one step up: the members are per-impl names, so no
- * single vtable can spell the signatures that read them (`Option[Item]`).
+ * vtable needs every method signature concrete in its parameters: one that
+ * names `Self` there (the predefined operator traits all do — `add(self,
+ * other: Self)`) is only known per implementing type, and stays static-only,
+ * stated. A `Self` RESULT needs no such concreteness at the call site — the
+ * entry's thunk calls the impl method, then boxes the answer into the
+ * trait's own object form — so `fn clone(self) -> Self` keeps `dyn Clone`
+ * alive (the plain spelling only; a nested `Array[Self]` refuses with its
+ * parameter cousins). A trait that declares associated types or consts has
+ * no object form the same way one step up: the members are per-impl names,
+ * so no single vtable can spell the signatures that read them
+ * (`Option[Item]`).
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
@@ -260,8 +289,7 @@ export function canBeTraitObject(trait: TraitDecl): boolean {
     (method) =>
       method.params.every(
         (param) => param.isSelf === true || !typeExprMentionsAny(param.type, SELF_ONLY),
-      ) &&
-      (method.returnType === undefined || !typeExprMentionsAny(method.returnType, SELF_ONLY)),
+      ) && objectSafeReturnType(method),
   );
 }
 

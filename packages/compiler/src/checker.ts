@@ -58,6 +58,7 @@ export type {
   FnCallInfo,
   DynVtableEntry,
   DynUpcastInfo,
+  DynReboxInfo,
   DynMethodInfo,
   ShowCallSite,
   KeyHelperSet,
@@ -195,6 +196,12 @@ export function checkModule(
   // its fields walk the same boundary the exported signatures walk.
   checker.checkExportedTypeClosures(module);
   checker.collectFnSignatures(module);
+  // The supertrait impl laws drain here: every impl of a trait with
+  // supertraits must come with an impl (or the matching template) of each
+  // transitive supertrait, and the answer reads the FULL impl registry —
+  // the file's impl order never turns a later `impl Show for Circle` into
+  // a false refusal.
+  checker.checkPendingSupertraitImpls();
   // Constants register before any body checks, so every function body (and
   // every initializer's own literals) resolves against the full table.
   checker.collectConsts(module);
@@ -286,6 +293,7 @@ export function checkModule(
     variantCtorValues: checker.variantCtorValues,
     boxedLocals: checker.boxedLocals,
     dynUpcasts: checker.dynUpcasts,
+    dynReboxes: checker.dynReboxes,
     dynMethodCalls: checker.dynMethodCalls,
     operatorCalls: checker.operatorCalls,
     showCalls: checker.showCalls,

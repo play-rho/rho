@@ -219,7 +219,20 @@ export interface IrClosureCapture {
 }
 
 export type IrInstr =
-  | { k: "const"; dst: number; wasm: IrWasmType; value: number | bigint }
+  | {
+      k: "const";
+      dst: number;
+      wasm: IrWasmType;
+      value: number | bigint;
+      /**
+       * An i32 const whose value IS a funcref-table slot (a vtable-compare's
+       * arm in the dyn downcast match and the dyn-to-dyn upcast): the
+       * reachability pass keeps the slot alive beside the `allocDyn` boxes
+       * and the emitter rewrites the value through `slotRemap`, so the
+       * compare reads the table's final numbering, not the lower-time one.
+       */
+      slotRef?: number;
+    }
   /**
    * A mention of a heap-shaped top-level constant: the static pool object's
    * address lands in `dst`. The name keys `IrModule.constPool` (and the

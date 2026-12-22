@@ -101,6 +101,7 @@ import {
   ClosureInfo,
   ConstDef,
   DynMethodInfo,
+  DynReboxInfo,
   DynUpcastInfo,
   DynVtableEntry,
   EnumCtorInfo,
@@ -583,6 +584,30 @@ export class Checker {
 
   /** Registered trait declarations. */
   traits = new Map<string, TraitDecl>();
+  /**
+   * The resolved direct supertrait names of each trait that declares any
+   * (`trait Shape: Show`), with the written name's span for the pointed
+   * diagnostics. Filled by `resolveSupertraits` after every trait registers,
+   * so the supertrait may be declared later in the file.
+   */
+  readonly traitSupertraits = new Map<string, { name: string; span: Span }[]>();
+  /**
+   * The supertrait laws whose answer waits for every impl to register: a
+   * concrete impl of `Shape` requires an impl of each transitive supertrait
+   * for the same type (queued with the resolved target), and a generic
+   * template `impl[T] Shape for Box[T]` requires the matching template of
+   * each supertrait (queued with the base name). `checkPendingSupertraitImpls`
+   * drains the queue after all collection — the impl order in the file never
+   * turns a later `impl Show for Circle` into a false refusal.
+   */
+  readonly pendingSupertraitChecks: { traitName: string; target?: RhoType; base?: string; span: Span }[] = [];
+  /**
+   * The dyn-to-dyn upcast sites (`d as dyn Super` where `d: dyn Sub` and
+   * Super is a transitive supertrait of Sub), keyed by the cast expression:
+   * the compare-and-re-box chain the lowerer emits, one target per concrete
+   * type the source trait knows as an impl receiver.
+   */
+  readonly dynReboxes = new Map<Expr, DynReboxInfo>();
   /** Method lookup: typeName -> methodName -> FnSignature (with mangled name). */
   methods = new Map<string, Map<string, FnSignature>>();
   /**
@@ -1302,6 +1327,12 @@ export interface Checker {
   ): void;
   validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params?: string[]): void;
   hasTraitImpl(trait: string, type: RhoType): boolean;
+  isSupertraitOf(superName: string, traitName: string): boolean;
+  resolveSupertraits(module: Module): void;
+  supertraitClosure(traitName: string): string[];
+  isSupertraitOf(superName: string, traitName: string): boolean;
+  checkPendingSupertraitImpls(): void;
+  synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void;
   checkBoundsSatisfied(
     bounds: TypeParamBound[] | undefined,
     bindings: Map<string, RhoType>,

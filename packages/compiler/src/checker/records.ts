@@ -509,6 +509,16 @@ export interface DynVtableEntry {
    * and the box's release at frame end matches.
    */
   mutRecv?: boolean;
+  /**
+   * A `Self`-returning requirement: the trait object form of the result —
+   * the thunk calls the concrete method (whose `returnType` field names the
+   * CONCRETE answer), then boxes that answer into a fresh `dyn Trait` object
+   * and returns the box. `returnType` stays the concrete answer (the inner
+   * call's type and the box's payload layout); the DYN call site reads the
+   * boxed type from `DynMethodInfo.returnType`, which carries the trait's
+   * own `dyn Trait`.
+   */
+  boxesSelf?: boolean;
 }
 
 /**
@@ -522,6 +532,37 @@ export interface DynUpcastInfo {
   /** The concrete (heap) type of the upcast value. */
   srcType: RhoType;
   entries: DynVtableEntry[];
+}
+
+/**
+ * One re-box target of a dyn-to-dyn upcast (`d as dyn Super` where `d: dyn
+ * Sub`): the concrete type `T` the box may carry, with both vtables. The
+ * upcast site reads the box's +12 slot, compares it against each target's
+ * (Sub, T) vtable slot — claimed here, so the comparison is an identity —
+ * and on a match re-boxes the payload under the (Super, T) vtable. The
+ * fallback arm is `unreachable`: every `dyn Sub` box was built from one of
+ * these pairs, all known in this module.
+ */
+export interface DynReboxTarget {
+  /** The concrete type both vtables name. */
+  type: RhoType;
+  /** The (srcTrait, T) entries — the slot the incoming box carries. */
+  fromEntries: DynVtableEntry[];
+  /** The (dstTrait, T) entries — the re-boxed object's vtable. */
+  toEntries: DynVtableEntry[];
+}
+
+/**
+ * One dyn-to-dyn upcast site, recorded when the written trait of the target
+ * is a (transitive) supertrait of the source's. The lowerer emits the
+ * compare-and-re-box chain over `targets`.
+ */
+export interface DynReboxInfo {
+  /** The trait the incoming box was built for (`dyn Sub`). */
+  srcTrait: string;
+  /** The trait being upcast to (`dyn Super`) — a transitive supertrait. */
+  dstTrait: string;
+  targets: DynReboxTarget[];
 }
 
 /**
@@ -547,6 +588,16 @@ export interface DynMethodInfo {
    * call site then drops.
    */
   mutDispatch?: boolean;
+  /**
+   * A `Self`-returning requirement: the answer is the trait's own object
+   * form — the vtable entry's thunk calls the impl method and boxes the
+   * concrete answer — so the call's type is `dyn Trait` and the result is a
+   * fresh box, not the concrete value. This flag tells the lowerer the
+   * indirection returns a BOX whose payload layout rides the entry's
+   * concrete answer (both cross as one heap pointer, so the wasm ABI is
+   * unchanged).
+   */
+  boxesSelf?: boolean;
 }
 
 /**
@@ -729,6 +780,8 @@ export interface CheckResult {
   boxedLocals: Map<LetStmt, StructDef>;
   /** Upcast sites (`expr as dyn Trait` and implicit flows into dyn positions). */
   dynUpcasts: Map<Expr, DynUpcastInfo>;
+  /** Dyn-to-dyn upcast sites (`d as dyn Super` over a supertrait chain). */
+  dynReboxes: Map<Expr, DynReboxInfo>;
   /** Method calls on `dyn Trait` receivers: vtable dispatch sites. */
   dynMethodCalls: Map<CallExpr, DynMethodInfo>;
   /**
@@ -916,6 +969,19 @@ export type PatternInfo =
     }
   /** Bind the whole matched value to a name (owned reference for heap types). */
   | { kind: "bind"; name: string; type: RhoType }
+  /**
+   * A typed binding `c: Circle` over a `dyn Trait` scrutinee — the downcast
+   * form. `type` is the written concrete type (a heap struct or enum that
+   * implements the scrutinee's trait, proven at resolution); the arm matches
+   * when the box's vtable base slot is the (trait, concrete) pair's own slot
+   * — the compile-time identity the object carries — and the name then binds
+   * the payload as `type`. `entries` is the (trait, concrete) vtable the
+   * resolution materialized; the lowerer claims its slots and compares the
+   * box's stored base against them. A typed arm never proves coverage:
+   * impls outside the written set are always possible, so a catch-all arm
+   * stays required.
+   */
+  | { kind: "typedBind"; name: string; type: RhoType; traitName: string; entries: DynVtableEntry[] }
   /** Compare the matched value against a literal; binds nothing. */
   | {
       kind: "lit";

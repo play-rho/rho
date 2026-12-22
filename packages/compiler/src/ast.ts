@@ -251,6 +251,15 @@ export interface TraitMethodSig {
   nameSpan: Span;
   params: Param[];
   returnType?: TypeExpr;
+  /**
+   * The method's default body, written in the trait itself (`fn toStr(self)
+   * -> string { ... }`). An impl that omits the method inherits it: the
+   * checker synthesizes the impl-side method from this signature and body,
+   * so the body checks (and dispatches) exactly like a written impl method —
+   * `Self` is the impl's target type and `self.other()` resolves through the
+   * impl's own method set, defaults included.
+   */
+  body?: BlockExpr;
   span: Span;
 }
 
@@ -324,6 +333,15 @@ export interface TraitDecl {
   attributes?: Attribute[];
   name: string;
   nameSpan: Span;
+  /**
+   * The supertraits the trait requires (`trait Shape: Show` — one or more
+   * comma-separated trait names). An impl of this trait must come with an
+   * impl of each supertrait for the same target type, and a `dyn` of this
+   * trait upcasts (`as dyn Super`) to a `dyn` of any transitive supertrait.
+   * The names resolve like any type position: module-qualified spellings
+   * ride the project merge's rewrite.
+   */
+  supertraits?: TypeExpr[];
   /** The associated types the trait declares (`type Item;`), in written order. */
   assocTypes?: AssocTypeDecl[];
   /** The associated consts the trait declares (`const CAP: i32;`), in written order. */
@@ -1334,6 +1352,7 @@ export interface ErrorExpr {
 export type Pattern =
   | WildcardPat
   | IdentPat
+  | TypedBindPat
   | LitPat
   | VariantPat
   | StructPat
@@ -1365,6 +1384,23 @@ export interface WildcardPat {
 export interface IdentPat {
   kind: "IdentPat";
   name: string;
+  span: Span;
+}
+
+/**
+ * A typed binding pattern, written `name: Type` in a match arm over a trait
+ * object: the downcast form. The arm matches when the box's concrete type is
+ * exactly `Type` (the object's vtable names the concrete type), and the name
+ * then binds the boxed value as that concrete type. The type must implement
+ * the scrutinee's trait — a pattern naming a type outside the trait's impls
+ * is refused at compile time, never silently dead.
+ */
+export interface TypedBindPat {
+  kind: "TypedBindPat";
+  name: string;
+  nameSpan: Span;
+  /** The concrete type written after the colon, exactly as written. */
+  ty: TypeExpr;
   span: Span;
 }
 

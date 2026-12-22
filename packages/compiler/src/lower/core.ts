@@ -41,6 +41,7 @@ import {
 import {
   BuiltinCallInfo,
   CheckResult,
+  DynReboxInfo,
   DynUpcastInfo,
   DynVtableEntry,
   EnumCtorInfo,
@@ -606,6 +607,7 @@ export interface Lowerer {
   emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal, site?: number): void;
   claimDynVtable(traitName: string, srcType: RhoType, entries: DynVtableEntry[], dynType: DynType): { slot: number; count: number };
   buildDynThunk(name: string, dynType: DynType, payloadType: RhoType, entry: DynVtableEntry): IrFunc;
+  emitDynRebox(info: DynReboxInfo, dst: IrLocal, src: IrLocal): void;
   lowerClosureBody(pending: PendingClosure): IrFunc;
   emitCaptureRead(dst: IrLocal, slot: CaptureSlot): void;
   emitCellRead(dst: IrLocal, slot: CellSlot): void;
@@ -713,6 +715,7 @@ export interface Lowerer {
   lowerTry(expr: TryExpr, dst: IrLocal | undefined): void;
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;
   emitConstI32(value: number, label: string): IrLocal;
+  emitVtableSlotConst(slot: number, label: string): IrLocal;
   emitConstI64(value: bigint, label: string): IrLocal;
   emitNegativeCountGuard(count: IrLocal, span: Span): void;
   constDivisorValue(e: Expr, lhsType: RhoType): bigint | undefined;

@@ -858,6 +858,9 @@ function collectIdentSpansInPattern(pattern: Pattern, out: Span[]): void {
       // An IdentPat's span is the name itself: a single-token pattern.
       out.push(pattern.span);
       return;
+    case "TypedBindPat":
+      out.push(pattern.nameSpan);
+      return;
     case "VariantPat":
       for (const field of pattern.fields) collectIdentSpansInPattern(field, out);
       return;

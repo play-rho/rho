@@ -1509,9 +1509,22 @@ function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
 }
 
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
+  // The supertrait list is a type position: an own-module trait gains the
+  // module prefix, a qualified one resolves through the import map — the
+  // same walk an impl header's trait name takes.
+  for (const sup of decl.supertraits ?? []) rewriteTypeExpr(sup, ctx);
   for (const method of decl.methods) {
     for (const param of method.params) rewriteTypeExpr(param.type, ctx);
     if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);
+    // A default body rewrites in the trait's own module scope: its bare
+    // value names (the module's own functions and constants) gain the prefix
+    // and its type names the type walk takes, so the body the impl inherits
+    // reads absolute names the merged checker resolves anywhere.
+    if (method.body !== undefined) {
+      const shadowed = new Set<string>();
+      for (const param of method.params) shadowed.add(param.name);
+      rewriteBlock(method.body, ctx, shadowed);
+    }
   }
 }
 
@@ -1602,6 +1615,9 @@ function patternBindSpans(pattern: Pattern, into: Map<string, Span>): void {
   switch (pattern.kind) {
     case "IdentPat":
       if (!into.has(pattern.name)) into.set(pattern.name, pattern.span);
+      return;
+    case "TypedBindPat":
+      if (!into.has(pattern.name)) into.set(pattern.name, pattern.nameSpan);
       return;
     case "VariantPat":
       for (const field of pattern.fields) patternBindSpans(field, into);
@@ -1760,6 +1776,7 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
 function patternBinds(pattern: Pattern, into: Set<string>): void {
   switch (pattern.kind) {
     case "IdentPat":
+    case "TypedBindPat":
       into.add(pattern.name);
       return;
     case "VariantPat":
@@ -1935,8 +1952,15 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Se
   if (expr.base !== undefined) rewriteExpr(expr.base, ctx, shadowed);
 }
 
-/** Rewrite a pattern's enum references (module-qualified or own-module). */
+/** Rewrite a pattern's enum and type references (module-qualified or own-module). */
 function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
+  if (pattern.kind === "TypedBindPat") {
+    // The downcast arm's written type is a type position: an own-module
+    // type gains the module prefix, a qualified one resolves through the
+    // import map — the same walk an annotation takes.
+    rewriteTypeExpr(pattern.ty, ctx);
+    return;
+  }
   if (pattern.kind !== "VariantPat") return;
   if (pattern.enumName !== undefined) {
     if (pattern.enumName.includes(".")) {

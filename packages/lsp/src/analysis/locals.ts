@@ -231,6 +231,24 @@ function collectPatternBindings(
       out.set(pattern.name, binding);
       return;
     }
+    case "TypedBindPat": {
+      // A downcast arm's binding: the resolved concrete type when the
+      // checker answered (the arm's PatternInfo carries it), otherwise the
+      // written spelling.
+      const resolved = info !== undefined && info.kind === "typedBind" ? info.type : undefined;
+      const binding: LocalBinding = {
+        kind: "pattern",
+        name: pattern.name,
+        nameSpan: pattern.nameSpan,
+        isMut: false,
+        typeText: resolved !== undefined ? formatRhoType(resolved) : "unknown",
+      };
+      if (resolved !== undefined) {
+        binding.resolvedType = resolved;
+      }
+      out.set(pattern.name, binding);
+      return;
+    }
     case "VariantPat": {
       // The resolved shape of the pattern: `fields` has one entry per payload
       // slot (multi-payload variants included); `binding` is the legacy

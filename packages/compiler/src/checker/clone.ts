@@ -222,19 +222,23 @@ return class extends Base {
   }
 
   /**
-   * The `.clone()` wording for a `dyn Trait` receiver: a trait object is
-   * Clone only through its trait's own Clone supertrait, and the supertrait
-   * form is not in the language yet. A trait that declares a method of the
-   * name keeps the ordinary vtable surface (the caller falls through), so
-   * this only refuses — answering true — when the trait names no `clone`.
-   * Diagnostics are emitted and arguments checked here; the caller returns
-   * `{ kind: "error" }` on true.
+   * The `.clone()` wording for a `dyn Trait` receiver whose trait does not
+   * itself declare a method of the name. With supertraits the object can be
+   * upcast to a `dyn Clone` when Clone is (transitively) required, so the
+   * wall names that form: upcast first, then clone through the boxed-result
+   * vtable. A trait that declares its own `clone` keeps the ordinary vtable
+   * surface (the caller falls through), so this only refuses — answering
+   * true — when the trait names no `clone`. Diagnostics are emitted and
+   * arguments checked here; the caller returns `{ kind: "error" }` on true.
    */
   refuseDynClone(recvType: DynType, tName: string, span: Span, args: Expr[]): boolean {
     const traitDecl = this.traits.get(recvType.traitName);
     if (traitDecl !== undefined && traitDecl.methods.some((m) => m.name === "clone")) return false;
+    const upcast = traitDecl !== undefined && this.isSupertraitOf("Clone", recvType.traitName);
     this.error(
-      `type '${tName}' has no '.clone()' — a trait object is Clone only when its trait declares Clone as a supertrait, and no supertrait form exists yet; clone the concrete value before the 'as dyn' cast`,
+      upcast
+        ? `type '${tName}' has no '.clone()' of its own — clone through the object form: the trait requires Clone as a supertrait, so write '(d as dyn Clone).clone()' and the vtable's boxed-result entry answers a fresh 'dyn Clone'`
+        : `type '${tName}' has no '.clone()' — a trait object is Clone only when its trait declares Clone as a supertrait ('trait ${recvType.traitName}: Clone'), so the upcast '(d as dyn Clone).clone()' has an impl to dispatch to; clone the concrete value before the 'as dyn' cast`,
       span,
       "E0206",
     );

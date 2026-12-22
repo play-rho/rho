@@ -520,6 +520,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
             referencedSlots.add(s);
           }
+        } else if (instr.k === "const" && instr.slotRef !== undefined) {
+          // A vtable-compare arm: the slot is the compare's identity, kept
+          // alive and remapped beside the boxes that store it.
+          referencedSlots.add(instr.slotRef);
         } else if (instr.k === "if") {
           stack.push(instr.else, instr.then);
         } else if (instr.k === "switch") {

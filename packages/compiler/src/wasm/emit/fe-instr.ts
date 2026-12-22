@@ -250,9 +250,15 @@ return class extends Base {
       case "const": {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
+        // A slot-carrying const (a vtable-compare arm) reads the table's
+        // final numbering — the same remap the allocDyn boxes stored through.
+        const value =
+          instr.wasm === "i32" && instr.slotRef !== undefined
+            ? (this.slotRemap?.get(instr.slotRef) ?? instr.slotRef)
+            : instr.value;
         switch (instr.wasm) {
           case "i32":
-            w.byte(OP_I32_CONST).s32(Number(instr.value));
+            w.byte(OP_I32_CONST).s32(Number(value));
             break;
           case "i64":
             w.byte(OP_I64_CONST).s64(
