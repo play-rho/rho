@@ -582,6 +582,29 @@ section's `mut self` law). Heap receivers (`string`,
   The formatter prints a literal holding a C0 control as an escape spelling — `\t`, `\r`,
   `\n` and `\0` keep their short forms, every other C0 control takes `\u{...}` — so a
   formatted file stays text, never a raw control byte.
+- **Raw triple-quoted strings** spell verbatim text in a `"""…"""` literal: no escape is
+  decoded (a backslash keeps its letter — `\n` inside is two characters), a line
+  terminator inside is kept, and `${...}` carries no interpolation, so WAT, JSON, WGSL,
+  regex and SQL embed without escaping. One exception to verbatim exists because the
+  delimiter itself is three quotes: a `"""` inside is written `\"""` — a backslash directly
+  before the quote that would open the closing delimiter stands for that quote alone, its
+  backslash dropped — which also lets a raw string end next to a quote (`"""abc\""""` is
+  `abc"`). Everywhere else the backslash is an ordinary character (JSON's `\"` rides
+  through untouched), and a backslash directly before the closing delimiter is that same
+  guard, so the single-line form cannot end next to a backslash — the multi-line form
+  carries one at the end of a content line, where the newline breaks the adjacency.
+  A literal with no newline in its content is the single-line form: the exact characters
+  between the delimiters. A literal that spans lines starts on the line after the opening
+  quotes — that first line must be blank (whitespace alone) and is not part of the value —
+  and closes with `"""` on its own line: the whitespace that closing line carries is the
+  indentation whitespace, stripped from the start of every content line, required as a
+  prefix of every line that holds content, and matched against blank lines either way (a
+  blank line keeps whatever whitespace it carries beyond the indentation whitespace, and
+  becomes empty when it carries only part of it). The newline before the closing line is
+  not part of the value; an extra blank line spells a trailing newline. A line that breaks
+  these laws is E0011 (raw-string-layout), and an unterminated raw string is E0006. The
+  formatter prints a raw literal as written — its lines, indentation and guard are the
+  value's own spelling, so `rho fmt` moves nothing inside the token.
 - **Bytes literals** `b"\xFF\x00"` spell raw content, never text: `b` must sit directly
   against the quote (`b"x"` — a spaced `b "x"` is the identifier `b` beside a string), and
   the literal builds a fresh `Bytes` whose buffer is exactly the content bytes. The escape

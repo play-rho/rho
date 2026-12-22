@@ -1,6 +1,6 @@
 # @rho-libs/collections
 
-The ordered containers: the ordered map (persistent insert), the ring deque, the binary pqueue, the bitset and the LRU/LFU caches.
+The ordered containers: the ring deque, the binary pqueue, the bitset and the LRU/LFU caches. (The ordered map lives in std — `import "std/omap";` — the one collection every program eventually needs.)
 
 The package ships rho sources at its root: a project depending on it
 with

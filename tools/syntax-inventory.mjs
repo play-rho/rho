@@ -543,6 +543,13 @@ export const SYNTAX_INVENTORY = [
     readme: ['"${x:.2}"'],
     sections: ["Strings"],
   },
+  {
+    file: "raw-strings.rho",
+    group: "strings",
+    spellings: ['"""…"""', '\\"""'],
+    spec: ["raw string", '"""', '\\"""', "indentation whitespace", "blank line"],
+    sections: ["Strings"],
+  },
 
   // --- memory ----------------------------------------------------------
   {
