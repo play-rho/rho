@@ -366,9 +366,9 @@ type word, a value struct's fields in place) becomes a first-class
 *element* layout: `Array[T]`, fixed arrays, struct fields and tuple
 elements may hold an inline enum or value struct with no header per
 element; the element read answers a copy (the group's existing value
-semantics); a closure may capture one; and the boundary carries it
-(item 79's wire kinds). The escape pass's boxed-enum widening (item 99)
-and this item share the layout record.
+semantics); a closure may capture one; and the boundary carries it (the
+landed tuple and collection wire kinds). The escape pass's boxed-enum
+widening (item 99) and this item share the layout record.
 
 **Acceptance.** `Array[Option[i32]]` of 100k entries allocates one object
 (the alloc-log pin), reads and writes correct through `for`, `push` and
@@ -613,32 +613,6 @@ pins hold; the reference states the law.
 
 ## The JavaScript boundary
 
-### 79. Tuples and heap-element collections across the boundary
-
-**Why.** A tuple crosses an export today only because the ABI reads it as
-a struct with fields `0`, `1`, … — TypeScript sees `{ 0: number, 1: string
-}` where rho wrote `(count, name)`, and there is no tuple kind to build
-on — and `Array[string]`, `Map` and `Set` of heap elements have no
-element-by-element mapping (E0228 names them): a function answering a
-list of strings cannot be exported at all.
-
-**Change.** The ABI gains a tuple kind (a fixed-length array mapping,
-position-based) and the element-walking kinds: `Array[string]` ↔
-`string[]`, `Array[T]` of an exported struct ↔ the class's array, `Map[K,
-V]` ↔ a `Map` (insertion order documented), `Set[T]` ↔ a `Set`, with the
-copy law (a deep copy on the way out, converted element by element; views
-do not apply) and the validation law on the way in (every element checked
-before anything crosses, errors naming the index). The `.d.ts` carries
-the TS types; the wire layout is the ABI's existing array and table
-layouts walked by the runtime package; the kinds take numbers from the
-record grammar's reserved range (item 125).
-
-**Acceptance.** The boundary value table's round-trip tests cover each
-new kind (out and in), the boundary fuzz covers them, and the validation
-errors name the element; `spec/abi.md`'s chapter 4 states the cells; the
-`.d.ts` of an export answering a tuple and a `Map[string, i32]` is
-strict-tsc clean.
-
 ### 80. Closures out, opaque JS references, and `extern "ns" class`
 
 **Why.** A rho closure cannot be handed to JavaScript (the boundary has no
@@ -818,7 +792,8 @@ their types twice.
 **Change.** `rho externs from <pkg> [-- members …]` reads a package's
 `.d.ts` and emits `extern "ns" class …` declarations (item 80) for the
 members the project uses — functions, methods, accessors, constructors —
-mapping TS types to rho's (item 79's kinds; unsupported members are
+mapping TS types to rho's boundary kinds (the landed table's kinds;
+unsupported members are
 skipped and named). The output is an ordinary `.rho` file the project
 edits and commits.
 
@@ -855,8 +830,9 @@ JSON-shaped host object, an untyped event payload — has no rho type:
 the typed host, not the untyped one.
 
 **Change.** First the cheaper answer: a JSON-shaped host value converted
-at the boundary into `std/json`'s `JsonValue` — an element-walking kind
-for a host `object` (item 79) — is tried and recorded; it answers most of
+at the boundary into `std/json`'s `JsonValue` — the boundary's landed
+element-walking kinds
+for a host `object` — is tried and recorded; it answers most of
 the need with no new type. The `dynamic` value type is built only for
 what remains: a JS value held opaque, with `dyn.get("x")`,
 `dyn.set("x", v)`, `dyn.call("m", args)`, `dyn.index(i)`,
@@ -1322,7 +1298,7 @@ Chrome; the engine-startup bench leg for JSC (the macOS runner's JavaScriptCore)
 recorded per commit as the regression flags read them, and for
 SpiderMonkey only where Mozilla ships an official prebuilt `jsshell` for
 the runner — a nightly bench, never a build of the engine; the interop
-round-trip legs of item 79–88 under the three browsers. Slow legs stay
+round-trip legs of the boundary value items under the three browsers. Slow legs stay
 separate scripts and separate workflow jobs; the fast suite stays
 wall-clock-free.
 
@@ -1828,6 +1804,14 @@ Landed — 96's emitter half: the signed narrow reductions are one
   pins in the compiler suite's instruction-coverage.test.ts, the
   families' state in lab/notes/opcode-coverage.md.
 
+Landed — 79: tuples and the heap-element collections cross the host
+  boundary — the tuple as the fixed-length array, Array[string], an
+  array over an exported struct, Map and Set with the deep-copy,
+  element-naming and key laws, the two table doors
+  (`rho_abi_table_new`/`rho_abi_table_insert`) joining chapter 7's
+  frozen specification list, the section's VALUE alphabet at 0..19
+  (abi 1.2), the law in spec/abi.md chapters 1, 2, 4, 5, 7 and 8.
+
 In flight (lanes)
   73's Chrome leg — the variadic-export round-trip through
   tools/browser-contract.test.mjs (the item's section stays until it runs)
@@ -1837,12 +1821,12 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
-  52 (5–6) with link-time pruning · 79 tuples and collections ·
+  52 (5–6) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
-  115 source maps · 126 the component face (after 79 and 81 settle the
-  kinds)
+  115 source maps · 126 the component face (the landed tuple and
+  collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated

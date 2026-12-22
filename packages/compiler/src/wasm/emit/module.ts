@@ -760,8 +760,35 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   let hasRichBoundary = false;
   let hasRichExternResult = false;
   let hasObjBoundary = false;
+  let hasTableBoundary = false;
   const isComposite = (value: RhoAbiValueType): boolean =>
-    value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
+    value.kind === "struct" ||
+    value.kind === "enum" ||
+    value.kind === "option" ||
+    value.kind === "result" ||
+    value.kind === "tuple";
+  /** True when a value or anything it reaches carries a table kind (map/set). */
+  const reachesTable = (value: RhoAbiValueType): boolean => {
+    switch (value.kind) {
+      case "map":
+      case "set":
+        return true;
+      case "array-ref":
+        return reachesTable(value.elem);
+      case "tuple":
+        return value.elems.some((e) => reachesTable(e.value));
+      case "struct":
+        return value.fields.some((f) => reachesTable(f.value));
+      case "enum":
+        return value.variants.some((v) => v.payloads.some((p) => reachesTable(p.value)));
+      case "option":
+        return reachesTable(value.inner);
+      case "result":
+        return reachesTable(value.ok) || reachesTable(value.err);
+      default:
+        return false;
+    }
+  };
   const richResultOf = (fn: IrFunc): boolean => {
     const value =
       fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
@@ -780,34 +807,37 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       break;
     }
   }
-  // A composite value (struct/enum/Option/Result — rho_abi v1) crosses as an object
-  // the host builds or reads, so its exports also carry the shell allocator
-  // `rho_abi_alloc_obj` (the buffer kinds need only the plain `rho_abi_alloc`).
-  // Scanned over every export, independent of the rich scan above: the first
-  // rich export may be a plain string one while a later one is composite.
+  // A composite value (struct/enum/Option/Result/tuple — rho_abi v1) crosses
+  // as an object the host builds or reads, so its exports also carry the
+  // shell allocator `rho_abi_alloc_obj` (the buffer kinds need only the plain
+  // `rho_abi_alloc`). Scanned over every export, independent of the rich scan
+  // above: the first rich export may be a plain string one while a later one
+  // is composite. A table kind (map/set) anywhere in the closure pulls the
+  // two table doors beside them — the fresh-table door and the insert door —
+  // and with them the borrowed insert family the door dispatches to (the
+  // door's runtime dispatch can meet any of the three variants, so the seed
+  // pulls the family whole).
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
     const value =
       fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
-    if (
-      fn.params.some((p) => {
-        const pv = boundaryAbiValue(p.type);
-        return pv !== undefined && isComposite(pv);
-      }) ||
-      (value !== undefined && isComposite(value))
-    ) {
+    const values = [...fn.params.map((p) => boundaryAbiValue(p.type)), ...(value !== undefined ? [value] : [])];
+    if (values.some((pv) => pv !== undefined && isComposite(pv))) {
       hasObjBoundary = true;
-      break;
+    }
+    if (values.some((pv) => pv !== undefined && reachesTable(pv))) {
+      hasTableBoundary = true;
     }
   }
   for (const fn of keptExterns) {
-    if (
-      fn.params.some((p) => {
-        const value = boundaryAbiValue(p.type);
-        return value !== undefined && value.kind !== "scalar";
-      })
-    ) {
-      hasRichBoundary = true;
+    for (const p of fn.params) {
+      const value = boundaryAbiValue(p.type);
+      if (value !== undefined && value.kind !== "scalar") {
+        hasRichBoundary = true;
+      }
+      // A table kind on an IMPORT row needs no doors: the host-side wrapper
+      // decodes the borrowed table through the shape records only (the
+      // doors are the parameter BUILD path, an export-side need).
     }
     if (richResultOf(fn)) {
       hasRichBoundary = true;
@@ -824,6 +854,24 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The composite kinds' shell allocator (see wasm/abiwrappers.ts); it
     // pulls `rho_alloc` in through RUNTIME_DEPS.
     called.add("rho_abi_alloc_obj");
+  }
+  if (hasTableBoundary) {
+    // The table doors (see wasm/abiwrappers.ts): the fresh-table door and
+    // the insert door, plus the borrowed insert family the insert door's
+    // dispatch can reach for any table shape the module builds (the whole
+    // family, so the door's indices always resolve) and the trap reporter
+    // the doors' tag guards go through.
+    called.add("rho_abi_table_new");
+    called.add("rho_abi_table_insert");
+    called.add("rho_map_new");
+    called.add("rho_map_new8");
+    called.add("rho_map_set_b");
+    called.add("rho_map_set8_b");
+    called.add("rho_set_add_b");
+    called.add("__rho_trap");
+    // A host-built table released as a result goes through the boundary
+    // free like every rich result.
+    called.add("rho_drop");
   }
   if (hasRichExternResult) {
     // Every call site of a rich-result extern checks the returned pointer
@@ -1539,6 +1587,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     hasRichBoundary,
     hasAnnotatedTypeFree,
     hasObjBoundary,
+    hasTableBoundary,
     gcCollectEmit,
     heapReset: opts?.heapReset === true,
     coreProvider,

@@ -30,8 +30,13 @@
  * `Result` over a scalar/string — as exported parameters, and hammers the
  * glue's recursive validator with wrong-shaped shells, missing and extra
  * struct fields, unknown enum tags, wrong-kind payloads and non-null Option
- * garbage, always through a JS mirror of the validator that predicts the
- * exact `parameter 'p…path'` message (the ABI v2 source label).
+ * garbage. The collection battery (rho_abi v1.2) extends the same module
+ * with the tuple (the fixed-length JS array), Array[string], Array over an
+ * exported struct, and the table-backed Map/Set over word keys, string keys
+ * and heap values — wrong arities, wrong elements named at their index
+ * (`xs[1]`, `t.0`) and table position (`#N.key`, `#N`), wrong table classes,
+ * lying `size` properties, always through the same JS mirror that predicts
+ * the exact `parameter 'p…path'` message (the ABI v2 source label).
  *
  * Laws, per call:
  *   - Malformed input ALWAYS raises exactly a TypeError whose message names
@@ -228,6 +233,35 @@ const MODULE_SOURCE = [
   "    Ok(v) => v,",
   "    Err(e) => 0 - e.len() as i32,",
   "  }",
+  "}",
+  "",
+  // The collection kinds (rho_abi v1.2): the tuple as the fixed-length JS
+  // array, the element-walking arrays, and the table-backed Map/Set over
+  // word keys, string keys and heap values. Exported as parameters so the
+  // fuzzer hammers their validators too (the composite battery below).
+  "pub fn echoPair(t: (i32, string)) -> (i32, string) {",
+  "  t",
+  "}",
+  "pub fn countNames(xs: Array[string]) -> i32 {",
+  "  xs.len()",
+  "}",
+  "pub fn countPts(xs: Array[Point]) -> i32 {",
+  "  xs.len()",
+  "}",
+  "pub fn tabSize(m: Map[string, i32]) -> i32 {",
+  "  m.len()",
+  "}",
+  "pub fn wideMap(m: Map[i32, i64]) -> i32 {",
+  "  m.len()",
+  "}",
+  "pub fn keyI64(m: Map[i64, i32]) -> i32 {",
+  "  m.len()",
+  "}",
+  "pub fn tagSet(s: Set[string]) -> i32 {",
+  "  s.len()",
+  "}",
+  "pub fn setInts(s: Set[i32]) -> i32 {",
+  "  s.len()",
   "}",
   "",
 ].join("\n");
@@ -1042,10 +1076,12 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
 });
 
 // ---------------------------------------------------------------------------
-// The composite boundary (rho_abi v1): the fuzz module's struct / nested
-// struct / enum / Option / Result exports, hammered with hostile shapes.
-// The oracle is a JS mirror of the glue's recursive validator (checkV in
-// packages/cli/src/glue.ts), walking hand-copied descriptor literals — the
+// The composite boundary (rho_abi v1 + v1.2): the fuzz module's struct /
+// nested struct / enum / Option / Result exports plus the v1.2 collection
+// kinds (tuple, Array[string], Array[struct], Map, Set), hammered with
+// hostile shapes. The oracle is a JS mirror of the glue's recursive
+// validator (checkV in packages/cli/src/glue.ts), walking hand-copied
+// descriptor literals — the
 // phrases must equal the glue's descExpected output exactly, so a wording
 // drift fails the full-message pins below before the seeds can pass against
 // a drifted mirror. The same laws as the flat fuzz, one level deeper: every
@@ -1087,12 +1123,45 @@ const SHAPE_DESC = {
 const OPT_POINT_DESC = { k: "option", x: `${POINT_X} or null`, in: POINT_DESC };
 const RES_I32_STR_DESC = { k: "result", ok: { k: "i32" }, err: { k: "string" } };
 
+// The collection kinds (rho_abi v1.2), hand-copied in the same layout: the
+// tuple's elements as [offset, descriptor] pairs (validation reads only the
+// descriptors), the element-walking arrays as `e`, the tables as key/value
+// (`kt`/`vt`) or element descriptors.
+const TUP_PAIR_DESC = {
+  k: "tuple", n: "(i32, string)", x: `a (i32, string) tuple as a fixed-length array [element 0 = "0", element 1 = "1"]`,
+  e: [[0, { k: "i32" }], [4, { k: "string" }]],
+};
+const ARRAY_STRING_DESC = { k: "array-string", x: "a string[] (an array of strings)" };
+const ARRAY_POINT_DESC = { k: "array-ref", x: `an array whose elements are each ${POINT_X}`, e: POINT_DESC };
+const MAP_STR_I32_DESC = {
+  k: "map", x: `a Map whose keys are each ${STRING_X} and whose values are each ${I32_X}`,
+  kt: { k: "string" }, vt: { k: "i32" },
+};
+const MAP_I32_I64_DESC = {
+  k: "map", x: `a Map whose keys are each ${I32_X} and whose values are each ${PHRASE_I64}`,
+  kt: { k: "i32" }, vt: { k: "i64" },
+};
+const MAP_I64_I32_DESC = {
+  k: "map", x: `a Map whose keys are each ${PHRASE_I64} and whose values are each ${I32_X}`,
+  kt: { k: "i64" }, vt: { k: "i32" },
+};
+const SET_STR_DESC = { k: "set", x: `a Set whose elements are each ${STRING_X}`, e: { k: "string" } };
+const SET_I32_DESC = { k: "set", x: `a Set whose elements are each ${I32_X}`, e: { k: "i32" } };
+
 const COMPOSITE_EXPORTS = [
   { name: "reflect", param: "p", desc: POINT_DESC },
   { name: "ends", param: "l", desc: LINE_DESC },
   { name: "area", param: "s", desc: SHAPE_DESC },
   { name: "maybe", param: "p", desc: OPT_POINT_DESC },
   { name: "unwrap", param: "r", desc: RES_I32_STR_DESC },
+  { name: "echoPair", param: "t", desc: TUP_PAIR_DESC },
+  { name: "countNames", param: "xs", desc: ARRAY_STRING_DESC },
+  { name: "countPts", param: "xs", desc: ARRAY_POINT_DESC },
+  { name: "tabSize", param: "m", desc: MAP_STR_I32_DESC },
+  { name: "wideMap", param: "m", desc: MAP_I32_I64_DESC },
+  { name: "keyI64", param: "m", desc: MAP_I64_I32_DESC },
+  { name: "tagSet", param: "s", desc: SET_STR_DESC },
+  { name: "setInts", param: "s", desc: SET_I32_DESC },
 ];
 
 /** The phrase a descriptor validates its leaves with (mirrors the glue's X). */
@@ -1153,6 +1222,53 @@ function compositeFail(d, v, path = "") {
     if (v instanceof RhoErrorCls) return compositeFail(d.err, v.payload, `${path} (Err)`);
     return compositeFail(d.ok, v, `${path} (Ok)`);
   }
+  // The collection kinds: the tuple is the exact-length JS array (a wrong
+  // length refuses at the tuple itself), the element arrays are plain arrays
+  // walked at `[j]`, the tables are the exact Map/Set class walked entry by
+  // entry, the key named before the value at each `#N` (the glue's order).
+  if (d.k === "tuple") {
+    if (!Array.isArray(v) || v.length !== d.e.length) return [path, d.x];
+    for (let j = 0; j < d.e.length; j++) {
+      const hit = compositeFail(d.e[j][1], v[j], `${path}.${j}`);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (d.k === "array-string" || d.k === "array-ref") {
+    if (!Array.isArray(v) || v.length > MAX_WORDS) return [path, d.x];
+    for (let j = 0; j < v.length; j++) {
+      if (d.k === "array-string") {
+        if (typeof v[j] !== "string" || ENC.encode(v[j]).length > MAX_BYTES) {
+          return [`${path}[${j}]`, STRING_X];
+        }
+      } else {
+        const hit = compositeFail(d.e, v[j], `${path}[${j}]`);
+        if (hit !== undefined) return hit;
+      }
+    }
+    return undefined;
+  }
+  if (d.k === "map" || d.k === "set") {
+    const right = d.k === "map" ? v instanceof Map : v instanceof Set;
+    if (!right || v.size > MAX_WORDS) return [path, d.x];
+    let n = 0;
+    if (d.k === "map") {
+      for (const [mk, mv] of v) {
+        const keyHit = compositeFail(d.kt, mk, `${path}#${n}.key`);
+        if (keyHit !== undefined) return keyHit;
+        const valHit = compositeFail(d.vt, mv, `${path}#${n}`);
+        if (valHit !== undefined) return valHit;
+        n += 1;
+      }
+    } else {
+      for (const el of v) {
+        const hit = compositeFail(d.e, el, `${path}#${n}`);
+        if (hit !== undefined) return hit;
+        n += 1;
+      }
+    }
+    return undefined;
+  }
   return malformedOf(d.k, v) !== undefined ? [path, xOf(d)] : undefined;
 }
 
@@ -1170,6 +1286,18 @@ const C_SHAPES = [
 ];
 const C_I32S = [0, 5, -2, 2147483647, -2147483648];
 const C_ERRS = ["boom", "", "héllo"];
+
+// The collection pools (valid at their edges: empty and populated shapes;
+// table entry counts stay small — the pools feed seeded calls, not scale).
+const ENC = new TextEncoder();
+const C_TUPLES = [[7, "seven"], [0, ""], [-2147483648, "héllo → 🎉"]];
+const C_STRING_ARRAYS = [[], ["a", "b"], ["héllo → 🎉", ""]];
+const C_POINT_ARRAYS = [[], C_POINTS.slice(0, 1), C_POINTS.slice(0, 2)];
+const C_STRING_MAPS = [new Map(), new Map([["a", 1], ["b", -2]])];
+const C_WIDE_MAPS = [new Map([[0, 0n]]), new Map([[7, 5n], [-2, -(1n << 63n)]])];
+const C_I64_KEY_MAPS = [new Map([[0n, 1]]), new Map([[7n, 2], [-(1n << 63n), -3]])];
+const C_STRING_SETS = [new Set(), new Set(["a", "héllo"])];
+const C_I32_SETS = [new Set([5]), new Set([0, -2147483648])];
 
 // Garbage pools, every entry audited malformed for its kind (null is
 // deliberate in the shell pool — a struct or enum param must refuse it —
@@ -1209,7 +1337,7 @@ function hostilePoint(r) {
   // A Shape value where the struct is expected is its own hostile shape
   // (a tagged object has no x/y/label the validator can find).
   if (r.chance(0.15)) return r.pick(C_SHAPES);
-  if (r.chance(0.3)) return r.pick(SHELL_GARBAGE);
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
   return hostilePointShaped(r);
 }
 
@@ -1260,6 +1388,100 @@ function hostileResult(r) {
   return r.pick(GARBAGE.i32);
 }
 
+// Hostile collections: wrong shells, wrong lengths/sizes, wrong elements.
+// The shell pool drops `[]`: the empty array is a VALID Array[T] / tuple
+// arity only by length — as a shell it is legal for the array kinds, so a
+// pool holding it would demand a TypeError the glue rightly refuses.
+const COLLECTION_SHELL_GARBAGE = SHELL_GARBAGE.filter((v) => !Array.isArray(v));
+function hostileTuple(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  const kind = r.int(0, 2);
+  if (kind === 0) {
+    // A wrong arity (short and long both refuse at the tuple itself).
+    return r.chance(0.5) ? r.pick(C_TUPLES).slice(0, 1) : [...r.pick(C_TUPLES), 1];
+  }
+  if (kind === 1) {
+    // A wrong element kind, position 0 or 1.
+    return r.chance(0.5) ? [r.pick(GARBAGE.i32), r.pick(C_TUPLES)[1]] : [r.pick(C_TUPLES)[0], r.pick(GARBAGE.string)];
+  }
+  // A right-shaped tuple with both elements wrong: the FIRST one is named.
+  return [r.pick(GARBAGE.i32), r.pick(GARBAGE.string)];
+}
+
+function hostileStringArray(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  if (r.chance(0.5)) {
+    // A bad element at a seeded index (a non-string, or a nested array).
+    const good = r.pick(C_STRING_ARRAYS);
+    const bad = r.pick([7, 1.5, {}, ["nested"], null]);
+    return [...good, bad];
+  }
+  // Shadowed length past the element bound: refused up front.
+  return shadowedPlain(MAX_WORDS);
+}
+
+function hostilePointArray(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  const good = r.pick(C_POINT_ARRAYS);
+  const kind = r.int(0, 1);
+  if (kind === 0) return [...good, r.pick([7, "x", null, { x: 1, y: 2 }])];
+  return [...good, hostilePointShaped(r)];
+}
+
+/** A Map or Set whose own `size` lies past the element bound. */
+function shadowedTable(t) {
+  Object.defineProperty(t, "size", { value: MAX_WORDS + 1 });
+  return t;
+}
+
+function hostileStringMap(r) {
+  if (r.chance(0.2)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  if (r.chance(0.15)) return shadowedTable(new Map([["a", 1]]));
+  const kind = r.int(0, 2);
+  if (kind === 0) {
+    // A wrong KEY at a seeded position: named at `#N.key` before the value.
+    return new Map([[r.pick([7, 1.5, true, {}, null, [1]]), 1], ["b", 2]]);
+  }
+  if (kind === 1) {
+    // A wrong VALUE: named at `#N` after its key passed.
+    return new Map([["a", r.pick([1.5, NaN, "x", {}, 2 ** 31, undefined])]]);
+  }
+  // A Map whose value is a hostile Point (the walk recurses into it).
+  return new Map([["a", hostilePointShaped(r)]]);
+}
+
+function hostileWideMap(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  if (r.chance(0.4)) {
+    // A wrong key (the i32 law) named at `#N.key`.
+    return new Map([[r.pick(["x", 1.5, {}, NaN]), 1n]]);
+  }
+  // A wrong value (the i64 law) named at `#N`.
+  return new Map([[r.pick(C_I32S), r.pick([1.5, 2 ** 53, "x", NaN, 2n ** 63n, undefined])]]);
+}
+
+function hostileI64KeyMap(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  if (r.chance(0.4)) {
+    // A wrong key (the i64 law) named at `#N.key`.
+    return new Map([[r.pick(["x", 1.5, {}, NaN, 2 ** 53]), 1]]);
+  }
+  // A wrong value (the i32 law) named at `#N`.
+  return new Map([[r.pick([0n, 7n]), r.pick([1.5, 2 ** 31, "x", NaN, undefined])]]);
+}
+
+function hostileStringSet(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  if (r.chance(0.15)) return shadowedTable(new Set(["a"]));
+  // A wrong element at a seeded position: named at `#N`.
+  return new Set([...r.pick(C_STRING_SETS), r.pick([7, 1.5, {}, ["keep"], null])]);
+}
+
+function hostileI32Set(r) {
+  if (r.chance(0.3)) return r.pick(COLLECTION_SHELL_GARBAGE);
+  return new Set([...r.pick(C_I32_SETS), r.pick([1.5, NaN, "x", {}, undefined])]);
+}
+
 /** The seeded valid argument for one composite export. */
 function validArgOf(exp, r) {
   switch (exp.name) {
@@ -1268,6 +1490,14 @@ function validArgOf(exp, r) {
     case "area": return r.pick(C_SHAPES);
     case "maybe": return r.chance(0.5) ? null : r.pick(C_POINTS);
     case "unwrap": return r.chance(0.5) ? r.pick(C_I32S) : new RhoErrorCls(r.pick(C_ERRS));
+    case "echoPair": return r.pick(C_TUPLES);
+    case "countNames": return r.pick(C_STRING_ARRAYS);
+    case "countPts": return r.pick(C_POINT_ARRAYS);
+    case "tabSize": return r.pick(C_STRING_MAPS);
+    case "wideMap": return r.pick(C_WIDE_MAPS);
+    case "keyI64": return r.pick(C_I64_KEY_MAPS);
+    case "tagSet": return r.pick(C_STRING_SETS);
+    case "setInts": return r.pick(C_I32_SETS);
     default: throw new Error(`no valid pool for ${exp.name}`);
   }
 }
@@ -1280,6 +1510,14 @@ function hostileArgOf(exp, r) {
     case "area": return r.chance(0.5) ? r.pick(ENUM_GARBAGE) : hostilePointShaped(r);
     case "maybe": return hostileOpt(r);
     case "unwrap": return hostileResult(r);
+    case "echoPair": return hostileTuple(r);
+    case "countNames": return hostileStringArray(r);
+    case "countPts": return hostilePointArray(r);
+    case "tabSize": return hostileStringMap(r);
+    case "wideMap": return hostileWideMap(r);
+    case "keyI64": return hostileI64KeyMap(r);
+    case "tagSet": return hostileStringSet(r);
+    case "setInts": return hostileI32Set(r);
     default: throw new Error(`no hostile pool for ${exp.name}`);
   }
 }
@@ -1299,6 +1537,20 @@ function expectedValidOf(exp, arg) {
       return arg instanceof RhoErrorCls
         ? 0 - new TextEncoder().encode(arg.payload).length
         : arg;
+    // The collections answer their element counts (the bodies are total).
+    case "echoPair":
+      return [arg[0], arg[1]];
+    case "countNames":
+    case "countPts":
+      return arg.length;
+    case "tabSize":
+    case "wideMap":
+    case "keyI64":
+    case "tagSet":
+    case "setInts":
+      // A shadowed `size` cannot reach the module: hostile tables were
+      // refused before anything crossed.
+      return arg.size;
     default: throw new Error(`no expected result for ${exp.name}`);
   }
 }
@@ -1307,6 +1559,8 @@ function expectedValidOf(exp, arg) {
 function cSummary(v) {
   if (v instanceof RhoErrorCls) return `RhoError(${cSummary(v.payload)})`;
   if (Array.isArray(v)) return `[]`;
+  if (v instanceof Map) return `Map(${v.size})`;
+  if (v instanceof Set) return `Set(${v.size})`;
   if (typeof v === "object" && v !== null) {
     return v.tag !== undefined ? `{ tag: ${JSON.stringify(v.tag)} }` : `{ ${Object.keys(v).join(", ")} }`;
   }
@@ -1336,6 +1590,16 @@ describe("boundary fuzz: the composite boundary's validation under seeded garbag
     assert.equal(m.maybe({ x: 1, y: 2, label: "" }), 3n, `${where}: maybe Some`);
     assert.equal(m.unwrap(7), 7, `${where}: unwrap Ok`);
     assert.equal(m.unwrap(new RhoErrorCls("boom")), -4, `${where}: unwrap Err`);
+    // The collections: the tuple round-trips, the arrays and tables answer
+    // their element counts.
+    assert.deepEqual(m.echoPair([7, "seven"]), [7, "seven"], `${where}: echoPair`);
+    assert.equal(m.countNames(["a", "b"]), 2, `${where}: countNames`);
+    assert.equal(m.countPts([{ x: 1, y: 2, label: "l" }]), 1, `${where}: countPts`);
+    assert.equal(m.tabSize(new Map([["a", 1], ["b", -2]])), 2, `${where}: tabSize`);
+    assert.equal(m.wideMap(new Map([[7, 5n]])), 1, `${where}: wideMap`);
+    assert.equal(m.keyI64(new Map([[7n, 2]])), 1, `${where}: keyI64`);
+    assert.equal(m.tagSet(new Set(["a", "b"])), 2, `${where}: tagSet`);
+    assert.equal(m.setInts(new Set([5])), 1, `${where}: setInts`);
     assert.equal(m.liveObjects(), 0, `${where}: composite calls leave nothing live`);
   }
 
@@ -1478,6 +1742,39 @@ describe("boundary fuzz: the composite boundary's validation under seeded garbag
     // RhoError payload of the wrong kind: the Err arm is named by its path.
     raise("unwrap", new RhoErrorCls(42), `unwrap: parameter 'r (Err)' must be ${STRING_X}`);
     raise("unwrap", new RhoErrorCls(null), `unwrap: parameter 'r (Err)' must be ${STRING_X}`);
+    // The tuple: a wrong arity refuses at the tuple itself, a wrong element
+    // kind at its position (`t.0`, `t.1` — positional, like the language's).
+    const TUP_X = TUP_PAIR_DESC.x;
+    raise("echoPair", [1], `echoPair: parameter 't' must be ${TUP_X}`);
+    raise("echoPair", [1, "x", 2], `echoPair: parameter 't' must be ${TUP_X}`);
+    raise("echoPair", "pair", `echoPair: parameter 't' must be ${TUP_X}`);
+    raise("echoPair", [1, 2], `echoPair: parameter 't.1' must be ${STRING_X}`);
+    raise("echoPair", [1.5, "x"], `echoPair: parameter 't.0' must be ${I32_X}`);
+    // Array[string]: a wrong element names its index.
+    raise("countNames", ["ok", 7], `countNames: parameter 'xs[1]' must be ${STRING_X}`);
+    raise("countNames", { length: 2 }, `countNames: parameter 'xs' must be ${ARRAY_STRING_DESC.x}`);
+    // Array[Point]: a wrong element names its index and the inner field.
+    raise("countPts", [7], `countPts: parameter 'xs[0]' must be ${POINT_X}`);
+    raise(
+      "countPts",
+      [{ x: 1, y: 2, label: "l" }, { x: 1, y: 2 }],
+      `countPts: parameter 'xs[1].label' must be ${STRING_X}`,
+    );
+    // Map[string, i32]: the key is named before the value at each `#N`.
+    raise("tabSize", new Map([[7, 1]]), `tabSize: parameter 'm#0.key' must be ${STRING_X}`);
+    raise("tabSize", new Map([["a", 1.5]]), `tabSize: parameter 'm#0' must be ${I32_X}`);
+    raise("tabSize", {}, `tabSize: parameter 'm' must be ${MAP_STR_I32_DESC.x}`);
+    // Map[i32, i64]: the same laws over the wide-slot table.
+    raise("wideMap", new Map([["x", 1n]]), `wideMap: parameter 'm#0.key' must be ${I32_X}`);
+    raise("wideMap", new Map([[7, "s"]]), `wideMap: parameter 'm#0' must be ${PHRASE_I64}`);
+    // Map[i64, i32]: the wide-key table, the same entry paths (a safe
+    // integer number IS a legal i64 key — the pin uses a fractional one).
+    raise("keyI64", new Map([[1.5, 1]]), `keyI64: parameter 'm#0.key' must be ${PHRASE_I64}`);
+    raise("keyI64", new Map([[7n, "s"]]), `keyI64: parameter 'm#0' must be ${I32_X}`);
+    // Set[string] / Set[i32]: the element is named at its `#N`.
+    raise("tagSet", new Set([7]), `tagSet: parameter 's#0' must be ${STRING_X}`);
+    raise("tagSet", ["a"], `tagSet: parameter 's' must be ${SET_STR_DESC.x}`);
+    raise("setInts", new Set([1.5]), `setInts: parameter 's#0' must be ${I32_X}`);
     // The module never trapped: every canonical call still answers.
     assertCompositeCanonical("after hostile pins");
   });

@@ -32,6 +32,8 @@ export interface ExportSurfaceInput {
   hasAnnotatedTypeFree: boolean;
   /** A composite crosses (or the exported-type table has rows): alloc_obj exports. */
   hasObjBoundary: boolean;
+  /** A map or set crosses some signature: the two table doors export. */
+  hasTableBoundary: boolean;
   /** The collector build: `rho_gc_collect` exports. */
   gcCollectEmit: boolean;
   /** The heap-reset build: `rho_abi_reset` exports. */
@@ -211,6 +213,40 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
         params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
         paramNames: ["", ""],
         result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
+  // The table doors (the boundary map/set kinds' parameter builders): the
+  // fresh-table door takes the requested tag (guarded to 4..9 — the six
+  // table shapes, a word outside fills the kind-13 record and traps), the
+  // insert door takes (obj, keyLo, keyHi, valueLo, valueHi, keyMode) and
+  // dispatches to the module's own borrowed insert family. Exported exactly
+  // when a signature carries a map or a set (see wasm/abiwrappers.ts).
+  if (input.hasTableBoundary) {
+    exports.push({
+      name: "rho_abi_table_new",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_table_new")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_abi_table_insert",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_table_insert")!,
+      sig: {
+        params: [
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+          { kind: "scalar", name: "i32" },
+        ],
+        paramNames: ["", "", "", "", "", ""],
       },
     });
   }

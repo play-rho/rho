@@ -157,6 +157,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **tuples and heap-element collections cross the host boundary** —
+  the boundary value table grows five kinds, riding `RHO_ABI_MINOR = 2`
+  and the section grammar's addition range: the **tuple** (edge code 15 —
+  the anonymous positional struct spelled inline with its own layout
+  records, `name, size, tag, count, (offset, EDGE)^count`; JavaScript
+  maps it to the fixed-length array `[t0, t1, ...]`, element j at
+  position j, a wrong arity refusing at the tuple itself), **Array[string]**
+  (16 — the heap-element array over string objects, `string[]` both ways),
+  **Array[S] over an exported struct or tuple** (17 — one EDGE for the
+  element type, the element's own array converted element by element),
+  **Map[K, V]** (18 — key EDGE then value EDGE) and **Set[T]** (19 — one
+  EDGE). The copy law is one rule for all five: every crossing is a DEEP
+  COPY element by element — a result read out of linear memory into fresh
+  JavaScript values, a parameter allocated into the module's memory one
+  object at a time — and no view ever exists over a collection (the
+  typed scalar arrays' `[web.views]` mode is theirs alone). The
+  validation law names the position: a wrong element is refused as
+  `xs[j]`, a tuple's as `t.j`, a table entry's as `#N` with the key
+  spelled `#N.key` — the whole tree checked before the first allocation,
+  so a wrong tree costs one `TypeError`, never a half-built table. The
+  **key law**: a Map's keys and a Set's elements must be kinds the
+  module's hash table can hash and compare by content — the integer
+  scalars, bool, char, string, Bytes — a composite or float key refuses
+  (E0228's clause spells the fix: key the entries by a scalar or a
+  string, or export the pairs as a plain struct); Map values and
+  everything else recurse freely (`Map[string, Point]` as legal as
+  `Map[i32, i64]`). A table PARAMETER builds through two new
+  specification exports — **the table doors**, `rho_abi_table_new(tag,
+  wide)` and `rho_abi_table_insert(obj, kLo, kHi, vLo, vHi, kStr)`,
+  present exactly when a signature carries a Map or a Set (an import row
+  carrying one needs no doors): the shell allocated by the module's own
+  hash-table machinery (chapter 3's 40-byte layout, 16-byte slots — 24
+  under the wide bit for an i64/f64 value), one insert per entry in the
+  JS Map's order, the module's own hash, probe, growth and modification
+  counter doing the work, and the doors' guards trapping with the
+  kind-13 record (a tag outside 4..9, a wide bit past 1, a wide set) that
+  the generated glue never meets — it validates the same shapes on its
+  side and refuses as a `TypeError`. A table RESULT reads the live slots
+  in the table's own slot order (hash order, deliberately unspecified —
+  the same order rho's iteration answers, never the JS insertion order).
+  A heap-element array parameter allocates through `rho_abi_alloc`'s new
+  kind 14 (the 24-byte array object over pointer slots). The extern side
+  reads the same kinds: a collection parameter decodes BORROWED (the
+  host reads the live table or array during the call), and the extern
+  RESULT set stays flat (the element-walking collections and the
+  composite kinds are parameter-side only, the refusal now says so).
+  The checker's boundary walk recurses the five kinds at any depth, the
+  generated glue's descriptors and strict-tsc declarations spell them,
+  and the refusals keep the set honest: an array over enum values, a
+  nested Result, an Option inside an Option and a recursive shape stay
+  outside (E0228's list updated). Every cell is round-trip-tested (the
+  web glue's suite pins tuple, Array[string], Array[struct], Map and Set
+  out and in, slot-order reads and the doors' slot builds end to end,
+  leak-free), the seeded boundary fuzz hammers the five kinds with
+  hostile shells, wrong elements named at their index and table
+  position, lying `size` properties and wrong table classes through a
+  JS mirror predicting the exact messages, and spec/abi.md carries the
+  law: chapter 2's edge table (15..19, the alphabet 0..19 assigned),
+  chapter 4's tuple row, chapter 5's five table cells with the copy,
+  key, table-door and slot-order paragraphs, chapter 7's frozen export
+  list naming the doors, and chapter 8's borrowed collection decode.
 - **untyped light closures infer their parameter types from the body** —
   `fn(a, b) => expr` checked with no expected fn type no longer hits the
   inference wall when the body itself names the types: every use of a bare
