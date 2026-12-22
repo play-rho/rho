@@ -112,6 +112,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/parallel — the bounded SPSC ring** — the threads tier's queue over
+  the shared region: one producer, one consumer, raw i32 words through two
+  monotonic counters (head, the items ever pushed; tail, the items ever
+  popped) and `cap` slots at the layout `ringInit` writes
+  (`base + 16 + (i % cap) * 4`; a capacity below 1 clamps to 1, so every
+  law stays total). The futex patterns carry both blocking directions,
+  each keeping both of its laws: the handoff — a crossing stores its
+  value or counter first and notifies second, so no wake loses its event —
+  and the generation counter — a party parks on the counter value its
+  blocking decision read, never on a fresh load, because parking on a
+  value read after the decision can wait out the very pop that answered it
+  and deadlock both parties (the counters are the generations; the stress
+  rounds caught exactly that shape in the first cut, and the fix is the
+  law now stated in the unit header and both functions' docs). `ringPush`
+  parks a full producer on the tail cell, `ringPop` parks an empty
+  consumer on the head cell, `ringLen` answers a tail-then-head occupancy
+  snapshot, `ringCap` the stored capacity, a party started before the
+  program's main (the pool spawns first) parks on the capacity cell until
+  `ringInit`'s store-and-notify lands, and `SpscRing`/`ringAt` carry the
+  main-side handle twin whose methods fold to the free functions — the
+  parties call the free functions, the worker law. The acceptance is the
+  100k exchange: worker 0 pushes 0..99999 through a 64-slot ring, worker 1
+  pops all 100000 holding each value against its position (any lost,
+  doubled or reordered item breaks the out-of-order count), and main pins
+  count=100000 with the exact i64 sum 4999950000 after both done flags —
+  `rho run --workers 2` through the real pool, one hundred stress rounds
+  and the suite's five green with the run's own exit law carrying the leak
+  check (workers cannot allocate; main allocates nothing but the printed
+  lines). The ring driver (`std/tests/parallel_ring_api.rho`,
+  tools/parallel.test.mjs) pins the fast paths single-threaded and
+  leak-free, the unit's tagline grows the ring with the site's parallel
+  tagline (English and Chinese) moving in step, and the ring completes the
+  item the heap statistics started: the todo carries no SPSC entry.
 - **the canonical-flat boundary — `[abi] canonical = "flat"`** (item 125
   slice 2, second chunk) — the manifest's `[abi]` table gains `canonical`,
   spelled `"off"` (the default, byte-identical builds) or `"flat"`; an

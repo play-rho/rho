@@ -1,9 +1,9 @@
 /// parallel — the threads tier's data-parallel surface over the shared
-/// region: the deterministic split, the chunk handshake, and the
-/// worker-id-order fold. Written over std/atomic's primitives — no new
-/// language syntax, no new compiler surface; the unit compiles to nothing
-/// under a build whose `[build].features` omits `threads`, exactly like
-/// std/atomic.
+/// region: the deterministic split, the chunk handshake, the fold's
+/// worker-id order, and the bounded SPSC ring. Written over std/atomic's
+/// primitives — no new language syntax, no new compiler surface; the unit
+/// compiles to nothing under a build whose `[build].features` omits
+/// `threads`, exactly like std/atomic.
 ///
 /// THE SHAPE (what a data-parallel lane is here). Rho heap objects are
 /// single-threaded (RC never crosses a thread), so a worker cannot walk a
@@ -71,6 +71,27 @@
 /// 8-byte stride per worker keeps i64/f64 atomics unexceptional), and main
 /// folds them only after `shutdown` and every worker's `waitDone` flag.
 ///
+/// THE RING (the bounded single-producer single-consumer queue over the
+/// same region). Two parties — one producer, one consumer — exchange raw
+/// i32 words through a ring the program lays out in its own data area:
+/// two monotonic counters (head, the items ever pushed; tail, the items
+/// ever popped) and `cap` slots at the addresses `ringInit` writes. The
+/// futex patterns carry both directions, and each keeps both of its laws:
+/// the handoff — every crossing stores its value or counter FIRST and
+/// notifies SECOND, so no wake ever loses the event that caused it — and
+/// the generation counter — a party parks on the counter value its
+/// blocking decision read, never on a fresh load, because parking on a
+/// value read after the decision can wait out the very pop or push that
+/// answered it and deadlock both parties (the counters ARE the
+/// generations: a parked party waits past exactly the value it saw, and
+/// the other party's store-plus-notify moves it). Neither side ever
+/// spins. The parties may start before the program's main runs (the pool
+/// spawns first): a party that reads the still-fresh layout (capacity 0)
+/// parks on the capacity cell until `ringInit` stores it and wakes them.
+/// One producer, one consumer — the counters carry no multi-party law;
+/// wider shapes (a multi-producer queue, a closing ring) are later work
+/// over the same two primitives.
+///
 /// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
 /// whose features omit `threads` compiles this unit to nothing, and a use
 /// of one of its names is the ordinary undefined-name error naming the
@@ -97,8 +118,12 @@
 /// fold's answer is a pure function of the cells read in worker-id order;
 /// the handshake's answers are the protocol's own (a publish makes exactly
 /// one `waitChunk` return; a shutdown makes every `waitGo` answer -1).
-/// Nothing allocates inside a worker; main-side allocations are the plan
-/// array and the caller's own data.
+/// The ring's answers are the queue's own: the i-th pushed word is the
+/// i-th popped word, exactly once each, whatever the interleaving; a push
+/// parks exactly while the ring holds its `cap` items and a pop exactly
+/// while it is empty. Nothing allocates inside a worker; main-side
+/// allocations are the plan array, the ring handle and the caller's own
+/// data.
 ///
 /// # Example
 ///
@@ -447,4 +472,191 @@ pub fn foldF64(addr: i32, workers: i32, combine: (f64, f64) -> f64) -> f64 {
     w += 1;
   }
   acc
+}
+
+// ----------------------------------------------------------------- ring ---
+
+/// The ring's capacity, parking the caller while the layout is still
+/// fresh (a capacity cell reading 0): a party may start before the
+/// program's main runs (the pool spawns first), and this answers
+/// `ringInit`'s stored capacity once its store-and-notify lands. Never
+/// answers 0, so the modulo and the fullness laws below stay total.
+/// Worker-safe: allocation-free, parks instead of spinning.
+#[cfg(threads)]
+fn ringReady(base: i32) -> i32 {
+  let mut cap = atomic.loadI32(base + 8);
+  while cap == 0 {
+    atomic.pollI32(base + 8, 0);
+    cap = atomic.loadI32(base + 8);
+  }
+  cap
+}
+
+/// Write the ring's layout at `base`, once per run, before any party
+/// exchanges through it (re-initializing under a running exchange
+/// corrupts the queue). `base` must be 4-aligned (8 keeps wide neighbors
+/// comfortable) and the 16 + 4*cap bytes must stay inside the program's
+/// own data-area budget — the region's law, the program's layout. The
+/// stores make the fresh region's zeros explicit and idempotent: the
+/// head counter (items ever pushed) at `base + 0`, the tail counter
+/// (items ever popped) at `base + 4`, the capacity at `base + 8`, the
+/// slots at `base + 16 + (i % cap) * 4`. The capacity store lands LAST
+/// and wakes whoever parked on the still-fresh layout, because a party
+/// may have started before the program's main ran. `cap` below 1 answers
+/// 1, so every downstream law stays total.
+#[cfg(threads)]
+pub fn ringInit(base: i32, cap: i32) {
+  let c = if cap < 1 { 1 } else { cap };
+  atomic.storeI32(base + 0, 0);
+  atomic.storeI32(base + 4, 0);
+  atomic.storeI32(base + 8, c);
+  atomic.notifyI32(base + 8, 64);
+}
+
+/// Push one i32 word into the ring at `base`, parking while it is full:
+/// when `head - tail` reaches the stored capacity the producer parks on
+/// the tail cell until a pop moves it (the handoff's wake), then
+/// re-checks. The park carries the generation-counter law — the expected
+/// value is the tail the fullness check itself read, never a fresh load:
+/// parking on a value read AFTER the decision could wait out a pop that
+/// already happened (the consumer, itself parked on empty, would never
+/// pop again — the two parties deadlock). With the seen value as the
+/// expectation, a pop that lands before the park unwinds through the
+/// not-equal fast path and a pop that lands after wakes the park; either
+/// way the loop re-reads both counters and re-decides. The slot store
+/// lands BEFORE the head store and the head store before the notify, so
+/// a consumer that observes the new head observes the value (the atomics
+/// are sequentially consistent). The producer is the only writer of
+/// `head`, so the fullness check is exact. Worker-safe: allocation-free,
+/// parks instead of spinning.
+#[cfg(threads)]
+pub fn ringPush(base: i32, v: i32) {
+  let cap = ringReady(base);
+  let mut pushing = true;
+  while pushing {
+    let head = atomic.loadI32(base + 0);
+    let tail = atomic.loadI32(base + 4);
+    if head - tail >= cap {
+      atomic.pollI32(base + 4, tail);
+    } else {
+      atomic.storeI32(base + 16 + head % cap * 4, v);
+      atomic.storeI32(base + 0, head + 1);
+      atomic.notifyI32(base + 0, 1);
+      pushing = false;
+    }
+  }
+}
+
+/// Pop one i32 word from the ring at `base`, parking while it is empty:
+/// when `tail == head` the consumer parks on the head cell until a push
+/// moves it (the handoff's wake), then re-checks. The park carries the
+/// same generation-counter law as `ringPush` — the expected value is the
+/// head the emptiness check itself read, never a fresh load, so a push
+/// that lands before the park unwinds through the fast path and a push
+/// that lands after wakes it; either way the loop re-reads both counters
+/// and re-decides. The answer is the FIFO law itself: the i-th pop of a
+/// run answers the i-th push's value, exactly once. The slot load lands
+/// BEFORE the tail store (the producer may reuse the slot only after the
+/// tail moves) and the tail store before the notify that wakes a
+/// full-parked producer. The consumer is the only writer of `tail`.
+/// Worker-safe: allocation-free, parks instead of spinning.
+#[cfg(threads)]
+pub fn ringPop(base: i32) -> i32 {
+  let cap = ringReady(base);
+  let mut popping = true;
+  let mut v = 0;
+  while popping {
+    let tail = atomic.loadI32(base + 4);
+    let head = atomic.loadI32(base + 0);
+    if tail == head {
+      atomic.pollI32(base + 0, head);
+    } else {
+      v = atomic.loadI32(base + 16 + tail % cap * 4);
+      atomic.storeI32(base + 4, tail + 1);
+      atomic.notifyI32(base + 4, 1);
+      popping = false;
+    }
+  }
+  v
+}
+
+/// The ring's occupancy at `base`, read as a snapshot: the tail first,
+/// the head second, so the answer never goes negative (the head only
+/// grows past a tail already read). Exact (0..=capacity) once the parties
+/// hold; a reading taken while both parties run can overshoot by the pops
+/// that landed between the two loads. Worker-safe: two loads, no
+/// allocation, no parking.
+#[cfg(threads)]
+pub fn ringLen(base: i32) -> i32 {
+  let tail = atomic.loadI32(base + 4);
+  atomic.loadI32(base + 0) - tail
+}
+
+/// The ring's stored capacity (see `ringInit`): the slots' period and the
+/// fullness bound. Worker-safe: one load, no parking — a still-fresh
+/// layout answers 0 (only `ringPush` / `ringPop` wait it out, through
+/// `ringReady`).
+#[cfg(threads)]
+pub fn ringCap(base: i32) -> i32 {
+  atomic.loadI32(base + 8)
+}
+
+/// A main-thread handle to one bounded SPSC ring's layout: one address
+/// word — the base a program chose in its own data area — nothing more
+/// (the parties call the free functions directly; that is the worker
+/// law). The methods fold to the free functions at the inliner; the
+/// layout outlives the handle, because the region is immortal.
+#[cfg(threads)]
+pub struct SpscRing {
+  base: i32,
+}
+
+/// A handle to the ring laid out at the raw address `base` (see
+/// `ringInit` for the layout law; the handle carries the address, the
+/// capacity lives in the region).
+#[cfg(threads)]
+pub fn ringAt(base: i32) -> SpscRing {
+  SpscRing { base }
+}
+
+/// The handle's method surface: each method is the same-named free
+/// function's law carried by the handle (ringInit, ringPush, ringPop,
+/// ringLen, ringCap).
+impl SpscRing {
+  /// The handle's raw base address — the form the free functions take.
+  #[cfg(threads)]
+  pub fn address(self) -> i32 {
+    self.base
+  }
+
+  /// Write the layout (see ringInit): the capacity in, the counters
+  /// zeroed, the parties parked on a still-fresh layout woken.
+  #[cfg(threads)]
+  pub fn init(self, cap: i32) {
+    ringInit(self.base, cap)
+  }
+
+  /// Push one word, parking while the ring is full (see ringPush).
+  #[cfg(threads)]
+  pub fn push(self, v: i32) {
+    ringPush(self.base, v)
+  }
+
+  /// Pop one word, parking while the ring is empty (see ringPop).
+  #[cfg(threads)]
+  pub fn pop(self) -> i32 {
+    ringPop(self.base)
+  }
+
+  /// The occupancy snapshot (see ringLen).
+  #[cfg(threads)]
+  pub fn len(self) -> i32 {
+    ringLen(self.base)
+  }
+
+  /// The stored capacity (see ringCap).
+  #[cfg(threads)]
+  pub fn capacity(self) -> i32 {
+    ringCap(self.base)
+  }
 }
