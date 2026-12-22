@@ -89,6 +89,8 @@ any of the three surfaces.
 | the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |
 | call-site type arguments — id[i32](5) and the zero-sample constructors | `id[i32](5)` `Map.new[string, i32]()` | `tests/syntax/generics-call-type-args.rho` |
+| generic methods — a method's own type parameters, partial impls, generic functions as values | `fn project[V](self, g: (U) -> V) -> View[T, V]` `impl View[T, i32] { }` `xs.project[string](g)` `let f = id[i32]` | `tests/syntax/generic-methods.rho` |
+| extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` | `tests/syntax/ext-methods.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |
 
 ## Collections and bytes

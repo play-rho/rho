@@ -145,6 +145,7 @@ module.exports = grammar({
         $.enum_declaration,
         $.trait_declaration,
         $.impl_declaration,
+        $.ext_declaration,
       ),
 
     // `#[cfg(simd)]`, `#[cfg(not(simd))]`, `#[requires(threads)]` — the
@@ -332,6 +333,19 @@ module.exports = grammar({
         "}",
       ),
 
+    // `ext[T] Seq[T] { ... }` — an extension block: methods added to a
+    // type from any module, the block's own parameters binding the target's
+    // positionally. The body carries the impl blocks' method shape.
+    ext_declaration: ($) =>
+      seq(
+        "ext",
+        optional($.type_parameters),
+        field("type", $._type_expression),
+        "{",
+        repeat($.method_declaration),
+        "}",
+      ),
+
     // An impl block's method: the same shape as a function declaration, plus
     // the `#[...]` attribute run a method may carry. (The top-level item
     // rule already prefixes its own attribute run, so reusing
@@ -442,7 +456,16 @@ module.exports = grammar({
         // parameter the way rho's parser does (the checker owns the law).
         optional("mut"),
         field("name", choice("self", $.identifier)),
-        optional(seq(":", field("type", $._type_expression))),
+        optional(
+          seq(
+            ":",
+            field("type", $._type_expression),
+            // The variadic rest: `rest: T...` — the element type with the
+            // three-dot gather suffix the checker turns into the gathered
+            // array (the variadics section owns the law).
+            optional("..."),
+          ),
+        ),
         optional(seq("=", field("default", $._expression))),
       ),
 
@@ -752,6 +775,11 @@ module.exports = grammar({
         seq(field("function", $._simple_expression), field("arguments", $.arguments)),
       ),
 
+    // The call-site spread: `maxOf(xs...)` — the last argument gathers into
+    // the callee's rest parameter (the variadics section owns the law).
+    spread_argument: ($) =>
+      prec.left(PREC.CALL, seq(field("source", $._expression), "...")),
+
     // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
     typed_call_expression: ($) =>
       prec(
@@ -825,7 +853,7 @@ module.exports = grammar({
     unit_expression: ($) => "()",
 
     arguments: ($) =>
-      seq("(", optionalCommaSepTrailing1(field("argument", $._expression)), ")"),
+      seq("(", optionalCommaSepTrailing1(field("argument", choice($._expression, $.spread_argument))), ")"),
 
     array_literal: ($) =>
       seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),

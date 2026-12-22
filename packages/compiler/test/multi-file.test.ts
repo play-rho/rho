@@ -201,8 +201,12 @@ describe("multi-file: qualified access", () => {
     assert.equal(value, 42);
   });
 
-  it("uses imported structs in local type annotations and impls", async () => {
-    const { value } = await runProject(
+  it("refuses an inherent impl of an imported type, by name", () => {
+    // The impl-ownership law: an inherent impl is written only in the
+    // type's own module — the reader of one module resolves every inherent
+    // call from the type's own source. The refusal names both modules and
+    // the two legal carriers.
+    const project = compileProject(
       `
       import "geo";
       fn main() -> i32 {
@@ -216,15 +220,84 @@ describe("multi-file: qualified access", () => {
       }
       `,
       {
+        resolve: files({
+          "geo.rho": `
+          pub struct Point { x: i32, y: i32 }
+          pub fn make(x: i32, y: i32) -> Point {
+            return Point { x: x, y: y };
+          }
+          `,
+        }),
+      },
+    );
+    const diagnostics = project.result.diagnostics;
+    assert.equal(project.result.ok, false);
+    assert.ok(
+      diagnostics.some(
+        (d) =>
+          d.code === "E0236" &&
+          d.message.includes("an inherent impl of 'geo.Point' must be written in the type's own module 'geo'") &&
+          d.message.includes("this block sits in the root module"),
+      ),
+      JSON.stringify(diagnostics.map((d) => d.message)),
+    );
+  });
+
+  it("adds the same method from the root as an ext block, and dispatches it", async () => {
+    // The openness the law costs: an `ext` block in any module adds methods
+    // to a type it does not own — static dispatch through the ordinary
+    // method lookup.
+    const { value } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let p: geo.Point = geo.make(3, 4);
+        return p.len();
+      }
+      ext geo.Point {
+        fn len(self) -> i32 {
+          return self.x + self.y;
+        }
+      }
+      `,
+      {
         "geo.rho": `
-        struct Point { x: i32, y: i32 }
-        fn make(x: i32, y: i32) -> Point {
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
           return Point { x: x, y: y };
         }
         `,
       },
     );
     assert.equal(value, 7);
+  });
+
+  it("a trait impl of an imported trait for a local type stays legal (the orphan rule)", async () => {
+    const { value } = await runProject(
+      `
+      import "geo";
+      struct Local { v: i32 }
+      fn main() -> i32 {
+        let l = Local { v: 1 };
+        return l.show().len();
+      }
+      impl geo.Show for Local {
+        fn show(self) -> string {
+          return "pt";
+        }
+      }
+      `,
+      {
+        "geo.rho": `
+        pub trait Show { fn show(self) -> string; }
+        pub struct Point { x: i32, y: i32 }
+        pub fn make(x: i32, y: i32) -> Point {
+          return Point { x: x, y: y };
+        }
+        `,
+      },
+    );
+    assert.equal(value, 2);
   });
 });
 

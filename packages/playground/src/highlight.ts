@@ -28,6 +28,7 @@ const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set([
   "Enum",
   "Trait",
   "Impl",
+  "Ext",
   "Pub",
   "Import",
   "Derive",
@@ -50,7 +51,6 @@ const RESERVED_KEYWORDS: ReadonlySet<string> = new Set([
   "Derive",
   "Defer",
   "Use",
-  "Ext",
   "Async",
   "Await",
 ]);

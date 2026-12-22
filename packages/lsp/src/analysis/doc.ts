@@ -905,7 +905,11 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
       })
       .join(", ");
     const ret = formatRhoType(sig.returnType);
-    return `${pubPrefix}fn ${sig.name}(${params}) -> ${ret}`;
+    // A method with type parameters of its own spells them on the hover —
+    // the resolved signature is one instantiation, and the declaration's
+    // own parameter list is the law the source wrote.
+    const own = typeParamsText(fn.typeParams, fn.typeParamBounds);
+    return `${pubPrefix}fn ${sig.name}${own}(${params}) -> ${ret}`;
   }
   // No checker signature: mirror the written declaration exactly the way the
   // compiler's formatter and `rho doc` spell it — the type parameter list

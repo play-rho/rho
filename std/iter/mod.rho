@@ -43,8 +43,8 @@
 /// input never materializes what it drops, and the peak pages stay at the
 /// root's. Since 1.5 the view also carries the PRODUCERS —
 /// `.enumerate()`, `.chunks(n)`, `.windows(n)`, `.chain(more)`, and the
-/// free `lazyZip`/`lazyFlatten` where the cross-type walls refuse a
-/// method — terminals too, the same fused loop with the answer shaped at
+/// free `lazyZip`/`lazyFlatten` whose type parameters no call argument
+/// carries — terminals too, the same fused loop with the answer shaped at
 /// the exit (indexed pairs, runs, windows, the appended tail): the only
 /// allocation is the product's own, never a materialized pipeline. The
 /// measured shape (lab/notes/std-iter-lazy.md, method and
@@ -280,9 +280,11 @@ pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
 /// empty piece contributes nothing, the pieces never touched). The view's
 /// element type is the piece type `Array[W]`; the take bound bounds the
 /// PIECES (the chain's yield), not the inner elements — `take(2)`
-/// flattens the first two pieces whole. A FREE FUNCTION for lazyMap's
-/// clause: naming the piece type inside `Array[W]` needs a type parameter
-/// the fluent chain cannot declare. The eager twin over materialized
+/// flattens the first two pieces whole. A FREE FUNCTION because naming
+/// the piece type inside `Array[W]` needs a type parameter the zero-
+/// argument call cannot bind (the methods' own parameters infer from the
+/// call's arguments; `W` rides no argument here). The eager twin over
+/// materialized
 /// pieces is arrays.flatten(collect()); here the pieces are visited one
 /// fused walk at a time and the survivor side never materializes.
 ///

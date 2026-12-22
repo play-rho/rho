@@ -51,6 +51,10 @@
               <li><a href="#match"><code>match</code></a></li>
               <li><a href="#closures">Closures and function values</a></li>
               <li><a href="#generics">Generics</a></li>
+              <li><a href="#generic-methods">Methods with their own type parameters</a></li>
+              <li><a href="#impl-ownership">Impl ownership and extension methods</a></li>
+              <li><a href="#generic-fn-values">Generic functions as values</a></li>
+              <li><a href="#ext-methods">Extension methods</a></li>
               <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
               <li><a href="#strings">Strings</a></li>
@@ -1398,6 +1402,73 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="generic-methods">Methods with their own type parameters</h3>
+          <p>
+            A method of an inherent impl may declare type parameters of its own —
+            <code>impl Lazy[T, U] { fn map[V](self, g: (U) -&gt; V) -&gt; Lazy[T, V] }</code>
+            compiles, and so does the same shape on a concrete type's impl and in an ext
+            block. The instance binds the impl's parameters, the call's arguments bind the
+            method's own (exactly a generic call's inference; an explicit list pins the
+            head, <code>xs.map[string](...)</code>), and a parameter nothing binds refuses
+            naming the valve. The instance materializes per call site under the
+            monomorphizer's budget — the method's key gains the own bindings'
+            spellings (<code>Lazy[i32, string]__map__f64</code>). Bounds ride both
+            families; a trait impl method declares none (the trait's requirement
+            signature is concrete), and a method with its own parameters has no value
+            form until they are named.
+          </p>
+
+          <h3 id="impl-ownership">Impl ownership and extension methods</h3>
+          <p>
+            The four ownership laws, each with its refusal: an inherent impl — generic or
+            concrete — is written only in the type's own module (a block in a third
+            module refuses by name, E0236, naming the fix: move it, or spell the method
+            as an <code>ext</code> block); an inherent impl may fix some of the type's
+            parameters (<code>impl List[T]</code> beside <code>impl List[i32]</code>),
+            and a call resolves to the most specific matching impl — two equally specific
+            impls that both declare the method refuse, E0200 naming both, and identical
+            patterns refuse at the collection; two impls of one trait for one type never
+            overlap (coherence, the same E0200 — two concrete impls, a blanket template
+            beside a concrete instantiation impl, two templates of one trait); and a
+            trait impl of a user trait is written only in the trait's module or the
+            type's (the orphan rule) — the compiler-provided traits keep their
+            module-free law. Across a binary package the boundary is the packaging law's:
+            a generic item is a source-package item, generics do not cross a binary
+            interface.
+          </p>
+
+          <h3 id="generic-fn-values">Generic functions as values</h3>
+          <p>
+            A generic function named with its type arguments is a first-class fn value:
+            <code>id[i32]</code> has type <code>fn(i32) -&gt; i32</code> — the instance's
+            zero-capture closure object, storable and callable exactly like a bare
+            function name's value. A bare reference (<code>let f = id;</code>) has no
+            single type and refuses (E0220) naming the instantiation to write, with the
+            inference from the expected fn type where one is given
+            (<code>let g: fn(string) -&gt; string = id;</code> takes the
+            <code>id[string]</code> instance). Nothing is inferred from an impl's
+            existence: a type argument comes from the call site or the expected type.
+          </p>
+
+          <h3 id="ext-methods">Extension methods</h3>
+          <p>
+            An ext block adds methods to a type from a module that does not own it:
+            <code>ext[T] List[T] { fn sum() -&gt; T { ... } }</code> makes <code>.sum()</code>
+            an ordinary method of every <code>List</code> instantiation — static dispatch
+            through the ordinary method lookup after the type's own surface misses,
+            listed by <code>rho doc</code> under the type and offered by the dot
+            completions. The header takes the type's parameter form whole (the block's
+            parameters bind the target's positionally; a non-generic target takes none);
+            <code>ext List[i32]</code> refuses — a fixed-argument ext is a
+            specialization, and specialization belongs to the inherent impls, which only
+            the type's own module writes. The methods carry the impl methods' laws
+            (<code>self</code> first, no variadic rest, defaults, own type parameters), a
+            method name is unique per type across its impls and every ext block (the
+            type's own wins; an ext that shadows refuses; two ext blocks adding the same
+            name refuse as the ambiguity they are), and the block takes no
+            <code>pub</code> and its methods no <code>#[export]</code>.
+          </p>
+
           <h3 id="fn-overloads">Function overloads</h3>
           <p>
             Several <code>fn</code> declarations sharing a name inside one module form an overload
@@ -2305,7 +2376,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0235</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0236</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
@@ -2317,7 +2388,8 @@ fn main() -&gt; i32 {
               closure-inference family, E0231 the Map/Set key-type family,
               E0232 the type-less collection family, E0233 the build-time
               constant override family, E0234 the float literal fit
-              family, E0235 the panic hook's registration family), and
+              family, E0235 the panic hook's registration family, E0236 the
+              impl-ownership and extension-method families), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2624,6 +2696,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the panic hook's registration surface</td>
                   <td>a <code>setPanicHook</code> registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a <code>rho.toml</code> naming the files) or drop the registration</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0236</code></th>
+                  <td>type checker</td>
+                  <td>impl ownership &amp; extension methods</td>
+                  <td>the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — <code>ext[T] List[T]</code> — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

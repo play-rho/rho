@@ -17,6 +17,7 @@ import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.j
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
 import { WithMono } from "./checker/mono.js";
+import { WithGenMethods } from "./checker/genmethods.js";
 import { WithVariadics } from "./checker/variadics.js";
 import { WithDefaults } from "./checker/defaults.js";
 import { WithImpls } from "./checker/impls.js";
@@ -84,6 +85,7 @@ const CheckerFull =
   WithEnv(
   WithItems(
   WithMono(
+  WithGenMethods(
   WithVariadics(
   WithDefaults(
   WithImpls(
@@ -108,6 +110,7 @@ const CheckerFull =
   WithPatterns(
   WithStatements(
     Checker,
+  )
   )
   )
   )

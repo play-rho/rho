@@ -75,6 +75,7 @@ export type Item =
   | ImportDecl
   | TraitDecl
   | ImplDecl
+  | ExtDecl
   | ExternDecl
   | ConstDecl;
 
@@ -260,6 +261,39 @@ export interface ImplDecl {
   traitTypeArgs?: TypeExpr[];
   targetType: TypeExpr;
   methods: FnDecl[];
+  /**
+   * The module the impl was written in, as the project merge prefixed it
+   * ("" for the root file, `pair` for the `pair` unit's own items). The
+   * impl-ownership law reads it: an inherent impl only in the type's own
+   * module, a trait impl in the trait's or the type's. Undefined on an
+   * un-merged single-file parse, which is that law's own module.
+   */
+  originModule?: string;
+  span: Span;
+}
+
+/**
+ * An extension block: `ext[T] List[T] { pub fn sum() -> T { ... } }` —
+ * methods added to a type another module owns. The header's parameter list
+ * names the block's own type parameters, bound positionally to the target
+ * type's parameters (the target's arguments must be exactly those names, in
+ * order — a parameterized instance refuses: specialization belongs to
+ * inherent impls, which only the type's own module writes). The methods
+ * dispatch statically through the ordinary method lookup and materialize per
+ * instantiation like a generic impl's.
+ */
+export interface ExtDecl {
+  kind: "ExtDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
+  /** The block's own type parameters (`ext[T, U]`'s `[T, U]`). */
+  typeParams?: string[];
+  /** Type-parameter bounds spelled on the block's parameters. */
+  typeParamBounds?: TypeParamBound[];
+  targetType: TypeExpr;
+  methods: FnDecl[];
+  /** The module the ext was written in (see ImplDecl.originModule). */
+  originModule?: string;
   span: Span;
 }
 

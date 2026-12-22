@@ -409,6 +409,22 @@ export const SYNTAX_INVENTORY = [
     readme: [],
     sections: ["Generics"],
   },
+  {
+    file: "generic-methods.rho",
+    group: "composite",
+    spellings: ["fn project[V](self, g: (U) -> V) -> View[T, V]", "impl View[T, i32] { }", "xs.project[string](g)", "let f = id[i32]"],
+    spec: ["generic methods", "own type parameters", "most specific matching impl", "generic functions as values"],
+    readme: [],
+    sections: ["Methods with their own type parameters", "Impl ownership and extension methods", "Generic functions as values"],
+  },
+  {
+    file: "ext-methods.rho",
+    group: "composite",
+    spellings: ["ext[T] Seq[T] { }", "ext Pt { }"],
+    spec: ["extension methods", "ext[T] List[T]", "the orphan rule", "specialization belongs to the inherent impls"],
+    readme: [],
+    sections: ["Extension methods", "Impl ownership and extension methods"],
+  },
 
   // --- collections ----------------------------------------------------------
   {

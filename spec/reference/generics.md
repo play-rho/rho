@@ -10,7 +10,8 @@ families inline — E0205 (calls and overloads), E0206 (traits, impls and
 methods), E0207 (type inference), E0219 (From conversion impls),
 E0220 (explicit type arguments, call sites and type expressions alike),
 E0222 (trait impl membership), E0229 (generic declarations & methods),
-E0230 (closure inference), E0231 (the Map/Set key-type law); the registry
+E0230 (closure inference), E0231 (the Map/Set key-type law), E0236 (impl
+ownership & extension methods); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 
@@ -60,15 +61,15 @@ impl Add for Vec2 {
   parser, the checker and the language server for one use case.
 - Four more words reserve the same way for the roadmap's unwired
   constructs — `use` (a future `use` declaration binding a module path to
-  an alias), `ext` (a future `ext` extension impl), `async` and `await`
-  (the future asynchronous-call forms): the lexer carries each as a
-  keyword, and every position that expects an identifier refuses it with
-  the pin the word is saved for. No spelling with any of them compiles
-  today, and every longer identifier (`deferred`, `uses`, `extras`,
-  `asyncTask`, `awaited`) remains an ordinary name. `defer` was among
-  them until its statement landed (the statements chapter's deferred
-  actions): the word is wired now, and the statement position spells the
-  construct instead of the refusal.
+  an alias), `async` and `await` (the future asynchronous-call forms):
+  the lexer carries each as a keyword, and every position that expects an
+  identifier refuses it with the pin the word is saved for. No spelling
+  with any of them compiles today, and every longer identifier
+  (`deferred`, `uses`, `asyncTask`, `awaited`) remains an ordinary name.
+  `defer` and `ext` were among them until their constructs landed (the
+  statements chapter's deferred actions; the extension methods below):
+  the words are wired now, and the item position spells the construct
+  instead of the refusal.
 - The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
   impl must supply the trait's method with the trait's shape (the ordinary trait
   completeness checks), and an inherent method of the same name does not satisfy the
@@ -96,7 +97,9 @@ impl Add for Vec2 {
 ### Generics
 
 - `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
-  written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods.
+  written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods,
+  and an inherent impl may fix some of the type's parameters (`impl List[T]` beside
+  `impl List[i32]` — the impl-ownership section below holds the resolution law).
 - Type arguments are inferred — from call arguments or annotations — and may be
   pinned explicitly at a call site: a named callee (`f`, `mod.f`, an enum's variant
   constructor, or the builtin constructor sugar) may carry a `[T, U]` list before the
@@ -125,6 +128,118 @@ modules section).
   Recursion that keeps
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
+
+### Methods with their own type parameters
+
+- A method of an inherent impl may declare type parameters of its own — `impl
+  Lazy[T, U] { fn map[V](self, g: (U) -> V) -> Lazy[T, V] }` compiles, and so does the
+  same shape on a concrete type's impl and in an ext block. The instance binds the
+  impl's parameters (the receiver's type arguments), the call's arguments bind the
+  method's own — structurally, exactly a generic function call's inference, with the
+  light-closure and empty-literal arguments deferred until the parameters they need
+  are bound — and an explicit list on the call pins the head (`xs.map[string](...)`,
+  possibly a prefix, the tail inferring). A parameter nothing binds refuses at the
+  call naming the valve and the explicit spelling (E0207).
+- The instance materializes per call site under the monomorphizer's existing budget —
+  depth and mangled-name limits included, the method's key gaining the own bindings'
+  spellings (`Lazy[i32, string]__map__f64`). A never-called method is never checked;
+  the declaration validates its annotations against the owner's and the method's
+  parameters jointly, so a dead method still reports an unknown type. The method's
+  own parameters must be fresh names: a duplicate refuses (E0229), and one shadowing
+  the impl's own parameter refuses — the two families must stay nameable apart.
+- Bounds ride both families: a bound on the impl's parameter is inherited by a bare
+  parameter of that name in the method's signature, a bound on the method's own
+  parameter is re-checked per call (`fn map[V: Show](...)`), and the body sees both
+  parameter families as concrete.
+- A trait impl method declares none: the trait's requirement signature is concrete
+  (traits take no type parameters of their own), and the impl must match it exactly
+  (E0229). The own-parameter form is the inherent impl's and the ext blocks'.
+- A method with its own parameters has no value form until they are named: `v.map`
+  without a call refuses naming the call spelling (E0220), the same law a bare
+  generic function name carries.
+
+### Impl ownership and extension methods
+
+- *The module law.* An inherent impl — an `impl` with no trait name, generic or
+  concrete — is written only in the type's own module: the reader of one module
+  resolves every inherent call from the type's own source, so a block in a third
+  module refuses by name (E0236), naming the type's module and the block's. The
+  legal carriers are spelled in the refusal: move the block, or write the method as
+  an `ext` block, which any module may.
+- *Partial inherent impls.* An inherent impl of a generic type may fix some of the
+  type's parameters: `impl List[T] { ... }` leaves the parameter free, `impl
+  List[i32] { ... }` fixes it, `impl Map2[K, i32] { ... }` fixes one of two. Each
+  argument is either the parameter that owns its position or a concrete type; a
+  swapped parameter name refuses (the positions spell which code sees which
+  parameter). A call on an instance resolves to the most specific matching impl —
+  the one whose fixed positions are a superset of every other match's; the shared
+  fixed positions are equal by the match. Two equally specific impls that both
+  declare the called method are the ambiguity the law refuses (E0200, naming both
+  headers), and two impls spelling the identical pattern refuse at the collection
+  the same way — the second never dispatches. A method the most specific impl
+  lacks falls through to the less specific matching impls, most specific first.
+- *Coherence.* Two impls of one trait for one type never overlap: two concrete impls
+  of the pair refuse (E0200, naming both blocks), a blanket template (`impl Shape
+  for Box[T]`) and a concrete instantiation impl (`impl Shape for Box[i32]`) refuse
+  the same way — the template already makes every instantiation satisfy the trait —
+  and two templates of one trait over one base refuse at the second registration.
+  The duplicate-method law holds per impl pattern: a trait impl template covers
+  every instance of the base, so its method names collide with every inherent
+  pattern's same-named method (E0206).
+- *The orphan rule.* A trait impl of a user trait is written only in the trait's
+  module or the implementing type's — never in a third one (E0236). The rule is
+  what lets a reader resolve a trait impl by looking at one of two modules, and it
+  is what the extension methods buy back. The compiler-provided traits (the
+  operator set, `Show`, `Drop`, `Clone`, the `From`/`FromJson` conversion pair)
+  have no module, so their impls keep the module-free law they have always had.
+- Across a binary package the boundary is the packaging law's: a generic item is a
+  source-package item (generics do not cross a binary interface — the surface a
+  binary dependency offers holds concrete types only, and the declaration file it
+  ships names only the concrete rows the module exports), so the generic-method and
+  ext surfaces ride the source exactly as every generic fn does.
+
+### Generic functions as values
+
+- A generic function named with its type arguments is a first-class fn value:
+  `id[i32]` has type `fn(i32) -> i32` (a single type argument names the whole
+  instantiation — the parameters beyond the list are the call's inference, so a
+  value reference names them all). The value is the instance's zero-capture closure
+  object, exactly a bare function name's value form: it stores in a binding, passes
+  as a fn-typed argument, and calls. A type argument that names no type keeps the
+  ordinary index error (the brackets are decided by resolution — the object names a
+  generic function and the entry resolves as a type).
+- A bare reference to a generic function — `let f = id;` — has no single type and
+  refuses (E0220) naming the instantiation to write, with the inference from the
+  expected fn type where one is given: `let g: fn(string) -> string = id;` takes
+  the `id[string]` instance, every parameter bound structurally from the
+  expectation. Nothing is inferred from an impl's existence: a type argument comes
+  from the call site or the expected type, never from which impls happen to be
+  registered.
+
+### Extension methods
+
+- An ext block adds methods to a type from a module that does not own it: `ext[T]
+  List[T] { pub fn sum() -> T { ... } }` in any module makes `.sum()` an ordinary
+  method of every `List` instantiation — static dispatch, found by the ordinary
+  method lookup after the type's own surface misses, listed by `rho doc` under the
+  type, and offered by the dot completions beside the type's own methods.
+- The header takes the type's parameter form whole: the block's own parameters bind
+  the target's positionally (`ext[T] List[T]`, `ext[K, V] Map2[K, V]`), and a
+  non-generic target takes none (`ext Circle { ... }`). An ext of a parameterized
+  instance (`ext List[i32]`) is refused (E0236) — a fixed-argument ext is a
+  specialization, and specialization belongs to the inherent impls, which only the
+  type's own module writes; the refusal names the owner-module impl and the
+  parameter-form spelling.
+- The methods carry the impl methods' laws: `self` first, no variadic rest, the
+  mut spellings and the mut call's place law, trailing defaults, and — since the
+  generic-method law — type parameters of their own. A method name is unique per
+  type across its impls and every ext block: an ext method that names a method the
+  type's own impls already declare refuses (E0236, naming both), and two ext blocks
+  adding the same name refuse as the equally-specific ambiguity they are (E0200).
+  The type's own methods win the lookup; an ext method never shadows one.
+- The block itself cannot be `pub` — its methods join the target's surface through
+  the lookup — and its methods take no `#[export]`: ext methods are call targets
+  dispatched through the type, never host exports.
 
 ### Function overloads
 

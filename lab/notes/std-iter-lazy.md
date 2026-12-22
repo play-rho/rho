@@ -41,8 +41,11 @@ pub struct Lazy[T, U] {
   hoisted to locals. Zero heap traffic per element (the answers ride
   registers/scalars); `collect` allocates its answer array because the caller
   asked for one.
-- `iter.lazyMap[T, U, V](v, g)` is the cross-type projection, a free function
-  because the fluent form is refused (see the boundaries).
+- the cross-type projection was the free function `iter.lazyMap[T, U, V]`
+  because the fluent form was refused (see the boundaries); the fluent
+  `.map[V]` has since landed and `lazyMap` is retired — the wrap still
+  allocates its closure and the composed stage's dormant identity call
+  rides along, which is the shape this note's numbers measured.
 
 Stage laws: `.filter` ALWAYS tests the raw element (the `T` of `Lazy[T, U]`),
 even after a map; `.map` composes in written order; `.take` bounds the first n
@@ -51,13 +54,21 @@ vacuous laws, and the driver pins every lazy answer beside an eager twin.
 
 ## What the language could NOT express (the compiler-roadmap feed)
 
-Four walls, each with the exact diagnostic:
+Four walls as they stood when the view landed, each with the exact
+diagnostic — walls 1, 2 and 4 have since come down (the generic-methods item:
+methods with type parameters of their own, partial impls, generic fns as
+values; spec/reference/generics.md), and this section records what the
+measurement had to route around:
 
 1. **Generic methods are refused.** `methods of a generic impl cannot declare
    their own type parameters` — so `impl Lazy[T, U] { pub fn map[V](self, g:
    (U) -> V) -> Lazy[T, V] }` cannot be written, and the cross-type projection
    had to become the free function `iter.lazyMap[T, U, V]`. The fluent chain
    breaks exactly at the one stage that changes the element type.
+   HAS SINCE LANDED: the fluent `fn map[V]` is legal and is what std/iter
+   spells now — `iter.lazyMap` is retired, the cross-type chain composes
+   again (the composed stage's dormant identity call of wall 3 rides along;
+   std/iter/lazy.rho's block comment owns that cost).
 2. **Partial impl instantiation is refused.** `impl blocks for generic type
    'Lazy' must be parameterized by its type parameters; write 'impl Lazy[T,
    U]'` — so there is no `impl Lazy[T, i32] { fn sum() }` to pin the sums'
@@ -67,6 +78,9 @@ Four walls, each with the exact diagnostic:
    on a non-i32 view refuses AT THE CALL SITE (`operator '+' requires numeric
    operands, found 'i32' and 'string'`), naming the operation. Honest, but the
    error's shape is accidental — a pinned-impl form would make it deliberate.
+   HAS SINCE LANDED: `impl Lazy[T, i32]` beside the all-parameter impl is
+   legal and the most-specific law picks it on `i32` instances — the pinned
+   form this section asked for is exactly the landed one.
 3. **The terminal's pass-through branch is inexpressible.** Inside a generic
    terminal, `y = if hasMap { f(x) } else { x }` mixes `U` and `T` — refused
    (`operator ... requires ...`, the branch-merge type law). The invariant
@@ -82,6 +96,10 @@ Four walls, each with the exact diagnostic:
    cannot be passed as `f: id[T]` — the type-argument list is a call-position
    form — so the dormant slot needs a locally-written closure rather than one
    shared spelling.
+   HAS SINCE LANDED: `id[T]` spelled with its type arguments is a fn value,
+   and an expected fn type infers the instantiation where it binds every
+   parameter (`spec/reference/generics.md`, the generic-fns-as-values
+   section).
 
 And the one that shapes the measured numbers, not the API:
 
