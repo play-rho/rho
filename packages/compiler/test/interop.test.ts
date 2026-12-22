@@ -17,7 +17,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho, readRhoAbi, RHO_ABI_VERSION } from "../src/index.js";
+import { compile, instantiateRho, readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR } from "../src/index.js";
 
 /**
  * The exports the tests call, with the wasm ABI each presents: a rich value
@@ -154,7 +154,7 @@ describe("interop: the rich boundary over the real pipeline", () => {
     const result = compile(SOURCE);
     assert.equal(result.ok, true);
     const abi = readRhoAbi(result.wasm!)!;
-    assert.equal(abi.version, RHO_ABI_VERSION);
+    assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     const names = abi.exports.map((e) => e.name);
     assert.ok(names.includes("rho_abi_alloc"), "the parameter allocator is exported");
     assert.ok(names.includes("rho_abi_free"), "the result release is exported");

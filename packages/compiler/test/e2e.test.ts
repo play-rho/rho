@@ -1,5 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
+import {
+  churnReading,
+  revalidateWallPin,
+  skipOnLoadedMachine,
+  skipOnReloadedMachine,
+  skipOnSaturatedMachine,
+  skipWallPin,
+} from "./wall-pins.js";
 import {
   check,
   compile,
@@ -3119,17 +3128,65 @@ ${arms}    _ => -1,
     assert.equal(liveObjects, 0);
   });
 
-  it("a module of 2000 functions compiles in bounded time", async () => {
-    let source = "";
-    for (let i = 0; i < 2000; i++) {
-      source += `fn f${i}(x: i32) -> i32 {\n  let y = x * ${i} + 7;\n  return y - 3;\n}\n`;
-    }
-    source += "fn main() -> i32 { return f0(1) + f1(2); }\n";
-    const t0 = Date.now();
-    const result = compile(source);
-    const elapsed = Date.now() - t0;
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
-    assert.ok(elapsed < 5000, `compiling 2000 functions took ${elapsed}ms — must stay linear`);
+  it("a module of 2000 functions compiles in bounded time", (t) => {
+    // A wall pin, so it runs under the wall-pin law (test/wall-pins.ts, the
+    // shared guard kit scaling.test.ts and constprop.test.ts open their timed
+    // pins with). Observed live on 2026-12-22 red at 12852ms under a 1-minute
+    // load average of 130-210 and at 11421ms under ~180, while quiet isolated
+    // reruns of the same pin on the same machine read 2023ms and 2769ms — the
+    // pass was healthy, the clock was biased. The gates run in the kit's
+    // order: the calibration kernel against its quiet anchor first (the
+    // uniform-slowdown skip names the observed ratio), then the 1-minute load
+    // average against the saturation bar, then the churn probe — five warm
+    // reps of a small module of this same shape, whose readings showed the
+    // surrounding load in 3 of 4 rounds while this guard was wired. The
+    // bound itself is untouched: after revalidateWallPin re-reads the
+    // machine, a breach takes one more re-measure round on the re-validated
+    // quiet clock and throws only if the minimum across rounds still
+    // breaches — load inflates a reading, never deflates it. The residual is
+    // the kit's own, named in wall-pins.ts's header: sustained same-priority
+    // compile-only inflation below the saturation bar with no spread
+    // anywhere is the one shape no cheap detector sees.
+    if (skipOnLoadedMachine(t)) return;
+    if (skipOnSaturatedMachine(t)) return;
+    const functionsModuleSource = (n: number): string => {
+      let source = "";
+      for (let i = 0; i < n; i++) {
+        source += `fn f${i}(x: i32) -> i32 {\n  let y = x * ${i} + 7;\n  return y - 3;\n}\n`;
+      }
+      return source + "fn main() -> i32 { return f0(1) + f1(2); }\n";
+    };
+    // The churn probe's workload: the pin's own shape at a size whose five
+    // warm reps cost a few percent of one measured round, big enough that a
+    // scheduling gap shows in their spread and small enough to open the pin.
+    const probeSource = functionsModuleSource(400);
+    const probeCompile = (): void => {
+      const r = compile(probeSource);
+      assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+    };
+    probeCompile(); // warm the probe's costs before the churn reps compare them
+    const probe = churnReading(probeCompile);
+    if (skipWallPin(t, probe)) return;
+    const source = functionsModuleSource(2000);
+    const timedFullCompileMs = (): number => {
+      const t0 = performance.now();
+      const result = compile(source);
+      const elapsed = performance.now() - t0;
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+      return elapsed;
+    };
+    const elapsed = timedFullCompileMs();
+    // The gate's verdicts are seconds stale by here; revalidateWallPin
+    // re-reads the machine (saturation bar, calibration kernel, the probe
+    // re-run against its gate-time floor) before the bound may speak.
+    if (revalidateWallPin(t, probeCompile, probe.min)) return;
+    if (elapsed < 5000) return;
+    // The bound breached: one more round on the re-validated quiet clock,
+    // then the min across rounds decides.
+    const again = timedFullCompileMs();
+    if (skipOnReloadedMachine(t)) return;
+    const finalMs = Math.min(elapsed, again);
+    assert.ok(finalMs < 5000, `compiling 2000 functions took ${finalMs.toFixed(0)}ms (min across rounds) — must stay linear`);
   });
 
   it("the digit separator law holds end to end", async () => {

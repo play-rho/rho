@@ -18,7 +18,8 @@ import {
   RhoAbiMismatch,
   RhoFeatureUnsupported,
   RhoRuntimeError,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   readRhoAbiVersion,
   moduleAbiVersion,
   checkAbiVersion,
@@ -55,10 +56,10 @@ describe("the module-level error classes", () => {
     assert.equal(new RhoExit(3).code, 3);
     assert.ok(new RhoOOM() instanceof RhoOOM);
     assert.equal(new RhoOOM().name, "RhoOOM");
-    assert.ok(new RhoAbiMismatch(9, 8) instanceof RhoAbiMismatch);
-    assert.equal(new RhoAbiMismatch(9, 8).moduleVersion, 9);
-    assert.equal(new RhoAbiMismatch(9, 8).hostVersion, 8);
-    assert.ok(new RhoAbiMismatch("none", 8) instanceof RhoAbiMismatch);
+    assert.ok(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
+    assert.deepEqual(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }).moduleVersion, { major: 2, minor: 1 });
+    assert.deepEqual(new RhoAbiMismatch({ major: 2, minor: 1 }, { major: 1, minor: 0 }).hostVersion, { major: 1, minor: 0 });
+    assert.ok(new RhoAbiMismatch("none", { major: 1, minor: 0 }) instanceof RhoAbiMismatch);
     assert.ok(new RhoFeatureUnsupported(["threads"]) instanceof RhoFeatureUnsupported);
     assert.deepEqual(new RhoFeatureUnsupported(["threads"]).missing, ["threads"]);
     assert.ok(new RhoRuntimeError("boom", "at fn") instanceof RhoRuntimeError);
@@ -74,7 +75,38 @@ describe("the module-level error classes", () => {
 describe("the rho_abi load gate", () => {
   it("a compiled module's section reads as this runtime's version", () => {
     const { wasm } = instantiate(PRINT_SOURCE);
-    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
+    assert.deepEqual(readRhoAbiVersion(wasm), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+  });
+
+  it("a higher abiMinor reads, a differing abiMajor is the module's own pair", () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    const bumped = new Uint8Array(wasm);
+    const [start] = (() => {
+      let p = 8;
+      const u32 = () => {
+        let r = 0, s = 0;
+        for (;;) {
+          const b = bumped[p++];
+          r += (b & 0x7f) * 2 ** s;
+          s += 7;
+          if ((b & 0x80) === 0) return [r, p - 1];
+        }
+      };
+      while (p < bumped.length) {
+        const id = bumped[p++];
+        const size = u32()[0];
+        const bodyEnd = p + size;
+        if (id === 0) {
+          const nameLen = u32()[0];
+          const name = Buffer.from(bumped.subarray(p, p + nameLen)).toString("latin1");
+          if (name === "rho_abi") return [p + nameLen];
+        }
+        p = bodyEnd;
+      }
+      throw new Error("no section");
+    })();
+    bumped[start + 2] = 4; // the abiMinor low byte
+    assert.deepEqual(readRhoAbiVersion(bumped), { major: RHO_ABI_MAJOR, minor: 4 });
   });
 
   it("bytes with no section, or a hostile header, answer undefined — the gate only applies when the section is present", () => {
@@ -86,27 +118,31 @@ describe("the rho_abi load gate", () => {
 
   it("a compiled module answers its own section's version off the module object", () => {
     const { module } = instantiate(PRINT_SOURCE);
-    assert.equal(moduleAbiVersion(module), RHO_ABI_VERSION);
+    assert.deepEqual(moduleAbiVersion(module), { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     assert.equal(moduleAbiVersion(new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]))), undefined);
   });
 
   it("checkAbiVersion refuses a mismatch and a section-less module by class", () => {
+    const pair = { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR };
+    const foreign = { major: RHO_ABI_MAJOR + 1, minor: 0 };
     const { wasm } = instantiate(PRINT_SOURCE);
-    checkAbiVersion(wasm, RHO_ABI_VERSION, true);
-    assert.throws(() => checkAbiVersion(wasm, RHO_ABI_VERSION + 1, true), (err) => {
+    checkAbiVersion(wasm, pair, true);
+    // A higher abiMinor never refuses — the addition's law.
+    checkAbiVersion(wasm, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR + 3 }, true);
+    assert.throws(() => checkAbiVersion(wasm, foreign, true), (err) => {
       assert.ok(err instanceof RhoAbiMismatch);
-      assert.equal(err.moduleVersion, RHO_ABI_VERSION);
-      assert.equal(err.hostVersion, RHO_ABI_VERSION + 1);
+      assert.deepEqual(err.moduleVersion, pair);
+      assert.deepEqual(err.hostVersion, foreign);
       assert.match(err.message, /recompile the module/);
       return true;
     });
     const sectionless = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    assert.throws(() => checkAbiVersion(sectionless, RHO_ABI_VERSION, true), RhoAbiMismatch);
+    assert.throws(() => checkAbiVersion(sectionless, pair, true), RhoAbiMismatch);
     // Without requireSection, a section-less module loads.
-    checkAbiVersion(sectionless, RHO_ABI_VERSION);
+    checkAbiVersion(sectionless, pair);
     // A compiled Module source gates off its own custom section.
     const { module } = instantiate(PRINT_SOURCE);
-    assert.throws(() => checkAbiVersion(module, RHO_ABI_VERSION + 1, true), RhoAbiMismatch);
+    assert.throws(() => checkAbiVersion(module, foreign, true), RhoAbiMismatch);
   });
 });
 
@@ -114,7 +150,7 @@ describe("compile once, instantiate many", () => {
   it("ten instances from one compiled module pass the isolation probe", async () => {
     const { wasm } = instantiate(PRINT_SOURCE);
     const module = compileRhoModule(wasm);
-    checkAbiVersion(module, RHO_ABI_VERSION, true);
+    checkAbiVersion(module, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, true);
     const instances = [];
     for (let i = 0; i < 10; i++) {
       instances.push(await instantiateModule(module, {}));
@@ -136,11 +172,11 @@ describe("compile once, instantiate many", () => {
     const inst = await instantiateModule(wasm, {});
     assert.equal(inst.exports.one(), 1);
     await assert.rejects(
-      () => instantiateModule(wasm, {}, { requiredAbi: RHO_ABI_VERSION + 1 }),
+      () => instantiateModule(wasm, {}, { requiredAbi: { major: RHO_ABI_MAJOR + 1, minor: 0 } }),
       RhoAbiMismatch,
     );
     const truncated = wasm.slice(0, wasm.length - 4);
-    await assert.rejects(() => instantiateModule(truncated, {}, { requiredAbi: RHO_ABI_VERSION }), RhoAbiMismatch);
+    await assert.rejects(() => instantiateModule(truncated, {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } }), RhoAbiMismatch);
   });
 
   it("a Response streams when the content type is wasm, and falls back when it is not", async () => {
@@ -148,12 +184,12 @@ describe("compile once, instantiate many", () => {
     const streamed = await instantiateModule(
       new Response(wasm, { headers: { "content-type": "application/wasm" } }),
       {},
-      { requiredAbi: RHO_ABI_VERSION },
+      { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } },
     );
     assert.equal(streamed.exports.one(), 1);
     // A missing/wrong content type must not lose the module: the buffered
     // fallback instantiates the same bytes.
-    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: RHO_ABI_VERSION });
+    const buffered = await instantiateModule(new Response(wasm, {}), {}, { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } });
     assert.equal(buffered.exports.one(), 1);
     // A failed fetch answer is refused with the fetch named, not a bare
     // engine error.
@@ -165,7 +201,7 @@ describe("compile once, instantiate many", () => {
     await assert.rejects(
       () =>
         instantiateModule(new Response(wasm, { headers: { "content-type": "application/wasm" } }), {}, {
-          requiredAbi: RHO_ABI_VERSION + 1,
+          requiredAbi: { major: RHO_ABI_MAJOR + 1, minor: 0 },
         }),
       RhoAbiMismatch,
     );

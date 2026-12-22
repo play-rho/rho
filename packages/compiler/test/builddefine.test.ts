@@ -5,7 +5,8 @@ import {
   compileProject,
   instantiateRho,
   readRhoAbi,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   sha256BytesHex,
   sha256Hex,
 } from "../src/index.js";
@@ -170,13 +171,13 @@ describe("build-time constant overrides", () => {
   });
 });
 
-describe("build identity (rho_abi v9)", () => {
+describe("build identity", () => {
   it("a literal build id records verbatim; the default records the empty string", () => {
     const plain = compile(SOURCE);
     const marked = compile(SOURCE, { build: { buildId: "v2.3.1" } });
     assert.ok(plain.wasm && marked.wasm);
     assert.equal(readRhoAbi(plain.wasm)!.buildId, "");
-    assert.equal(readRhoAbi(plain.wasm)!.version, RHO_ABI_VERSION);
+    assert.deepEqual(readRhoAbi(plain.wasm)!.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     assert.equal(readRhoAbi(marked.wasm)!.buildId, "v2.3.1");
   });
 

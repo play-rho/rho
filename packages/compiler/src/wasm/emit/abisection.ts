@@ -3,11 +3,18 @@
 // self-description, read back by abi.ts's reader, the declaration generators and the
 // glue.
 
-import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
+import {
+  ABI_RECORD,
+  ABI_RECORD_MUST_UNDERSTAND,
+  ABI_VALUE_KIND_CODES,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
+  RhoAbiValueType,
+  boundaryAbiValue,
+} from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId } from "../encoder.js";
 import { ParamDefault } from "../../types.js";
 import { StructDef, EnumDef } from "../../types.js";
-import { RHO_ABI_VERSION } from "../../host.js";
 import { sha256BytesHex } from "../../sha256.js";
 import { recordedWasmFeatures } from "../../features.js";
 import { ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, recordedCapabilities } from "../../capabilities.js";
@@ -53,107 +60,232 @@ export interface AbiSectionInput {
   /** The `#[export]`-annotated structs and enums, in the module's definition order. */
   exportedTypes: (StructDef | EnumDef)[];
   /**
-   * The core version pair (ABI v8): the toolchain major.minor identity this
-   * build's runtime carries (dynamiccore.ts's `coreVersionPair`). Recorded
-   * after the exported-type table — the payload's last field — so a v7
-   * reader's trailing-bytes refusal fires exactly as its law states.
+   * The core version pair: the core layer's major.minor identity this
+   * build's runtime carries (dynamiccore.ts's `coreVersionPair`). It rides
+   * the 8-byte prologue's trailing u16s — the identity a host compares
+   * before it parses anything.
    */
   coreVersion: { major: number; minor: number };
 }
 
 /**
- * Write the `rho_abi` custom section — rho's own metadata block, the glue's first
- * read after instantiation: format version (RHO_ABI_VERSION), compiler
- * version, the module's wasm feature set (v5 — the tiers the code needs,
- * probed by every host before instantiating), then every export with its
- * boundary signature, then every
- * reachable `extern` declaration with its boundary signature keyed
- * by the (module, field) pair the import section carries — a binding
- * generator types the host functions from the module alone. A mismatched
- * glue and module fail loudly here instead of corrupting memory. ABI v2
- * spells each fn parameter's SOURCE NAME (a string right after its VALUE,
- * exports and imports alike — the rho identifiers a declaration generator
- * spells instead of a positional argN; the plumbing entries carry empty
- * strings); earlier versions grew the composite kinds, whose values carry
- * their own shape records
- * (fields/variants with absolute offsets, the object's size and runtime
- * type tag for `rho_abi_alloc_obj`) — recursive, so the writer caps the
- * depth as a self-check: a layout is finite by construction (fields embed
- * by value), and a deeper shape is an internal error, not silent garbage.
+ * Write the `rho_abi` custom section — rho's own metadata block, the glue's
+ * first read after instantiation: the 8-byte fixed prologue (no LEB —
+ * `[u16 abiMajor][u16 abiMinor][u16 coreMajor][u16 coreMinor]`, so a host
+ * that only wants the identity compares two u16s and parses nothing), then
+ * the record grammar's length-prefixed records in the fixed order:
+ * identity (compiler version string, the build id beside it — empty when
+ * the build recorded none), the wasm feature set, the capability set, the
+ * TYPE POOL (one node per monomorphization, keyed by the structural hash of
+ * the node's canonical encoding; a by-value edge references only smaller
+ * ids, so a cycle refuses in O(1)), the exported-type list (pool node ids),
+ * and the export and import tables with their boundary signatures. Every
+ * record carries the must-understand bit; every payload is consumed
+ * exactly; the lengths are fixed-width, the payload-internal integers
+ * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
   const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion } = input;
   const abiPayload = new ByteWriter();
-  // v7's type table rows, written after the import table below: one shape
-  // record per `#[export]`-annotated struct or enum — the same composite
-  // payload a signature's value spells. The closure law refused every type
-  // whose members do not cross, so the classifier cannot miss here.
-  const exportedTypeValue = (t: StructDef | EnumDef): RhoAbiValueType => {
+
+  // The prologue: four fixed-width u16s, no LEB.
+  abiPayload.u16(RHO_ABI_MAJOR).u16(RHO_ABI_MINOR).u16(coreVersion.major).u16(coreVersion.minor);
+
+  // -- the type pool -------------------------------------------------------
+  //
+  // The classifier still refuses recursive shapes (a by-value cycle has no
+  // section spelling), so every tree below is finite; the pool interns each
+  // composite once (one node per monomorphization), children before
+  // parents — post-order, so every by-value edge references a smaller id
+  // and the reader's O(1) cycle law holds by construction. The node key is
+  // the canonical encoding of the shape (its own fields with nested
+  // composites spelled out recursively), never a compiler mangled name:
+  // two builds that name the same struct produce the same key, and the
+  // recorded hash is the structural identity the later slice's registry
+  // matches on.
+
+  interface PoolEntry {
+    /** The canonical encoding the node dedups (and hashes) by. */
+    canonical: string;
+    /** FNV-1a over the canonical encoding's UTF-8 bytes. */
+    hash: bigint;
+    /** The node's kind (the pool holds composite shapes only). */
+    kind: "struct" | "enum" | "option" | "result";
+    /** The node body: the kind's payload with edges as pool references. */
+    body: ByteWriter;
+  }
+  const pool: PoolEntry[] = [];
+  const poolByCanonical = new Map<string, number>();
+
+  /** FNV-1a (64-bit) over a canonical encoding's UTF-8 bytes. */
+  const structuralHash = (canonical: string): bigint => {
+    let hash = 0xcbf29ce484222325n;
+    for (const byte of new TextEncoder().encode(canonical)) {
+      hash ^= BigInt(byte);
+      hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+    }
+    return hash;
+  };
+
+  /**
+   * Intern one composite value: its descendants first (smaller ids), then
+   * the node itself, deduped by canonical encoding. Returns the node id.
+   */
+  const internComposite = (value: Extract<RhoAbiValueType, { kind: "struct" | "enum" | "option" | "result" }>): number => {
+    const body = new ByteWriter();
+    let canonical: string;
+    if (value.kind === "struct") {
+      const fields = value.fields.map((f) => ({ name: f.name, offset: f.offset, edge: internEdge(f.value) }));
+      body.name(value.name).u32(value.size).u32(value.tag).u32(fields.length);
+      for (const field of fields) {
+        body.name(field.name).u32(field.offset);
+        writeEdge(body, field.edge);
+      }
+      canonical =
+        `struct ${JSON.stringify(value.name)} ${value.size} ${value.tag} [` +
+        fields.map((f) => `${JSON.stringify(f.name)}@${f.offset}=${f.edge}`).join(",") +
+        "]";
+    } else if (value.kind === "enum") {
+      const variants = value.variants.map((v) => ({
+        name: v.name,
+        payloads: v.payloads.map((s) => ({ offset: s.offset, edge: internEdge(s.value) })),
+      }));
+      body.name(value.name).u32(value.size).u32(value.tag).u32(variants.length);
+      for (const variant of variants) {
+        body.name(variant.name).u32(variant.payloads.length);
+        for (const payload of variant.payloads) {
+          body.u32(payload.offset);
+          writeEdge(body, payload.edge);
+        }
+      }
+      canonical =
+        `enum ${JSON.stringify(value.name)} ${value.size} ${value.tag} [` +
+        variants
+          .map((v) => `${JSON.stringify(v.name)}(${v.payloads.map((p) => `${p.offset}=${p.edge}`).join(",")})`)
+          .join(",") +
+        "]";
+    } else if (value.kind === "option") {
+      const inner = internEdge(value.inner);
+      body.u32(value.size).u32(value.tag).u32(value.offset);
+      writeEdge(body, inner);
+      canonical = `option ${value.size} ${value.tag} ${value.offset}=${inner}`;
+    } else {
+      const ok = internEdge(value.ok);
+      const err = internEdge(value.err);
+      body.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
+      writeEdge(body, ok);
+      writeEdge(body, err);
+      canonical = `result ${value.size} ${value.tag} ${value.okOffset} ${value.errOffset} ok=${ok} err=${err}`;
+    }
+    const existing = poolByCanonical.get(canonical);
+    if (existing !== undefined) return existing;
+    const id = pool.length;
+    pool.push({ canonical, hash: structuralHash(canonical), kind: value.kind, body });
+    poolByCanonical.set(canonical, id);
+    return id;
+  };
+
+  /**
+   * One pool edge, interned: a leaf value rides inline (its own kind byte
+   * plus payload), a composite value references its pool node through a
+   * `type-ref` leaf. The returned spelling is the edge's canonical text —
+   * the part of the node's canonical encoding its children contribute.
+   */
+  type EdgeSpelling = string;
+  const internEdge = (value: RhoAbiValueType): EdgeSpelling => {
+    if (
+      value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result"
+    ) {
+      const id = internComposite(value);
+      return `ref(${id})`;
+    }
+    if (value.kind === "scalar") return `scalar:${value.name ?? ""}`;
+    return value.kind;
+  };
+
+  /** Write one interned edge's wire bytes: the leaf, or the type-ref leaf. */
+  const writeEdge = (out: ByteWriter, spelling: EdgeSpelling): void => {
+    if (spelling.startsWith("ref(")) {
+      out.byte(ABI_VALUE_KIND_CODES["type-ref"]).u32(Number(spelling.slice(4, -1)));
+      return;
+    }
+    if (spelling.startsWith("scalar:")) {
+      out.byte(ABI_VALUE_KIND_CODES.scalar).name(spelling.slice(7));
+      return;
+    }
+    out.byte(ABI_VALUE_KIND_CODES[spelling as keyof typeof ABI_VALUE_KIND_CODES]);
+  };
+
+  // The `#[export]`-annotated types intern first, in the deterministic
+  // definition order (structs, then enums) — the same order the exported
+  // types have always been recorded in; a signature's composite that names
+  // one of them then dedups onto the existing node.
+  const exportedTypeValue = (t: StructDef | EnumDef): Extract<RhoAbiValueType, { kind: "struct" | "enum" }> => {
     const value = boundaryAbiValue(t.kind === "enum" ? { kind: "enum", def: t } : { kind: "struct", def: t });
     if (value === undefined || (value.kind !== "struct" && value.kind !== "enum")) {
       throw new Error(`internal: exported type '${t.name}' carries a member outside the boundary set`);
     }
     return value;
   };
-  const abiValue = (value: RhoAbiValueType, depth = 0): void => {
-    if (depth > 64) throw new Error("internal: boundary value shape nests past the section writer's depth cap");
-    abiPayload.byte(ABI_VALUE_KIND_CODES[value.kind]);
-    if (value.kind === "scalar") {
-      abiPayload.name(value.name ?? "");
-    } else if (value.kind === "struct") {
-      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.fields.length);
-      for (const field of value.fields) {
-        abiPayload.name(field.name).u32(field.offset);
-        abiValue(field.value, depth + 1);
-      }
-    } else if (value.kind === "enum") {
-      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.variants.length);
-      for (const variant of value.variants) {
-        abiPayload.name(variant.name).u32(variant.payloads.length);
-        for (const payload of variant.payloads) {
-          abiPayload.u32(payload.offset);
-          abiValue(payload.value, depth + 1);
-        }
-      }
-    } else if (value.kind === "option") {
-      abiPayload.u32(value.size).u32(value.tag).u32(value.offset);
-      abiValue(value.inner, depth + 1);
-    } else if (value.kind === "result") {
-      abiPayload.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
-      abiValue(value.ok, depth + 1);
-      abiValue(value.err, depth + 1);
-    }
+  const exportedTypeIds = exportedTypes.map((t) => internComposite(exportedTypeValue(t)));
+  // The export signatures' composites (the compiler's plumbing entries
+  // carry none) and the import rows' composites intern before ANY record
+  // byte is written — the pool record (the first to emit) must already
+  // carry every node the tables reference.
+  const exportEdges = exports.map((exp) => ({
+    params: exp.sig?.params.map((p) => internEdge(p)) ?? [],
+    result: exp.sig?.result !== undefined ? internEdge(exp.sig.result) : undefined,
+  }));
+  const importEdges = keptExterns.map((fn) => ({
+    params: fn.params.map((p) => internEdge(boundaryAbiValue(p.type)!)),
+    result: fn.wasmRet === "none" ? undefined : internEdge(boundaryAbiValue(fn.retType)!),
+  }));
+
+  // -- the records ---------------------------------------------------------
+
+  /** Emit one record: kind byte with the must-understand bit, fixed-width length, payload. */
+  const emitRecord = (kind: number, payload: ByteWriter): void => {
+    abiPayload.byte(kind | ABI_RECORD_MUST_UNDERSTAND).rawU32(payload.bytes.length).raw(payload.bytes);
   };
-  abiPayload.u32(RHO_ABI_VERSION);
-  abiPayload.name(opts?.compilerVersion ?? "");
-  // ABI v5's feature set, before the export table: the wasm feature tiers
-  // the module NEEDS — `simd` when the emitted code carries v128 (any
-  // spelling of the build's surface gate: the declared-but-unused tier
-  // records nothing), plus every reserved tier the build declared, plus
-  // every tier the kept functions' `#[requires(...)]` contracts state (a
-  // stated requirement must hold at instantiate even when the body's own
-  // bytes stay baseline). A baseline module records none, and every host
-  // probes the recorded names (tiny per-feature modules under
-  // WebAssembly.validate) before instantiating, refusing by name.
+
+  // 1 identity: the compiler version string, the build id beside it. The
+  // build id is a literal the host spelled, or the `module-hash` mode's
+  // digest, computed HERE over every byte the module carries before this
+  // section (the digest cannot describe the section that records it — no
+  // self-describing fixed point — so it is defined as the hash of the
+  // plain module's other sections, and two builds of the same inputs hash
+  // the same bytes and record the same identity). The `content` mode
+  // resolved earlier in the pipeline (compileChecked, where the source and
+  // defines live). The empty string when the build names none — the
+  // byte-identity default. A literal "module-hash" in the host's own
+  // grammar names the mode; a build wanting that exact literal spells it
+  // otherwise (the CLI's documented grammar reserves the word).
+  const buildId = opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
+  const identity = new ByteWriter();
+  identity.name(opts?.compilerVersion ?? "");
+  identity.name(buildId);
+  emitRecord(ABI_RECORD.identity, identity);
+
+  // 2 features: the wasm feature tiers the module NEEDS (features.ts's
+  // canonical order; a baseline module records none).
   const stated = new Set<string>();
   for (const fn of keptFuncs) {
     for (const feature of fn.requires ?? []) stated.add(feature);
   }
   const recordedFeatures = recordedWasmFeatures(usedV128, input.usedTailCall, opts?.features, [...stated]);
-  abiPayload.u32(recordedFeatures.length);
-  for (const feature of recordedFeatures) {
-    abiPayload.name(feature);
-  }
-  // ABI v6's capability set: the feature list's tiers plus the built-in
-  // host groups among the import table's namespaces, in canonical order —
-  // the self-describing "what does this module need" list the capability
-  // page and `rho doc --capabilities` read (capabilities.ts) — then the
-  // build-policy names, in the vocabulary's canonical order:
-  // `allow-leaks` when the build opted out of the hosts' exit-time
-  // live-objects check (EmitOptions.allowLeaks), the record a conforming
-  // host reads to skip the check for this module; `overflow-trap` when the
-  // build turned the release overflow checks on (EmitOptions.overflow ===
-  // "trap"), the record the capability page and the bench records read.
+  const featuresRecord = new ByteWriter();
+  featuresRecord.u32(recordedFeatures.length);
+  for (const feature of recordedFeatures) featuresRecord.name(feature);
+  emitRecord(ABI_RECORD.features, featuresRecord);
+
+  // 3 capabilities: the feature list's tiers plus the built-in host groups
+  // among the import table's namespaces, in canonical order, then the
+  // build-policy names in the vocabulary's canonical order: `allow-leaks`
+  // when the build opted out of the hosts' exit-time live-objects check
+  // (EmitOptions.allowLeaks), the record a conforming host reads to skip
+  // the check for this module; `overflow-trap` when the build turned the
+  // release overflow checks on (EmitOptions.overflow === "trap"), the
+  // record the capability page and the bench records read.
   const policies: string[] = [];
   if (opts?.allowLeaks === true) policies.push(ALLOW_LEAKS_POLICY);
   if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
@@ -162,97 +294,92 @@ export function emitAbiSection(input: AbiSectionInput): void {
     keptExterns.map((fn) => fn.extern!.module),
     policies,
   );
-  abiPayload.u32(capabilities.length);
-  for (const capability of capabilities) {
-    abiPayload.name(capability);
+  const capabilitiesRecord = new ByteWriter();
+  capabilitiesRecord.u32(capabilities.length);
+  for (const capability of capabilities) capabilitiesRecord.name(capability);
+  emitRecord(ABI_RECORD.capabilities, capabilitiesRecord);
+
+  // 4 types: the pool — one framed node per monomorphization.
+  const typesRecord = new ByteWriter();
+  typesRecord.u32(pool.length);
+  for (const node of pool) {
+    typesRecord.u64(node.hash).rawU32(node.body.bytes.length + 1).byte(
+      node.kind === "struct"
+        ? ABI_VALUE_KIND_CODES.struct
+        : node.kind === "enum"
+          ? ABI_VALUE_KIND_CODES.enum
+          : node.kind === "option"
+            ? ABI_VALUE_KIND_CODES.option
+            : ABI_VALUE_KIND_CODES.result,
+    ).raw(node.body.bytes);
   }
-  abiPayload.u32(exports.length);
-  const abiDefaultValue = (dflt: ParamDefault): void => {
+  emitRecord(ABI_RECORD.types, typesRecord);
+
+  // 5 exported types: the `#[export]`-annotated types as pool node ids — a
+  // host constructs an annotated type through `rho_abi_alloc_obj` even when
+  // no export's signature mentions it.
+  const exportedTypesRecord = new ByteWriter();
+  exportedTypesRecord.u32(exportedTypeIds.length);
+  for (const id of exportedTypeIds) exportedTypesRecord.u32(id);
+  emitRecord(ABI_RECORD.exportedTypes, exportedTypesRecord);
+
+  // 6 exports: the export section's order, plumbing entries included. Each
+  // parameter carries its source name (the rho identifier a declaration
+  // generator spells, "" for the plumbing) and its trailing default (the
+  // folded constant the glue fills an omitted JS argument with); a
+  // composite value rides as a pool reference.
+  const exportsRecord = new ByteWriter();
+  exportsRecord.u32(exports.length);
+  const abiDefaultValue = (out: ByteWriter, dflt: ParamDefault): void => {
     if (dflt.kind === "string") {
-      abiPayload.byte(1).name(dflt.value);
+      out.byte(1).name(dflt.value);
       return;
     }
-    abiPayload.byte(0).name(dflt.name);
-    if (typeof dflt.value === "boolean") abiPayload.byte(dflt.value ? 1 : 0);
-    else if (typeof dflt.value === "bigint") abiPayload.s64(dflt.value);
-    else if (dflt.name === "f32") abiPayload.f32(dflt.value);
-    else if (dflt.name === "f64") abiPayload.f64(dflt.value);
-    else if (dflt.name === "u32") abiPayload.s32(Number(dflt.value) | 0); // the bit pattern; the reader reads it unsigned
-    else abiPayload.s32(dflt.value);
+    out.byte(0).name(dflt.name);
+    if (typeof dflt.value === "boolean") out.byte(dflt.value ? 1 : 0);
+    else if (typeof dflt.value === "bigint") out.s64(dflt.value);
+    else if (dflt.name === "f32") out.f32(dflt.value);
+    else if (dflt.name === "f64") out.f64(dflt.value);
+    else if (dflt.name === "u32") out.s32(Number(dflt.value) | 0); // the bit pattern; the reader reads it unsigned
+    else out.s32(dflt.value);
   };
-  for (const exp of exports) {
-    abiPayload.name(exp.name).byte(exp.kind);
-    abiPayload.u32(exp.sig?.params.length ?? 0);
+  exports.forEach((exp, k) => {
+    exportsRecord.name(exp.name).byte(exp.kind);
+    exportsRecord.u32(exp.sig?.params.length ?? 0);
     const names = exp.sig?.paramNames ?? [];
     const defaults = exp.sig?.paramDefaults;
-    exp.sig?.params.forEach((p, i) => {
-      abiValue(p);
-      // ABI v2's per-parameter source name: "" where the producer has none
-      // (the plumbing entries), the rho identifier for a pub fn export.
-      abiPayload.name(names[i] ?? "");
-      // ABI v4's trailing default: a has-default byte, then the folded
-      // constant value when set — what the generated glue fills an omitted
-      // JS argument with.
+    exp.sig?.params.forEach((_p, i) => {
+      writeEdge(exportsRecord, exportEdges[k]!.params[i]!);
+      exportsRecord.name(names[i] ?? "");
       const dflt = defaults?.[i];
-      abiPayload.byte(dflt !== undefined ? 1 : 0);
-      if (dflt !== undefined) abiDefaultValue(dflt);
+      exportsRecord.byte(dflt !== undefined ? 1 : 0);
+      if (dflt !== undefined) abiDefaultValue(exportsRecord, dflt);
     });
-    abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
-    if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
-  }
-  // The import table: the reachable externs in declaration order — exactly
-  // the entries the import section carries (the compiler's WASI/oom shims
-  // are the runtime's plumbing, never recorded). Every extern passed the
-  // checker's boundary set, so the classifier never misses here; a rich
-  // value reads back by its kind, spelling the same borrow/alloc contract
-  // the exports' rich rows do (wasm/abiwrappers.ts). Each parameter's
-  // source name rides along (ABI v2), the `extern` declaration's own
-  // identifier.
-  abiPayload.u32(keptExterns.length);
-  for (const fn of keptExterns) {
+    exportsRecord.byte(exp.sig?.result !== undefined ? 1 : 0);
+    if (exp.sig?.result !== undefined) writeEdge(exportsRecord, exportEdges[k]!.result!);
+  });
+  emitRecord(ABI_RECORD.exports, exportsRecord);
+
+  // 7 imports: the reachable externs in declaration order — exactly the
+  // entries the import section carries (the compiler's WASI/oom shims are
+  // the runtime's plumbing, never recorded). Each parameter's source name
+  // rides along; a rich value reads back by its kind, spelling the same
+  // borrow/alloc contract the exports' rich rows do (wasm/abiwrappers.ts).
+  const importsRecord = new ByteWriter();
+  importsRecord.u32(keptExterns.length);
+  keptExterns.forEach((fn, k) => {
     const ext = fn.extern!;
-    abiPayload.name(ext.module).name(ext.name);
-    abiPayload.u32(fn.params.length);
-    for (const p of fn.params) {
-      abiValue(boundaryAbiValue(p.type)!);
-      abiPayload.name(p.name ?? "");
-    }
-    const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
-    abiPayload.byte(result !== undefined ? 1 : 0);
-    if (result !== undefined) abiValue(result);
-  }
-  // The type table (v7): the `#[export]`-annotated types' shape records, in
-  // the module's deterministic definition order (structs, then enums). A
-  // host reads them to construct an annotated type through
-  // `rho_abi_alloc_obj` even when no export's signature mentions it.
-  abiPayload.u32(exportedTypes.length);
-  for (const t of exportedTypes) {
-    abiValue(exportedTypeValue(t));
-  }
-  // The core version pair (v8), the payload's last field: the toolchain
-  // major.minor identity this build's runtime carries — a dynamic module's
-  // loader refuses a core instance whose major differs or whose minor does
-  // not meet the module's, naming both sides (spec/abi.md chapter 1).
-  // Appended as two u32s, so every earlier field kept its place; the bump
-  // (not an in-place steal) is the section's own law — an old reader refuses
-  // trailing bytes instead of stepping over them.
-  abiPayload.u32(coreVersion.major);
-  abiPayload.u32(coreVersion.minor);
-  // The build identity (v9), the payload's last field: the build's
-  // `EmitOptions.buildId` — a literal the host spelled, or the `module-hash`
-  // mode's digest, computed HERE over every byte the module carries before
-  // this section (the digest cannot describe the section that records it —
-  // no self-describing fixed point — so it is defined as the hash of the
-  // plain module's other sections, and two builds of the same inputs hash
-  // the same bytes and record the same identity). The `content` mode
-  // resolved earlier in the pipeline (compileChecked, where the source and
-  // defines live). The empty string when the build names none — the
-  // byte-identity default. A literal "module-hash" in the host's own grammar
-  // names the mode; a build wanting that exact literal spells it otherwise
-  // (the CLI's documented grammar reserves the word).
-  const buildId =
-    opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
-  abiPayload.name(buildId);
+    importsRecord.name(ext.module).name(ext.name);
+    importsRecord.u32(fn.params.length);
+    fn.params.forEach((_p, i) => {
+      writeEdge(importsRecord, importEdges[k]!.params[i]!);
+      importsRecord.name(fn.params[i]!.name ?? "");
+    });
+    importsRecord.byte(importEdges[k]!.result !== undefined ? 1 : 0);
+    if (importEdges[k]!.result !== undefined) writeEdge(importsRecord, importEdges[k]!.result!);
+  });
+  emitRecord(ABI_RECORD.imports, importsRecord);
+
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);

@@ -39,11 +39,9 @@ import {
   compile,
   instantiateRho,
   readRhoAbi,
-  readRhoAbiVersion,
   coreVersionPair,
   unpackedCoreVersion,
   DYNAMIC_POOL_BASE,
-  RHO_ABI_VERSION,
   RhoAbiMismatch,
 } from "../packages/compiler/dist/src/index.js";
 import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
@@ -300,7 +298,11 @@ function readSlot(instance, ptr, slot) {
 // ---------------------------------------------------------------------------
 // The section parser — written from spec/abi.md chapter 2's grammar, so the
 // test and the spec cannot drift apart silently: a parse failure here is a
-// spec finding.
+// spec finding. The grammar: an 8-byte fixed prologue [u16 abiMajor]
+// [u16 abiMinor][u16 coreMajor][u16 coreMinor], no LEB; then records
+// [u8 kind | bit7 must-understand][u32 byte length][payload] in the fixed
+// order; inside the payload the integers are canonical LEB128 and the frames
+// (records, pool nodes) carry fixed-width little-endian lengths.
 // ---------------------------------------------------------------------------
 
 /** Parse the payload spanning [start, end) of the `rho_abi` section. */
@@ -316,14 +318,38 @@ function parseRhoAbiPayload(wasm, start, end) {
     bounds(1);
     return wasm[p++];
   };
+  /** Fixed-width little-endian u16 (the prologue's fields) — no LEB. */
+  const u16 = () => {
+    bounds(2);
+    const value = wasm[p] | (wasm[p + 1] << 8);
+    p += 2;
+    return value;
+  };
+  /** Fixed-width little-endian u32 (the frame lengths) — no LEB. */
+  const rawU32 = () => {
+    bounds(4);
+    const value = (wasm[p] | (wasm[p + 1] << 8) | (wasm[p + 2] << 16) | (wasm[p + 3] << 24)) >>> 0;
+    p += 4;
+    return value;
+  };
+  /** Canonical LEB128 u32: overlong and truncated encodings refuse. */
   const u32 = () => {
     let result = 0;
     let shift = 0;
+    let bytes = 0;
+    let lastGroup = 0;
     for (;;) {
       const b = byte();
-      result += (b & 0x7f) * 2 ** shift;
+      bytes += 1;
+      if (bytes > 5) fail("an overlong LEB128 (a u32 in more than five bytes)");
+      lastGroup = b & 0x7f;
+      result += lastGroup * 2 ** shift;
       shift += 7;
-      if ((b & 0x80) === 0) return result;
+      if ((b & 0x80) === 0) {
+        if (bytes === 5 && (lastGroup & 0x70) !== 0) fail("a u32 LEB128 carries bits above 32");
+        if (bytes > 1 && result < 2 ** (7 * (bytes - 1))) fail("an overlong LEB128 (a shorter encoding exists)");
+        return result;
+      }
     }
   };
   const s32 = () => {
@@ -377,17 +403,99 @@ function parseRhoAbiPayload(wasm, start, end) {
     return b === 1;
   };
 
-  // One VALUE: the kind byte plus the kind's own payload (chapter 2's table).
-  const readValue = () => {
-    const kind = byte();
-    if (kind === 0) return { kind: "scalar", name: name() };
-    if (kind === 1) return { kind: "string" };
-    if (kind === 2) return { kind: "bytes" };
-    if (kind === 3) return { kind: "array-byte" };
-    if (kind >= 8 && kind <= 13) {
-      return { kind: ["array-i32", "array-i64", "array-f32", "array-f64", "array-bool", "array-char"][kind - 8] };
+  // The prologue: four fixed-width u16s.
+  if (p + 8 > end) fail("the prologue is truncated");
+  const abiVersion = { major: u16(), minor: u16() };
+  const coreVersion = { major: u16(), minor: u16() };
+
+  // The records, walked in the payload's fixed order: [kind|mu][rawU32 len]
+  // [payload]; every payload must be consumed exactly.
+  const requiredKinds = new Set([1, 2, 3, 4, 5, 6, 7]);
+  const seenKinds = new Set();
+  const records = new Map();
+  let lastKind = 0;
+  while (p < end) {
+    if (p + 5 > end) fail("a record header runs past the section's end");
+    const kindByte = byte();
+    const kind = kindByte & 0x7f;
+    const mustUnderstand = (kindByte & 0x80) !== 0;
+    const length = rawU32();
+    const recordEnd = p + length;
+    if (recordEnd > end) fail(`record ${kind} runs past the section's end`);
+    if (kind === 0) fail("record 0 is not a record (the numbering starts at 1)");
+    if (kind <= 7) {
+      if (!mustUnderstand) fail(`record ${kind} carries a clear must-understand bit`);
+      if (kind <= lastKind) {
+        fail(kind === lastKind ? `duplicate record ${kind}` : `record ${kind} appears out of the fixed order`);
+      }
+      lastKind = kind;
+      seenKinds.add(kind);
+      records.set(kind, { start: p, end: recordEnd });
+    } else if (mustUnderstand) {
+      fail(`unknown record ${kind} carries the must-understand bit — rebuild with a rho that knows it`);
     }
-    if (kind === 4) {
+    // An unknown kind with a clear bit skips via its byte length.
+    p = recordEnd;
+  }
+  for (const kind of requiredKinds) {
+    if (!seenKinds.has(kind)) fail(`missing required record ${kind}`);
+  }
+
+  /** Parse a record's payload with a fresh cursor, ending exactly at its end. */
+  const inRecord = (kind, body) => {
+    const record = records.get(kind);
+    const saved = p;
+    p = record.start;
+    const result = body(record.end);
+    if (p !== record.end) fail(`record ${kind}'s payload was not consumed exactly (${record.end - p} trailing bytes)`);
+    p = saved;
+    return result;
+  };
+
+  // The type pool (record 4): one framed node per monomorphization.
+  const pool = [];
+  inRecord(4, (recordEnd) => {
+    const count = u32();
+    for (let i = 0; i < count; i++) {
+      if (p + 12 > recordEnd) fail(`pool node ${i}'s frame runs past the record's end`);
+      p += 8; // the structural hash (recorded, FNV-1a over the canonical encoding)
+      const bodyLength = rawU32();
+      const nodeEnd = p + bodyLength;
+      if (nodeEnd > recordEnd) fail(`pool node ${i}'s body runs past the record's end`);
+      const kindCode = byte();
+      pool.push({ kindCode, nodeEnd });
+      p = nodeEnd;
+    }
+  });
+
+  // One EDGE inside a node body or signature: an inline leaf, or a
+  // type-ref to a smaller node (the by-value law; a back-reference
+  // refuses — the O(1) cycle law).
+  const readEdge = (self) => {
+    const code = byte();
+    if (code === 0) return { kind: "scalar", name: name() };
+    if (code === 1) return { kind: "string" };
+    if (code === 2) return { kind: "bytes" };
+    if (code === 3) return { kind: "array-byte" };
+    if (code >= 8 && code <= 13) {
+      return { kind: ["array-i32", "array-i64", "array-f32", "array-f64", "array-bool", "array-char"][code - 8] };
+    }
+    if (code === 14) {
+      const id = u32();
+      if (self !== undefined && id >= self) {
+        fail(`pool node ${self} references pool node ${id} — a by-value edge references only smaller ids`);
+      }
+      if (id >= pool.length) fail(`a signature references pool node ${id}, past the pool's end`);
+      return { kind: "type-ref", node: id };
+    }
+    if (code >= 4 && code <= 7) fail(`boundary value kind ${code} is a pool node kind, not an inline edge`);
+    if (code >= 128) fail(`boundary value kind ${code} is in the refused range (128..255)`);
+    fail(`reserved boundary value kind ${code} (15..127 is reserved)`);
+  };
+
+  /** One node body, parsed by its kind with edges as type-ref leaves. */
+  const readNodeBody = (kindName, self) => {
+    if (kindName === "struct") {
       const structName = name();
       const size = u32();
       const tag = u32();
@@ -396,11 +504,11 @@ function parseRhoAbiPayload(wasm, start, end) {
       for (let i = 0; i < count; i++) {
         const fieldName = name();
         const offset = u32();
-        fields.push({ name: fieldName, offset, value: readValue() });
+        fields.push({ name: fieldName, offset, value: readEdge(self) });
       }
       return { kind: "struct", name: structName, size, tag, fields };
     }
-    if (kind === 5) {
+    if (kindName === "enum") {
       const enumName = name();
       const size = u32();
       const tag = u32();
@@ -412,29 +520,76 @@ function parseRhoAbiPayload(wasm, start, end) {
         const payloads = [];
         for (let j = 0; j < payloadCount; j++) {
           const offset = u32();
-          payloads.push({ offset, value: readValue() });
+          payloads.push({ offset, value: readEdge(self) });
         }
         variants.push({ name: variantName, payloads });
       }
       return { kind: "enum", name: enumName, size, tag, variants };
     }
-    if (kind === 6) {
+    if (kindName === "option") {
       const size = u32();
       const tag = u32();
       const offset = u32();
-      return { kind: "option", size, tag, offset, inner: readValue() };
+      return { kind: "option", size, tag, offset, inner: readEdge(self) };
     }
-    if (kind === 7) {
-      const size = u32();
-      const tag = u32();
-      const okOffset = u32();
-      const errOffset = u32();
-      return { kind: "result", size, tag, okOffset, errOffset, ok: readValue(), err: readValue() };
-    }
-    fail(`unknown VALUE kind byte ${kind}`);
+    const size = u32();
+    const tag = u32();
+    const okOffset = u32();
+    const errOffset = u32();
+    return { kind: "result", size, tag, okOffset, errOffset, ok: readEdge(self), err: readEdge(self) };
   };
 
-  // One default record (v4): row byte 0 scalar / 1 string.
+  // Parse the known composite nodes' bodies (the pool record's cursor
+  // walks each frame again, now decoding).
+  inRecord(4, (recordEnd) => {
+    const count = u32();
+    const KIND_NAMES = { 4: "struct", 5: "enum", 6: "option", 7: "result" };
+    for (let i = 0; i < count; i++) {
+      p += 8;
+      const bodyLength = rawU32();
+      const nodeEnd = p + bodyLength;
+      const kindCode = byte();
+      const kindName = KIND_NAMES[kindCode];
+      if (kindName === undefined) {
+        p = nodeEnd;
+        continue; // an unknown node kind skips (the forward-compatibility law)
+      }
+      pool[i].tree = readNodeBody(kindName, i);
+      if (p !== nodeEnd) fail(`pool node ${i}'s body was not consumed exactly`);
+      p = nodeEnd;
+    }
+  });
+
+  /** Materialize a tree's type-ref leaves into the referenced shapes. */
+  const materialize = (value, path = new Set()) => {
+    if (value.kind === "type-ref") {
+      if (path.has(value.node)) {
+        return value; // the cycle closes here: the leaf stays (feature 'handle')
+      }
+      const next = new Set(path);
+      next.add(value.node);
+      return materialize(pool[value.node].tree, next);
+    }
+    if (value.kind === "struct") {
+      return { ...value, fields: value.fields.map((f) => ({ ...f, value: materialize(f.value, path) })) };
+    }
+    if (value.kind === "enum") {
+      return {
+        ...value,
+        variants: value.variants.map((v) => ({
+          name: v.name,
+          payloads: v.payloads.map((s) => ({ offset: s.offset, value: materialize(s.value, path) })),
+        })),
+      };
+    }
+    if (value.kind === "option") return { ...value, inner: materialize(value.inner, path) };
+    if (value.kind === "result") {
+      return { ...value, ok: materialize(value.ok, path), err: materialize(value.err, path) };
+    }
+    return value;
+  };
+
+  // One default record: row byte 0 scalar / 1 string.
   const readDefault = () => {
     const row = byte();
     if (row === 1) return { kind: "string", value: name() };
@@ -448,69 +603,91 @@ function parseRhoAbiPayload(wasm, start, end) {
     return { kind: "scalar", name: prim, value: s32() };
   };
 
-  const version = u32();
-  if (version !== RHO_ABI_VERSION) fail(`format version ${version}, the spec pins ${RHO_ABI_VERSION}`);
-  const compilerVersion = name();
-  const featureCount = u32();
-  const features = [];
-  for (let i = 0; i < featureCount; i++) features.push(name());
-  const capabilityCount = u32();
-  const capabilities = [];
-  for (let i = 0; i < capabilityCount; i++) capabilities.push(name());
-  const exportCount = u32();
-  const exports = [];
-  for (let e = 0; e < exportCount; e++) {
-    const exportName = name();
-    const kindByte = byte();
-    if (kindByte !== 0 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
-    const paramCount = u32();
-    const params = [];
-    const paramNames = [];
-    const paramDefaults = new Array(paramCount).fill(undefined);
-    for (let i = 0; i < paramCount; i++) {
-      params.push(readValue());
-      paramNames.push(name());
-      if (boolByte()) paramDefaults[i] = readDefault();
+  const compilerVersion = inRecord(1, () => {
+    const cv = name();
+    const buildId = name();
+    return { compilerVersion: cv, buildId };
+  });
+  const features = inRecord(2, () => {
+    const count = u32();
+    const list = [];
+    for (let i = 0; i < count; i++) list.push(name());
+    return list;
+  });
+  const capabilities = inRecord(3, () => {
+    const count = u32();
+    const list = [];
+    for (let i = 0; i < count; i++) list.push(name());
+    return list;
+  });
+  const types = inRecord(5, () => {
+    const count = u32();
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const id = u32();
+      if (id >= pool.length) fail(`exported-type row ${i} names pool node ${id}, past the pool's end`);
+      ids.push(id);
     }
-    const hasResult = boolByte();
-    const result = hasResult ? readValue() : undefined;
-    const entry = { name: exportName, kind: kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
-    if (paramDefaults.some((d) => d !== undefined)) entry.paramDefaults = paramDefaults;
-    if (result !== undefined) entry.result = result;
-    exports.push(entry);
-  }
-  const importCount = u32();
-  const imports = [];
-  for (let i = 0; i < importCount; i++) {
-    const module = name();
-    const field = name();
-    const paramCount = u32();
-    const params = [];
-    const paramNames = [];
-    for (let k = 0; k < paramCount; k++) {
-      params.push(readValue());
-      paramNames.push(name());
+    return ids.map((id) => materialize(pool[id].tree));
+  });
+  const exports = inRecord(6, () => {
+    const count = u32();
+    const rows = [];
+    for (let e = 0; e < count; e++) {
+      const exportName = name();
+      const kindByte = byte();
+      if (kindByte !== 0 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
+      const paramCount = u32();
+      const params = [];
+      const paramNames = [];
+      const paramDefaults = new Array(paramCount).fill(undefined);
+      for (let i = 0; i < paramCount; i++) {
+        params.push(materialize(readEdge()));
+        paramNames.push(name());
+        if (boolByte()) paramDefaults[i] = readDefault();
+      }
+      const hasResult = boolByte();
+      const result = hasResult ? materialize(readEdge()) : undefined;
+      const entry = { name: exportName, kind: kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
+      if (paramDefaults.some((d) => d !== undefined)) entry.paramDefaults = paramDefaults;
+      if (result !== undefined) entry.result = result;
+      rows.push(entry);
     }
-    const hasResult = boolByte();
-    const result = hasResult ? readValue() : undefined;
-    const entry = { module, name: field, params, paramNames };
-    if (result !== undefined) entry.result = result;
-    imports.push(entry);
-  }
-  // v7's exported-type table (the #[export] law): one count, then per
-  // annotated type a VALUE record (kind 4 struct / 5 enum) — a module with
-  // no annotation writes the zero count alone, one byte.
-  const typeCount = u32();
-  const types = [];
-  for (let t = 0; t < typeCount; t++) types.push(readValue());
-  // v8's core version pair: two u32s (major, then minor) — the toolchain
-  // identity the dynamic shape loads on.
-  const coreVersion = { major: u32(), minor: u32() };
-  // v9's build identity, the payload's last field: one name — the build's
-  // EmitOptions.buildId ("" when the build named none).
-  const buildId = name();
+    return rows;
+  });
+  const imports = inRecord(7, () => {
+    const count = u32();
+    const rows = [];
+    for (let i = 0; i < count; i++) {
+      const module = name();
+      const field = name();
+      const paramCount = u32();
+      const params = [];
+      const paramNames = [];
+      for (let k = 0; k < paramCount; k++) {
+        params.push(materialize(readEdge()));
+        paramNames.push(name());
+      }
+      const hasResult = boolByte();
+      const result = hasResult ? materialize(readEdge()) : undefined;
+      const entry = { module, name: field, params, paramNames };
+      if (result !== undefined) entry.result = result;
+      rows.push(entry);
+    }
+    return rows;
+  });
   if (p !== end) fail(`payload carries ${end - p} trailing bytes`);
-  return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
+  return {
+    abiVersion,
+    buildId: compilerVersion.buildId,
+    compilerVersion: compilerVersion.compilerVersion,
+    features,
+    capabilities,
+    exports,
+    imports,
+    types,
+    coreVersion,
+  };
 }
 
 /** Walk the custom sections; return the `rho_abi` payload's [start, end). */
@@ -725,18 +902,14 @@ describe("abi conformance (spec/abi.md leg a)", () => {
   });
 
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
-    // The identity fields (chapter 2's opening law): the current counter
-    // (v9's law — the core version pair, the global kind byte and the
-    // build identity), the bare compile records no compiler version, a pure
-    // module records no feature and no capability, and the core pair is
-    // this toolchain's own.
-    assert.equal(FIXTURE_ABI.version, RHO_ABI_VERSION);
-    assert.equal(FIXTURE_ABI.version, 9, "the spec's counter is 9 (v2 the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global kind byte, v9 the build identity)");
-    assert.equal(FIXTURE_ABI.compilerVersion, "");
-    assert.deepEqual(FIXTURE_ABI.features, []);
-    assert.deepEqual(FIXTURE_ABI.capabilities, []);
-    assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records this toolchain's own core pair");
-    assert.equal(FIXTURE_ABI.buildId, "", "the bare build names no identity");
+    // The identity fields (chapter 1 and 2's law): the numbering starts at
+    // abi 1.0 / core 1.0 with the record grammar; the bare compile records
+    // no compiler version and no build id, a pure module records no feature
+    // and no capability, and the core pair is the core counter's own.
+    assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 0 }, "the spec's numbering restarts at 1.0 with the record grammar");
+    assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 0 }, "the core counter restarts at 1.0 beside it");
+    assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
+    assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
     assert.deepEqual(FIXTURE_ABI.features, []);
     assert.deepEqual(FIXTURE_ABI.capabilities, []);
@@ -800,24 +973,150 @@ describe("abi conformance (spec/abi.md leg a)", () => {
     // instead of guessing (chapter 2's reading law).
     const truncated = FIXTURE_WASM.subarray(0, FIXTURE_WASM.length - 1);
     assert.equal(readRhoAbi(truncated), undefined);
-    // A foreign format version: the fast path reports it, the full reader
-    // refuses it, and the checked loader refuses the module naming both
-    // numbers (chapter 1's consumer law).
+    // A foreign abiMajor: the one reader refuses it, and the checked loader
+    // refuses the module naming both pairs (chapter 1's consumer law). A
+    // higher abiMinor, by contrast, loads — the addition never refuses.
     const [start] = findRhoAbiSection(FIXTURE_WASM);
     const foreign = new Uint8Array(FIXTURE_WASM);
-    foreign[start] = RHO_ABI_VERSION + 1; // the version u32's first byte: one past the current counter (both single-byte LEBs at this size)
-    assert.equal(readRhoAbiVersion(foreign), RHO_ABI_VERSION + 1);
+    foreign[start] = 2; // the prologue's abiMajor low byte: one past this reader's major
     assert.equal(readRhoAbi(foreign), undefined);
     await assert.rejects(
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.equal(error.moduleVersion, RHO_ABI_VERSION + 1);
-        assert.equal(error.hostVersion, RHO_ABI_VERSION);
+        assert.deepEqual(error.moduleVersion, { major: 2, minor: 0 });
+        assert.deepEqual(error.hostVersion, { major: 1, minor: 0 });
         assert.match(error.message, /recompile the module/);
         return true;
       },
     );
+    const newerMinor = new Uint8Array(FIXTURE_WASM);
+    newerMinor[start + 2] = 7; // the abiMinor low byte: seven ahead
+    const newerAbi = readRhoAbi(newerMinor);
+    assert.ok(newerAbi, "a higher abiMinor loads");
+    assert.deepEqual(newerAbi.abiVersion, { major: 1, minor: 7 });
+  });
+
+  it("forward compatibility: an unknown clear-bit record skips, a must-understand one refuses by number, a reserved VALUE code refuses", async () => {
+    // Rebuild the real artifact with extra bytes appended inside the
+    // rho_abi section (the section's size rewritten with it): the shape a
+    // future minor's addition takes — records ride after the required ones.
+    const sectionBounds = () => {
+      let p = 8; // the fixed magic + version header
+      const u32At = () => {
+        let result = 0;
+        let shift = 0;
+        for (;;) {
+          const b = FIXTURE_WASM[p++];
+          result += (b & 0x7f) * 2 ** shift;
+          shift += 7;
+          if ((b & 0x80) === 0) return result;
+        }
+      };
+      while (p < FIXTURE_WASM.length) {
+        const afterId = p + 1;
+        const id = FIXTURE_WASM[p++];
+        const size = u32At();
+        const afterSize = p;
+        const bodyEnd = p + size;
+        if (id === 0) {
+          const nameLen = u32At();
+          const payloadStart = p + nameLen;
+          if (new TextDecoder().decode(FIXTURE_WASM.subarray(p, payloadStart)) === "rho_abi") {
+            return [afterId, afterSize, bodyEnd];
+          }
+        }
+        p = bodyEnd;
+      }
+      throw new Error("spec walk: the module carries no rho_abi section");
+    };
+    const moduleWithRider = (rider) => {
+      const [afterId, afterSize, bodyEnd] = sectionBounds();
+      const sizeBytes = [];
+      let size = bodyEnd - afterSize + rider.length;
+      for (;;) {
+        const b = size & 0x7f;
+        size >>>= 7;
+        if (size === 0) {
+          sizeBytes.push(b);
+          break;
+        }
+        sizeBytes.push(b | 0x80);
+      }
+      return new Uint8Array([
+        ...FIXTURE_WASM.subarray(0, afterId),
+        ...sizeBytes,
+        ...FIXTURE_WASM.subarray(afterSize, bodyEnd),
+        ...rider,
+        ...FIXTURE_WASM.subarray(bodyEnd),
+      ]);
+    };
+    // An unknown record with the must-understand bit clear (kind 42, a
+    // future minor's addition): the reader skips it through its byte length
+    // and answers the same surface — and the module still instantiates and
+    // runs leak-free (a custom section never invalidates a module).
+    const riderClear = new Uint8Array([0x2a, 3, 0, 0, 0, 1, 2, 3]);
+    const withClear = moduleWithRider(riderClear);
+    const readClear = readRhoAbi(withClear);
+    assert.ok(readClear, "an unknown clear-bit record skips");
+    assert.deepEqual(readClear, readRhoAbi(FIXTURE_WASM));
+    const clearInstance = await instantiateRho(withClear);
+    assert.equal(clearInstance.exports.main(), 0);
+    assert.equal(clearInstance.exports.__rho_live_objects(), 0, "the run stays leak-free");
+    // The same record with the bit set: a reader that cannot spell it
+    // refuses, naming the record number — the grammar it would misread is
+    // behind that byte.
+    const riderSet = new Uint8Array([0x2a | 0x80, 3, 0, 0, 0, 1, 2, 3]);
+    const refusals = [];
+    assert.equal(readRhoAbi(moduleWithRider(riderSet), { refuse: (r) => refusals.push(r) }), undefined);
+    assert.match(refusals.join(""), /record 42/);
+    // A reserved VALUE code (15..127) in edge position: the inline edge
+    // alphabet is frozen at this ABI major and an unframed edge cannot be
+    // skipped, so the reader refuses naming the number. A refused code
+    // (128..255) answers the same way. The payload here is spelled from
+    // chapter 2 alone: the 8-byte prologue, then the seven required
+    // records, the exports record carrying one export whose parameter's
+    // edge byte is the foreign code. The payload-internal integers are
+    // canonical LEB; the frames' lengths are fixed-width little-endian.
+    const raw32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+    const leb = (v) => {
+      const out = [];
+      for (;;) {
+        const b = v & 0x7f;
+        v >>>= 7;
+        if (v === 0) {
+          out.push(b);
+          return out;
+        }
+        out.push(b | 0x80);
+      }
+    };
+    const half16 = (v) => [v & 255, (v >> 8) & 255];
+    const name = (s) => [...leb(s.length), ...[...s].map((c) => c.charCodeAt(0))];
+    const record = (kind, body) => [kind | 0x80, ...raw32(body.length), ...body];
+    const payloadWithForeignEdge = (code) => [
+      ...half16(1), ...half16(0), ...half16(1), ...half16(0),
+      ...record(1, [...name(""), ...name("")]),
+      ...record(2, [0]),
+      ...record(3, [0]),
+      ...record(4, [0]),
+      ...record(5, [0]),
+      ...record(6, [...leb(1), ...name("f"), 0x00, ...leb(1), code, ...name("a"), 0x00, 0x00]),
+      ...record(7, [0]),
+    ];
+    const moduleWithPayload = (payload) => {
+      const framed = [...name("rho_abi"), ...payload];
+      return new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x00, ...leb(framed.length), ...framed,
+      ]);
+    };
+    for (const code of [15, 42, 200]) {
+      const edgeRefusals = [];
+      const withEdge = moduleWithPayload(payloadWithForeignEdge(code));
+      assert.equal(readRhoAbi(withEdge, { refuse: (r) => edgeRefusals.push(r) }), undefined, `edge kind ${code}`);
+      assert.match(edgeRefusals.join(""), new RegExp(`\\b${code}\\b`), `edge kind ${code} refuses by number`);
+    }
   });
 
   it("an extern group is declared in source, recorded in the section, and bound by the host", async () => {
@@ -1102,21 +1401,37 @@ describe("abi conformance: the dynamic library (rho build --lib)", () => {
         return true;
       },
     );
-    // An older minor: the not-met refusal, both minors named.
+    // An older minor: the not-met refusal, both minors named. The core
+    // counter sits at minor 0 (the grammar restart), so the module's baked
+    // requirement rises by one instead of the core's report falling below
+    // it — the same check, exercised from the other side of the compare.
+    const loaderPath = join(dist, "pairlib.js");
+    const loaderText = readFileSync(loaderPath, "utf8");
+    // The comparison and the message each bake the required minor; both rise.
+    const raisedText = loaderText
+      .replace(new RegExp(`__coreMinor < ${minor}`), `__coreMinor < ${minor + 1}`)
+      .replace(
+        new RegExp(`\\+ ${minor} \\+ ", the core instance provides minor "`),
+        `+ ${minor + 1} + ", the core instance provides minor "`,
+      );
+    assert.notEqual(raisedText, loaderText, "the generated loader bakes the required minor");
+    writeFileSync(loaderPath, raisedText);
+    const raisedLoader = (await import(`file://${loaderPath}?raised=${Date.now()}`)).default;
     const olderMinor = {
       ...core,
-      __rho_core_version: () => (BigInt(major) << 32n) | BigInt(minor - 1),
+      __rho_core_version: () => (BigInt(major) << 32n) | BigInt(minor),
     };
     await assert.rejects(
-      () => loader({ core: olderMinor }),
+      () => raisedLoader({ core: olderMinor }),
       (err) => {
         assert.ok(err instanceof TypeError, "the refusal is a TypeError");
         assert.match(err.message, /core minor not met/);
-        assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the module's required minor is named");
-        assert.match(err.message, new RegExp(`minor ${minor - 1}\\b`), "the offered core's minor is named");
+        assert.match(err.message, new RegExp(`minor ${minor + 1}\\b`), "the module's required minor is named");
+        assert.match(err.message, new RegExp(`minor ${minor}\\b`), "the offered core's minor is named");
         return true;
       },
     );
+    writeFileSync(loaderPath, loaderText);
     // A newer minor is the additive case: the same major loads and runs.
     const newerMinor = {
       ...core,
