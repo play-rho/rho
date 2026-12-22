@@ -1110,6 +1110,10 @@ registry disagree, so the page cannot drift from the probes.
 - `imgkit/pipeline-law`
 - `imgkit/site-art-no-leak`
 
+## toml
+
+- `toml/manifest-dependencies`
+
 ## evalorder
 
 - `evalorder/range-bounds-once`

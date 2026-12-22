@@ -1,4 +1,4 @@
-// title: std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial
+// title: std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial, toml
 //
 // The std doc-comment examples' real checks for the serialization and
 // container units. Each `ex*` function rebuilds one doc example's exact
@@ -16,6 +16,7 @@ import "std/hash";
 import "std/hex";
 import "std/json";
 import "std/test";
+import "std/toml";
 import "web/serial";
 
 // Run one doc example: check the exact output it must print, then print it.
@@ -828,6 +829,50 @@ fn exCodecFrame() -> string {
   out
 }
 
+fn exTomlManifest() -> string {
+  let mut out = "";
+  let doc: toml.TomlValue = toml.parse("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n".intoBytes()).unwrapOr(
+    toml.TomlValue.Null,
+  );
+  let name = toml.getPath(doc, "package.name").andThen(toml.asText).unwrapOr("?");
+  out += name + "\n";
+  out += toml.formatDoc(doc) + "\n";
+  out
+}
+
+fn exTomlGetPath() -> string {
+  let mut out = "";
+  let doc: toml.TomlValue = toml.parse("[dependencies]\n\"@rho-libs/ini\" = { npm = \"^0.1.0\" }\n".intoBytes()).unwrapOr(
+    toml.TomlValue.Null,
+  );
+  let spec = toml.getPath(doc, "dependencies.\"@rho-libs/ini\"");
+  let miss = toml.getPath(doc, "dependencies.ini");
+  out += "${spec.isSome()}\n";
+  out += "${miss.isNone()}\n";
+  out
+}
+
+struct TomlDep {
+  npm: string,
+}
+
+fn exTomlParseAs() -> string {
+  let mut out = "";
+  let text = "[deps]\nleft = { npm = \"^1.0\" }\n".intoBytes();
+  let doc: toml.TomlValue = toml.parse(text).unwrapOr(toml.TomlValue.Null);
+  if let Option.Some(t) = toml.getPath(doc, "deps.left") {
+    match toml.decode[TomlDep](t) {
+      Result.Ok(d) => {
+        out += d.npm + "\n";
+      },
+      Result.Err(e) => {
+        out += "err: ${e.msg}\n";
+      },
+    }
+  }
+  out
+}
+
 fn main() -> i32 {
   let s = test.suiteNew();
   let s = check(s, "base64.encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
@@ -885,6 +930,14 @@ fn main() -> i32 {
   let s = check(s, "json.atOr", "22\n-1\ntrue\n", exJsonAtOr());
   let s = check(s, "json.asInt", "exact: true, nearest: false\n", exJsonAsInt());
   let s = check(s, "json.andThen", "attic\ntrue true\n", exJsonAndThen());
+  let s = check(
+    s,
+    "toml.manifest",
+    "demo\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n",
+    exTomlManifest(),
+  );
+  let s = check(s, "toml.getPath", "true\ntrue\n", exTomlGetPath());
+  let s = check(s, "toml.parseAs", "^1.0\n", exTomlParseAs());
   if test.failed(s) {
     println(test.report(s));
   }

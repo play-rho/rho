@@ -77,7 +77,6 @@ column is the memory of the alternative, for the implementer only.
 | Binary dependencies | a package ships `*.wasm` and its section, never an intermediate form; its surface holds **concrete types only — generics do not cross a binary interface**; a package lists the instantiations it offers (`[lib.instantiate]`), each a `$name` door keyed by structural hash, and an unlisted one is refused naming the two fixes; the consumer's link prunes what it does not reach (the body of every function the program does not reach is replaced with `unreachable`, unreferenced data segments are dropped) from callee lists the section carries; source stays the default — a package whose value is generic ships source (items 125, 52) | shipping compiler IR — a second format to version, verify and keep safe, for a code-size win the pruning gives without it; instantiating generics from a binary — no format does it without shipping the IR; no pruning — a dependency's whole body ships inside every consumer, and item 104's law would stop at the package edge |
 | Trap and exit | a trap stops the call, never the instance: memory stays valid, the leak is counted and readable, and the host decides whether to continue; unwinding (defers and drops on the trap and exit paths) is a build mode; `exit` ends the process on a process host and throws `RhoExit` on an embedder or in a browser (items 127, 128, 129) | unwinding only — it needs the exception-handling proposal, so an engine without it would lose cleanup with no fallback; abort only — a trap leaks every resource a local holds, in every host; a process exit inside a library — a library must never end its host's process |
 | Packages | `@play-rho/core`, `@play-rho/std` and `@play-rho/runtime` are the toolchain's; everything else is `@rho-libs/<name>` with no prefix — a single-module package takes its module's name, a multi-module package its need's name; versions live only in `rho.toml`, sources carry no version lines (item 55) | `std-data`-style prefixes under the toolchain scope — the package name should say what it is for, and aliases already settle any clash |
-| std's boundary | the default set holds what a rho project itself needs or every program reads: `toml` (the manifest's format; the self-hosting set reads `rho.toml`) and the ordered map join std (items 105–106); the other codecs stay where the catalog put them or in the backlog | TOML in `@rho-libs/toml` — a project that reads its own manifest would depend on an extra package |
 | core vs std | what the compiler emits calls to is core; what needs no import is core.builtins (rho source); what needs an import is std; environment services are declared externs or WASI (item 52) | Map/Set methods in std — `std = false` would disable the language's builtins |
 | Host surface | `[host] wasi = "none" \| "streams" \| "fs" \| "full"`; extern groups stay in source; a host that cannot serve a tier, a group or a capability refuses it **by name** — at instantiate, or at the call — and names the alternative (items 52, 90, 127) | implicit WASI — a module's needs are invisible until instantiation fails; a silent stub — the program would run against a host that answers nothing |
 | Export names | specification names fixed; `#[export]` names verbatim; link exports `$a…` (item 52) | one rule for all three — either the spec breaks or the user's API shrinks |
@@ -1339,27 +1338,6 @@ output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
 
-### 105. `std/toml`
-
-**Why.** The project's own manifest is TOML and rho cannot read one: a rho
-tool that reads a `rho.toml` — a package's own build step, a config
-reader — cannot be written, and a program falls back to a hand-rolled
-parser.
-
-**Change.** `std/toml` in the std package beside `json`: `parse(text)
--> Result[TomlValue, ParseErr]` (the document model: tables, arrays,
-inline tables, the four scalar types with their literal forms, dotted
-keys, multi-line strings), `TomlValue.get(path)`, `format(value)` and
-`format(table)` in the canonical style `rho fmt` writes manifests in,
-`encode[T]`/`decode[T]` through the synthesized `ToJson`/`FromJson`
-shapes where the types fit. It parses the repository's own `rho.toml`
-files as its conformance corpus.
-
-**Acceptance.** The TOML corpus (the official `toml-test` cases pinned as
-fixtures) passes; every `rho.toml` in this repository parses and
-re-formats to the formatter's output; the `.d.ts` and the site's unit
-page exist; a claimcheck probe reads a manifest's `[dependencies]`.
-
 ### 106. The ordered map joins std; `ini`'s section index
 
 **Why.** `Map` and `Set` iterate in an order unspecified across toolchain
@@ -2173,7 +2151,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
-  55 the site follows the placement · 105 toml · 106 omap and ini ·
+  55 the site follows the placement · 106 omap and ini ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site · 122 examples ·
   123's document pass · 51 the libraries' module pages

@@ -359,9 +359,11 @@ fn main() -> i32 {
             The <em>fill</em> form takes the value: <code>Array.new(n, v)</code> answers
             length n with every slot holding v. The distinction matters at every read: after
             <code>Array.new(4)</code>, index 0 is still out of bounds; after
-            <code>Array.new(4, 0)</code> it is a legal 0. (The fill value refuses a mutable
-            reference type — every slot would alias one object — and names the tabulate
-            spelling as the fix.)
+            <code>Array.new(4, 0)</code> it is a legal 0. The element type comes from the
+            binding's annotation (<code>let xs: Array[i32] = Array.new(4)</code>) or explicit
+            type arguments (<code>Array.new[i32](4)</code>) — nothing defaults silently. (The
+            fill value refuses a mutable reference type — every slot would alias one object —
+            and names the tabulate spelling as the fix.)
           </p>
         </div>
         <div class="guide-cards">

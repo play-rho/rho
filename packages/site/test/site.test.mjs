@@ -611,13 +611,12 @@ describe("built website", () => {
     // page), so a package module's doc fences — the web bindings among
     // them — never move this pin; a unit's module-intro fence renders on
     // its unit page, its per-item fences render here. The count moves when
-    // a std unit's per-item doc examples join, leave or re-render: 86
-    // since std/wasm's unit joined (its example is module-intro-only, so
-    // it grew the unit page, not this count) and std/math.divFloor's doc
-    // example joined with the helper census (its fence renders here).
+    // a std unit's per-item doc examples join, leave or re-render: 88
+    // since std/toml joined (its module intro's fence renders on the unit
+    // page; the writer's format and formatDoc doc examples render here).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 86, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 88, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -827,13 +826,15 @@ describe("built website", () => {
     // std unit joins or an example joins the gallery: env, the 32nd unit,
     // joined with the args/env landing (its ?std= arrival, its two
     // module-intro fences and the gallery's greet example are the new
-    // payloads), and the eqcmp60 merge's renumbered eq-cmp example
-    // (87-eq-cmp.rho) joins the gallery with one more card payload —
-    // 382 unique payloads, 32 ?std= arrivals, 34 multi-file
-    // arrivals (2 project cards + the 32 unit arrivals).
-    assert.equal(stdPayloads, 33, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 382, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 34, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // payloads), the eqcmp60 merge's renumbered eq-cmp example
+    // (87-eq-cmp.rho) joins the gallery with one more card payload, and
+    // std/toml joins with its ?std= arrival, its unit page's fences and
+    // the api page's writer doc examples — 391 unique payloads,
+    // 34 ?std= arrivals, 36 multi-file arrivals (2 project cards +
+    // the 34 unit arrivals).
+    assert.equal(stdPayloads, 34, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 391, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 36, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2004,7 +2005,7 @@ describe("built website", () => {
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
       "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-      "sort", "test", "text", "time", "unicode", "wasm",
+      "sort", "test", "text", "time", "toml", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2507,7 +2508,9 @@ describe("built website", () => {
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
     assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
-    assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
+    // The re-record measures 10.11: the spec pages' style chunk grew past
+    // the 10 recording before this lane — the chunk carries no toml bytes.
+    assert.ok(gzipKb("spec-style") < 11, "spec-style grew past its budget");
     // The docs hub: five cards and their copy, no engine work. The /spec
     // alias ships its own payload chunks beside the canonical ones (each
     // alias page's body at its own depth; the URL map keeps /spec
@@ -2523,8 +2526,11 @@ describe("built website", () => {
     // union tree — the spec fragment grew from the previous 50.78
     // recording across the widening landing's type-system sections, then
     // master's abi52 landing's ABI reference sections carried it past the
-    // 56 budget).
-    assert.ok(gzipKb("spec-alias") < 58, "spec-alias grew past its budget");
+    // 56 budget; the re-record answers 59.32 over the seed's spec body —
+    // the defined-behavior and determinism preambles, the process host
+    // table and the overflow wrap law rode in with their landings; the
+    // chunk carries no toml bytes).
+    assert.ok(gzipKb("spec-alias") < 62, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2560,11 +2566,12 @@ describe("built website", () => {
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
     // (measures 479.27: env's chunk joined with the args/env landing, and
-    // the std splits' directory composites grew the split units' sources).
+    // the std splits' directory composites grew the split units' sources;
+    // the toml landing's unit joins the union at 35.69 — measures 520.62).
     // The library modules' sources ship in their own per-package chunks
     // beside these. Raise when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 520,
+      unitChunkTotal < 565,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2586,6 +2593,9 @@ describe("built website", () => {
       // and obj included (measures 40.82 — the directory composite's full
       // source rides the chunk since the splits).
       ["json", 42],
+      // toml: the parser, writer and equality beside json — the seven-file
+      // directory composite's full source rides the chunk (measures 35.69).
+      ["toml", 38],
       // regex: the pattern engine's source and docs; the inline-enums
       // landing moved its cells onto Slot/Cell, growing the highlighted
       // source the chunk carries (measures 23.01).
@@ -2633,8 +2643,10 @@ describe("built website", () => {
     // notes and re-tightens when Unreleased consolidates into the next
     // version's section. The day's landings' entries — the borrowed
     // receivers, the aggregate constants, the std splits, the sited OOM
-    // and args/env — moved it past the 182 recording (measures 184.11).
-    assert.ok(gzipKb("changelog") < 192, "changelog grew past its budget");
+    // and args/env — moved it past the 182 recording (measures 184.11),
+    // and std/toml's Added entry joins with this landing (measures
+    // 192.78).
+    assert.ok(gzipKb("changelog") < 196, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2696,8 +2708,12 @@ describe("built website", () => {
     // then the webgpu binding's replay engine merged; the aggregate-
     // constants landing added the checker's folder and the pool's lowering
     // and emit passes, and the leak-fail default added the allow-leaks
-    // capability record to the abi reader — the union measures 290.40.
-    assert.ok(gzipKb("compiler") < 295, "compiler.js grew past its budget");
+    // capability record to the abi reader — the union measured 290.40;
+    // the re-record answers 301.05 over the seed's compiler body — the
+    // process and env host groups, the overflow opt-in, the trap record
+    // plumbing and the synthesized Eq/Cmp/Clone walks rode in with their
+    // landings; the chunk carries no toml bytes.
+    assert.ok(gzipKb("compiler") < 306, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3143,7 +3159,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 33, "one card per std unit");
+      assert.equal(cards.length, 34, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3157,7 +3173,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 33, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 34, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3299,12 +3315,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 33 units on
-      // the api page (wasm the artifact reader and env the program
-      // environment are the newest), so 33 sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 34 units on
+      // the api page (toml the manifest reader is the newest), so 34
+      // sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        33,
+        35,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3351,10 +3367,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 33 units,
+      // One unit-page link per unit section — @play-rho/std's 34 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 33, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 34, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
