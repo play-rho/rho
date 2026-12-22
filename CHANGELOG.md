@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
+  that shares no heap object with `x` (assignment stays the retain). The
+  compiler synthesizes the copy on demand for every type whose members
+  themselves carry the law, exactly as it synthesizes a Show printer or a
+  structural `Eq` walk: every primitive copies (a string's pointer moves
+  with its retain — immutable, so sharing IS a deep copy); `Array`, `Map`,
+  `Set` and `Bytes` build a fresh container and clone their elements; a
+  heap struct, enum or tuple rebuilds member-wise, composite members
+  dispatching through their own `clone` (self-referential shapes resolve by
+  name); value structs, fixed arrays and inline enums copy flat. `Clone` is
+  a compiler-provided trait (`fn clone(self) -> Self`), a `T: Clone` bound
+  materializes the walk like a `T: Show` bound, and a user `impl Clone for
+  T` declared anywhere in the module wins — over the synthesized walk and
+  over a member refusal alike. The never-copy shapes refuse with their own
+  pointed wording: closures and function values (the value is its
+  environment), `Weak` (upgrade first), slices (clone the owning
+  collection), trait objects (`Clone` only through a `Clone` supertrait,
+  which the language does not carry yet), and a fixed-array receiver
+  (assignment is already the member-wise copy). A member that refuses the
+  walk refuses the owner's `.clone()` naming the member and the two ways
+  out — a user `impl Clone`, or another member type. The editor surfaces
+  ride the checker's `cloneDefaults` set (dot-completion and hover beside
+  `eq`/`cmp`'s); the alloc-log counters pin the copies in the compiler
+  suite's clone-synthesis tests, and the `tests/examples` clone suite holds
+  the deep-copy computation to its exact values (spec/reference/types.md's
+  "The deep copy" section states the law).
+
 - **build-time constants and build identity** — a `const NAME: T = …;` may
   be overridden at build time: `rho build --set NAME=value` (repeatable, and
   on `rho run` and `rho test`), `[build.define] NAME = "value"` in `rho.toml`

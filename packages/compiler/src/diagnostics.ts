@@ -397,9 +397,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "traits, impls & methods",
     summary:
-      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls",
+      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls, the synthesized deep copy",
     cause:
-      "a trait law breaks — an impl misses a required method or misfits its signature, a `dyn` object carries the wrong shape, a method (or operator overload) cannot resolve, or a reserved trait name is re-declared",
+      "a trait law breaks — an impl misses a required method or misfits its signature, a `dyn` object carries the wrong shape, a method (or operator overload) cannot resolve, a `.clone()` lands on a type the deep-copy law never covers (the receiver itself is a closure or function value, a `Weak`, a slice or a trait object, or a member of the receiver's shape refuses the walk — that refusal names the member and the two ways out: a user `impl Clone`, or another member type), or a reserved trait name is re-declared",
     fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, and keep the impl header's trait and target types plain",
     example: "missing method 'area' in impl 'Shape' for 'Circle'",
     repro: {

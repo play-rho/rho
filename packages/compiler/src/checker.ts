@@ -23,6 +23,7 @@ import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
 import { WithEqCmp } from "./checker/eqcmp.js";
+import { WithClone } from "./checker/clone.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
 import { WithOperators } from "./checker/operators.js";
@@ -88,6 +89,7 @@ const CheckerFull =
   WithExpressions(
   WithShow(
   WithEqCmp(
+  WithClone(
   WithKeys(
   WithJson(
   WithOperators(
@@ -104,6 +106,7 @@ const CheckerFull =
   WithPatterns(
   WithStatements(
     Checker,
+  )
   )
   )
   )
@@ -263,6 +266,7 @@ export function checkModule(
     showDefaults: checker.showDefaults,
     eqDefaults: checker.eqDefaults,
     cmpDefaults: checker.cmpDefaults,
+    cloneDefaults: checker.cloneDefaults,
     keyHelpers: checker.keyHelpersMap,
     mainErrShow: checker.mainErrShow,
     compoundAssignCalls: checker.compoundAssignCalls,

@@ -467,6 +467,14 @@ export class Checker {
    * reachability truth editors read, as `showDefaults` is for printers.
    */
   readonly cmpDefaults = new Set<string>();
+  /**
+   * The types whose `Clone` impl is a compiler-provided deep copy (see
+   * `ensureCloneDefault`), keyed by the type's `typeName` spelling — the
+   * reachability truth editors read, as `eqDefaults`/`cmpDefaults` are for
+   * the compare walks: a type never cloned anywhere is absent, and a user
+   * `impl Clone` keeps its type out of the set.
+   */
+  readonly cloneDefaults = new Set<string>();
   /** The composite key walks (see `Checker.ensureKeyHelpers`), by boxed type name. */
   readonly keyHelpersMap = new Map<string, KeyHelperSet>();
   /** Fresh-local counter for the synthesized walk bodies (see `keyFresh`). */
@@ -1303,6 +1311,23 @@ export interface Checker {
   ): { member: string; memberType: RhoType; variant: boolean } | undefined;
   ensureEqDefault(type: RhoType, span: Span): FnSignature | undefined;
   ensureCmpDefault(type: RhoType, span: Span): FnSignature | undefined;
+  canClone(type: RhoType, visiting: Set<string>): boolean;
+  firstCloneRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  cloneMemberLaw(t: RhoType): string;
+  cloneReceiverNote(recvType: RhoType): string | undefined;
+  cloneRefusalMessage(recvType: RhoType, tName: string): string;
+  resolveCloneCall(recvType: RhoType, tName: string, span: Span, args: Expr[]): FnSignature | undefined;
+  refuseDynClone(recvType: DynType, tName: string, span: Span, args: Expr[]): boolean;
+  refuseFixArrayClone(tName: string, elemName: string, span: Span, args: Expr[]): boolean;
+  ensureCloneDefault(type: RhoType, span: Span): FnSignature | undefined;
+  clonePiece(expr: Expr, type: RhoType): Expr;
+  buildCloneDecl(type: RhoType, mangled: string): FnDecl | undefined;
+  cloneDeclShell(name: string, type: RhoType, stmts: Stmt[], tail: Expr): FnDecl;
+  cloneCollectionBody(type: RhoType): { stmts: Stmt[]; tail: Expr };
+  cloneStructLit(def: StructDef, piece: (f: { name: string; type: RhoType }) => Expr): Expr;
+  cloneEnumTail(type: EnumType, self: Expr): Expr;
   eqWalkParam(type: RhoType, name: string): Param;
   eqWalkDecl(name: string, type: RhoType, ret: "bool" | "i32", tail: Expr): FnDecl;
   eqBin(a: Expr, b: Expr): Expr;

@@ -201,6 +201,48 @@ export function makeDropTraitDecl(): TraitDecl {
   };
 }
 
+/**
+ * The Clone trait, the one deep-copy contract: `x.clone()` answers a value
+ * that shares no heap object with `x`. Like the operator traits and Show it
+ * is a compiler-provided declaration (a user `trait Clone` is rejected as a
+ * duplicate), so an `impl Clone for P` needs no trait declaration of its own
+ * — and a user impl always wins over the compiler-provided deep copy, the
+ * `impl Eq` precedent: the impl defines what copying the type means, and a
+ * member whose own type refuses the walk (a closure field, a `Weak`) no
+ * longer refuses the owner once the impl exists. The signature names `Self`
+ * in the receiver and the result, so `dyn Clone` has no object form — a
+ * trait object is `Clone` only through its trait's own `Clone` supertrait,
+ * a form the trait system does not carry yet. The deep-copy walk itself is
+ * the checker's synthesis (`Checker.ensureCloneDefault`): strings retain,
+ * collections clone their elements, value structs copy flat.
+ */
+export function makeCloneTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const method: TraitMethodSig = {
+    name: "clone",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        span: zero,
+      },
+    ],
+    returnType: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Clone",
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
 /** The one name a trait object's flat vtable cannot resolve for a trait. */
 export const SELF_ONLY: readonly string[] = ["Self"];
 

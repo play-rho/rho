@@ -46,6 +46,7 @@ import {
   OPERATOR_TRAIT_NAMES,
   OPERATOR_TRAIT_SPECS,
   canBeTraitObject,
+  makeCloneTraitDecl,
   makeDropTraitDecl,
   makeOperatorTraitDecl,
   makeShowTraitDecl,
@@ -101,12 +102,15 @@ return class extends Base {
     // the same name is rejected as a duplicate and `impl Add for X` resolves
     // without any user declaration. Show joins them: the one printing
     // contract `println` and `${...}` dispatch through (see
-    // makeShowTraitDecl for the one-trait law).
+    // makeShowTraitDecl for the one-trait law). Clone joins too: the one
+    // deep-copy contract `x.clone()` dispatches through (see
+    // makeCloneTraitDecl for the deep-copy law).
     for (const spec of OPERATOR_TRAIT_SPECS) {
       this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
     }
     this.traits.set("Show", makeShowTraitDecl());
     this.traits.set("Drop", makeDropTraitDecl());
+    this.traits.set("Clone", makeCloneTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -610,6 +614,11 @@ return class extends Base {
           } else {
             this.ensureCmpDefault(concrete, span);
           }
+        } else if (trait.name === "Clone") {
+          // The deep copy materializes for its bound the same way: a
+          // `T: Clone` bound on a copy-carrying concrete type is the site
+          // the synthesized walk exists for.
+          this.ensureCloneDefault(concrete, span);
         } else {
           const toJson = this.toJsonTraitInfo();
           if (toJson !== undefined && trait.name === toJson.name) {
