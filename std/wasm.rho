@@ -1231,8 +1231,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       }
       // The version the surface answers: bound before the record walk — a
       // local read again at the construction site, ~340 lines later, comes
-      // back stale (the register does not survive the walk's loops; a
-      // minimized repro rode the lane report).
+      // back stale (the register does not survive the walk's loops).
       let recordedVersion: u32 = abiMajor as u32;
       // The record walk: every required kind once, in the fixed order,
       // must-understand set; unknown clear-bit records skip.
