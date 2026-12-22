@@ -21,7 +21,6 @@ import {
   instantiateRho,
   rhoProcessGroupFor,
   RhoExit,
-  readRhoAbiVersion,
   TRAP_KIND_INDEX_OOB,
   type ProjectScope,
   type RhoTrapState,
@@ -260,9 +259,9 @@ describe("panic hook: the program-facing trap seam", () => {
     });
     assert.equal(withHook.result.ok, true, JSON.stringify(withHook.result.diagnostics));
     assert.equal(withoutHook.result.ok, true, JSON.stringify(withoutHook.result.diagnostics));
-    assert.equal(
-      readRhoAbiVersion(withHook.result.wasm!),
-      readRhoAbiVersion(withoutHook.result.wasm!),
+    assert.deepEqual(
+      readRhoAbi(withHook.result.wasm!)?.abiVersion,
+      readRhoAbi(withoutHook.result.wasm!)?.abiVersion,
       "one format version",
     );
     // The full section read (the conformance test walks the field in depth);

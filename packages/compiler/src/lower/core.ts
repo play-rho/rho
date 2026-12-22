@@ -154,6 +154,14 @@ export class Lowerer {
    * `IrModule.coverage`.
    */
   readonly coverageSites: { start: number; end: number }[] = [];
+
+  /**
+   * The IR name of the function currently lowering (the sig's mangled name
+   * for a top-level fn, the synthesized `$N` name for a closure). The
+   * coverage instrumentation reads it to leave the runtime layer's own
+   * bodies out of the statement map.
+   */
+  currentFnName = "";
   /**
    * The frame shadow blocks of the instrumented build, in creation order
    * (a frame is minted lazily at its function's first step site). Module

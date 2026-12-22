@@ -998,8 +998,8 @@ describe("abi conformance (spec/abi.md leg a)", () => {
       () => instantiateRho(foreign),
       (error) => {
         assert.ok(error instanceof RhoAbiMismatch);
-        assert.deepEqual(error.moduleVersion, { major: 2, minor: 0 });
-        assert.deepEqual(error.hostVersion, { major: 1, minor: 0 });
+        assert.deepEqual(error.moduleVersion, { major: 2, minor: 1 }, "the foreign module carries the fixture's own minor beside its raised major");
+        assert.deepEqual(error.hostVersion, { major: 1, minor: 1 }, "this reader implements 1.1 — the panic-hook record's minor");
         assert.match(error.message, /recompile the module/);
         return true;
       },

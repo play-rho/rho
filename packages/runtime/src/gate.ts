@@ -23,10 +23,12 @@ export interface AbiIdentity {
  * the section's own recorded offsets) is this grammar's; `abiMinor` rises
  * for an addition and never refuses at load — a higher minor's unknown
  * clear-bit records skip — and `abiMajor` rises only for a break, refused
- * naming both numbers.
+ * naming both numbers. Minor 1 is the panic-hook record (the grammar's
+ * first addition): an annotation this reader's fast path never parses and
+ * never needs to.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 0;
+export const RHO_ABI_MINOR = 1;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

@@ -581,7 +581,7 @@ describe("abi: absent and synthetic sections", () => {
     // A flag byte that is neither 0 nor 1 refuses, naming the value.
     const bad = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "f", kind: KIND_FN, params: [] }],
-      extraRecords: [[ABI_RECORD.panicHook, ...rawU32Bytes(2), 2]],
+      extraRecords: [[ABI_RECORD.panicHook, ...rawU32Bytes(1), 2]],
     })));
     const refusal: string[] = [];
     assert.equal(readRhoAbi(bad, { refuse: (r) => refusal.push(r) }), undefined);
@@ -716,7 +716,7 @@ describe("abi: absent and synthetic sections", () => {
     const reason: string[] = [];
     const wasm = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR + 1, exports: [] })));
     assert.equal(readRhoAbi(wasm, { refuse: (r) => reason.push(r) }), undefined);
-    assert.match(reason.join(""), new RegExp(`module needs rho ABI ${RHO_ABI_MAJOR + 1}.0, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`));
+    assert.match(reason.join(""), new RegExp(`module needs rho ABI ${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`));
     // A lower major refuses the same way — the major is an identity, not an
     // ordering (one major is one contract).
     const older = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR - 1, exports: [] })));

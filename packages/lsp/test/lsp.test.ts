@@ -913,6 +913,7 @@ describe("LSP completion", () => {
       "Bytes",
       "Weak",
       "Slice",
+      "TrapInfo",
     ];
     for (const builtin of requiredBuiltins) {
       assert.ok(
@@ -4788,7 +4789,7 @@ describe("LSP completion relevance", () => {
     for (let i = 1; i < ranks.length; i++) {
       assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join("")}`);
     }
-    assert.equal(items[ranks.length - 1]!.label, "Weak", "a builtin type sits at the very end");
+    assert.equal(items[ranks.length - 1]!.label, "TrapInfo", "a builtin type sits at the very end (TrapInfo is the registry's last entry)");
   });
 
   it("matching is a case-insensitive prefix, and `ma` never offers Array", () => {
