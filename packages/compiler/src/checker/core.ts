@@ -610,6 +610,12 @@ export class Checker {
    * undefined outside them.
    */
   activeBounds: TypeParamBound[] | undefined = undefined;
+  /**
+   * The associated-member uses recorded so far (the editor queries' answer
+   * table; see `AssocUse`), keyed for the per-instantiation dedupe.
+   */
+  assocUses: import("./records.js").AssocUse[] = [];
+  assocUseSeen = new Set<string>();
   /** Current `Self` type when resolving inside an `impl` block. */
   currentSelfType: RhoType | undefined;
 

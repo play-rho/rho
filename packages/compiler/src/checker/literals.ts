@@ -91,7 +91,7 @@ return class extends Base {
         const n = this.assocConstValue(
           expr.repeat.countProj.head,
           expr.repeat.countProj.member,
-          expr.repeat.countProj.headSpan,
+          expr.repeat.countProj.memberSpan,
         );
         this.checkExpr(expr.elems[0]!, undefined);
         if (n === undefined) return { kind: "error" };

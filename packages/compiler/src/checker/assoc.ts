@@ -229,6 +229,22 @@ return class extends Base {
   }
 
   // ------------------------------------------------------------------
+  // Use recording (the editor queries' answer table)
+  // ------------------------------------------------------------------
+
+  /**
+   * Record one associated-member use: the member segment's own span under the
+   * (trait, member) identity. Deduped by span, so a site the per-instantiation
+   * re-resolutions visit again stays one entry.
+   */
+  recordAssocUse(traitName: string, member: string, span: Span): void {
+    const key = `${traitName}\u0000${member}\u0000${span.start}`;
+    if (this.assocUseSeen.has(key)) return;
+    this.assocUseSeen.add(key);
+    this.assocUses.push({ traitName, member, span });
+  }
+
+  // ------------------------------------------------------------------
   // Requirement resolution
   // ------------------------------------------------------------------
 
@@ -305,7 +321,9 @@ return class extends Base {
       }
       traitName = candidates[0]!;
     }
-    return this.materializeAssocType(traitName, member, this.currentSelfType, span);
+    const answered = this.materializeAssocType(traitName, member, this.currentSelfType, span);
+    if (answered !== undefined) this.recordAssocUse(traitName, member, span);
+    return answered;
   }
 
   /**
@@ -371,7 +389,17 @@ return class extends Base {
       );
       return { kind: "error" };
     }
-    return this.materializeAssocType(declaring[0]!.name, member, concrete, te.span);
+    const answered = this.materializeAssocType(declaring[0]!.name, member, concrete, te.span);
+    if (answered !== undefined) {
+      // The member segment of the dotted spelling: the trailing identifier's
+      // own characters (the parser's token spans are exact).
+      this.recordAssocUse(
+        declaring[0]!.name,
+        member,
+        { start: te.span.end - member.length, end: te.span.end },
+      );
+    }
+    return answered;
   }
 
   /**
@@ -551,7 +579,9 @@ return class extends Base {
     const key = typeName(concrete);
     const concreteTable = this.assocConstBindings.get(traitName!)?.get(key)?.get(member);
     if (concreteTable !== undefined) {
-      return this.foldAssocConst(member, concreteTable, span);
+      const v = this.foldAssocConst(member, concreteTable, span);
+      if (v !== undefined) this.recordAssocUse(traitName!, member, span);
+      return v;
     }
     // A generic template impl: materialize the binding for the instance.
     if (concrete.kind !== "struct" && concrete.kind !== "enum") {
@@ -587,7 +617,9 @@ return class extends Base {
     const byType = table.get(key) ?? new Map();
     if (!byType.has(member)) byType.set(member, entry);
     table.set(key, byType);
-    return this.foldAssocConst(member, entry, span);
+    const v = this.foldAssocConst(member, entry, span);
+    if (v !== undefined) this.recordAssocUse(traitName!, member, span);
+    return v;
   }
 
   /**
@@ -683,6 +715,7 @@ return class extends Base {
             params,
             `the constraint '${constraint.name} = ...' on '${bound.param}: ${trait.name}' of '${declName}'`,
           );
+          this.recordAssocUse(trait.name, constraint.name, constraint.nameSpan);
         }
       }
     }
@@ -712,6 +745,7 @@ return class extends Base {
           if (this.assocMemberOf(traitDecl, constraint.name) !== "type") continue;
           const actual = this.materializeAssocType(trait.name, constraint.name, concrete, span);
           if (actual === undefined) continue; // reported at the projection
+          this.recordAssocUse(trait.name, constraint.name, constraint.nameSpan);
           const required = this.resolveTypeExpr(constraint.type);
           if (required.kind === "error") continue;
           if (!typesEqual(actual, required)) {

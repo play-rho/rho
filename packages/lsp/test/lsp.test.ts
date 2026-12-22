@@ -2865,6 +2865,82 @@ describe("LSP cross-file rename and references", () => {
     }
   });
 
+  it("renames an associated type through the projection, its bindings and the bound constraint", () => {
+    const h = createHarness();
+    const src = [
+      "trait Buf { const CAP: i32; type Page; }",
+      "struct Ring { n: i32 }",
+      "struct Chip { m: i32 }",
+      "impl Buf for Ring { const CAP: i32 = 4; type Page = i64; }",
+      "impl Buf for Chip { const CAP: i32 = 8; type Page = i64; }",
+      "fn zeros[T: Buf[Page = i64]]() -> f64 {",
+      "  let mut a: [f32; T.CAP] = [1.0; T.CAP];",
+      "  let mut p: T.Page = 7;",
+      "  a[0] += p as f32;",
+      "  a[0] as f64",
+      "}",
+      "fn main() -> i32 { println(\"${zeros[Ring]()}${zeros[Chip]()}\"); 0 }",
+    ].join("\n");
+    const uri = "file:///workspace/assoc.rho";
+    const open = (harness: ReturnType<typeof createHarness>): void => {
+      harness.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: src },
+      });
+    };
+    open(h);
+
+    // From the trait's own requirement (`type Page;`): the requirement, both
+    // impls' bindings, the bound's constraint and the body's projection all
+    // rename together — the checker's use records, not a name match.
+    const resp = h.request("textDocument/rename", {
+      textDocument: { uri },
+      position: positionOf(src, "Page;", "trait Buf { const CAP: i32; type "),
+      newName: "Leaf",
+    });
+    const edit = resp.result as WorkspaceEdit | null;
+    assert.ok(edit !== null);
+    const edits = entryFor(edit, uri).edits;
+    assert.equal(edits.length, 5, JSON.stringify(edit));
+    assert.ok(edits.every((e) => e.newText === "Leaf"));
+
+    const renamed = applyEdits(src, edits);
+    assert.match(renamed, /trait Buf \{ const CAP: i32; type Leaf; \}/);
+    assert.match(renamed, /impl Buf for Ring \{ const CAP: i32 = 4; type Leaf = i64; \}/);
+    assert.match(renamed, /impl Buf for Chip \{ const CAP: i32 = 8; type Leaf = i64; \}/);
+    assert.match(renamed, /fn zeros\[T: Buf\[Leaf = i64\]\]/);
+    assert.match(renamed, /let mut p: T.Leaf = 7;/);
+    assert.match(renamed, /T\.CAP/, "the const member keeps its name");
+
+    // The renamed program compiles clean.
+    const recheck = check(renamed);
+    assert.deepEqual(
+      recheck.diagnostics.filter((d) => d.severity === "error"),
+      [],
+      JSON.stringify(recheck.diagnostics),
+    );
+
+    // The same rename from the projection site answers identically.
+    const h2 = createHarness();
+    open(h2);
+    const resp2 = h2.request("textDocument/rename", {
+      textDocument: { uri },
+      position: positionOf(src, "Page = 7;", "let mut p: T."),
+      newName: "Leaf",
+    });
+    const edit2 = resp2.result as WorkspaceEdit | null;
+    assert.ok(edit2 !== null);
+    assert.equal(entryFor(edit2, uri).edits.length, 5);
+
+    // A document highlight at the projection covers the same five sites.
+    const hl = h.request("textDocument/documentHighlight", {
+      textDocument: { uri },
+      position: positionOf(src, "Page = 7;", "let mut p: T."),
+    });
+    const highlights = hl.result as Array<{ range: { start: { line: number; character: number } } }> | null;
+    assert.ok(highlights !== null);
+    assert.equal(highlights.length, 5);
+  });
+
   it("renames an enum from a pattern qualifier and every variant use follows", () => {
     const h = createHarness();
     const { dir, uri, vecUri, main } = withCrossProject();

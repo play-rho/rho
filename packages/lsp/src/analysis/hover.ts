@@ -706,6 +706,41 @@ function hoverFromContext(
   range: LspRange,
 ): Hover | null {
   switch (ctx.kind) {
+    case "assocMemberDecl": {
+      // The member's own declaration: the member's spelling, the trait that
+      // requires it, and the law the projection reads it by.
+      const family = ctx.family === "type" ? "associated type" : "associated const";
+      const spelling =
+        ctx.family === "type" ? `type ${ctx.memberName};` : `const ${ctx.memberName}: <integer type>;`;
+      const lines = [
+        "```rho",
+        spelling,
+        "```",
+        "",
+        `The ${family} of trait \`${ctx.trait.name}\` — every impl of the trait binds it, and the projection reads the binding the impl makes.`,
+      ];
+      return { contents: rhoMarkdown(lines.join("\n")), range };
+    }
+    case "assocProjection": {
+      // The checker's own answer for this site: the (trait, member) the use
+      // resolved to. A member segment that resolved to nothing keeps the
+      // qualified-type hover the whole-name context carried.
+      const use = doc.analysis?.assocUses.find((u) => u.span.start === ctx.memberSpan.start);
+      if (use === undefined) {
+        return hoverFromContext(doc, { kind: "type", name: `${ctx.head}.${ctx.member}`, span: ctx.memberSpan }, word, range);
+      }
+      const trait = findTraitDecl(doc.module, use.traitName);
+      if (trait === undefined) return null;
+      const isConst = (trait.assocConsts ?? []).some((m) => m.name === use.member);
+      const lines = [
+        "```rho",
+        isConst ? `const ${use.member}: <integer type>;` : `type ${use.member};`,
+        "```",
+        "",
+        `The ${isConst ? "associated const" : "associated type"} \`${use.member}\` of trait \`${use.traitName}\` — this projection reads the binding the impl of \`${use.traitName}\` for the head's concrete type makes.`,
+      ];
+      return { contents: rhoMarkdown(lines.join("\n")), range };
+    }
     case "type": {
       // Qualified type (`vector.Point`, `j.Point`): the module segment and
       // the item resolve through the merged project tables; both spell the

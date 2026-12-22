@@ -772,7 +772,7 @@ return class extends Base {
         const n = this.assocConstValue(
           typeExpr.lengthProj.head,
           typeExpr.lengthProj.member,
-          typeExpr.lengthProj.headSpan,
+          typeExpr.lengthProj.memberSpan,
         );
         if (n === undefined) return { kind: "error" };
         typeExpr.length = n;

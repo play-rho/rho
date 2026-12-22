@@ -43,6 +43,7 @@ import { WithPatterns } from "./checker/patterns.js";
 import { WithStatements } from "./checker/statements.js";
 
 export type {
+  AssocUse,
   TryInfo,
   OptionResultMethod,
   BuiltinCallInfo,
@@ -255,6 +256,7 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,

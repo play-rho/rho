@@ -1033,7 +1033,7 @@ class Parser {
             // with the pair shape named.
             let assoc: AssocConstraint[] | undefined;
             if (this.at("LBracket")) {
-              const bracketStart = this.advance().span; // '['
+              this.advance(); // '['
               assoc = [];
               while (!this.at("RBracket") && !this.atEof()) {
                 const memberTok = this.expect("Ident", "associated type name in the bound's constraint");
@@ -1052,8 +1052,7 @@ class Parser {
                 });
                 if (!this.eat("Comma")) break;
               }
-              const rb = this.expect("RBracket", "']' after the bound's constraints");
-              nameSpan = mergeSpans(nameSpan, rb?.span ?? bracketStart);
+              this.expect("RBracket", "']' after the bound's constraints");
             }
             traits.push(assoc !== undefined && assoc.length > 0 ? { name, nameSpan, assoc } : { name, nameSpan });
           }
