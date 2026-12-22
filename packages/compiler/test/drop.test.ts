@@ -534,8 +534,11 @@ describe("drop hooks: the byte-identity law", () => {
   // addition, the panic-hook record): one byte per module — the minor
   // half-word's low byte — with the sizes and the codegen untouched, and
   // the four hashes re-recorded on the composite with that mover named.
+  // The tuple/collection boundary kinds then bumped it to 1.2 (the reserved
+  // band's first allocations, the same one-byte prologue mover): the sizes
+  // hold and the four hashes re-record on the composite with that mover.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "ba378ce113b35a53dc5bd6466307111ae906ef91b8e3ed4bce48a6fc30459cf8" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1361, sha256: "e0aa05acaae5093483296563cb3672f6cbcfe798fc110687909b6bc067f6a404" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
 struct Box { label: string, items: Array[i32] }
 fn main() -> i32 {
@@ -552,7 +555,7 @@ fn main() -> i32 {
   println("\${b.label}=\${b.items.len()}");
   0
 }
-`, bytes: 6581, sha256: "e673d2ab35e70319fc73e2b0509ca1b776b1d1acb66f09df67c4573c6ba6bdd2" },
+`, bytes: 6581, sha256: "4865d25f3d33e3b007c6e8487c893b22e853de73db2481c349fccc9205aa24ed" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
@@ -562,7 +565,7 @@ fn main() -> i32 {
   }
   0
 }
-`, bytes: 5181, sha256: "c5fd861d75d6dc990746dae028a9c9d40c8288dcb847cbfcf0351316a8257eb1" },
+`, bytes: 5181, sha256: "a9ca8afc29067a7c79e46b65ce7b6506ac1dcaa1a7c16424da0d71141257a187" },
     { name: "strings", source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -580,7 +583,7 @@ fn main() -> i32 {
   println("\${t}");
   0
 }
-`, bytes: 8738, sha256: "f77124174700be73437d6f32212180dedb31f5e6d1c29b8521f6a12412ac9373" },
+`, bytes: 8738, sha256: "1b16e93fba696bd64efd068c5ea087342f62415f672e1c8aa3d5a6dc8034ae9b" },
   ];
 
   for (const pin of PINS) {

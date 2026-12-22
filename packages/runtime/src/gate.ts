@@ -25,10 +25,12 @@ export interface AbiIdentity {
  * clear-bit records skip — and `abiMajor` rises only for a break, refused
  * naming both numbers. Minor 1 is the panic-hook record (the grammar's
  * first addition): an annotation this reader's fast path never parses and
- * never needs to.
+ * never needs to. Minor 2 is the tuple and element-walking collection
+ * kinds (the reserved band's first allocations): edge codes this reader's
+ * prologue-only fast path never parses either.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 1;
+export const RHO_ABI_MINOR = 2;
 
 /**
  * The ABI identity a compiled module carries, or undefined when the bytes

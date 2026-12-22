@@ -60,7 +60,7 @@ import type { ParamDefault, RhoType } from "./types.js";
  * `RHO_ABI_MAJOR` and refuses at load, naming both numbers and the fix.
  */
 export const RHO_ABI_MAJOR = 1;
-export const RHO_ABI_MINOR = 1;
+export const RHO_ABI_MINOR = 2;
 
 /**
  * The record kinds, in the fixed order the emitter writes them (the byte
@@ -152,6 +152,55 @@ export const ABI_VALUE_KIND_CODES = {
    * "needs `handle`".
    */
   "type-ref": 14,
+  /**
+   * A TUPLE — the anonymous positional struct `(T0, T1, ...)`. The payload
+   * spells `size:u32, tag:u32, count:u32, (offset:u32 EDGE)^count`: the same
+   * object law a struct carries (one heap object, `rho_abi_alloc_obj` shell,
+   * elements at their recorded absolute offsets from the object start), with
+   * POSITIONAL elements — JavaScript maps it to the fixed-length array
+   * `[T0, T1, ...]`, never to an object keyed "0", "1". The kind took the
+   * last code of the grammar's assigned band (0..15); the kinds below it took
+   * theirs from the reserved band (16..127), the record grammar's addition
+   * range — every one an additive minor rise (this batch rides 1.2), an older
+   * reader refusing the edge code by name because an unframed edge cannot be
+   * skipped.
+   */
+  tuple: 15,
+  /**
+   * `Array[string]` — the heap-element array whose elements are string
+   * objects: the existing 24-byte array object (len +12, cap +16, indirect
+   * data pointer +20) over 4-byte pointer slots, element i at `data + 4*i`.
+   * JavaScript maps it to `string[]`, deep-copied element by element — no
+   * typed-array view exists for it (the copy law).
+   */
+  "array-string": 16,
+  /**
+   * `Array[T]` over an exported composite element (a heap struct or tuple —
+   * the class face's element type). The payload is ONE EDGE, the element
+   * type (a `type-ref` into the pool for a named struct, or an inline
+   * `tuple`). JavaScript maps it to the element's own array, converted
+   * element by element under the same copy law.
+   */
+  "array-ref": 17,
+  /**
+   * `Map[K, V]` — the module's own hash-table object (the 40-byte layout of
+   * chapter 3: len +12, cap +16, slot array +20, used +24, slot byte size
+   * +28, modification counter +32, control-byte array +36; each slot a
+   * control word, an 8-byte key, a value word — 16-byte slots, or 24 for an
+   * i64/f64 value). The payload is TWO EDGEs, the key type then the value
+   * type. JavaScript maps it to a `Map`: a RESULT walks the table's live
+   * slots in slot order (hash-table order, deliberately unspecified — the
+   * same order rho's own iteration answers), a PARAMETER builds the table
+   * through the module's `rho_abi_table_new`/`rho_abi_table_insert` doors,
+   * the module's own insert law hashing and probing.
+   */
+  map: 18,
+  /**
+   * `Set[T]` — the same table object under a set tag, elements where a map's
+   * keys live. The payload is ONE EDGE, the element type (the key law).
+   * JavaScript maps it to a `Set` under the same walk/build law as `map`.
+   */
+  set: 19,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -249,10 +298,47 @@ export type RhoAbiValueType =
       kind: "type-ref";
       /** The referenced type-pool node's id (its index in the pool). */
       node: number;
+    }
+  | {
+      /** A tuple: the anonymous positional struct `(T0, T1, ...)`. */
+      kind: "tuple";
+      /** The canonical spelling (`"(i32, string)"`) — the TypeError phrase's noun. */
+      name: string;
+      /** The object's total size in bytes (the `rho_abi_alloc_obj` size argument). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      /**
+       * The elements in positional order (field `"0"`, `"1`, ...), each with
+       * its absolute byte offset from the object start — the struct layout
+       * law's recorded offsets, never re-derived.
+       */
+      elems: { offset: number; value: RhoAbiValueType }[];
+    }
+  | { kind: "array-string" }
+  | {
+      /** `Array[T]` over an exported composite element (a struct or tuple). */
+      kind: "array-ref";
+      /** The element type: a pool `type-ref`, or an inline `tuple`. */
+      elem: RhoAbiValueType;
+    }
+  | {
+      /** `Map[K, V]` — the module's own table object, walked or built element by element. */
+      kind: "map";
+      /** The key type — the key kinds the table row spells (scalars, string, Bytes). */
+      key: RhoAbiValueType;
+      /** The value type — any boundary value, recursively. */
+      value: RhoAbiValueType;
+    }
+  | {
+      /** `Set[T]` — the set tags' table object, elements per the key law. */
+      kind: "set";
+      /** The element type — the key kinds the table row spells. */
+      elem: RhoAbiValueType;
     };
 
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
-export type RhoAbiObjectKind = "struct" | "enum" | "option" | "result";
+export type RhoAbiObjectKind = "struct" | "enum" | "option" | "result" | "tuple";
 
 /**
  * The typed scalar-array kinds (`Array[T]` of a boundary scalar beyond
@@ -265,9 +351,31 @@ export type RhoAbiObjectKind = "struct" | "enum" | "option" | "result";
  */
 export type RhoAbiArrayKind = "array-i32" | "array-i64" | "array-f32" | "array-f64" | "array-bool" | "array-char";
 
+/**
+ * The element-walking kinds (`Array[string]`, `Array[T]` over an exported
+ * composite, `Map[K, V]`, `Set[T]`): each crosses as the heap collection it
+ * already is, converted element by element under the copy law — a deep copy
+ * on the way out, a fully validated build on the way in (every element
+ * checked before anything crosses, errors naming the element), and no view
+ * in either direction (a string array, a table and a struct array have no
+ * typed-array class to alias them).
+ */
+export type RhoAbiCollectionKind = "array-string" | "array-ref" | "map" | "set";
+
 /** True when the value is one of the object-shaped composite kinds. */
 export function isObjectValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { size: number }> {
-  return value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
+  return (
+    value.kind === "struct" ||
+    value.kind === "enum" ||
+    value.kind === "option" ||
+    value.kind === "result" ||
+    value.kind === "tuple"
+  );
+}
+
+/** True when the value is one of the element-walking collection kinds. */
+export function isCollectionValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { kind: RhoAbiCollectionKind }> {
+  return value.kind === "array-string" || value.kind === "array-ref" || value.kind === "map" || value.kind === "set";
 }
 
 /** True when the value is a typed scalar-array kind (`Array[i32]`, ...). */
@@ -576,6 +684,14 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
     if (flavor === "glue-import") return `${base} | null`;
     return base;
   }
+  // Array[string] needs no shape records: its row spells here once, both
+  // flavors (the glue's declarations and the raw pointer walk agree — a
+  // string array converts element by element, never as a pointer).
+  if (value.kind === "array-string") {
+    const base = "string[]";
+    if (flavor === "glue-import") return `${base} | null`;
+    return base;
+  }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
   return "number";
@@ -640,13 +756,44 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
   // A value struct never crosses the boundary (E0214): it is an inline
   // group of wasm locals, not a heap object with a section kind.
   if (type.kind === "struct" && type.def.value === true) return undefined;
-  if (type.kind === "array" && type.elem.kind === "prim") {
-    if (type.elem.name === "byte") return { kind: "array-byte" };
-    // The typed scalar arrays: the element prim name IS the kind (the
-    // boundary scalars only — a string-element array has no element kind,
-    // its elements are heap objects the copy would have to walk).
-    const elemKind = ARRAY_ELEMENT_KINDS[type.elem.name];
-    if (elemKind !== undefined) return { kind: elemKind };
+  // The element-walking collections cross at any depth (a table, a string
+  // array and a struct array are heap objects the walk converts element by
+  // element, so no throw/collapse law restricts their nesting the way a
+  // Result's or an Option's does):
+  if (type.kind === "map") {
+    const key = boundaryKeyKind(type.key);
+    if (key === undefined) return undefined;
+    const value = boundaryAbiValueWalk(type.val, true, active);
+    if (value === undefined) return undefined;
+    return { kind: "map", key, value };
+  }
+  if (type.kind === "set") {
+    const elem = boundaryKeyKind(type.elem);
+    if (elem === undefined) return undefined;
+    return { kind: "set", elem };
+  }
+  if (type.kind === "array") {
+    const elem = type.elem;
+    if (elem.kind === "prim") {
+      if (elem.name === "byte") return { kind: "array-byte" };
+      // The typed scalar arrays: the element prim name IS the kind (the
+      // boundary scalars only).
+      const elemKind = ARRAY_ELEMENT_KINDS[elem.name];
+      if (elemKind !== undefined) return { kind: elemKind };
+      // Array[string]: the heap-element array over string objects, walked
+      // element by element under the copy law.
+      if (elem.name === "string") return { kind: "array-string" };
+      return undefined;
+    }
+    // Array[T] over an exported composite: a heap struct or tuple element
+    // rides the `array-ref` kind, its element edge spelled beside it. An
+    // enum element stays outside (the class face's array is the struct's).
+    if (elem.kind === "struct" && elem.def.value !== true) {
+      const elemValue = boundaryAbiValueWalk(elem, true, active);
+      if (elemValue === undefined) return undefined;
+      return { kind: "array-ref", elem: elemValue };
+    }
+    return undefined;
   }
   if (nested) {
     // Inside a composite: no Result (the throw mapping cannot nest), no
@@ -675,6 +822,18 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
     if (type.kind === "struct") {
       if (active.has(type.def)) return undefined; // recursive — refuse below
       active = extendActive(active, type.def);
+      // A tuple maps to its own kind: positional elements (`"0"`, `"1"`, ...)
+      // with their recorded offsets — JavaScript reads the fixed-length
+      // array, never an object keyed by digit.
+      if (type.def.isTuple === true) {
+        const elems: { offset: number; value: RhoAbiValueType }[] = [];
+        for (const field of type.def.fields) {
+          const value = boundaryAbiValueWalk(field.type, true, active);
+          if (value === undefined) return undefined;
+          elems.push({ offset: field.offset, value });
+        }
+        return { kind: "tuple", name: type.def.name, size: type.def.size, tag: type.def.typeId, elems };
+      }
       const fields: RhoAbiStructField[] = [];
       for (const field of type.def.fields) {
         const value = boundaryAbiValueWalk(field.type, true, active);
@@ -727,8 +886,33 @@ function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object
   }
   if (type.kind === "struct") {
     const value = boundaryAbiValueWalk(type, true, active);
-    return value !== undefined && value.kind === "struct" ? value : undefined;
+    return value !== undefined && (value.kind === "struct" || value.kind === "tuple") ? value : undefined;
   }
+  return undefined;
+}
+
+/**
+ * The key law a boundary `Map`'s key type and a `Set`'s element type walk:
+ * the integer scalars, `bool` and `char` (the table's raw-halves key mode),
+ * `string` (the inline-compare mode) and `Bytes` (the indirect-buffer
+ * compare mode). A composite key — a struct or a nested collection — stays
+ * outside: the module's own tables serve it through a synthesized equality
+ * closure the boundary's insert door has no argument to carry, so a `Map`
+ * keyed by one refuses with the path named. Float keys (`f32`/`f64`) stay
+ * outside too: the table's key equality is exact on the raw halves, and the
+ * boundary's element walk has no honest spelling for a float key's bit
+ * pattern in a JavaScript `Map`.
+ */
+function boundaryKeyKind(type: RhoType): RhoAbiValueType | undefined {
+  if (type.kind === "prim") {
+    if (type.name === "string") return { kind: "string" };
+    const scalar =
+      RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit" && type.name !== "f32" && type.name !== "f64"
+        ? { kind: "scalar" as const, name: type.name }
+        : undefined;
+    return scalar;
+  }
+  if (type.kind === "bytes") return { kind: "bytes" };
   return undefined;
 }
 
@@ -1160,10 +1344,14 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   /**
    * One node body: the kind's own payload, with every composite edge as a
    * `{kind: "type-ref"}` leaf naming a smaller node (a by-value edge; the
-   * O(1) cycle law). Inline composite kinds in edge position refuse.
+   * O(1) cycle law). Inline composite kinds in edge position refuse. The
+   * element-walking kinds (tuple, array-string, array-ref, map, set — the
+   * reserved band's first allocations) parse inline beside the leaves: each
+   * payload is self-delimiting (a tuple's element count, an array-ref's one
+   * edge, a map's two), so the walk never guesses an extent.
    */
   function readNodeBody(kind: "struct" | "enum" | "option" | "result", self: number): RhoAbiValueType {
-    /** One edge: an inline leaf, or a type-ref honoring the smaller-id law. */
+    /** One edge: an inline leaf, a walking kind, or a type-ref honoring the smaller-id law. */
     const readEdge = (): RhoAbiValueType => {
       const code = readByte();
       const name = KIND_BY_CODE[code];
@@ -1171,10 +1359,26 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
       if (name === "string" || name === "bytes" || name === "array-byte") return { kind: name };
       if (
         name === "array-i32" || name === "array-i64" || name === "array-f32" ||
-        name === "array-f64" || name === "array-bool" || name === "array-char"
+        name === "array-f64" || name === "array-bool" || name === "array-char" ||
+        name === "array-string"
       ) {
         return { kind: name };
       }
+      if (name === "tuple") {
+        const tupleName = readName();
+        const size = readU32();
+        const tag = readU32();
+        const count = readU32();
+        const elems: { offset: number; value: RhoAbiValueType }[] = [];
+        for (let j = 0; j < count; j++) {
+          const offset = readU32();
+          elems.push({ offset, value: readEdge() });
+        }
+        return { kind: "tuple", name: tupleName, size, tag, elems };
+      }
+      if (name === "array-ref") return { kind: "array-ref", elem: readEdge() };
+      if (name === "map") return { kind: "map", key: readEdge(), value: readEdge() };
+      if (name === "set") return { kind: "set", elem: readEdge() };
       if (name === "type-ref") {
         const id = readU32();
         // The by-value law first: a back-reference names the cycle, not the
@@ -1267,6 +1471,9 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (value.kind === "struct") {
       return { ...value, fields: value.fields.map((f) => ({ ...f, value: materialize(f.value, at, path) })) };
     }
+    if (value.kind === "tuple") {
+      return { ...value, elems: value.elems.map((e) => ({ offset: e.offset, value: materialize(e.value, at, path) })) };
+    }
     if (value.kind === "enum") {
       return {
         ...value,
@@ -1280,6 +1487,11 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (value.kind === "result") {
       return { ...value, ok: materialize(value.ok, at, path), err: materialize(value.err, at, path) };
     }
+    if (value.kind === "array-ref") return { ...value, elem: materialize(value.elem, at, path) };
+    if (value.kind === "map") {
+      return { ...value, key: materialize(value.key, at, path), value: materialize(value.value, at, path) };
+    }
+    if (value.kind === "set") return { ...value, elem: materialize(value.elem, at, path) };
     return value;
   }
 
@@ -1299,6 +1511,9 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (value.kind === "struct") {
       return { ...value, fields: value.fields.map((f) => ({ ...f, value: materializeTolerant(f.value, path) })) };
     }
+    if (value.kind === "tuple") {
+      return { ...value, elems: value.elems.map((e) => ({ offset: e.offset, value: materializeTolerant(e.value, path) })) };
+    }
     if (value.kind === "enum") {
       return {
         ...value,
@@ -1312,6 +1527,11 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (value.kind === "result") {
       return { ...value, ok: materializeTolerant(value.ok, path), err: materializeTolerant(value.err, path) };
     }
+    if (value.kind === "array-ref") return { ...value, elem: materializeTolerant(value.elem, path) };
+    if (value.kind === "map") {
+      return { ...value, key: materializeTolerant(value.key, path), value: materializeTolerant(value.value, path) };
+    }
+    if (value.kind === "set") return { ...value, elem: materializeTolerant(value.elem, path) };
     return value;
   }
 
@@ -1336,9 +1556,10 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
   }
 
   /**
-   * One EDGE in a signature: the inline leaves, a type-ref into the pool,
-   * and refusals for everything else — a composite kind outside the pool,
-   * the reserved range, the refused range (naming the number).
+   * One EDGE in a signature: the inline leaves, the element-walking kinds
+   * (each payload self-delimiting), a type-ref into the pool, and refusals
+   * for everything else — a composite kind outside the pool, the reserved
+   * range, the refused range (naming the number).
    */
   function readSignatureEdge(): RhoAbiValueType {
     const code = readByte();
@@ -1347,10 +1568,26 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     if (name === "string" || name === "bytes" || name === "array-byte") return { kind: name };
     if (
       name === "array-i32" || name === "array-i64" || name === "array-f32" ||
-      name === "array-f64" || name === "array-bool" || name === "array-char"
+      name === "array-f64" || name === "array-bool" || name === "array-char" ||
+      name === "array-string"
     ) {
       return { kind: name };
     }
+    if (name === "tuple") {
+      const tupleName = readName();
+      const size = readU32();
+      const tag = readU32();
+      const count = readU32();
+      const elems: { offset: number; value: RhoAbiValueType }[] = [];
+      for (let j = 0; j < count; j++) {
+        const offset = readU32();
+        elems.push({ offset, value: readSignatureEdge() });
+      }
+      return { kind: "tuple", name: tupleName, size, tag, elems };
+    }
+    if (name === "array-ref") return { kind: "array-ref", elem: readSignatureEdge() };
+    if (name === "map") return { kind: "map", key: readSignatureEdge(), value: readSignatureEdge() };
+    if (name === "set") return { kind: "set", elem: readSignatureEdge() };
     if (name === "type-ref") {
       const id = readU32();
       if (id >= pool.length) refuse(`a signature references pool node ${id}, past the pool's end`);
@@ -1358,7 +1595,7 @@ function readRhoAbiWalk(wasm: Uint8Array, opts?: ReadRhoAbiOptions): RhoAbi | un
     }
     if (name === undefined) {
       if (code >= 128) refuse(`boundary value kind ${code} is in the refused range (128..255)`);
-      refuse(`reserved boundary value kind ${code} (15..127 is reserved)`);
+      refuse(`reserved boundary value kind ${code} (20..127 is reserved)`);
     }
     refuse(`boundary value kind ${code} is a pool node kind — a signature carries it through 'type-ref'`);
   }
