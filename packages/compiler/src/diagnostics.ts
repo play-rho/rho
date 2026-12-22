@@ -398,10 +398,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "calls & overloads",
     summary:
-      "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls",
+      "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, variadic call sites, builtin and enum-constructor calls",
     cause:
-      "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, or no overload (and no widening path) matches",
-    fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly",
+      "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, a variadic call's gathered tail breaks its rest parameter's element law (every gathered argument carries one homogeneous element type; a spread source must be an Array or a Slice of it), or no overload (and no widening path) matches",
+    fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly; at a variadic call make every gathered argument carry the rest's element type (annotate or convert the odd one out)",
     example:
       "no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'",
     repro: {
@@ -431,9 +431,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "type inference",
     summary:
-      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification",
+      "the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification",
     cause:
-      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
+      "inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree",
     fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type",
     example:
       "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",

@@ -35,6 +35,12 @@ import { walkInstrs } from "./irwalk.js";
  * width suffixes (`8`, `8f`, `_v8`) staying in their usual places.
  */
 const BORROW_RECEIVER: ReadonlySet<string> = new Set([
+  // The WASI seam's address primitive: the buffer's pointer word is read
+  // (the load of the data pointer at +20), never owned — the caller keeps
+  // its reference and drops the buffer on its own schedule. Without the
+  // entry the raw call would look like an owning move and strand the
+  // buffer at the first fold site.
+  "rho_raw_bytes_ptr",
   // Word-slot collection helpers.
   "rho_array_push",
   "rho_array_pop",
@@ -175,6 +181,19 @@ const BORROW_ARGS: ReadonlyMap<string, string> = new Map([
   // equality, no drops. The owned twin's body is exactly this plus two drops.
   ["rho_str_eq", "rho_str_eq_borrow"],
 ]);
+
+/**
+ * The seam's address primitive and its borrowed twin: calls the emit INLINES
+ * (`RAW_INLINE` in wasm/emit/fe-access.ts — one load of the object's data
+ * pointer at +20, no runtime body), so no callee-side drop ever runs for
+ * them. The heap argument is read, not consumed — the slot keeps its
+ * reference and drops at its own scope's end, the same law the verifier's
+ * raw-primitive case keeps. Consuming here would suppress the dup'd temp's
+ * frame-end drop while the inline emits none, stranding the buffer (the
+ * shape a mut method's `raw_bytes_ptr(self.scratch)` lowers to: loadField +
+ * dupReg + call, which the load-local `_b` rewrite cannot reach).
+ */
+const RAW_PTR_READS: ReadonlySet<string> = new Set(["rho_raw_bytes_ptr", "rho_raw_bytes_ptr_b"]);
 
 /**
  * The ownership bookkeeping for one heap-typed slot.
@@ -1427,7 +1446,7 @@ class RcInserter {
           // A borrowed receiver (or fully borrowed arguments) is only read:
           // the slots' ownership states are left exactly as they were (the
           // callee neither takes nor drops them).
-          if (callInstr.borrowArgs !== true) {
+          if (callInstr.borrowArgs !== true && !RAW_PTR_READS.has(callInstr.func)) {
             for (let a = callInstr.borrowRecv === true ? 1 : 0; a < callInstr.args.length; a++) {
               this.consumeSlot(callInstr.args[a]!, state);
             }
@@ -2028,7 +2047,21 @@ class RcVerifier {
         }
 
         case "call": {
-          if (instr.borrowArgs === true) {
+          if (instr.func === "rho_raw_bytes_ptr" || instr.func === "rho_raw_bytes_ptr_b") {
+            // The seam's address primitive is INLINED at emit — one load of
+            // the object's data pointer at +20, never a call — so its heap
+            // argument is read, not consumed, under any shape the read
+            // carries: the rewritten `_b` twin's receiver local, or the
+            // field read the rewrite's load-local pattern cannot reach (a
+            // mut method's `raw_bytes_ptr(self.buffer)`). The temp stays
+            // owned and drops at its scope's end, exactly the caller's own
+            // schedule the borrow law keeps.
+            for (const arg of instr.args) {
+              if (this.isHeapSlot(arg)) {
+                this.requireOwned(arg, "read");
+              }
+            }
+          } else if (instr.borrowArgs === true) {
             // A fully borrowed call only reads its heap arguments: each must
             // currently hold a reference, and none is consumed.
             for (const arg of instr.args) {

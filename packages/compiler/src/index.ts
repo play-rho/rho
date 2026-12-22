@@ -28,6 +28,7 @@ import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
+import { injectCanonicalThunks } from "./canonical.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
@@ -406,6 +407,16 @@ function compileChecked(
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
+  // The canonical-flat thunk doors (canonical.ts): the flat wire form's
+  // boundary — injected right after lowering and BEFORE the escape pass, so
+  // the whole pass chain and the RC balance check see ordinary IR. The
+  // thunk's kind-13 record names the boundary declaration (the export fn's
+  // own), read off the checker's fn declarations.
+  if (opts?.build?.canonical === "flat") {
+    const declOffsets = new Map<string, number>();
+    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
+    injectCanonicalThunks(ir, "flat", declOffsets);
+  }
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
@@ -1300,7 +1311,7 @@ export type { RecordedCall, WebglTranscript, WebglContext, WebglContextMaker } f
 export { RHO_WEBGPU_NAMESPACE, WEBGPU_ENOENT, WEBGPU_EBUSY, WEBGPU_EBADF, WEBGPU_ESTATE, WEBGPU_EINVAL, WEBGPU_EIO, WEBGPU_ADAPTER_VENDOR, WEBGPU_ADAPTER_ARCHITECTURE, WEBGPU_ADAPTER_DEVICE, WEBGPU_ADAPTER_DESCRIPTION, WEBGPU_LIMIT_MAX_BUFFER_SIZE, WEBGPU_LIMIT_MAX_STORAGE_BINDING, WEBGPU_LIMIT_MAX_WORKGROUPS, WEBGPU_FEATURE_SHADER_F16, WEBGPU_FEATURE_TIMESTAMP_QUERY, WEBGPU_FEATURE_NAMES, WEBGPU_USAGE_MAP_READ, WEBGPU_USAGE_MAP_WRITE, WEBGPU_USAGE_COPY_SRC, WEBGPU_USAGE_COPY_DST, WEBGPU_USAGE_INDEX, WEBGPU_USAGE_VERTEX, WEBGPU_USAGE_UNIFORM, WEBGPU_USAGE_STORAGE, WEBGPU_USAGE_INDIRECT, WEBGPU_USAGE_QUERY_RESOLVE, WEBGPU_USAGE_TEXTURE_BINDING, WEBGPU_USAGE_STORAGE_BINDING, WEBGPU_USAGE_RENDER_ATTACHMENT, WEBGPU_BUFFER_USAGES, WEBGPU_TEXTURE_USAGES, WEBGPU_MAP_READ, WEBGPU_MAP_WRITE, WEBGPU_TEXEL_BYTES, WEBGPU_MAX_TEXTURE_SIDE, WEBGPU_MAX_TEXTURE_AREA, WEBGPU_BYTES_PER_ROW_ALIGN, WebgpuReplay, rhoWebgpuGroupFor, replayDeviceMakerForWebgpu, emptyWebgpuDeviceMaker, parseWebgpuTranscript, layoutBytes } from "./webgpu.js";
 export type { RecordedWebgpuCommand, WebgpuTranscript, WebgpuDevice, WebgpuDeviceMaker } from "./webgpu.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
-export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export { HOST_GROUP_NAMES, WASI_TIERS, isWasiTierName, wasiTierForFunction, isHostGroupName, hostGroupLabel, BUILD_POLICY_NAMES, ALLOW_LEAKS_POLICY, OVERFLOW_TRAP_POLICY, OPTIONAL_EXTERNS_POLICY, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
 export type { HostGroupName, BuildPolicyName } from "./capabilities.js";
 export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";

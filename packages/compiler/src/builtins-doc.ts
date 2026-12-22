@@ -175,23 +175,27 @@ export interface BuiltinFunctionInfo {
 export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
     name: "print",
-    detail: "fn print(value) -> unit",
-    documentation: "Print a value to stdout without a trailing newline.",
+    detail: "fn print(...values) -> unit",
+    documentation:
+      "Write every value to stdout, operands separated by one space, with no trailing newline. Heterogeneous and of any arity: each argument renders through its own law — a number, `bool`, `char` or `string` directly, anything else through its `Show` — and the pieces reach the output one by one, so nothing is packed and no joined string is built.",
   },
   {
     name: "println",
-    detail: "fn println(value) -> unit",
-    documentation: "Print a value to stdout followed by a newline.",
+    detail: "fn println(...values) -> unit",
+    documentation:
+      "Write every value to stdout — each through its own rendering, separated by one space — followed by a newline. Of any arity and heterogeneous (`println(\"a\", 1, 2.5)`); with no arguments it writes just the newline.",
   },
   {
     name: "eprint",
-    detail: "fn eprint(value) -> unit",
-    documentation: "Print a value to stderr without a trailing newline.",
+    detail: "fn eprint(...values) -> unit",
+    documentation:
+      "Write every value to stderr, operands separated by one space, with no trailing newline — the heterogeneous any-arity law `print` carries, on stderr.",
   },
   {
     name: "eprintln",
-    detail: "fn eprintln(value) -> unit",
-    documentation: "Print a value to stderr followed by a newline.",
+    detail: "fn eprintln(...values) -> unit",
+    documentation:
+      "Write every value to stderr, separated by one space, followed by a newline — the heterogeneous any-arity law `println` carries, on stderr.",
   },
   {
     name: "readLine",

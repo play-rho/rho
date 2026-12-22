@@ -2510,7 +2510,9 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    assert.ok(gzipKb("examples") < 152, "examples grew past its budget");
+    // The IO landing's cat/wc/grep examples joined the gallery (measures
+    // 152.03 over the union tree).
+    assert.ok(gzipKb("examples") < 154, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2547,7 +2549,8 @@ describe("built website", () => {
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
     // tagline grows: memory's entry joined with the item-94 statistics
-    // landing (measures 5.63).
+    // landing, and the parallel entry's tagline grew with the SPSC ring
+    // landing (measures 6.14).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2572,22 +2575,23 @@ describe("built website", () => {
     }
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
-    // (measures 490.59: memory's and process's chunks joined with the two
-    // units' landings, and the std splits' directory composites grew the
-    // split units' sources; the toml landing's unit joins the union at
-    // 35.69 — the composite measures 526.28). The library modules' sources
-    // ship in their own per-package chunks beside these. Raise when the
-    // library's docs or sources grow.
+    // (the toml landing's composite measured 526.28; the IO landing's
+    // stream and fs units joined, and the SPSC ring landing grew
+    // parallel's chunk 12.92 to 18.50 — the union measures 569.62). The
+    // library modules' sources ship in their own per-package chunks
+    // beside these. Raise when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 565,
+      unitChunkTotal < 575,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
       // Per-unit ceilings for the reference's heaviest payloads (tripwires,
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
-      // parallel: the threads tier's data-parallel surface (measures 12.92).
-      ["parallel", 16],
+      // parallel: the threads tier's data-parallel surface, now with the
+      // bounded SPSC ring's documented surface and source in the chunk
+      // (measures 18.50 — the ring's section joined the unit; was 12.92).
+      ["parallel", 20],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns (measures 46.68 — the directory composite's full
       // source rides the chunk since the splits).

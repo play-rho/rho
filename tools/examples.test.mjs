@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -13,6 +14,7 @@ import {
   rhoEnvGroupFor,
   rhoProcessGroupFor,
 } from "../packages/compiler/dist/src/index.js";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import {
   entryPath,
   loadDependencyScopes,
@@ -46,6 +48,12 @@ const HOST_EXTERN_TABLES = {
 
 const FILE_EXTERNS = new Map([["62-extern-clock.rho", ["rho_clock"]]]);
 
+/** The input file the fs-tier examples read, and the doc example's own
+ * output pins rebuilt it from: two lines, the first carrying the pattern
+ * `rho`, the second not — one hit for grep, two lines for wc, bytes for
+ * cat. */
+const EXAMPLE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
+
 /**
  * The harness plays the host: the built-in clock group binds exactly when a
  * program's wasm declares `rho_clock` (the pair std/clock wraps), the
@@ -77,6 +85,27 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
     assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
     groups[ns] = { ...(groups[ns] ?? {}), ...table };
   }
+  // The fs seam: a program whose wasm declares the preview1 file
+  // functions runs against the CLI's own fs host over a fresh temp dir,
+  // seeded with the input.txt the file tools read, removed when the run
+  // ends — the same shim `rho run` binds, rooted where the program works.
+  const wantsFs = WebAssembly.Module.imports(
+    await WebAssembly.compile(wasm),
+  ).some((imp) => imp.module === "wasi_snapshot_preview1");
+  let fsDir = null;
+  let fsHost = null;
+  if (wantsFs) {
+    fsDir = mkdtempSync(join(tmpdir(), "rho-example-fs-"));
+    writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
+    fsHost = wasiByteImports(
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+      },
+      undefined,
+      { root: fsDir },
+    );
+  }
+  if (fsHost !== null) groups.wasi_snapshot_preview1 = fsHost.imports.wasi_snapshot_preview1;
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     wasm.slice(),
@@ -86,8 +115,10 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
     undefined,
     imports,
   );
+  fsHost?.attach(instance);
   const result = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
+  if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
   return { result, live, stdout: stdout.text };
 }
 

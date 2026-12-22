@@ -229,7 +229,7 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_print_i64` | (i32, i64, i32) -> () | — |
 | `rho_print_u64` | (i32, i64, i32) -> () | — |
 | `rho_print_char` | (i32, i32, i32) -> () | — |
-| `rho_read_line` | () -> i32 | `rho_str_concat`, `rho_alloc_string` |
+| `rho_read_line` | (i32, i32) -> i32 | `rho_str_concat`, `rho_alloc_string`, `rho_alloc` |
 | `rho_str_chars` | (i32, i32) -> i32 | `rho_array_new`, `rho_array_push`, `rho_dup`, `rho_drop` |
 | `rho_str_decode_at` | (i32, i32) -> i32 | `rho_drop` |
 | `rho_str_char_at` | (i32, i32, i32, i32) -> i32 | `rho_alloc`, `rho_drop` |

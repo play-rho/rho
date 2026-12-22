@@ -106,7 +106,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
-    "std.unit.io": "the host-facing system service: the `rho_stream` adapter.",
+    "std.unit.io": "the traits every source and sink is programmed against: `Reader`, `Writer`, `Closer` and `Seek`, the positioned `IoError` they answer, the free functions generic over them, and the in-memory adapters.",
+    "std.unit.stream": "the fd 0/1/2 host seam (the manifest's `streams` wasi tier): `stdin()` a buffered `Reader` over fd 0, `stdout()` and `stderr()` the fd 1 and fd 2 sinks.",
+    "std.unit.fs": "the file-system host seam (the manifest's `fs` wasi tier): `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one descriptor), `open` and the one-call helpers.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.log":
@@ -121,7 +123,7 @@ export const STD_COPY: Copy = {
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
     "std.unit.parallel":
-      "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, and the worker-id-order fold.",
+      "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, the fold's worker-id order, and the bounded SPSC ring.",
     "std.unit.parse": "string to number conversions, written in rho.",
     "std.unit.pdf":
       "PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, written in rho on top of graphics/font, graphics/geom and std/fmt.",
@@ -240,7 +242,9 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
-    "std.unit.io": "面向宿主的系统服务：`rho_stream` 适配器。",
+    "std.unit.io": "一切源与汇所面向的特性：`Reader`、`Writer`、`Closer` 与 `Seek`，它们回答的定位 `IoError`，泛型自由函数，以及内存适配器。",
+    "std.unit.stream": "fd 0/1/2 的宿主接缝（清单的 `streams` wasi 层）：`stdin()` 是带缓冲的 `Reader`（fd 0），`stdout()` 与 `stderr()` 是 fd 1 与 fd 2 的汇。",
+    "std.unit.fs": "文件系统的宿主接缝（清单的 `fs` wasi 层）：`File`（一个描述符上的 `Reader`、`Writer`、`Closer` 与 `Seek`）、`open` 与一次性辅助函数。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.log":
@@ -255,7 +259,7 @@ export const STD_COPY: Copy = {
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
     "std.unit.parallel":
-      "threads 层数据并行面，架在共享区上：确定性切分、分块握手与按 worker 序折叠。",
+      "threads 层数据并行面，架在共享区上：确定性切分、分块握手、按 worker 序的折叠与有界 SPSC 环。",
     "std.unit.parse": "字符串到数字的转换，用 rho 写成。",
     "std.unit.pdf":
       "PDF 1.4 文档写出：页面、矢量路径内容流、base-14 快速文本、嵌入轮廓的诚实文本与带 xref 的对象表，架在 graphics/font、graphics/geom 与 std/fmt 之上，用 rho 写成。",

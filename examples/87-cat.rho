@@ -1,0 +1,35 @@
+// title: cat — print a file's bytes to stdout
+
+// The file system is a host seam: `fs.openRead` resolves the path against
+// the host's root (rho run's working directory, wasmtime's preopen, the
+// page's root), and the bytes copy through std/io's `copy` into `stdout`
+// — chunked reads and writes, never a string by `+`. The same compiled
+// module runs under the in-process engine, wasmtime and the playground:
+// only the shim under the preview1 functions differs.
+import "std/fs";
+import "std/io";
+import "std/stream";
+
+fn main() -> i32 {
+  let mut f = match fs.openRead("input.txt") {
+    Result.Ok(f) => f,
+    Result.Err(e) => {
+      eprintln("cat: ${io.errMsg(e)}");
+      return 1;
+    },
+  };
+  let n = match io.copy(stream.stdout(), f, -1) {
+    Result.Ok(n) => n,
+    Result.Err(e) => {
+      eprintln("cat: ${io.errMsg(e)}");
+      f.close();
+      return 1;
+    },
+  };
+  f.close();
+  if n > 0 {
+    0
+  } else {
+    0
+  }
+}
