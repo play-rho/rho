@@ -798,6 +798,54 @@ describe("rho build options", () => {
       const bare = zipEntries(readFileSync(join(plain, "target", "package", "unshipped-0.1.0.zip")));
       assert.ok(!bare.some((e) => e.name.endsWith(".d.ts")), "no declarations without dts = true");
     }));
+
+  it("--opt none|size|speed compiles the same program three ways, the report states the bytes", () =>
+    inScratch((dir) => {
+      // A loop-bearing program the growth passes move: the unroll doubles a
+      // counting loop's body and the vectorizer rewrites a float sum, so the
+      // levels land on different bytes; the program's result stays one.
+      const file = join(dir, "levels.rho");
+      writeFileSync(
+        file,
+        [
+          "fn main() -> i32 {",
+          "  let mut acc = 0.0;",
+          "  for i in 0..1000 {",
+          "    acc = acc + (i as f64) * 0.5;",
+          "  }",
+          "  println(acc);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const bytes = {};
+      const outs = {};
+      for (const level of ["none", "size", "speed"]) {
+        const out = join(dir, `levels-${level}.wasm`);
+        const result = rho("build", file, "-o", out, `--opt=${level}`);
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, new RegExp(`wrote .*levels-${level}\\.wasm \\(\\d+ bytes\\)`),
+          `the size report states the bytes: ${result.stdout}`);
+        bytes[level] = readFileSync(out).length;
+        const ran = rho("run", file, `--opt=${level}`);
+        assert.equal(ran.status, 0, ran.stderr);
+        outs[level] = ran.stdout;
+      }
+      assert.equal(outs.none, outs.speed, "none's result must equal speed's");
+      assert.equal(outs.size, outs.speed, "size's result must equal speed's");
+      assert.ok(bytes.size <= bytes.speed, `size (${bytes.size}) must not exceed speed (${bytes.speed})`);
+
+      // The flag's bad spelling refuses cleanly, before any compile.
+      const bad = rho("build", file, "--opt=faster");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stderr, /--opt expects none, size, or speed/);
+      assert.ok(!existsSync(join(dir, "levels-faster.wasm")), "nothing built for a refused spelling");
+
+      // The bare flag is a usage error (a value flag with no value).
+      const bare = rho("build", file, "--opt");
+      assert.equal(bare.status, 1);
+    }));
 });
 
 describe("rho build on a failing program", () => {

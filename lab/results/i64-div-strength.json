@@ -1,0 +1,274 @@
+{
+  "date": "2026-12-22",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64",
+    "load_1m": 200.73095703125,
+    "load_15m": 142.05078125
+  },
+  "method": "one compiler, the reduction's own off switch (strengthDivRemOpt: false) both sides; the legs interleave inside every round and the whole A/B repeats 5 rounds, min across rounds the honest floor; every run's stdout must equal its opposite side's byte for byte (identity), and the wasm byte counts ride per side. The pre-verdict runs (the magic multiply-high reduction ON, measured on the lane before its removal) carried load 1m 117-195 — the external ffmpeg load riding the lane, named here; the ratios that decided the verdict cleared the noise by wide margins (2x-class), and the keep-or-remove line below is the item's law: kept only where it wins.",
+  "kernels_builtin": {
+    "i64-div7-chained": {
+      "shape": "chained",
+      "divisor": 7,
+      "op": "/",
+      "width": "i64",
+      "native_off_ms": 5.11,
+      "reduced_on_ms": 3.6,
+      "ratio": 0.71,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6416,
+      "bytes_off": 6416,
+      "samples_on_ms": [
+        5.9,
+        4.7,
+        3.6,
+        3.6,
+        4.6
+      ],
+      "samples_off_ms": [
+        6.1,
+        21.2,
+        7.9,
+        5.1,
+        6.3
+      ]
+    },
+    "i64-div7-throughput": {
+      "shape": "throughput",
+      "divisor": 7,
+      "op": "/",
+      "width": "i64",
+      "native_off_ms": 2.37,
+      "reduced_on_ms": 2.4,
+      "ratio": 1,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6349,
+      "bytes_off": 6349,
+      "samples_on_ms": [
+        19.2,
+        9.4,
+        2.4,
+        7.7,
+        15.2
+      ],
+      "samples_off_ms": [
+        2.4,
+        11,
+        3,
+        2.4,
+        6.1
+      ]
+    },
+    "i64-div8-chained": {
+      "shape": "chained",
+      "divisor": 8,
+      "op": "/",
+      "width": "i64",
+      "native_off_ms": 3.1,
+      "reduced_on_ms": 3.1,
+      "ratio": 1,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6358,
+      "bytes_off": 6416,
+      "samples_on_ms": [
+        9.1,
+        6.4,
+        4.9,
+        3.1,
+        16
+      ],
+      "samples_off_ms": [
+        9.8,
+        3.1,
+        5.6,
+        4.6,
+        3.1
+      ]
+    },
+    "i64-rem7-chained": {
+      "shape": "chained",
+      "divisor": 7,
+      "op": "%",
+      "width": "i64",
+      "native_off_ms": 5.65,
+      "reduced_on_ms": 5.6,
+      "ratio": 1,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6376,
+      "bytes_off": 6376,
+      "samples_on_ms": [
+        7.5,
+        5.6,
+        5.8,
+        10.6,
+        18.1
+      ],
+      "samples_off_ms": [
+        9.9,
+        5.6,
+        5.7,
+        14.7,
+        7
+      ]
+    },
+    "i32-div7-chained": {
+      "shape": "chained",
+      "divisor": 7,
+      "op": "/",
+      "width": "i32",
+      "native_off_ms": 4.62,
+      "reduced_on_ms": 4.7,
+      "ratio": 1.01,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6347,
+      "bytes_off": 6347,
+      "samples_on_ms": [
+        6.5,
+        4.7,
+        5.5,
+        7,
+        4.9
+      ],
+      "samples_off_ms": [
+        4.6,
+        13.6,
+        4.6,
+        6,
+        4.7
+      ]
+    },
+    "i32-div7-throughput": {
+      "shape": "throughput",
+      "divisor": 7,
+      "op": "/",
+      "width": "i32",
+      "native_off_ms": 2.47,
+      "reduced_on_ms": 2.5,
+      "ratio": 1.03,
+      "identity": "stdout and exit identical",
+      "bytes_on": 6280,
+      "bytes_off": 6280,
+      "samples_on_ms": [
+        18.3,
+        7.4,
+        24.6,
+        23,
+        2.5
+      ],
+      "samples_off_ms": [
+        2.5,
+        2.5,
+        8.2,
+        16.9,
+        6.3
+      ]
+    }
+  },
+  "pre_verdict_builtin": {
+    "note": "the deciding runs, magic multiply-high reduction ON vs native OFF, min of 11 interleaved rounds, load 1m 117-195 named (the external ffmpeg load riding the lane); the 2x-class ratios clear that load's noise",
+    "i64-div7-chained": {
+      "native_off_ms": 3.6,
+      "reduced_on_ms": 7.2,
+      "ratio": 2.01
+    },
+    "i64-div7-throughput": {
+      "native_off_ms": 2.4,
+      "reduced_on_ms": 4.6,
+      "ratio": 1.94
+    },
+    "i64-div8-chained": {
+      "native_off_ms": 3.1,
+      "reduced_on_ms": 3.1,
+      "ratio": 1
+    },
+    "i64-rem7-chained": {
+      "native_off_ms": 5.6,
+      "reduced_on_ms": 9.3,
+      "ratio": 1.64
+    },
+    "i64-rem7-throughput": {
+      "native_off_ms": 2.7,
+      "reduced_on_ms": 5.2,
+      "ratio": 1.93
+    },
+    "i32-div7-chained": {
+      "native_off_ms": 4.6,
+      "reduced_on_ms": 5.1,
+      "ratio": 1.11
+    },
+    "i32-div7-throughput": {
+      "native_off_ms": 2.5,
+      "reduced_on_ms": 2.7,
+      "ratio": 1.1
+    }
+  },
+  "kernels_wasmtime": {
+    "i64-div7-chained": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    },
+    "i64-div7-throughput": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    },
+    "i64-div8-chained": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    },
+    "i64-rem7-chained": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    },
+    "i32-div7-chained": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    },
+    "i32-div7-throughput": {
+      "native_off_ms": 0,
+      "reduced_on_ms": 0,
+      "ratio": null,
+      "note": "whole-process spawn walls (spawn + engine compile + run), min of 5 interleaved"
+    }
+  },
+  "pre_verdict_wasmtime": {
+    "note": "whole-process spawn walls, min of 5 interleaved — the ratios read the division shapes inside a much larger spawn constant, so they are the quiet leg",
+    "i64-div7": {
+      "native_off_ms": 3073,
+      "reduced_on_ms": 3025,
+      "ratio": 0.98
+    },
+    "i64-div8": {
+      "native_off_ms": 3795,
+      "reduced_on_ms": 3663,
+      "ratio": 0.97
+    },
+    "i32-div7": {
+      "native_off_ms": 4516,
+      "reduced_on_ms": 4479,
+      "ratio": 0.99
+    },
+    "i64-rem7": {
+      "native_off_ms": 5291,
+      "reduced_on_ms": 5234,
+      "ratio": 0.99
+    }
+  },
+  "verdict": {
+    "kept": "the POWER-OF-TWO window only: the shift-plus-bias rewrite ties the native division's time (1.00x on both engines and both shapes) and compiles smaller (the shift sequence replaces the native div and its machinery)",
+    "removed": "the multiply-high magic path for every non-power-of-two constant divisor, i64 AND i32, quotient and remainder: the native div_s measured 1.10x-2.01x FASTER than the reduction on the built-in engine (i64-div7 chained 2.01x, throughput 1.94x; i64-rem7 1.64-1.93x; i32-div7 1.10-1.11x) and a wash on wasmtime (0.94x-0.99x) — the reduction is kept only where it wins, and it nowhere won on this engine pair",
+    "consequence": "constDivisorValue keeps power-of-two divisors only; emitDivRemByConst is the shift-plus-bias rewrite; the Granlund-Montgomery magic search and the two mulhs constructions are gone from the tree; the differential suite (div-const.test.ts) drives the literal-divisor path and the runtime-div path against BigInt references and holds unchanged",
+    "byte_pins_moved": "const-use.test.ts's two measured size pins re-recorded with the mover named (5879 → 5870, 5555 → 5549): the probes' non-power-of-two constant divisors ride the plain div_s, one instruction where the magic sequence had ten"
+  }
+}

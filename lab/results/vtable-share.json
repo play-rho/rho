@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-22",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64",
+    "load_1m": 221.03369140625,
+    "load_15m": 140.78271484375
+  },
+  "method": "one compiler, the fixture compiled at 600 generic instantiations whose closures capture same-layout structs (each capture pair otherwise mints its own registry row and drop-dispatch branch). The primary metric is the module's byte count — deterministic, load-independent; the compile wall is min-of-7 in this process with the observed load named. The before side (nominal-name interning keys) measured on the same worktree with the change stashed; the sides' identity holds by construction (the merged rows are layout-identical: same tag, same disposal branch, same RC shape — nothing observable differs), and the corpus identity legs (tools/examples.test.mjs, claimcheck) pin the law.",
+  "fixture": "same-layout generic instantiations captured by closures (see this file's fixture())",
+  "after_bytes": 384024,
+  "before_bytes": 404391,
+  "before_note": "the lane's tree at the lever-4 commit (85a99472) with types.ts's content keys stashed",
+  "delta_bytes": -20367,
+  "delta_pct": -5.04,
+  "after_compile_ms_best": 409.4,
+  "before_compile_ms_best": 417,
+  "load_note": "after-side wall taken at load 1m 221.0; the before-side wall at load 1m 148-195 (the external ffmpeg load riding the lane) — walls under this load are floors, the byte counts are exact",
+  "wall_samples_ms": [
+    1075,
+    1039.8,
+    1058.3,
+    560.9,
+    777.7,
+    409.4,
+    636.5
+  ],
+  "verdict": "content-keyed interning keeps same-layout instantiations to one registry row: 20367 bytes (5.0%) smaller at 600 instantiations, and the type-id budget (65536 registered layouts, the packed enum tag law) stretches accordingly — the registry rows the drop dispatch and the gc shape table carry shrink with it."
+}

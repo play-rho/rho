@@ -890,7 +890,7 @@ return class extends Base {
       const cur = this.readLocal(local, ".cur");
       // x /= const and x %= const take the same reduction as the binary form.
       if (cur !== undefined && (irOp === "div" || irOp === "rem")) {
-        const d = this.constDivisorValue(stmt.value, local.type);
+        const d = this.strengthDivRem ? this.constDivisorValue(stmt.value, local.type) : undefined;
         if (d !== undefined) {
           const result = this.emitDivRemByConst(cur, d, irOp === "rem", local.type);
           this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
