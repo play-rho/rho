@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0236 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0237` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0237 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0238` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1397,28 +1397,28 @@ main.rho:1:8: error[E0228]: exported function 'draw' returns a 'Image' whose exp
 
 `E0229` · type checker · generic declarations & methods
 
-the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)
+the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)
 
-**Cause.** a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a generic impl's methods take the impl's parameters (nested parameter lists would shadow per instance), or the program instantiates recursively without bound so no finite instance set exists
+**Cause.** a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a trait impl's method must match the trait's concrete requirement signature, or the program instantiates recursively without bound so no finite instance set exists
 
-**Fix.** rename the offending parameter, drop the method's own `[T]` list (the impl's parameters are in scope), or break a runaway recursion by making the recursion's types concrete at a finite depth
+**Fix.** rename the offending parameter, move the own-parameter method into an inherent impl or an ext block (a trait impl's method carries exactly the trait's concrete signature), or break a runaway recursion by making the recursion's types concrete at a finite depth
 
 **Example message.**
 
 ```text
-methods of a generic impl cannot declare their own type parameters
+method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
 struct P[T] { v: T }
-impl P[T] { fn get[U](self) -> T { return self.v; } }
+impl P[T] { fn get[T](self) -> T { return self.v; } }
 fn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }
 ```
 
 ```text
-main.rho:2:16: error[E0229]: methods of a generic impl cannot declare their own type parameters
+main.rho:2:16: error[E0229]: method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
 ```
 
 <a id="E0230"></a>
@@ -1628,6 +1628,36 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:6: error[E0236]: unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl
+```
+
+<a id="E0237"></a>
+
+### E0237 — impl-ownership-error
+
+`E0237` · type checker · impl ownership & extension methods
+
+the impl-ownership and ext-header laws: an inherent impl written outside the type's own module (the reader of one module resolves every inherent call from the type's own source), a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — because a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare
+
+**Cause.** the cross-module method surface needs one owner per name: an inherent impl is the type's own module's law, a trait impl may sit only beside its trait or its type, an ext block extends a user type from any module but never specializes it, and an ext method cannot shadow a method the type already declares
+
+**Fix.** move the impl into the module that owns the type (or the trait), or spell the method as an ext block (`ext[T] List[T] { ... }`) — and rename the ext method when the type's own impls already declare that name
+
+**Example message.**
+
+```text
+an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "pair";
+impl pair.Pair { fn sum(self) -> i32 { return self.a + self.b; } }
+fn main() -> i32 { let p = pair.Pair { a: 1, b: 2 }; return p.sum(); }
+```
+
+```text
+main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
 ```
 
 <a id="E0900"></a>

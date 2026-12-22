@@ -280,7 +280,7 @@ describe("Result main: the Err law", () => {
     const ptr = dv.getInt32(TRAP_RECORD_ADDR + 4, true);
     assert.ok(ptr > 0, "the record carries the payload string's address");
     const len = dv.getUint32(ptr + 12, true);
-    const bytes = new Uint8Array(memory.buffer, ptr + 20, len);
+    const bytes = new Uint8Array(memory.buffer, ptr + 24, len);
     assert.equal(new TextDecoder().decode(bytes), "no input");
     assert.ok(dv.getInt32(TRAP_RECORD_ADDR + 12, true) > 0, "the record carries the site offset");
   });

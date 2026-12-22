@@ -117,10 +117,17 @@ const OP_I64_OR = 0x84;
 const OP_SELECT = 0x1b;
 const BLOCK_VOID = 0x40;
 
-/** Heap object layout offsets for strings and Bytes/Array objects (ir.ts). */
+/**
+ * Heap object layout offsets for strings and Bytes/Array objects (see
+ * STR_LEN/STR_CAP/STR_IDX/STR_DATA in wasm/emit/layout.ts): a string's bytes
+ * start at +24 (the header carries the side-index slot at +20, zeroed by the
+ * allocation — the fresh string answers an unbuilt slot); a Bytes/Array
+ * object stores its buffer pointer at +20.
+ */
 const LEN_OFFSET = 12;
 const CAP_OFFSET = 16;
-const STR_DATA_OFFSET = 20;
+const STR_DATA_OFFSET = 24;
+const BUF_PTR_OFFSET = 20;
 /** The table object's cells the doors read (wasm/emit/layout.ts's law). */
 const TYPE_TAG_OFFSET = 8;
 const HT_SLOT_SIZE_FIELD = 28;
@@ -213,7 +220,8 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   // if kind == KIND_STRING: the string path — the same shape and size class
-  // every heap string has (rho_alloc(20 + len, tag 0), len/cap = len).
+  // every heap string has (rho_alloc(24 + len, tag 0), len/cap = len, the
+  // side-index slot zeroed by the allocation).
   // Otherwise the buffer path (kinds 2, 3 and the typed arrays): a fresh
   // collection object of the exact shape the boundary kind's own
   // constructor builds.
@@ -335,7 +343,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
   get(w, 2);
   get(w, 3);
-  w.byte(OP_I32_STORE).u32(2).u32(STR_DATA_OFFSET);
+  w.byte(OP_I32_STORE).u32(2).u32(BUF_PTR_OFFSET);
   w.byte(OP_END);
   get(w, 2);
   w.byte(OP_END);

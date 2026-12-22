@@ -342,13 +342,16 @@ describe("the import-boundary codec", () => {
     return { codec, memory, exports, views: makeViews(memory) };
   }
 
-  it("a stored string reads back through the header law (length at +12, bytes at +20); null crosses as 0", () => {
+  // The string payload sits at +24 since the side-index slot joined the
+  // header (+20 is STR_IDX now — the character-access landing's mover);
+  // Bytes paths keep +20 (the pointer word is that layout's own).
+  it("a stored string reads back through the header law (length at +12, bytes at +24); null crosses as 0", () => {
     const { codec, memory } = codecOver(RICH_SOURCE);
     const p = codec.storeString("m.f", "héllo");
     assert.notEqual(p, 0);
     const view = new DataView(memory.buffer);
     const len = view.getUint32(p + 12, true);
-    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, p + 20, len)), "héllo");
+    assert.equal(new TextDecoder().decode(new Uint8Array(memory.buffer, p + 24, len)), "héllo");
     assert.equal(codec.storeString("m.f", null), 0);
     assert.equal(codec.storeString("m.f", undefined), 0);
     assert.throws(() => codec.storeString("m.f", 42), /must be a string/);

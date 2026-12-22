@@ -1,6 +1,7 @@
 // The type checker, field expressions, method values and their receiver consumption — Checker members moved verbatim from checker.ts.
 
 import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
+import { Span } from "../span.js";
 import { FnSignature, RhoType, isHeap, isInlineEnum, isSlice, isValueStruct, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -87,7 +88,15 @@ return class extends Base {
     if (objectType.kind !== "struct") {
       // A user impl method (inherent or trait) on a primitive, enum, array,
       // ... receiver becomes a method value over a by-value receiver copy.
-      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      let sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      // A not-yet-materialized generic/ext method of an enum receiver takes
+      // the value when the receiver's type binds it whole (no own
+      // parameters); an own-parameter method refuses naming the call.
+      if (sig === undefined && objectType.kind === "enum") {
+        const materialized = this.materializeValueMethod(objectType, expr.field, expr.fieldSpan);
+        if (materialized === null) return { kind: "error" };
+        sig = materialized ?? undefined;
+      }
       if (sig !== undefined) {
         return this.makeMethodValue(expr, objectType, sig);
       }
@@ -110,7 +119,12 @@ return class extends Base {
     }
     const field = objectType.def.fields.find((f) => f.name === expr.field);
     if (field === undefined) {
-      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      let sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      if (sig === undefined) {
+        const materialized = this.materializeValueMethod(objectType, expr.field, expr.fieldSpan);
+        if (materialized === null) return { kind: "error" };
+        sig = materialized ?? undefined;
+      }
       if (sig !== undefined) {
         return this.makeMethodValue(expr, objectType, sig);
       }
@@ -210,6 +224,35 @@ return class extends Base {
     this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
     this.methodValues.set(expr, { fnName: sig.name, fnType, recvType });
     return fnType;
+  }
+
+  /**
+   * Materialize a not-yet-instantiated generic or ext method for a method
+   * VALUE site (`v.first` without a call). The receiver's type must bind
+   * the whole signature: a method with type parameters of its own has
+   * nothing to infer them from here, and refuses naming the call spelling
+   * (a null answer — the diagnostic already reported). A plain miss answers
+   * undefined and the field walk's own error stands.
+   */
+  materializeValueMethod(
+    recvType: RhoType,
+    methodName: string,
+    span: Span,
+  ): FnSignature | null | undefined {
+    if (recvType.kind !== "struct" && recvType.kind !== "enum") return undefined;
+    const template = this.findMethodTemplate(recvType, methodName, span);
+    if (template !== undefined) {
+      this.error(
+        `method '${methodName}' declares its own type parameters, so it has no value form until they are named — call it ('recv.${methodName}[${template.ownParams.join(", ")}](...)') or bind it at a call site`,
+        span,
+        "E0220",
+      );
+      return null;
+    }
+    return (
+      this.instantiateGenericMethod(recvType, methodName, span) ??
+      this.instantiateExtMethod(recvType, methodName, span)
+    );
   }
 
   /**

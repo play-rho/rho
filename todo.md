@@ -245,51 +245,6 @@ item 118's matrix names the engines whose default is `unwind`.
 
 ## Language
 
-### 58. Generic methods' own type parameters, partial impls, generic functions as values
-
-**Why.** `impl Lazy[T, U] { pub fn map[V](…) }` is refused — "methods of a
-generic impl cannot declare their own type parameters" — so `map`,
-`andThen` and every combinator that changes a type parameter is a free
-function and the chain breaks (`lab/notes/std-iter-lazy.md`'s "compiler
-roadmap feed"); `impl Lazy[T, i32]` is refused, so a specialization is a
-different type; and `fn id[T]` is not a value, so a generic function
-cannot be passed where a fn type is expected.
-
-**Change.** (1) A method may declare type parameters of its own,
-instantiated per call site under the monomorphizer's existing budget (the
-method's key becomes `Impl[T…].method[V…]`). (2) *Impl ownership*, four
-laws — what lets a reader resolve a call by looking at one module, and a
-package author extend a type without owning it: an inherent `impl` is
-written only in the type's own module; an inherent impl may fix some of
-the type's parameters (`impl List[T] { … }` and `impl List[i32] { … }`)
-and a call resolves to the most specific inherent impl whose parameters
-all match — two equally specific ones are E0200 naming both; two trait
-impls of one trait for one type never overlap (coherence, the same
-E0200); and a trait impl is written only in the trait's module or the
-type's, never in a third one (the orphan law). (3) *Extension methods* are
-the openness the orphan law would otherwise cost: `ext[T] List[T] { pub fn
-sum() -> T; }` in any module adds methods to a type it does not own —
-static dispatch, found by the ordinary method lookup, listed by `rho doc`
-under the type; an `ext` of a parameterized instance (`ext List[i32]`) is
-refused — specialization belongs to inherent impls. (4) A reference to a
-generic function without type arguments is a type error naming the
-instantiation to write (`id[i32]` as a value), with the inference from the
-expected fn type where one is given. Nothing is inferred from an impl's
-existence: a type argument comes from the call site or the expected type.
-These laws land in `spec/reference/generics.md`; across a binary package
-the boundary is the decisions table's (a generic item is a source-package
-item).
-
-**Acceptance.** `std/iter`'s lazy view gains `map`/`andThen` as methods and
-its driver's pins hold byte-for-byte on output; a `List[i32]`-only method
-compiles beside the generic impl and the ambiguity is pinned; `id[i32]`
-passes as `fn(i32) -> i32`; the LSP's hover shows the method's own
-parameters; the `.d.ts` of an exported generic function names the
-instantiation; an inherent `impl` in a third module is refused by name
-and the same method written as an `ext` compiles; two overlapping trait
-impls are E0200 naming both; `ext` methods appear in completion and in
-`rho doc`.
-
 ### 61. The trait system: object upcasts and downcasts, `Self` in trait objects, default method bodies, supertraits
 
 **Why.** A `dyn Shape` cannot be downcast to its concrete type or upcast to
@@ -371,38 +326,6 @@ widening (item 99) and this item share the layout record.
 inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
-
-### 64. Constant-time character access, and `string.byteAt`
-
-**Why.** `charAt(i)` decodes from the start — O(1) only on ASCII strings
-through the ASCII flag (3 ns/call); a non-ASCII string indexed in a loop
-is quadratic. And there is no byte-level read on a string at all: `s[0]`
-is E0200 with a hint, and byte-wise work must go through `intoBytes()`.
-
-**Change.** (1) A string carries an optional side index (scalar index →
-byte offset) that `charAt`, `charsCount`-relative access and the new
-`charIndexAt(byteOffset)` consult. Its owner is the string object: the
-header reserves one slot for it in every form, the slot is part of the
-layouts record, and a null slot means "not built". A *static* string — a
-literal or a constant-pool string — that holds a non-ASCII scalar gets
-its index at build time as a data segment, so nothing is built at run
-time. A *heap* string builds it lazily on its first non-ASCII indexed
-read; an ASCII string never builds one. The index moves with the string
-and can never go stale, because a string is immutable (the types
-reference): a retain shares it, and a concatenation or any other
-operation that produces a new string answers an unbuilt slot.
-(2) `s.byteAt(i) -> byte` (traps with a
-located record out of range), `s.byteLen()` (today's `len()`), and
-`s.sliceBytes(a, b) -> string` validated at creation. The encoding
-library stays `std/text`'s (`codePointAt`, `utf8Width`, `Utf8Feed`,
-UTF-16, Latin-1) — the string type gains indexing, not a second encoder.
-
-**Acceptance.** A 10k-scalar CJK string indexed 10k times reads in linear
-time (the lab record states the ns/call against the ASCII number); the
-side index is built at most once per heap string, at run time never for a
-literal, and never for ASCII; `byteAt`
-pins the UTF-8 bytes of a mixed string; the memory cost is recorded (the
-index is 4 bytes per scalar, built once).
 
 ### 67. Fixed arrays: runtime indexing and a `Show` printer
 
@@ -1793,10 +1716,10 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  58 generic methods, impl ownership, extension methods · 62 Index and
+  62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 64 char access · 67 fixed
+  collections · 67 fixed
   arrays · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics

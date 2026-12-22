@@ -55,6 +55,7 @@ import {
   StructPat,
   TraitDecl,
   TraitMethodSig,
+  ExtDecl,
   TryExpr,
   TupleExpr,
   TuplePat,
@@ -88,7 +89,10 @@ import {
 import { OverloadMember, OverloadSet } from "./overload-types.js";
 import {
   ConstScalarValue,
- VariadicCallInfo } from "./records.js";
+  GenericImplEntry,
+  MethodTemplate,
+  VariadicCallInfo,
+} from "./records.js";
 import {
   AssignmentFlow,
   BuiltinCallInfo,
@@ -416,7 +420,12 @@ export class Checker {
   readonly tryInfos = new Map<TryExpr, TryInfo>();
   readonly genericCalls = new Map<CallExpr, string>();
   readonly closureSites = new Map<ClosureExpr, ClosureInfo>();
-  readonly fnValues = new Map<IdentExpr, FnValueInfo>();
+  // A fn value is keyed by the expression node that names it: a bare
+  // non-generic function name (an IdentExpr) or a generic function named
+  // with its type arguments (`id[i32]` — the bracketed postfix the checker
+  // resolves as a typed fn reference, or the parser's TypedFnRefExpr when
+  // the list cannot be an index).
+  readonly fnValues = new Map<Expr, FnValueInfo>();
   readonly fnCalls = new Map<CallExpr, FnCallInfo>();
   readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
   readonly variantCtorValues = new Map<PathExpr, VariantCtorValueInfo>();
@@ -589,6 +598,39 @@ export class Checker {
    */
   genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
   /**
+   * Extension blocks over a GENERIC type's parameter form, keyed by the
+   * target's base name (`ext[T] List[T]` under `List`). The ext's parameters
+   * are all free positions (the header law refuses a parameterized
+   * instance), so every instantiation of the base matches and the methods
+   * materialize per instance like a generic inherent impl's.
+   */
+  extImpls = new Map<string, ExtDecl[]>();
+  /**
+   * Methods with type parameters of their own on a CONCRETE type's surface
+   * (an inherent `impl Circle { fn map[V](...) }` or the same shape in an
+   * ext block over a concrete target), keyed by the type's name then the
+   * method name. The concrete methods table stays the eager surface; these
+   * materialize per call site under the receiver- and call-derived
+   * bindings, exactly a generic impl's own-parameter methods do.
+   */
+  concreteGenericMethods = new Map<string, Map<string, FnDecl>>();
+  /**
+   * The ext methods already added to a type, keyed by the target's base
+   * name then the method name: the uniqueness law's registry (an ext
+   * method that names a method the type's own impls declare refuses, and a
+   * second ext block adding the same name refuses as the equally-specific
+   * ambiguity it is).
+   */
+  extMethodOwners = new Map<string, Map<string, { declSpan: Span; module: string }>>();
+  /**
+   * The module each user trait was declared in (`moduleOfName` of its merged
+   * name). The impl-ownership law's orphan rule reads it: a trait impl is
+   * written in the trait's module or the type's. The compiler-provided
+   * traits (the operator set, Show, Drop, Clone, the conversion pair) never
+   * enter this table, so their impls keep today's freedom.
+   */
+  userTraitModules = new Map<string, string>();
+  /**
    * Associated TYPE bindings of concrete trait impls, resolved once at the
    * impl's collection: trait name -> target type name -> member name -> the
    * bound type. A projection (`T.Item`, `Self.Item`) reads the table for the
@@ -684,8 +726,18 @@ export class Checker {
   genericStructs = new Map<string, StructDecl>();
   genericEnums = new Map<string, EnumDecl>();
   genericFns = new Map<string, FnDecl>();
-  /** Inherent impls of generic types, keyed by the type's bare name. */
-  genericImpls = new Map<string, ImplDecl[]>();
+  /**
+   * Inherent impls of generic types, keyed by the type's bare name. The
+   * impl-ownership law lets an inherent impl fix some of the type's
+   * parameters (`impl List[T]` beside `impl List[i32]`), so each entry
+   * carries the argument pattern its header spells: an argument either
+   * leaves one of the type's parameters free (`freeParam[i]` = that
+   * parameter's index) or fixes a concrete type (`fixed[i]`). A call
+   * resolves to the most specific matching entry; two equally specific ones
+   * refuse at the collection (identical patterns) or at the call (the
+   * incomparable shapes), naming both.
+   */
+  genericImpls = new Map<string, GenericImplEntry[]>();
   /**
    * Type-parameter bindings of the generic body currently being resolved
    * (`T` -> concrete type). Undefined outside generic instantiation contexts.
@@ -1292,6 +1344,22 @@ export interface Checker {
   fillStructInstantiation(decl: StructDecl, target: StructType, bindings: Map<string, RhoType>): void;
   fillEnumInstantiation(decl: EnumDecl, target: EnumType, bindings: Map<string, RhoType>): void;
   instantiateGenericMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
+  instantiateExtMethod(instance: StructType | EnumType, methodName: string, span: Span): FnSignature | undefined;
+  matchingGenericImpls(base: string, args: RhoType[]): GenericImplEntry[];
+  declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
+  genericParamsOf(base: string): string[];
+  materializedMethod(mangled: string, key: string, methodName: string, nameSpan: Span): FnSignature | undefined;
+  ownerBoundsOf(template: MethodTemplate): { param: string; traits: { name: string; nameSpan: Span }[] }[];
+  implHeaderSpelling(base: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string;
+  implHeaderSpellingArgs(entry: GenericImplEntry, params: string[]): string;
+  validateOwnTypeParams(method: FnDecl, ownerParams: string[], ownerLabel: string): void;
+  /** A generic method found with its own type parameters still open: the
+   * call site infers them from its arguments, then materializes. */
+  findMethodTemplate(
+    instance: StructType | EnumType,
+    methodName: string,
+    span: Span,
+  ): MethodTemplate | undefined;
   instantiateGenericTraitMethod(
     instance: StructType | EnumType,
     methodName: string,
@@ -1352,6 +1420,14 @@ export interface Checker {
   isGenericImplTarget(item: ImplDecl): boolean;
   collectGenericImplDecl(decl: ImplDecl): void;
   collectImplDecl(decl: ImplDecl): void;
+  collectExtDecls(module: Module): void;
+  materializeGenericMethodCall(
+    expr: CallExpr,
+    callee: FieldExpr,
+    recvType: RhoType,
+    template: MethodTemplate,
+    expected: RhoType | undefined,
+  ): RhoType;
   collectDropImpl(decl: ImplDecl): void;
   collectFromImpl(decl: ImplDecl): void;
   lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined;
@@ -1619,6 +1695,7 @@ export interface Checker {
   genericFirstParamMayAccept(decl: FnDecl, recvType: RhoType, arity: number): boolean;
   replaySafeReceiver(recv: Expr): boolean;
   mutReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
+  mutValueReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutatorReceiverError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutableBindingHint(name: string, local: LocalVar): string;
   checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType;

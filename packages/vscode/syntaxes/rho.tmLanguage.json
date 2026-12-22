@@ -433,7 +433,7 @@
         },
         {
           "name": "keyword.declaration.rho",
-          "match": "\\b(fn|let|struct|enum|trait|impl|dyn|derive)\\b"
+          "match": "\\b(fn|let|struct|enum|trait|impl|ext|dyn|derive)\\b"
         },
         {
           "name": "storage.modifier.rho",

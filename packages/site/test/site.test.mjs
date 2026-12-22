@@ -2606,15 +2606,20 @@ describe("built website", () => {
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
     // the lint rows, the widening-law section the widening landing added
-    // to the type-system reference) (spec-alias measures 56.35 over the
+    // to the type-system reference) (spec-alias measures 59.69 over the
     // union tree — the spec fragment grew from the previous 50.78
     // recording across the widening landing's type-system sections, then
     // master's abi52 landing's ABI reference sections carried it past the
-    // 56 budget; the re-record answers 59.32 over the seed's spec body —
+    // 56 budget; the re-record answered 59.32 over the seed's spec body —
     // the defined-behavior and determinism preambles, the process host
     // table and the overflow wrap law rode in with their landings; the
-    // chunk carries no toml bytes).
-    assert.ok(gzipKb("spec-alias") < 62, "spec-alias grew past its budget");
+    // chunk carries no toml bytes). The char-access landing's
+    // byte-surface and side-index spec sections moved it to 61.03 beside
+    // the associated-types section, and the generic-methods sections (the
+    // four generics.md portings) join beside them — 63.16 on the
+    // generic-methods union over the same base; 66 records the composite
+    // with all three movers.
+    assert.ok(gzipKb("spec-alias") < 66, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2735,11 +2740,15 @@ describe("built website", () => {
     // canonical-flat boundary, the variadics, the IO traits) landed past
     // the 200 recording, the ordered-map landing's entry joined (the
     // union measures 206.37), the untyped-closure inference landing's
-    // Added entry joins after it (the closures union measures 207.62), the
-    // associated-types landing's entry joins beside it, and the file-seam
-    // browser-run entry rides the same composite (the unionheal gate
-    // measures 213.66); 216 records the union.
-    assert.ok(gzipKb("changelog") < 216, "changelog grew past its budget");
+    // Added entry joins after it (the closures union measures 207.62), and
+    // the associated-types, file-seam browser-run, char-access (the
+    // side-index law and the byte surface) and generic-methods landings'
+    // entries join beside the boundary-tuples entry — each measured
+    // independently on its own union (214.40 there, 214.25 on the
+    // char-access union, 213.66 on the unionheal gate's composite), so
+    // the composite of all four sums past those singles — 224 records
+    // the composite; the wave gate re-measures.
+    assert.ok(gzipKb("changelog") < 224, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2820,13 +2829,19 @@ describe("built website", () => {
     // them (measures 309.06). No toml bytes in the chunk. The untyped-
     // closure inference walk joins (checker/closure-infer.ts: the
     // shadow-tracking body walk, the probe frame and the receiver race)
-    // beside the raw-strings lexer/parser surface (RawStringLit's scan and
-    // the parser's raw fold; the closures union measured 324.31), and the
-    // associated-types checker fragment joins after — checker/assoc.ts,
-    // the keyed binding tables and the per-instance materialization —
-    // re-measured 336.31 on the unionheal gate's composite; 340 records
-    // the union.
-    assert.ok(gzipKb("compiler") < 340, "compiler.js grew past its budget");
+    // beside the raw-strings lexer/parser surface (the closures union
+    // measured 324.31), the associated-types checker fragment joins after
+    // (checker/assoc.ts, re-measured 336.31 on the unionheal gate's
+    // composite), the char-access landing's emitter side joins on top (the
+    // side-index build/consult bodies, the byte surface's three runtime
+    // functions and their trap staging, the literal pool's build-time
+    // index and the drop walk's release branch — 337.98 on the char-access
+    // union over the same base), and the generic-methods surface joins
+    // beside them (checker/genmethods.ts, the probe-first method dispatch,
+    // the partial-impl and ext collectors, the generic-fn-value
+    // materialization — 343.00 on the generic-methods union); 348 records
+    // the composite with all four movers.
+    assert.ok(gzipKb("compiler") < 348, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

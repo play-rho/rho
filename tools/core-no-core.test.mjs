@@ -102,15 +102,16 @@ pub fn lawRecycleContainer() -> i32 {
 }
 
 /// The recycle law over the string shape: cap rides +16 with the ASCII flag
-/// in its high bit, and the block's capacity is align8(20 + cap) with the
-/// flag masked off — the same address comes back for the same cap.
+/// in its high bit, and the block's capacity is align8(24 + cap) with the
+/// flag masked off (the header carries the side-index slot at +20) — the
+/// same address comes back for the same cap.
 pub fn lawRecycleString() -> i32 {
   let cap = 40;
   let flag = (0 - 1) << 31;
-  let first = alloc(20 + cap, 0);
+  let first = alloc(24 + cap, 0);
   raw_store32(first + 16, cap | flag);
   drop(first);
-  let second = alloc(20 + cap, 0);
+  let second = alloc(24 + cap, 0);
   let mut same = 0;
   if second == first {
     same = 1;

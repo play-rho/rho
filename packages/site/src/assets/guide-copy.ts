@@ -75,7 +75,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
     "guide.collections.body3":
-      "Questions over a collection need not materialize intermediate arrays: <code>std/iter</code>'s <code>lazy</code> opens a view over an array, <code>.filter</code>, <code>.map</code> (and <code>iter.lazyMap</code>, the stage that changes the element type) are wraps, not loops, and every terminal — <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>, <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole chain: the filter drops what it drops and never builds what it drops. <code>take</code> bounds the first n survivors, not the first n slots, <code>first()</code> short-circuits at the hit, and a view is consumed once — each question builds its own chain.",
+      "Questions over a collection need not materialize intermediate arrays: <code>std/iter</code>'s <code>lazy</code> opens a view over an array, <code>.filter</code>, <code>.map</code> (a method with a type parameter of its own — the stage that changes the element type composes in the chain) are wraps, not loops, and every terminal — <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>, <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole chain: the filter drops what it drops and never builds what it drops. <code>take</code> bounds the first n survivors, not the first n slots, <code>first()</code> short-circuits at the hit, and a view is consumed once — each question builds its own chain.",
 
     "guide.slices.title": "Slices",
     "guide.slices.body":
@@ -275,7 +275,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
     "guide.collections.body3":
-      "对集合提问，不必把中间数组物化出来：<code>std/iter</code> 的 <code>lazy</code> 在数组上开出视图，<code>.filter</code>、<code>.map</code>（以及改变元素类型的 <code>iter.lazyMap</code>）都是包一层，而不是循环，每个终端——<code>.count()</code>、<code>.sum()</code>、<code>.first()</code>、<code>.take(n)</code>、<code>.join(sep)</code>——对整条链只跑一趟融合循环：过滤器丢掉的就丢掉了，绝不把它再建出来。<code>take</code> 钉住的是前 n 个幸存者，不是前 n 个槽位；<code>first()</code> 在命中处短路；视图只消费一次——每个问题都自建自己的链。",
+      "对集合提问，不必把中间数组物化出来：<code>std/iter</code> 的 <code>lazy</code> 在数组上开出视图，<code>.filter</code>、<code>.map</code>（自带类型参数的方法——改变元素类型的那一级也在链上组合）都是包一层，而不是循环，每个终端——<code>.count()</code>、<code>.sum()</code>、<code>.first()</code>、<code>.take(n)</code>、<code>.join(sep)</code>——对整条链只跑一趟融合循环：过滤器丢掉的就丢掉了，绝不把它再建出来。<code>take</code> 钉住的是前 n 个幸存者，不是前 n 个槽位；<code>first()</code> 在命中处短路；视图只消费一次——每个问题都自建自己的链。",
 
     "guide.slices.title": "切片",
     "guide.slices.body":

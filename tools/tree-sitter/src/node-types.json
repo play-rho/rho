@@ -1647,6 +1647,36 @@
     }
   },
   {
+    "type": "ext_declaration",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "method_declaration",
+          "named": true
+        },
+        {
+          "type": "type_parameters",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "extern_declaration",
     "named": true,
     "fields": {
@@ -3027,6 +3057,10 @@
           "named": true
         },
         {
+          "type": "ext_declaration",
+          "named": true
+        },
+        {
           "type": "extern_declaration",
           "named": true
         },
@@ -4026,6 +4060,10 @@
   {
     "type": "escape_sequence",
     "named": true
+  },
+  {
+    "type": "ext",
+    "named": false
   },
   {
     "type": "extern",

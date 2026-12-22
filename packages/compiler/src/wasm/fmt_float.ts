@@ -54,7 +54,7 @@ const MAX_DIGITS = 40;
 /** Where a string keeps its length and its bytes, after the header and the type tag. */
 const STR_LEN = 12;
 const STR_CAP = 16;
-const STR_DATA = 20;
+const STR_DATA = 24; // the header carries the side-index slot at +20 (STR_IDX, layout.ts)
 
 const I = ValType.I32;
 const J = ValType.I64;

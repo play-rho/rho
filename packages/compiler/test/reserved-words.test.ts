@@ -4,15 +4,16 @@ import { check, compile } from "../src/index.js";
 
 /**
  * The reserved words (with `derive` from the Eq/Cmp landing): the lexer
- * carries `derive`, `use`, `ext`, `async` and `await` as keywords for the
- * roadmap's unwired constructs, so the words cannot drift into use as
- * identifiers before their constructs land. Every position that expects an
- * identifier — a binding, a parameter, a field, a function name, a type
- * name, an expression start — refuses with the pin the word is saved for:
- * one pointed diagnostic (E0100) naming the future spelling, never the
- * generic found-word wording. `defer` is no longer among them: its
- * statement landed, the word is wired, and the pins below keep the five
- * still-unwired spellings (the pin row for `defer` leaves with the wiring).
+ * carries `derive`, `use`, `async` and `await` as keywords for the roadmap's
+ * unwired constructs, so the words cannot drift into use as identifiers
+ * before their constructs land. Every position that expects an identifier —
+ * a binding, a parameter, a field, a function name, a type name, an
+ * expression start — refuses with the pin the word is saved for: one pointed
+ * diagnostic (E0100) naming the future spelling, never the generic
+ * found-word wording. `defer` and `ext` are no longer among them: the
+ * deferred actions and the extension blocks landed, the words are wired, and
+ * the pins below keep the four still-unwired spellings (a pin row leaves
+ * with the wiring, like `defer`'s did).
  */
 
 const PINS: readonly { word: string; message: string; example: string }[] = [
@@ -25,11 +26,6 @@ const PINS: readonly { word: string; message: string; example: string }[] = [
     word: "use",
     message: "'use' is a reserved word — reserved for a future 'use' path alias",
     example: "uses",
-  },
-  {
-    word: "ext",
-    message: "'ext' is a reserved word — reserved for a future 'ext' extension impl",
-    example: "extras",
   },
   {
     word: "async",
@@ -85,6 +81,16 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
       assert.equal(hit.message, message);
     });
   }
+
+  it("the wired construct: `ext` parses as the extension block and its methods dispatch", () => {
+    // `ext` left the reserved set when the extension blocks landed: the
+    // block header carries the methods added to a type from any module, and
+    // the plain spelling compiles.
+    const result = check(
+      "struct Pt { x: i32 }\next Pt {\n  fn x3(self) -> i32 { self.x * 3 }\n}\nfn main() -> i32 {\n  let p = Pt { x: 4 };\n  return p.x3();\n}",
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
 
   it("the wired statement: `defer` parses and checks as the deferred action", () => {
     // `defer` left the reserved set when its statement landed: the word

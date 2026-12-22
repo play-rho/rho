@@ -546,10 +546,32 @@ section's `mut self` law). Heap receivers (`string`,
 - `chars()` returns the string's characters as a snapshot `Array[char]`; `charAt(i)`
   takes a character index — the positions `chars()` yields, not a byte offset — and
   returns `Option[char]`, `None` when out of range; `charsCount()` counts characters
-  where `len()` counts bytes (free forms: `str_chars`, `str_char_at`, `str_chars_count`).
-  All three decode UTF-8 with one law: a byte that cannot join a well-formed sequence
-  yields one U+FFFD and consumes exactly one byte, mirroring the encoding law that turns
-  an invalid code point into U+FFFD.
+  where `len()` counts bytes. All three decode UTF-8 with one law: a byte that cannot
+  join a well-formed sequence yields one U+FFFD and consumes exactly one byte, mirroring
+  the encoding law that turns an invalid code point into U+FFFD.
+- The byte surface reads the string's own UTF-8 without an `intoBytes()` round trip:
+  `byteAt(i)` answers the single byte at byte offset `i` (a `byte`; negative or past
+  `len()` traps with the located out-of-range record, the element-access law);
+  `byteLen()` is `len()` under the byte spelling — the bound every byte-surface read
+  checks against; `sliceBytes(a, b)` copies the byte window `[a, b)` verbatim into a
+  fresh string, validated at creation with the slice law (`0 <= a <= b <= byteLen()`,
+  the located record naming the lower bound — the window is not checked against the
+  character grid: it is the byte-level API, and the decode law makes any byte string
+  readable, a stray fragment decoding as U+FFFD); `charIndexAt(b)` answers the character
+  index of the character containing byte offset `b` — bounds-checked inclusive
+  (`b == byteLen()` answers `charsCount()`, anything past traps), an offset inside a
+  multi-byte scalar names the scalar it landed in (the floor), and an ASCII string
+  answers the offset itself.
+- Character access is constant time. Every string carries a side index — scalar index
+  to byte offset — that `charAt` and `charIndexAt` consult: an ASCII string never
+  builds one (the character index is the byte index), a non-ASCII literal's is built
+  when the module does (pool bytes patched at build time), and a heap non-ASCII string
+  builds it at most once, on its first indexed read; a concatenation answers an unbuilt
+  slot, because the appended bytes change every offset after the seam. The index moves
+  with the string (a retain shares it — a string is immutable, so the index is its
+  bytes' pure function) and costs 4 bytes per scalar, built once; indexing a 10k-scalar
+  string 10k times reads in linear time, where the walk-from-zero shape was quadratic
+  (the A/B record under `lab/results/` states the ns/call against the ASCII number).
 - String templates: interpolation `"${expr}"` embeds a value — every primitive but `unit` and
   `V128`, plus every type carrying `Show` — in the string. Braces inside the body
   are depth-counted, so block, `if`, `match` and struct-literal bodies interpolate

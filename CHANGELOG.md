@@ -156,6 +156,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+
+- **generic methods, partial impls, ext blocks and generic fns as values**
+  (item 58) — the four surfaces that close the lazy-view note's walls: a
+  method of a generic impl (inherent or ext) may declare type parameters of
+  its own — the instance binds the impl's parameters, the call's arguments
+  bind the method's own (an explicit list `xs.project[string](...)` pins a
+  prefix), and each call site materializes its own instance under the
+  monomorphizer's depth budget, the mangled name carrying the method's
+  bindings (`Lazy[i32,string]__map__f64`); an inherent impl may fix some of
+  the type's parameters (`impl Box[T]` beside `impl Box[i32]`) and a call
+  resolves to the most specific matching impl — a fixed position must
+  dominate every rival, two incomparable winners are the coherence error
+  E0200 naming both; the `ext` block adds methods to a type from any module
+  (`ext[T] List[T] { fn sum() -> T {...} }` — the header's parameters bind
+  the target's positionally, `ext List[i32]` is refused because
+  specialization belongs to the inherent impls, which only the type's own
+  module writes; impl ownership is now law: an inherent impl only in its
+  type's module, a user trait's impl only in the trait's or the type's
+  module (builtin traits exempt), E0237 naming the offender); and a generic
+  function spelled with its type arguments is a fn value (`idOf[i32]` passes
+  as `(i32) -> i32`), with an expected fn type inferring the instantiation
+  where it binds every parameter. std/iter's lazy view spells the fluent
+  cross-type `.map[V]` and `.andThen[W]` again — `iter.lazyMap` is retired
+  (the composed stage's dormant identity call rides along, the unit's block
+  comment owns the cost) — and the syntax-index gains the two composite
+  rows (generic methods, ext blocks). The editor surfaces move with the
+  language: hovers spell a method's own parameter list, dot completions
+  list ext methods beside the type's own and spell `[V]`, the tree-sitter
+  grammar and both highlighters know `ext`, `rho doc` lists impl and ext
+  blocks under Implementations.
 - **associated types and consts** — a trait names its own members and the
   impls bind them. `trait Iter { type Item; fn next(mut self) ->
   Option[Item]; }` declares an associated type (an associated const,
@@ -426,6 +456,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them back byte-exact.
 
 
+- **constant-time character access — every string carries an optional side
+  index, and the byte surface joins the method table** (item 64) — a
+  string object's layout gains one pointer word (STR_IDX at +20, data
+  moved to +24): a side index mapping scalar positions to byte offsets,
+  `null` while never built. `charAt`, `charsCount`-relative reads and the
+  new `s.charIndexAt(b)` consult it, so indexed reads over a non-ASCII
+  string are constant-time after the first. Non-ASCII literals (and every
+  constant-pool twin) get their index AT BUILD TIME — an extra data
+  segment the section loader patches into the slot before main runs — so
+  a literal never builds an index at run time; heap strings build theirs
+  lazily on the first non-ASCII indexed read (one decode walk to count,
+  one to place — at most once per string, freed with the string by the
+  drop walk, cleared by the in-place `+=` growths that move the bytes,
+  and shared with the string's refcount so a retain carries it);
+  ASCII strings never build one (the flag answers every read), and
+  concatenation answers an unbuilt slot. The cost law: 4 bytes per
+  scalar, built once, recorded in lab/results/strchar.json with the
+  acceptance kernel beside it — the 10k-scalar CJK string indexed 10k
+  times reads in ~34 ns/read median (~15 best) against the ASCII twin's
+  unchanged ~0.4 (master's pre-item charAt walked the same loop at
+  ~9.6 µs/read; the 10k×40 warm loop moves 5258.71 ms → 2.45 ms median,
+  ~2100x, and charIndexAt's binary search holds 8.6 → 29.5 ns/read
+  across n=1000 → n=30000 where a linear walk would grow 30x). The byte
+  surface: `s.byteLen()`
+  (today's `len()` under the byte spelling), `s.byteAt(i) -> byte` (the
+  string's own UTF-8 byte, a located out-of-range trap past the end),
+  and `s.sliceBytes(a, b) -> string` (the byte window copied verbatim,
+  both bounds validated at creation, free to cut through a multi-byte
+  scalar — bytes are bytes). The encoding library stays std/text's; the
+  pins live in tests/syntax/strings.rho (the "héllo" byte values, the
+  slice laws, charIndexAt's boundary/floor/end answers, and the
+  both-surfaces-agree walk over a mixed string) and
+  packages/compiler/test/str-char-access.test.ts (the literal pool's
+  build-time index, the build-at-most-once page pin, the free-and-clear
+  on in-place growth, the recycle round).
 - **std/parallel — the bounded SPSC ring** — the threads tier's queue over
   the shared region: one producer, one consumer, raw i32 words through two
   monotonic counters (head, the items ever pushed; tail, the items ever
@@ -7188,6 +7253,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   newer-minor fixture rises to `1.3`), the README's example marker
   spells `1.2`, and the installed-package vite build and the
   package-readmes marker pin run again.
+
+- **the shared compile cache's key carries its own version** — the key
+  named the toolchain version and the ABI pair, but an output change
+  that moves neither (the object-layout moves do exactly that) served
+  stale bytes: a `.rho-cache` entry written before the string header's
+  +24 move answered a +20-layout module to the post-move glue, and the
+  plugin fixture builds decoded garbage (verified: the union's
+  `.rho-cache` entries poisoned the vite/esbuild/webpack fixture builds
+  red until the caches were cleared). The key hashes a `v` field of its
+  own — `v: 2` invalidates every pre-move entry once — and the law
+  stands in the key's comment: bump `v` whenever an output-dialect
+  change rides without a toolchain or ABI bump.
+
+- **the conformance suite's and the runtime suite's hand-written string
+  readers read the payload at the moved offset** — the character-access
+  landing moved every string's inline payload from +20 to +24 (the side
+  index took the +20 word) and moved the codec/walk readers, but the
+  spec-walk helpers (`readString`, `allocString`, `readSlot`'s string
+  branch) and the runtime codec test still read +20: four conformance
+  legs trapped in `rho_drop` on garbage lengths and the codec test read
+  the index slot. Both read +24 now (Bytes paths keep +20 — the pointer
+  word is that layout's own), red on master's own tip verified before
+  the edit.
 
 - **A temp an allocation reads keeps its store: the emit plan's read-count
   scan missed the operand reads of `allocStruct` fields, `allocEnum`
