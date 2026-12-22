@@ -6,6 +6,71 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **the `rho_abi` section gains its record grammar** (item 125 slice 1) —
+  the positional layout's integer version counter (`RHO_ABI_VERSION = 8`)
+  and its trailing-bytes versioning are gone. The section now opens with an
+  8-byte fixed prologue, `[u16 abiMajor][u16 abiMinor][u16 coreMajor]
+  [u16 coreMinor]`, no LEB — a host that only wants the identity compares
+  two u16s and parses nothing — and continues as length-prefixed records
+  (`[u8 kind | bit7 must-understand][u32 byte length][payload]`) in a
+  fixed order: identity (the compiler version with the build id beside it,
+  the slot item 86 fills), the wasm feature set, the capability set, the
+  type pool, the exported-type list, and the export and import tables.
+  The reading law: an unknown record whose must-understand bit is clear
+  skips through its byte length, one whose bit is set refuses naming the
+  record number, a duplicate or missing required record refuses, and every
+  payload is consumed exactly; canonical LEB128 everywhere else, overlong
+  encodings refused. The numbering restarts at abi 1.0 / core 1.0 — an
+  addition now bumps a minor and never refuses at run time (the old counter
+  moved on every append because an old reader's law refused trailing
+  bytes); a major break refuses naming both pairs. The section's concrete
+  types live in a length-framed TYPE POOL — node id = index, by-value
+  edges reference only smaller ids so a by-value cycle refuses in O(1),
+  one node per monomorphization keyed by the structural hash of the node's
+  canonical encoding (never a compiler mangled name), signatures carry
+  composites as `type-ref` leaves, and an unknown pool node kind makes the
+  exports that reach it uncallable, never the module. The old fields ride
+  the new grammar unchanged: the same identity, features, capabilities,
+  exported types and boundary signatures are recorded, only the shape
+  moved (the byte counts moved +42 with it — the byte-count and sha256
+  pins re-recorded on the composite naming both movers, the grammar and
+  the trap-law landing that shared the window, and the vite/esbuild
+  fixture declarations re-stamp `rho ABI 1.0`). ONE READER:
+  `readRhoAbi` is rewritten once in the compiler's abi.ts and names its
+  refusals through an optional callback the host loader and the CLI gate
+  speak through; `readRhoAbiVersion` and `readRhoAbiFeatures` are deleted
+  (their callers read the one reader), the generated glue's load-time
+  guard reads the prologue's two u16s and nothing else, and
+  tools/reliability.test.mjs's hand parser is deleted — the one duplicate
+  the law allows is tools/abi-conformance.test.mjs's parser, rewritten
+  from spec/abi.md chapter 2 alone. `RhoAbiMismatch` carries both pairs
+  (`moduleVersion`/`hostVersion` as `{major, minor}`); the installed
+  package marker's `abi` field carries the `"1.0"` string; records 8
+  (layouts), 9 (link) and 10 (core) are assigned numbers whose writers
+  land with the later slices. The rho-side reader lands with the same
+  grammar: std/wasm's walk reads the prologue, the record spans and the
+  framed pool, materializes `type-ref` nodes back into the flat pool the
+  unit has always answered (a node-id-to-row map, because a node's leaf
+  edges land before its own row), exposes the build id the identity
+  record carries, and its hand-built fixture suite
+  (`std/tests/wasm_api.rho`) is rebuilt on the records — the empty
+  module's section, the defaulted parameters, the pool's struct/enum
+  nodes, the unknown edge refusal and the skippable unknown node all
+  spelled byte by byte, the replay leg pinning the decode against the
+  compiler's own reader field by field. The forward-compatibility legs
+  ride the conformance file: an unknown clear-bit record spliced into a
+  real artifact's section skips (the module still instantiates and runs
+  leak-free), the same record with the must-understand bit refuses
+  naming 42, and a reserved VALUE code in edge position refuses naming
+  the number, over a payload spelled from the spec chapter alone. The
+  load-time gates everywhere speak the pair: the compiler's host, the
+  runtime package's `instantiateModule` and `checkAbiVersion` refuse a
+  differing `abiMajor` naming both numbers and load a higher
+  `abiMinor`; the generated glue passes its generation-time pair and no
+  longer emits its own walk.
+
 ### Added
 
 - **the float literal fit law, and five reserved words** — a float literal
