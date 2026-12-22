@@ -22,16 +22,36 @@ drops without a trap.
 ## The allocator
 
 Freed memory is recycled, not abandoned: a block whose strong and weak
-counts both reach zero goes back to a size-class free list — power-of-two
-classes from 16 B to 2 GiB, one LIFO list per class, exact-class pops with
-no splitting — and the next allocation of the same class takes it back with
-its payload zeroed. The bump pointer therefore stops growing once the churn
-reaches steady state: a program's peak memory tracks its live set rather
-than its cumulative allocations, and reuses the same blocks in the same
-order on every run. Large requests beyond the class table, and buffers
-whose size the runtime cannot recover — like a scalar-array element buffer
-below the minimum class — are the documented exceptions: they are
-abandoned, never misclassified.
+counts both reach zero goes back to a size-class free list — one LIFO list
+per class, exact-class pops with no splitting — and the next allocation of
+the same class takes it back with its payload zeroed. The class ladder is
+fine-grained below 256 B (8-byte steps 16..56, 16-byte steps 64..128, then
+160/192/224 — strings hit every 8-aligned size, and coarse steps there
+would round up to ~49% waste at each class top) and powers of two from
+256 B to 32 MiB above. The bump pointer therefore stops growing once the
+churn reaches steady state: a program's peak memory tracks its live set
+rather than its cumulative allocations, and reuses the same blocks in the
+same order on every run. Large requests beyond the class table, and
+buffers whose size the runtime cannot recover — like a scalar-array
+element buffer below the minimum class — are the documented exceptions:
+they are abandoned, never misclassified.
+
+**One growth law for strings and bytes.** A growing collection's fresh
+capacity lands on the class ladder; it never doubles past it. An owned
+string's `+=` growth (and the scalar-append family beside it) fills the
+size class the enlarged request lands in — the fresh capacity is
+`classSize(class(20 + total)) - 20`, so the allocation request names the
+class boundary exactly and every growth step reserves one class, fully
+used, instead of a doubled capacity straddling into the next class for a
+block up to twice the bytes the string needs. Bytes and arrays double with
+class-exact power-of-two requests (the cap itself, or cap × stride, is a
+class size at every step), and below 256 B the fine band's doubling stands
+(its straddle is at most 7 bytes) — so the observable law is one: every
+growth step lands on a class boundary. A class-filled capacity recovers
+through the drop walk's `align8(20 + cap)` to exactly its own class, and
+growth stays amortized: one realloc per class crossing, the doubling
+chain's own O(total) copy bound. The A/B record against the restored
+doubling law lives in `lab/results/strgrow.json`.
 
 Allocating past the linear memory limit imports nothing non-standard: the
 growth refusal compiles to a trap that carries the kind-2 failure record,

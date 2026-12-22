@@ -238,24 +238,6 @@ lands.
 **Acceptance.** A producer and a consumer exchange 100k items with nothing
 lost or doubled under `--workers 2`; both leak-free.
 
-### 95. The string `+=` growth law
-
-**Why.** A string `+=` chain to 32 KB allocates 6 pages for 0.5 of data —
-x12 — because the cap doubles to 65,536 and then the size class rounds
-`align8(20 + 65536)` up to 131,072: two independent growth laws multiply
-(`lab/notes/mem-survey.md:55`). Nothing in the tree owns the fix.
-
-**Change.** One growth law for strings and bytes: the cap doubles to
-65,536, then grows by the size class's own step rather than doubling into
-the next class's round-up. Measured before it ships, on the survey's
-kernel and on `std/text`'s join sites; the `+=` chain and the preallocated
-twin are the A/B pair.
-
-**Acceptance.** `lab/results/strgrow.json` records the chain's pages
-dropping from x12 to the class's own overshoot with no regression on
-`strjoin`, `fmt` and the JSON encode kernels; the escape and rcborrow
-records are unchanged.
-
 
 ### 129. Unwinding traps: `defer` and `Drop` run on the trap and exit paths
 
@@ -1968,8 +1950,7 @@ Wave 3 — the language
 Wave 4 — performance
   96 instruction coverage · 97 scheduling · 98 devirt · 99 widenings ·
   100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
-  103 real-time/atomics/queues/SIMD · 104 tree-shaking · 94's SPSC ring ·
-  95 string growth
+  103 real-time/atomics/queues/SIMD · 104 tree-shaking · 94's SPSC ring
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
