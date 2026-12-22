@@ -40,6 +40,9 @@ interface RunRequest {
   source?: string;
   /** The in-memory file root the run binds, when the page seeds one. */
   fsFiles?: Record<string, string>;
+  /** The build's source map JSON (`build.sourcemap`): a release run's trap
+   * translates the engine's wasm frames through it. */
+  sourceMap?: string;
   /** When present, call this export instead of running `main`. */
   call?: { name: string; params: string[]; result?: string; args: unknown[] };
 }
@@ -52,10 +55,10 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input, source, fsFiles, call } = event.data;
+  const { id, wasm, input, source, fsFiles, sourceMap, call } = event.data;
   const work =
     call === undefined
-      ? executeProgram(wasm, input, source, fsFiles)
-      : callRhoExport(wasm, call, call.args, source);
+      ? executeProgram(wasm, input, source, fsFiles, sourceMap)
+      : callRhoExport(wasm, call, call.args, source, sourceMap);
   void work.then((result) => scope.postMessage({ id, result }));
 };

@@ -1,0 +1,12 @@
+fn boom(xs: Array[i32], n: i32) -> i32 {
+  if n == 0 {
+    return xs[3];
+  }
+  let v = boom(xs, n - 1);
+  return v + 1;
+}
+
+pub fn go() -> i32 {
+  let xs = Array.new[i32]();
+  boom(xs, 2)
+}

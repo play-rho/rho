@@ -81,6 +81,32 @@ async function buildApp(root, input, pluginOptions) {
   return outDir;
 }
 
+/** The module's `sourceMappingURL` custom section, or undefined. */
+function sourceMappingURLSection(wasm) {
+  const readU32 = () => {
+    let r = 0, s = 0;
+    for (;;) {
+      const b = wasm[i++];
+      r |= (b & 0x7f) << s;
+      s += 7;
+      if (!(b & 0x80)) return r;
+    }
+  };
+  let i = 8; // past the magic and version
+  while (i < wasm.length) {
+    const id = wasm[i++];
+    const size = readU32();
+    const end = i + size;
+    if (id === 0) {
+      const nameLen = readU32();
+      const name = new TextDecoder().decode(wasm.subarray(i, i + nameLen));
+      if (name === "sourceMappingURL") return new TextDecoder().decode(wasm.subarray(i + nameLen, end));
+    }
+    i = end;
+  }
+  return undefined;
+}
+
 describe("@play-rho/vite-plugin", () => {
   it("a vite build compiles the fixture, emits the wasm asset, and the output runs in Node", async () => {
     const outDir = await buildFixture();
@@ -106,6 +132,32 @@ describe("@play-rho/vite-plugin", () => {
       printed: "rho ready\n", // captured through setWrite
       leaks: 0, // clean calls leave nothing behind
     });
+  });
+
+  it("a build emits the source map beside the wasm, and the section names the emitted asset", async () => {
+    const outDir = await buildFixture();
+    const assets = readdirSync(join(outDir, "assets"));
+    const wasmAsset = assets.find((name) => name.startsWith("app") && name.endsWith(".wasm"));
+    assert.ok(wasmAsset, `no app wasm asset in ${assets.join(", ")}`);
+    // The map carries the section's own stable name — `app.wasm.map` —
+    // emitted beside the hashed wasm asset, exactly where the section's
+    // relative URL (resolved against the wasm's URL) lands.
+    const mapAsset = assets.find((name) => name === "app.wasm.map");
+    assert.ok(mapAsset, `no map asset beside ${wasmAsset} in ${assets.join(", ")}`);
+
+    const map = JSON.parse(readFileSync(join(outDir, "assets", mapAsset), "utf8"));
+    assert.equal(map.version, 3, "Source Map v3");
+    assert.ok(map.sources.some((s) => s.endsWith("app.rho")), `the map names the .rho file: ${map.sources.join(", ")}`);
+    assert.ok(
+      map.sourcesContent.some((c) => c.includes("pub fn twice")),
+      "the map embeds the source text",
+    );
+    assert.equal((map.mappings ?? "").includes(";"), false, "one mappings line — the wasm dialect");
+
+    // The module's own section points at the emitted asset, so DevTools
+    // resolves the URL the module itself carries.
+    const wasmBytes = readFileSync(join(outDir, "assets", wasmAsset));
+    assert.equal(sourceMappingURLSection(wasmBytes), mapAsset, "the section names the emitted map");
   });
 
   it("the dev server serves the same module: ssrLoadModule answers like the build", async () => {
@@ -568,6 +620,13 @@ describe("@play-rho/vite-plugin: dev serves the wasm as a URL asset", () => {
     assert.match(report.contentType, /application\/wasm/, "the bytes serve as application/wasm");
     assert.equal(report.wasmMagic, true, "the served asset is a wasm binary");
     assert.equal(report.ssrAtob, false, "the SSR dev module never base64-decodes either");
+    // The map the section names: the middleware serves it beside the wasm,
+    // as JSON, with the source file and its text embedded.
+    assert.equal(report.mapStatus, 200, "the middleware answered the map");
+    assert.match(report.mapContentType, /application\/json/, "the map serves as application/json");
+    assert.equal(report.mapVersion, 3, "the served map is Source Map v3");
+    assert.equal(report.mapSourceNamed, true, "the map names app.rho");
+    assert.equal(report.mapContentEmbedded, true, "the map embeds the source text");
   });
 });
 

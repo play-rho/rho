@@ -6,7 +6,7 @@ import { FN_RHO_TRAP } from "./ordinals.js";
 import { GLOBAL_LIVE_OBJECTS, GLOBAL_TRAP_OFFSET } from "./layout.js";
 import { IrInstr, PANIC_HOOK_FN, PANIC_HOOK_IN, TRAP_ENTRY_LIVE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
 import { encodeLocals } from "./typetable.js";
-import { rt } from "./state.js";
+import { rt, smSiteMark } from "./state.js";
 
 /**
  * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32, msgPtr:
@@ -286,6 +286,7 @@ export function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offs
   // words stay 0.
   w.byte(OP_I32_CONST).s32(0);
   w.byte(OP_I32_CONST).s32(0);
+  if (offset !== "staged" && offset > 0) smSiteMark?.(offset);
   w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
   w.byte(OP_END);
 }
@@ -330,6 +331,7 @@ export function emitWindowBoundsCheck(
     }
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
+    if (offset !== "staged" && offset > 0) smSiteMark?.(offset);
     w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
   };
   // len <u width -> always trap.
@@ -408,6 +410,7 @@ export function emitDivChecks(
     w.byte(OP_I32_CONST).s32(offset);
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
+    if (offset > 0) smSiteMark?.(offset);
     w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
   };
   // divisor == 0
@@ -502,6 +505,7 @@ export function emitOverflowCheck(
     w.byte(OP_I32_CONST).s32(offset);
     w.byte(OP_I32_CONST).s32(0);
     w.byte(OP_I32_CONST).s32(0);
+    if (offset > 0) smSiteMark?.(offset);
     w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
   };
   if (op === "mul" && !is64) {

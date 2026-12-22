@@ -100,7 +100,7 @@ import type { Compiler } from "webpack";
 
 import { resolveHostBuild, webpackMode } from "@play-rho/cli/hostmode";
 
-import { standaloneOptions } from "./loader.js";
+import { emittedMaps, standaloneOptions } from "./loader.js";
 import type { RhoLoaderOptions } from "./loader.js";
 
 // The browserslist mapping is part of the plugin's public surface (it lives
@@ -132,6 +132,15 @@ export interface RhoWebpackPluginOptions {
    * stay quiet.
    */
   dts?: boolean;
+  /**
+   * The source map (`build.sourcemap`, default on): every `.rho` compile
+   * carries its Source Map v3 in the wasm debugging dialect, the module's
+   * `sourceMappingURL` section names the side file (`<module>.wasm.map`)
+   * the build emits into the output, and the release glue embeds the
+   * compiled offset table so a trap's `RhoError.stack` names the `.rho`
+   * lines. `sourcemap: false` compiles exactly the plain shape.
+   */
+  sourcemap?: boolean;
   /**
    * The `rho.toml` every `.rho` compile in this build runs with, instead of
    * the CLI's walk-up from each source: a relative path resolves against
@@ -233,7 +242,7 @@ export interface RhoWebpackPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "define", "strict", "sourcemap"];
 
 /**
  * The webpack plugin: wire the `.rho` loader rule into the compiler with
@@ -420,6 +429,7 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
         ...(features !== undefined ? { features } : {}),
         ...(options.define !== undefined ? { define: options.define } : {}),
         ...(options.strict !== undefined ? { strict: options.strict } : {}),
+        ...(options.sourcemap !== undefined ? { sourcemap: options.sourcemap } : {}),
       };
 
       // The `.rho` rule, ahead of anything the app configured (enforce:
@@ -464,6 +474,22 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
       compiler.hooks.thisCompilation.tap("@play-rho/webpack-plugin", (compilation) => {
         const logger = compilation.getLogger("@play-rho/webpack-plugin");
         for (const line of logs) logger.info(line);
+        // The source maps the .rho compiles produced: emitted into the
+        // bundle's output under the exact names the modules'
+        // sourceMappingURL sections spell. The registry fills while the
+        // loaders run; the ADDITIONAL stage is the earliest pass that can
+        // add assets, and the registry is cleared so a watch session's next
+        // compilation emits its own.
+        compilation.hooks.processAssets.tap(
+          { name: "@play-rho/webpack-plugin", stage: -100 },
+          () => {
+            const RawSource = (compiler.webpack as { sources: { RawSource: new (s: string) => unknown } }).sources.RawSource;
+            for (const [name, map] of emittedMaps) {
+              compilation.emitAsset(name, new RawSource(map) as never);
+            }
+            emittedMaps.clear();
+          },
+        );
         // The loader's compile refusals carry the .rho position on the
         // error they hand `this.callback`; webpack wraps that error in its
         // own ModuleBuildError without forwarding `loc`, so the position is

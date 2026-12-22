@@ -75,8 +75,12 @@ describe("release metadata", () => {
             manifest_.files
           : pkg === "cli"
           ? // The CLI carries the std units and the @rho-libs packages its
-            // builtin dependencies resolve to, beside the compiled dist.
-            ["dist", "std", "rho-libs", "README.md", "LICENSE"]
+            // builtin dependencies resolve to, beside the compiled dist —
+            // and the compile cache never ships, the std package's own
+            // negation: a dev compile whose root file sits inside the
+            // shipped std/ or rho-libs/ trees parks .rho-cache beside it,
+            // and the whole-dir entries would carry it into the tarball.
+            ["dist", "std", "rho-libs", "README.md", "LICENSE", "!**/.rho-cache"]
           : // The bundler/loader integrations build src only, like the CLI;
             // the runtime package builds its flat src the same way.
             pkg === "runtime" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin" || pkg === "prettier-plugin-rho"

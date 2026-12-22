@@ -3531,18 +3531,26 @@ describe("LSP completion: receiver methods", () => {
     openMethods(h);
 
     const stringItems = completionsAt(h, positionOf(METHODS_SOURCE, "len", "let sl = s."));
+    // The byte surface (byteLen/byteAt/sliceBytes/charIndexAt — the
+    // constant-time character access landing's method-table rows) rides the
+    // original five in the registry's own order, the playground pin's twin.
     assert.deepEqual(stringItems.map((item) => item.label), [
       "len",
+      "byteLen",
       "chars",
       "charAt",
       "charsCount",
+      "byteAt",
+      "sliceBytes",
+      "charIndexAt",
       "intoBytes",
     ]);
     assert.equal(stringItems[0]!.kind, CompletionItemKind.Method);
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
-    assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
-    assert.equal(stringItems[3]!.detail, "fn charsCount() -> i32");
-    assert.equal(stringItems[4]!.detail, "fn intoBytes() -> Bytes");
+    assert.equal(stringItems[2]!.detail, "fn chars() -> Array[char]");
+    assert.equal(stringItems[4]!.detail, "fn charsCount() -> i32");
+    assert.equal(stringItems[5]!.detail, "fn byteAt(index: i32) -> byte");
+    assert.equal(stringItems[8]!.detail, "fn intoBytes() -> Bytes");
 
     const arrayItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "a."));
     assert.deepEqual(arrayItems.map((item) => item.label), [

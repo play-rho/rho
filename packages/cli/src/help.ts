@@ -94,6 +94,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "hand the built module to a locally installed Binaryen wasm-opt (bare or =2 is -O2; RHO_WASM_OPT names an explicit path); no binary found is a named refusal, [build] wasm-opt = true skips cleanly instead",
       },
       {
+        flag: "--sourcemap[=embedded|external]",
+        text: "emit a Source Map beside the module — the .wasm.map side file the module's sourceMappingURL section names (=external, the bare flag's spelling), or embedded as a data: URL for one self-contained file — code generation unchanged, the browsers' DevTools reading the .rho sources, breakpoints and stack lines; [build] sourcemap spells the same, and the offline wasm-opt pass refuses the map (it rewrites the offsets the map names)",
+      },
+      {
         flag: "--set NAME=value",
         text: "override a const's value for this build (repeatable; over [build.define], checked against the declared type)",
       },
@@ -105,7 +109,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
-      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
+      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, overflow, sourcemap, alloc-log, coverage, cycle-collector, heap-reset, static-closures, wasm-opt, allow-leaks (a bare simd key is a deprecated alias for features), define (the [build.define] constant overrides --set spells); the flags above override it, a selected profile layers over it, flags win last.",
       "A --set (or [build.define]) value is checked against the const's declared type — an int, float, bool or string literal; a mismatch is a compile error (E0233) and an override naming no declared const is a warning (W0213). Two builds with the same inputs, overrides included, are byte-identical.",
       "wasm-opt = true (or --wasm-opt) runs the offline Binaryen pass over the built module — the artifact, the glue, the declarations and the package archive all carry the optimized bytes, and the pass is a run-performance lever (the -O1/-O2/-O3 speed ladder only, never a byte-size lever); a failed pass is a build error and nothing is written. --report describes the compile's own emission, before the pass.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
