@@ -1,6 +1,8 @@
 /// image — PNG (decode + encode, opaque and alpha-preserving), PPM (P6)
 /// reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing
-/// surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).
+/// surface, the premultiplied Porter-Duff family, the tone tools (levels
+/// and curves), the canvas bridge, and the media fill-ins (blur, Gaussian
+/// blur, morphology, histograms, YUV, bicubic, Lanczos-3, area).
 ///
 /// THE PIXELS. Every image surfaces as `Image { width, height, pixels }` with
 /// RGB8 interleaved bytes: pixel (x, y)'s red sits at
@@ -153,6 +155,17 @@
 /// channel across every 2^24 color. `resizeBicubic` is the Catmull-Rom
 /// twin of `resizeBilinear`: the same sample mapping, the 4x4 clamped
 /// neighborhood, and the grid points passed through exactly.
+/// `blurGaussian` is the separable fixed-point Gaussian (the SCALE-
+/// normalized kernel whose constant law holds bit for bit, each pass
+/// rounding half up); `resizeLanczos3` is the windowed-sinc resampler
+/// (a = 3, the support widening with the decimation, the exact-1.0
+/// weight renormalization) and `resizeArea` the exact-weighted average
+/// (i64 end to end, downscale-only); the tone tools — `levels`' input/
+/// output windows around the gamma exponent, `curves`' control-point
+/// LUT — ride the same 256-entry-LUT shape (tone.rho); and the canvas
+/// bridge (`rgbaForCanvas`, `pngFromCanvasView`) is the decode/encode
+/// seam the host canvas pixels cross, PNG and PPM spoke, everything else
+/// named to the browser's own decoder.
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same image, bytes or error; no input
@@ -331,3 +344,104 @@ pub fn blendChannel(src: i32, mut dst: i32, ea: i32) -> i32 {
 }
 
 import "binary/inflate";
+
+// ------------------------------------------------ the canvas bridge --
+
+/// THE DECODE SEAM of the host decode/encode bridge: the bytes a canvas
+/// paint wants as its RGBA surface, whatever spoke them. A PNG answers
+/// `decodeRgba`'s walk (alpha kept, module header's THE RGBA DECODE); a
+/// PPM (P6) answers the opaque surface `rgbaFromImage` lifts; anything
+/// else — the formats a browser decodes through `createImageBitmap` —
+/// refuses with `Unsupported` at 0, the refusal naming the seam: a
+/// browser host decodes those itself and hands the RGBA over the canvas
+/// (`putPixels`), the half of the bridge this module speaks on every
+/// host. Nothing traps; the argument is untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The seam's round trip: encode RGB8, decode it back as the RGBA
+///   // paint surface, and the first pixel rides whole with alpha 255.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 200;
+///   img.pixels[1] = 100;
+///   img.pixels[2] = 50;
+///   let png = image.encodePng(img);
+///   match image.rgbaForCanvas(png) {
+///     Result.Ok(px) => println("${px.pixels[0]} ${px.pixels[3]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `200 255` — the red byte and the opaque alpha the decode
+/// carries.
+pub fn rgbaForCanvas(data: Bytes) -> Result[Rgba, ImageErr] {
+  if data.len() >= 8 && data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71 {
+    return decodeRgba(data);
+  }
+  if data.len() >= 2 && data[0] == 80 && data[1] == 54 {
+    match readPpm(data) {
+      Result.Ok(img) => return Result.Ok(rgbaFromImage(img)),
+      Result.Err(e) => return Result.Err(e),
+    }
+  }
+  Result.Err(ImageErr.Unsupported("rgbaForCanvas speaks PNG and PPM; other formats ride the host's createImageBitmap into putPixels", 0))
+}
+
+/// THE ENCODE SEAM of the host decode/encode bridge: the RGBA pixel
+/// window a canvas `getPixels` handed over, written back out as a
+/// canonical alpha-preserving PNG (`encodePngRgba`'s own laws — the
+/// encoder section in the module header). The window must name a whole
+/// region — `w`, `h` at least 1 and `pixels` at least `w*h*4` bytes (the
+/// front window is the image; a shorter buffer refuses with BadArgs, pos
+/// 0). Fresh bytes; the argument is untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "graphics/image";
+///
+/// fn main() -> i32 {
+///   // The four bytes of a 1x1 red window encode as a PNG that decodes
+///   // back to the same pixel, alpha kept.
+///   let mut px = image.rgbaNew(1, 1);
+///   px.pixels[0] = 255;
+///   px.pixels[3] = 255;
+///   let png = match image.pngFromCanvasView(px.pixels, 1, 1) {
+///     Result.Ok(bytes) => bytes,
+///     Result.Err(e) => {
+///       println(image.errMsg(e));
+///       return 1;
+///     },
+///   };
+///   match image.decodeRgba(png) {
+///     Result.Ok(back) => println("${back.pixels[0]} ${back.pixels[3]} ${png.len() > 8}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `255 255 true` — the red pixel and its opaque byte ride the
+/// round trip, the output a real PNG past its signature.
+pub fn pngFromCanvasView(pixels: Bytes, w: i32, h: i32) -> Result[Bytes, ImageErr] {
+  if w < 1 || h < 1 {
+    return Result.Err(ImageErr.BadArgs("pngFromCanvasView needs a positive size", 0));
+  }
+  if pixels.len() < w * h * 4 {
+    return Result.Err(ImageErr.BadArgs("the pixel window must carry w*h*4 bytes", 0));
+  }
+  let n = w * h * 4;
+  let mut px = Bytes.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    px[i] = pixels[i];
+    i += 1;
+  }
+  Result.Ok(encodePngRgba(Rgba { w: w, h: h, pixels: px }))
+}

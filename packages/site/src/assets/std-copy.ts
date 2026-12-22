@@ -55,6 +55,49 @@ export const STD_COPY: Copy = {
 
     "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
 
+    "std.deferred.eyebrow": "Deferred, and why",
+    "std.deferred.title": "What the media libraries do not ship yet",
+    "std.deferred.lede":
+      "The first release's media cut ships what every program asks for first — the blur and resampling family, tone, premultiplied compositing, the color spaces, the DSP rack, the streaming block path, the codec pipeline, the CPU side of the GPU pipeline. Each entry below returns as its own item when a program asks for it.",
+    "std.deferred.morphology.t": "Morphology beyond 3x3",
+    "std.deferred.morphology.d":
+      "The separable and arbitrary-radius erosion/dilation (the 3x3 forms and their composites exist today). Waits for a program that needs big structuring elements fast.",
+    "std.deferred.dithering.t": "Dithering",
+    "std.deferred.dithering.d":
+      "Ordered and error-diffusion dithering for low-color targets. Waits for a program that quantizes to palettes.",
+    "std.deferred.raster.t": "Anti-aliased shape rasterization",
+    "std.deferred.raster.d":
+      "Analytic-coverage polygon rasterization beside graphics/geom's scanline fill and design's strokes. Waits for a program that needs free shape AA off the host canvas.",
+    "std.deferred.widegamut.t": "Wide gamut and HDR",
+    "std.deferred.widegamut.d":
+      "Display-P3/Rec-2020 transfer and gamut mapping, scene-referred float frames. The OKLab bridge exists; the encodings wait for a display that asks.",
+    "std.deferred.tiles.t": "Parallel tiles",
+    "std.deferred.tiles.d":
+      "Tiled image processing over the shared region, after the threads tier's phase 3 lands the scheduling it needs.",
+    "std.deferred.skinning.t": "Skinning",
+    "std.deferred.skinning.d":
+      "Matrix-palette vertex skinning beside the mesh generators. Waits for an animated character program; the GPU path is where it lands.",
+    "std.deferred.voices.t": "Voice management",
+    "std.deferred.voices.d":
+      "Polyphonic voice allocation and stealing over audio/blocks' envelope generator. Waits for a synthesizer program.",
+    "std.deferred.glitch.t": "Glitch detection",
+    "std.deferred.glitch.d":
+      "Dropout and discontinuity detection over the block stream. Waits for a capture/monitoring program.",
+    "std.deferred.workers.t": "Worker pipelines with backpressure",
+    "std.deferred.workers.d":
+      "Off-thread decode/process/encode with bounded queues. Waits for the threads tier's worker story and a program long enough to need it.",
+    "std.deferred.capture.t": "Camera and screen capture",
+    "std.deferred.capture.d":
+      "getUserMedia/getDisplayMedia over the async host seam. The async extern tier it needs is item 83's; the recorded-transcript replay does not cover live devices.",
+    "std.deferred.avsync.t": "Audio alongside video",
+    "std.deferred.avsync.d":
+      "A muxing/demuxing seam over webcodecs' frames and chunks. Waits for a program that produces finished files rather than streams.",
+
+    "std.unit.blocks":
+      "the streaming block interface: fixed-size processing blocks over arbitrary input chunks, the stateful processors (gain, the streaming biquad) whose state crosses the block boundary bit for bit, and the ADSR envelope generator, written in rho on top of audio/dsp.",
+    "std.unit.mesh":
+      "the procedural content generation the CPU side of a WebGL/WebGPU scene runs at content time: the grid, box and UV-sphere generators as interleaved scalar runs in the layout the upload paths consume, written in rho.",
+
     "std.unit.base64": "RFC 4648 base64 encoding and decoding, written in rho.",
     "std.unit.bench":
       "a tiny benchmarking harness on the host clock: run a closure in batches, time each batch with std/clock's monotonic reading, and answer the batch statistics (min, lower median, total) plus the ns-per-op forms.",
@@ -72,7 +115,8 @@ export const STD_COPY: Copy = {
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.atomic":
       "the threads tier's coordination surface: typed operations over raw words in the shared memory region, one wasm atomic instruction each.",
-    "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of audio/wav and audio/dsp.",
+    "std.unit.audio":
+      "mixing, gain, metering, resampling, structure, tone generation (naive and the PolyBLEP band-limited saw/square/triangle), and the effects (the modulated chorus, the convolution reverb, the compressor/limiter) over f32 clips, written in rho on top of audio/wav and audio/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
     "std.unit.env":
@@ -89,7 +133,8 @@ export const STD_COPY: Copy = {
     "std.unit.crypto": "SHA-256 and SHA-512, their HMACs, and the constant-time byte compare, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.design": "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face,",
-    "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
+    "std.unit.dsp":
+      "audio analysis and processing over Array[f64]: the FFT, windowing, the direct and FFT convolutions, the STFT analysis/inverse pair, and the RBJ biquad cookbook in full (low/high-pass, band-pass both gains, notch, all-pass, peaking, the shelves), written in rho on top of std/math's trigonometry.",
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
         "std.unit.font": "TrueType (sfnt) outline fonts: the table walk, the character map, the quadratic glyph outlines, the metrics and the pair kerning, written in rho on top of std/bytesio's big-endian reads.",
     "std.unit.hyphen":
@@ -102,7 +147,7 @@ export const STD_COPY: Copy = {
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image":
-      "PNG (decode + encode, opaque and alpha-preserving), PPM (P6) reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).",
+      "PNG (decode + encode, opaque and alpha-preserving), PPM (P6) reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing surface with the premultiplied Porter-Duff family, the tone tools (levels, curves), the separable Gaussian blur, Lanczos-3 and area resampling, the host canvas decode/encode seam, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).",
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
@@ -132,7 +177,7 @@ export const STD_COPY: Copy = {
     "std.unit.random": "seeded pseudo-random number generators, written in rho.",
     "std.unit.serial": "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "std.unit.webcodecs":
-      "video frames in and out: build a frame from rho memory with its sizes, strides and pixel format stated, read its planes back, recycle frames through a strictly-owned pool, and encode through a recorded encoder.",
+      "video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder whose chunks carry their recorded timestamps.",
     "std.unit.webgl": "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
     "std.unit.webgpu": "the host's WebGPU devices: open a recorded session, read the recorded adapter's facts, state buffers and textures, encode copies and compute passes under the stated layout law, and read the mapped ranges back.",
     "std.unit.securerandom": "the host's secure byte source, read through one extern, written in rho as the thin wrapper the boundary needs.",
@@ -195,6 +240,49 @@ export const STD_COPY: Copy = {
 
     "std.nofns": "这个单元没有可被宿主调用的导出；它的函数服务于其它单元。",
 
+    "std.deferred.eyebrow": "暂缓，并说明理由",
+    "std.deferred.title": "媒体库暂不发布的能力",
+    "std.deferred.lede":
+      "首发版的媒体面交付每个程序最先要问的东西——模糊与重采样家族、色调、预乘合成、色彩空间、DSP 机架、流式分块通路、编解码管线、GPU 管线的 CPU 侧。下面每一项都会在程序真正需要时以独立的条目回归。",
+    "std.deferred.morphology.t": "3x3 以外的形态学",
+    "std.deferred.morphology.d":
+      "可分离与任意半径的腐蚀/膨胀（3x3 形式及其复合已在库中）。等一个需要快速大结构元素的程序。",
+    "std.deferred.dithering.t": "抖动",
+    "std.deferred.dithering.d":
+      "面向低色数目标的有序抖动与误差扩散。等一个需要量化到调色板的程序。",
+    "std.deferred.raster.t": "抗锯齿形状光栅化",
+    "std.deferred.raster.d":
+      "解析覆盖的多边形光栅化，与 graphics/geom 的扫描线填充、design 的描边并列。等一个需要脱离宿主画布做自由形状 AA 的程序。",
+    "std.deferred.widegamut.t": "广色域与 HDR",
+    "std.deferred.widegamut.d":
+      "Display-P3/Rec-2020 传递函数与色域映射，场景参照的浮点帧。OKLab 桥已在；编码等一块开口要的屏幕。",
+    "std.deferred.tiles.t": "并行分块",
+    "std.deferred.tiles.d":
+      "共享区之上的分块图像处理——等 threads 层的 phase 3 先落地它需要的调度。",
+    "std.deferred.skinning.t": "蒙皮",
+    "std.deferred.skinning.d":
+      "矩阵调色板顶点蒙皮，与网格生成器并列。等一个动画角色程序；它落点在 GPU 通路。",
+    "std.deferred.voices.t": "语音管理",
+    "std.deferred.voices.d":
+      "架在 audio/blocks 包络生成器之上的复音语音分配与窃取。等一个合成器程序。",
+    "std.deferred.glitch.t": "毛刺检测",
+    "std.deferred.glitch.d":
+      "块流上的丢帧与不连续检测。等一个采集/监控程序。",
+    "std.deferred.workers.t": "带背压的 worker 管线",
+    "std.deferred.workers.d":
+      "离线程的解码/处理/编码，配有界队列。等 threads 层的 worker 故事与一个长到需要它的程序。",
+    "std.deferred.capture.t": "摄像头与屏幕捕获",
+    "std.deferred.capture.d":
+      "经异步宿主缝的 getUserMedia/getDisplayMedia。它需要的异步 extern 层是 83 号条目；录制回放不覆盖实时设备。",
+    "std.deferred.avsync.t": "音画同轨",
+    "std.deferred.avsync.d":
+      "架在 webcodecs 帧与块之上的复用/解复用缝。等一个产出成品文件而非流的程序。",
+
+    "std.unit.blocks":
+      "流式分块接口：以固定尺寸的处理块适配任意大小的输入块，状态跨块边界逐位一致的有状态处理器（增益、流式 biquad），以及 ADSR 包络生成器，架在 audio/dsp 之上，用 rho 写成。",
+    "std.unit.mesh":
+      "WebGL/WebGPU 场景的 CPU 侧在内容期运行的过程化内容生成：grid、box、UV 球生成器，按上传通路消费的交错标量布局写出，用 rho 写成。",
+
     "std.unit.base64": "RFC 4648 base64 编码与解码，用 rho 写成。",
     "std.unit.bigint":
       "以 30 位肢体（limb）表示的任意精度非负整数，用 rho 写成。std/fmt 精确的定点浮点舍入就跑在这台引擎上（std/parse 的浮点解析器也用同一形状）。",
@@ -238,7 +326,8 @@ export const STD_COPY: Copy = {
     "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 graphics/geom 的环与轮廓，再光栅化到 graphics/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
-    "std.unit.image": "PNG（解码+编码，含不透明与保留 alpha）、PPM（P6）读取、RGB8 像素运算、RGBA + 覆盖掩码的合成表面，以及媒体内核补全（模糊、形态学、直方图、YUV、双三次重采样）。",
+    "std.unit.image":
+      "PNG（解码 + 编码，不透明与保 alpha）、PPM（P6）读取、RGB8 像素操作、带预乘 Porter-Duff 家族的 RGBA + 覆盖掩码合成面、色调工具（levels、curves）、可分离高斯模糊、Lanczos-3 与 area 重采样、宿主画布的解码/编码缝，以及媒体内核补全（模糊、形态学、直方图、YUV、双三次重采样）。",
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
@@ -268,7 +357,7 @@ export const STD_COPY: Copy = {
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
     "std.unit.serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
     "std.unit.webcodecs":
-      "视频帧的进出：用 rho 内存构建帧——尺寸、步长与像素格式在构造时声明，读回平面字节，经严格持有权的池回收帧，通过录制好的编码器编码。",
+      "视频帧的进出：用 rho 内存构建帧——尺寸、步长、像素格式与 64 位微秒时间戳在构造时声明，读回平面字节，查看 i420 帧的 YUV 平面，经严格持有权的池回收帧，运行顺序的解码 -> 处理 -> 编码管线，通过录制好的编码器编码——块带着自己的录制时间戳。",
     "std.unit.webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
     "std.unit.webgpu": "宿主的 WebGPU 设备：打开录制的会话，读回录制适配器的事实，声明缓冲与纹理，在声明布局法则下编码拷贝与计算通道，并读回映射区间。",
     "std.unit.securerandom": "宿主的安全字节源，经一个 extern 读取——rho 写成的薄封装，即边界本身。",

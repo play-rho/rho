@@ -17,9 +17,12 @@
  *
  * - FRAMES IN. `webcodecsFrameCreateHost` constructs a frame from a rho
  *   `Bytes` with the layout STATED at construction — width, height, pixel
- *   format (0 rgba, 1 bgra, 2 i420) and the strides (rgba/bgra: the one
+ *   format (0 rgba, 1 bgra, 2 i420), the strides (rgba/bgra: the one
  *   row stride, u/v strides must be 0; i420: three plane strides, each at
- *   least its plane's row bytes). The stated law is checked twice: the
+ *   least its plane's row bytes) and the 64-bit microsecond timestamp the
+ *   frame carries (the WebCodecs metadata; the unit states the wrap law
+   over the same i64 the wasm boundary carries). The stated law is
+ *   checked twice: the
  *   unit pre-checks rho-side (so the positioned error carries the needed
  *   vs given numbers) and the group re-checks host-side (the backstop a
  *   raw extern caller meets). The frame OWNS a host-side copy of the
@@ -91,8 +94,8 @@
  *   "codec": "avc1.42001e",
  *   "width": 64, "height": 48,
  *   "chunks": [
- *     { "hex": "000000016742", "key": true },
- *     { "hex": "00000001419a", "key": false }
+ *     { "hex": "000000016742", "key": true, "timestampUs": 0 },
+ *     { "hex": "00000001419a", "key": false, "timestampUs": 33333 }
  *   ]
  * }
  * ```
@@ -103,7 +106,10 @@
  * `codec` is the recorded codec string, carried as the recording's own
  * metadata. Chunk byte strings are hexadecimal, whitespace allowed
  * between pairs, and a chunk's `key` flag is what the replay checks the
- * encode call's key-frame request against.
+ * encode call's key-frame request against. A chunk's `timestampUs` is
+ * the recorded metadata the flush reads back (`webcodecsEncoderChunkTimeHost`,
+ * the whole i64, BigInt across the boundary); a chunk that recorded none
+ * answers 0 — the absent-metadata answer, not a refusal.
  *
  * Zero Node-only dependencies for browser compatibility.
  */
@@ -137,9 +143,16 @@ export const WC_ECANVAS = -5;
 export const WC_EKEY = -6;
 export const WC_EEOF = -7;
 export const WC_EBUSY = -8;
+/** The BigInt-returning readbacks' dead-handle and index refusals: the
+ * same conditions the i32 answers spell, in the return type that cannot
+ * be confused with a count. */
+export const WC_EBADF_BIG = -(1n);
+export const WC_EINVAL_BIG = -(3n);
 
 /** One recorded chunk: the encoder output's exact bytes and its key flag. */
 export interface RecordedChunk {
+  /** The chunk's recorded timestamp in microseconds, as recorded. */
+  readonly timestampUs: bigint;
   readonly bytes: Uint8Array;
   readonly key: boolean;
 }
@@ -259,6 +272,8 @@ interface FrameRecord {
   layout: FrameLayout;
   data: Uint8Array;
   pool: number;
+  /** The 64-bit microsecond timestamp the construction stated. */
+  timestampUs: bigint;
 }
 
 /** One open pool as the group holds it: the stated shape and the frames it issued, still outstanding. */
@@ -337,7 +352,18 @@ export function parseWebcodecsTranscript(
     if (key !== undefined && typeof key !== "boolean") {
       return { ok: false, error: `chunk ${i} 'key' must be a boolean` };
     }
-    chunks.push({ bytes, key: key === true });
+    const tsRaw = ch["timestampUs"];
+    let timestampUs = 0n;
+    if (tsRaw !== undefined) {
+      if (typeof tsRaw === "number" && Number.isInteger(tsRaw) && tsRaw >= 0) {
+        timestampUs = BigInt(tsRaw);
+      } else if (typeof tsRaw === "string" && /^-?[0-9]+$/.test(tsRaw)) {
+        timestampUs = BigInt(tsRaw);
+      } else {
+        return { ok: false, error: `chunk ${i} 'timestampUs' must be an integer (number or decimal string)` };
+      }
+    }
+    chunks.push({ bytes, key: key === true, timestampUs });
   }
   return {
     ok: true,
@@ -526,7 +552,12 @@ export function rhoWebcodecsGroupFor(
       strideY: unknown,
       strideU: unknown,
       strideV: unknown,
+      timestampUs: unknown,
     ): number {
+      // The timestamp arrives as the wasm i64 it crossed as (BigInt);
+      // anything else is the invalid-request answer before any byte
+      // moves.
+      if (typeof timestampUs !== "bigint") return WC_EINVAL;
       const layout: FrameLayout = {
         width: width as number,
         height: height as number,
@@ -549,6 +580,7 @@ export function rhoWebcodecsGroupFor(
         layout,
         data: mem.slice(ref.dataAt, ref.dataAt + ref.len),
         pool: 0,
+        timestampUs,
       });
       return handle;
     },
@@ -599,6 +631,7 @@ export function rhoWebcodecsGroupFor(
         layout,
         data: new Uint8Array(frameLayoutBytes(layout)),
         pool: pool as number,
+        timestampUs: 0n,
       });
       p.outstanding.add(handle);
       return handle;
@@ -698,6 +731,13 @@ export function rhoWebcodecsGroupFor(
       enc.flushed = run;
       enc.flushedFrom = enc.consumed;
       return run.length;
+    },
+    webcodecsEncoderChunkTimeHost(encoder: unknown, index: unknown): bigint {
+      const enc = liveEncoder(encoder as number);
+      if (enc === undefined) return WC_EBADF_BIG;
+      const i = index as number;
+      if (!Number.isInteger(i) || i < 0 || i >= enc.flushed.length) return WC_EINVAL_BIG;
+      return enc.flushed[i]!.timestampUs;
     },
     webcodecsEncoderChunkLenHost(encoder: unknown, index: unknown): number {
       const enc = liveEncoder(encoder as number);

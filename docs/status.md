@@ -897,7 +897,7 @@ registry disagree, so the page cannot drift from the probes.
 - `extern/roundtrip-scalars`
 - `extern/unused-import-section-empty`
 - `extern/only-reachable-imports`
-- `extern/map-param-reject`
+- `extern/map-result-reject`
 - `extern/rich-string-borrow`
 - `extern/rich-bytes-result-alloc`
 - `extern/rich-string-result-alloc`
@@ -1244,6 +1244,16 @@ registry disagree, so the page cannot drift from the probes.
 - `webgpu/round-trip-law`
 - `webgpu/lifetime-law`
 
+## libs
+
+- `libs/color-spaces-driver`
+- `libs/resample-lanczos-area-driver`
+- `libs/tone-porterduff-canvas-driver`
+- `libs/dsp-rbj-fftconv-stft-driver`
+- `libs/audio-fx-driver`
+- `libs/audio-blocks-driver`
+- `libs/gfx-cpu-half-frustum-mesh-driver`
+
 ## assoc
 
 - `assoc/projection-and-binding`
@@ -1271,6 +1281,18 @@ registry disagree, so the page cannot drift from the probes.
 - `variadic/default-carrier-refuse`
 - `variadic/default-before-rest-refuse`
 - `variadic/closure-carrier-refuse`
+
+## genmethod
+
+- `genmethod/map-infer`
+- `genmethod/two-bindings-two-instances`
+- `genmethod/own-bound`
+- `genmethod/partial-impls`
+- `genmethod/one-of-two-fixed`
+- `genmethod/ext-generic-target`
+- `genmethod/ext-concrete-target`
+- `genmethod/fn-value-typed`
+- `genmethod/fn-value-through-generic`
 
 ## panic
 

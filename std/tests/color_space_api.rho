@@ -1,0 +1,120 @@
+// title: std/docs — the color spaces: linear sRGB and OKLab
+//
+// The in-code pins for graphics/color's conversion additions: the exact
+// transfer anchors, the byte round trip, the OKLab anchors and the drift
+// bound, every check a real computation held to its stated tolerance.
+
+import "graphics/color";
+import "std/test";
+
+fn main() -> i32 {
+  let s = test.suite();
+
+  // --- the transfer anchors: black and white are exact ---
+  let black = color.toLinearSrgb(color.black());
+  test.approx(s, "linear black r", 0.0, black.r, 4, 0.0);
+  test.approx(s, "linear white b", 1.0, color.toLinearSrgb(color.white()).b, 4, 0.0);
+  let white = color.toLinearSrgb(color.white());
+  test.approx(s, "linear white r", 1.0, white.r, 4, 0.0);
+  test.approx(s, "linear white g", 1.0, white.g, 4, 0.0);
+
+  // The gray line: every gray keeps its three channels equal, and the
+  // 50% byte decodes to the sRGB standard's mid value 0.21586050011389926
+  // (the transfer function's own answer, pinned against the exact double
+  // the JS oracle re-derives: ((128/255 + 0.055) / 1.055) ^ 2.4).
+  let mid = color.toLinearSrgb(color.gray());
+  test.approx(s, "linear mid gray", 0.21586050011389926, mid.r, 64, 0.0);
+  test.eqI64(
+    s,
+    "gray channels equal",
+    if mid.r == mid.g && mid.g == mid.b { 1i64 } else { 0i64 },
+    1i64,
+  );
+
+  // --- the byte round trip: every sampled color answers itself ---
+  let mut c = color.rgb(1, 2, 3);
+  match c {
+    Result.Err(_) => {
+      test.isTrue(s, "rgb refused", false);
+    },
+    Result.Ok(col) => {
+      let back = color.fromLinearSrgb(color.toLinearSrgb(col));
+      test.eqI32(s, "round trip keeps red", 1, back.r);
+      test.eqI32(s, "round trip keeps green", 2, back.g);
+      test.eqI32(s, "round trip keeps blue", 3, back.b);
+      let corners: Array[i32] = [255, 254, 192, 128, 64, 1, 0];
+      let mut all = true;
+      let mut i = 0;
+      while i < corners.len() {
+        let mut j = 0;
+        while j < corners.len() {
+          let mut k = 0;
+          while k < corners.len() {
+            match color.rgb(corners[i], corners[j], corners[k]) {
+              Result.Err(_) => {
+                all = false;
+              },
+              Result.Ok(cc) => {
+                let b2 = color.fromLinearSrgb(color.toLinearSrgb(cc));
+                if b2.r != corners[i] || b2.g != corners[j] || b2.b != corners[k] {
+                  all = false;
+                }
+              },
+            }
+            k += 1;
+          }
+          j += 1;
+        }
+        i += 1;
+      }
+      test.isTrue(s, "the corner grid round trips byte for byte", all);
+    },
+  }
+
+  // --- OKLab: the anchors and the drift bound ---
+  // White's lightness is NOT exactly 1: the published M1 matrix's second
+  // row sums to 0.9999999999, and the walk carries that into l — the
+  // full double 0.9999999934735462 both sides compute (the JS oracle
+  // runs the same matrix walk and answers the same bits).
+  let wl = color.colorToOkLab(color.white());
+  test.approx(s, "oklab white l", 0.9999999934735462, wl.l, 64, 0.0);
+  test.approx(s, "oklab white a", 0.0, wl.a, 64, 0.0001);
+  test.approx(s, "oklab white b", 0.0, wl.b, 64, 0.0001);
+  let bl = color.colorToOkLab(color.black());
+  test.approx(s, "oklab black l", 0.0, bl.l, 64, 0.0);
+  // A gray stays on the neutral axis (a and b at their rounding noise).
+  let gl = color.colorToOkLab(color.gray());
+  test.approx(s, "oklab gray a", 0.0, gl.a, 64, 0.0005);
+  test.approx(s, "oklab gray b", 0.0, gl.b, 64, 0.0005);
+  // The round trip: linear in, lab, back, within the f64 rounding the
+  // two matrix chains carry (the documented 1e-6 bound).
+  let lin = color.toLinearSrgb(color.black());
+  let lab = color.toOkLab(lin);
+  let back = color.fromOkLab(lab);
+  test.approx(s, "lab round trip black", 0.0, back.r, 64, 1e-06);
+  // A mid color round trip within the same bound.
+  match color.rgb(200, 30, 90) {
+    Result.Err(_) => {
+      test.isTrue(s, "rgb mid refused", false);
+    },
+    Result.Ok(col) => {
+      let lin2 = color.toLinearSrgb(col);
+      let back2 = color.fromOkLab(color.toOkLab(lin2));
+      test.approx(s, "lab round trip r", lin2.r, back2.r, 64, 1e-06);
+      test.approx(s, "lab round trip g", lin2.g, back2.g, 64, 1e-06);
+      test.approx(s, "lab round trip b", lin2.b, back2.b, 64, 1e-06);
+      // The whole-bridge round trip at byte scale: okLabToColor after
+      // colorToOkLab answers the color back (the gamut's interior).
+      let b3 = color.okLabToColor(color.colorToOkLab(col));
+      test.eqI32(s, "bridge round trip r", 200, b3.r);
+      test.eqI32(s, "bridge round trip g", 30, b3.g);
+      test.eqI32(s, "bridge round trip b", 90, b3.b);
+    },
+  }
+
+  let code = test.exitCode(s);
+  if code != 0 {
+    println(test.report(s));
+  }
+  code
+}
