@@ -1,0 +1,449 @@
+// The string scanners: the four literal forms, their escapes decoded to
+// UTF-8 bytes, and the strict rules the specification states — raw
+// control characters refused (tab and, in the multi-line forms, the
+// newline allowed), DEL refused everywhere, surrogate escapes refused,
+// the multi-line quote-run law (a run of the string's own quote character
+// longer than five has no valid parse: the closing delimiter takes at
+// most two quotes of content before it).
+
+// One scanned string: the position past the closing delimiter (the
+// cursor's three words), the decoded bytes, or the error code at that
+// position.
+struct StrTok {
+  i: i32,
+  line: i32,
+  col: i32,
+  err: i32,
+  val: Bytes,
+}
+
+fn strOk(c: Cur, val: Bytes) -> StrTok {
+  StrTok { i: c.i, line: c.line, col: c.col, err: 0, val: val }
+}
+
+fn strErr(c: Cur, code: i32) -> StrTok {
+  StrTok { i: c.i, line: c.line, col: c.col, err: code, val: Bytes.new() }
+}
+
+// UTF-8 length of one scalar.
+fn utf8Len(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// Push one scalar's UTF-8 bytes.
+fn pushScalar(mut out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// One escaped code point: the cursor past the digits and the scalar, or
+// -1 (a bad escape: short, non-hex, a surrogate, or past the scalar
+// range). `kind` is 0 for the four-digit \u and 1 for the eight-digit \U.
+fn hexCodepoint(b: Bytes, mut c: Cur, n: i32, kind: i32) -> (Cur, i32) {
+  let digits = if kind == 0 {
+    4
+  } else {
+    8
+  };
+  let mut cp = 0;
+  let mut k = 0;
+  while k < digits {
+    if c.i >= n {
+      return (c, 0 - 1);
+    }
+    let d = hexVal(b.getUnchecked(c.i));
+    if d < 0 {
+      return (c, 0 - 1);
+    }
+    cp = cp << 4 | d;
+    c = step(c, b, 1);
+    k += 1;
+  }
+  if cp >= 0xD800 && cp <= 0xDFFF {
+    return (c, 0 - 1);
+  }
+  if cp > 0x10FFFF {
+    return (c, 0 - 1);
+  }
+  (c, cp)
+}
+
+fn hexVal(c: i32) -> i32 {
+  if c >= 0x30 && c <= 0x39 {
+    c - 0x30
+  } else {
+    if c >= 0x61 && c <= 0x66 {
+      c - 0x61 + 10
+    } else {
+      if c >= 0x41 && c <= 0x46 {
+        c - 0x41 + 10
+      } else {
+        0 - 1
+      }
+    }
+  }
+}
+
+// One escape body after the backslash: the cursor past it, the bytes it
+// contributes, or err -1. The one-byte escapes decode per the
+// specification's table; \u and \U decode a scalar to its UTF-8 bytes.
+fn escapeBody(b: Bytes, mut c: Cur, n: i32, mut out: Bytes) -> (Cur, i32) {
+  if c.i >= n {
+    return (c, 0 - 1);
+  }
+  let e = b.getUnchecked(c.i);
+  match e {
+    0x62 => {
+      out.push(0x08);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x74 => {
+      out.push(0x09);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x6E => {
+      out.push(0x0A);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x66 => {
+      out.push(0x0C);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x72 => {
+      out.push(0x0D);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x22 => {
+      out.push(0x22);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x5C => {
+      out.push(0x5C);
+      c = step(c, b, 1);
+      (c, 0)
+    },
+    0x75 => {
+      c = step(c, b, 1);
+      let (c2, cp) = hexCodepoint(b, c, n, 0);
+      if cp < 0 {
+        (c2, 0 - 1)
+      } else {
+        pushScalar(out, cp);
+        (c2, 0)
+      }
+    },
+    0x55 => {
+      c = step(c, b, 1);
+      let (c2, cp) = hexCodepoint(b, c, n, 1);
+      if cp < 0 {
+        (c2, 0 - 1)
+      } else {
+        pushScalar(out, cp);
+        (c2, 0)
+      }
+    },
+    _ => (c, 0 - 1),
+  }
+}
+
+// The quote-run law over a run of L of the string's own quote character:
+// L at most two is content; three to five closes the string with L-3 of
+// them as content; six and above has no valid parse. Answers -1 for the
+// refusal, else the content count (0 when the run is exactly three).
+fn quoteRunContent(count: i32) -> i32 {
+  if count < 3 {
+    count
+  } else {
+    if count <= 5 {
+      count - 3
+    } else {
+      0 - 1
+    }
+  }
+}
+
+// A raw control character the specification bans: everything below 0x20
+// except tab, and DEL. `newlineOk` lets the multi-line forms through the
+// newline (and CR only ever rides a CRLF pair, checked at the call site).
+fn bannedControl(c: i32, newlineOk: bool) -> bool {
+  if c == 0x09 {
+    false
+  } else {
+    if c < 0x20 {
+      if newlineOk && c == 0x0A {
+        false
+      } else {
+        true
+      }
+    } else {
+      c == 0x7F
+    }
+  }
+}
+
+// One basic string: the opening double quote is at c.i.
+fn scanBasicStr(b: Bytes, mut c: Cur, n: i32) -> StrTok {
+  c = step(c, b, 1);
+  let mut out: Bytes = Bytes.new();
+  while c.i < n {
+    let ch = b.getUnchecked(c.i);
+    if ch == 0x22 {
+      c = step(c, b, 1);
+      return strOk(c, out);
+    }
+    if bannedControl(ch, false) {
+      return strErr(c, 1);
+    }
+    if ch == 0x5C {
+      let (c2, e) = escapeBody(b, step(c, b, 1), n, out);
+      if e != 0 {
+        return strErr(c, 2);
+      }
+      c = c2;
+    } else {
+      out.push(ch);
+      c = step(c, b, 1);
+    }
+  }
+  strErr(c, 3)
+}
+
+// One literal string: the opening single quote is at c.i. No escapes —
+// the bytes between the quotes are the value.
+fn scanLiteralStr(b: Bytes, mut c: Cur, n: i32) -> StrTok {
+  c = step(c, b, 1);
+  let mut out: Bytes = Bytes.new();
+  while c.i < n {
+    let ch = b.getUnchecked(c.i);
+    if ch == 0x27 {
+      c = step(c, b, 1);
+      return strOk(c, out);
+    }
+    if bannedControl(ch, false) {
+      return strErr(c, 1);
+    }
+    out.push(ch);
+    c = step(c, b, 1);
+  }
+  strErr(c, 3)
+}
+
+// One multi-line basic string: the opening triple double quote is at
+// c.i. The newline right after the delimiter is trimmed; a backslash at
+// the end of a line trims the line's whitespace onward; a run of the
+// quote character longer than five refuses.
+fn scanMultilineBasic(b: Bytes, mut c: Cur, n: i32) -> StrTok {
+  c = step(c, b, 3);
+  // Trim the one newline the specification allows the delimiter to eat.
+  if c.i < n && b.getUnchecked(c.i) == 0x0D && c.i + 1 < n && b.getUnchecked(c.i + 1) == 0x0A {
+    c = step(c, b, 2);
+  } else {
+    if c.i < n && b.getUnchecked(c.i) == 0x0A {
+      c = step(c, b, 1);
+    }
+  }
+  let mut out: Bytes = Bytes.new();
+  while c.i < n {
+    let ch = b.getUnchecked(c.i);
+    if ch == 0x5C {
+      // An escape, or the line-ending backslash: `\` then optional
+      // spaces and tabs then a newline trims all whitespace onward.
+      let after = step(c, b, 1);
+      let mut p = after;
+      while p.i < n && (b.getUnchecked(p.i) == 0x20 || b.getUnchecked(p.i) == 0x09) {
+        p = step(p, b, 1);
+      }
+      if p.i < n && b.getUnchecked(p.i) == 0x0D && p.i + 1 < n && b.getUnchecked(p.i + 1) == 0x0A {
+        c = trimWhitespace(step(p, b, 2), b, n);
+        continue;
+      }
+      if p.i < n && b.getUnchecked(p.i) == 0x0A {
+        c = trimWhitespace(step(p, b, 1), b, n);
+        continue;
+      }
+      let (c2, e) = escapeBody(b, after, n, out);
+      if e != 0 {
+        return strErr(c, 2);
+      }
+      c = c2;
+      continue;
+    }
+    if ch == 0x0D {
+      // CR rides CRLF only; a lone CR is the banned control it is.
+      if c.i + 1 < n && b.getUnchecked(c.i + 1) == 0x0A {
+        out.push(0x0D);
+        out.push(0x0A);
+        c = step(c, b, 2);
+        continue;
+      }
+      return strErr(c, 1);
+    }
+    if bannedControl(ch, true) {
+      return strErr(c, 1);
+    }
+    if ch == 0x22 {
+      let mut count = 1;
+      let mut p = step(c, b, 1);
+      while p.i < n && b.getUnchecked(p.i) == 0x22 {
+        count += 1;
+        p = step(p, b, 1);
+      }
+      if count < 3 {
+        // One or two of the string's own quote character: content, the
+        // body goes on.
+        let mut k = 0;
+        while k < count {
+          out.push(0x22);
+          k += 1;
+        }
+        c = p;
+        continue;
+      }
+      let content = quoteRunContent(count);
+      if content < 0 {
+        return strErr(c, 4);
+      }
+      let mut k = 0;
+      while k < content {
+        out.push(0x22);
+        k += 1;
+      }
+      c = p;
+      return strOk(c, out);
+    }
+    out.push(ch);
+    c = step(c, b, 1);
+  }
+  strErr(c, 3)
+}
+
+// Consume every whitespace byte — spaces, tabs, CR and LF — the
+// line-ending backslash's trim.
+fn trimWhitespace(mut c: Cur, b: Bytes, n: i32) -> Cur {
+  while c.i < n {
+    let ch = b.getUnchecked(c.i);
+    if ch == 0x20 || ch == 0x09 || ch == 0x0A {
+      c = step(c, b, 1);
+    } else {
+      if ch == 0x0D && c.i + 1 < n && b.getUnchecked(c.i + 1) == 0x0A {
+        c = step(c, b, 2);
+      } else {
+        if ch == 0x0D {
+          c = step(c, b, 1);
+        } else {
+          return c;
+        }
+      }
+    }
+  }
+  c
+}
+
+// One multi-line literal string: the opening triple single quote is at
+// c.i. No escapes; the same quote-run law over apostrophes.
+fn scanMultilineLiteral(b: Bytes, mut c: Cur, n: i32) -> StrTok {
+  c = step(c, b, 3);
+  if c.i < n && b.getUnchecked(c.i) == 0x0D && c.i + 1 < n && b.getUnchecked(c.i + 1) == 0x0A {
+    c = step(c, b, 2);
+  } else {
+    if c.i < n && b.getUnchecked(c.i) == 0x0A {
+      c = step(c, b, 1);
+    }
+  }
+  let mut out: Bytes = Bytes.new();
+  while c.i < n {
+    let ch = b.getUnchecked(c.i);
+    if ch == 0x0D {
+      if c.i + 1 < n && b.getUnchecked(c.i + 1) == 0x0A {
+        out.push(0x0D);
+        out.push(0x0A);
+        c = step(c, b, 2);
+        continue;
+      }
+      return strErr(c, 1);
+    }
+    if bannedControl(ch, true) {
+      return strErr(c, 1);
+    }
+    if ch == 0x27 {
+      let mut count = 1;
+      let mut p = step(c, b, 1);
+      while p.i < n && b.getUnchecked(p.i) == 0x27 {
+        count += 1;
+        p = step(p, b, 1);
+      }
+      if count < 3 {
+        // One or two of the string's own quote character: content, the
+        // body goes on.
+        let mut k = 0;
+        while k < count {
+          out.push(0x27);
+          k += 1;
+        }
+        c = p;
+        continue;
+      }
+      let content = quoteRunContent(count);
+      if content < 0 {
+        return strErr(c, 4);
+      }
+      let mut k = 0;
+      while k < content {
+        out.push(0x27);
+        k += 1;
+      }
+      c = p;
+      return strOk(c, out);
+    }
+    out.push(ch);
+    c = step(c, b, 1);
+  }
+  strErr(c, 3)
+}
+
+// One KEY's string form — the basic or literal spelling a quoted key
+// uses (the same bytes a value string would decode to, control
+// characters included the same law).
+fn scanKeyString(b: Bytes, mut c: Cur, n: i32) -> StrTok {
+  let quote = b.getUnchecked(c.i);
+  if quote == 0x22 {
+    scanBasicStr(b, c, n)
+  } else {
+    scanLiteralStr(b, c, n)
+  }
+}

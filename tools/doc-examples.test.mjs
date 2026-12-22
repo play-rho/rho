@@ -338,7 +338,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
     assert.equal(
       run.stdout,
       [
-        "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial",
+        "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial, toml",
         "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
         "✔ std docs: crypto — crypto, securerandom",
         "✔ std docs: graphics — color, font, geom, pdf, tex, webgl, webgpu",

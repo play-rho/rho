@@ -150,6 +150,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `@play-rho/runtime`, or whose minor is newer than the runtime's, fails
   the build naming both pairs and the fix — stricter than the reader's law
   on purpose, because a build controls both sides.
+
+- **`std/toml` — the manifest's format reads in rho** — a TOML 1.0.0
+  parser, writer and structural equality beside `std/json`, written in rho:
+  `parse(text) -> Result[TomlValue, ParseErr]` over the document model
+  (tables, `[[array-of-tables]]` headers, inline tables, dotted keys, the
+  four scalar types with their literal forms — basic, literal and
+  multi-line strings with every escape, decimal/hex/octal/binary integers
+  in the signed 64-bit range, floats through std/parse's exact
+  decimal-to-double conversion, booleans — and datetimes as their exact
+  literals), positioned errors naming the line and column, and the
+  specification's table rules enforced at parse time (a header defines a
+  table once, super-tables may arrive after their children, inline tables
+  are closed, `[[t]]` grows only by its own header, duplicate keys refuse
+  however they are spelled). `TomlValue.get(path)` walks dotted paths with
+  quoted segments; `format(value)` and `formatDoc(table)` write the
+  canonical style the manifests are written in — scalar entries first in
+  key order, then the sections, floats in the shortest round-trip form —
+  and `formatDoc(parse(text))` is a fixed point that reparses equal.
+  `encode[T]`/`decode[T]`/`parseAs[T]` carry rho values across the tree
+  through the synthesized `json.ToJson`/`json.FromJson` impls where the
+  types fit (a `Json.Null` refuses — TOML has no null — and a datetime
+  refuses the tree). The conformance corpus is the official toml-test
+  1.0.0 set, vendored under `std/tests/fixtures/toml`: all 156 valid
+  documents parse to their `.json` trees and all 259 invalid documents
+  return a positioned `ParseErr`, byte-exact through a generated driver
+  (no network at test time); every `rho.toml` in this repository parses
+  and re-formats to the fixed point; the site's unit page and the
+  claimcheck probe reading a manifest's `[dependencies]` land with it.
+
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer
   <assignment>;` register an action the enclosing block replays at every
   exit: the block's natural end, every `break` and `continue` it surrounds,
