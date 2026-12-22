@@ -127,8 +127,9 @@ Two layers, each stated where it is pinned.
 
 **Same compiler, same inputs — the same bytes.** A build is a pure
 function of its identity inputs: the source files, the manifest and the
-flags the build names (the build mode, the profile, the feature list and
-the keys `[build]` owns). Two builds of one input set are byte-identical
+flags the build names (the build mode, the profile, the feature list,
+the keys `[build]` owns, the `--set` constant overrides and the
+`--build-id` stamp). Two builds of one input set are byte-identical
 — the ABI's conformance leg holds the pair (spec/abi.md, the
 reproducible-build pins) — and correctness is judged by tests, never by
 comparing bytes across versions: a cross-version byte difference is a

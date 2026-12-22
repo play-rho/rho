@@ -434,7 +434,7 @@ export interface EmitOptions {
    * literal spelling, a string constant takes the text verbatim, and a
    * mismatch is a compile error naming both the constant and the value
    * (E0233); an override naming a constant the source does not declare is a
-   * warning (W0214). The overridden initializer is the synthesized literal —
+   * warning (W0213). The overridden initializer is the synthesized literal —
    * both const families (the source-inlined scalar literal and the folded
    * aggregate/expression family) read it, so every use site sees the build's
    * value and the module stays deterministic: the defines are identity

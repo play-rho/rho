@@ -752,7 +752,7 @@ function topmostModuleDirOf(dir: string): string | null {
  * that outlives its findings stops naming anything true.
  */
 interface LintKeepEntry {
-  /** The registry code the keep silences (`W0210`, `W0212`, ...). */
+  /** The registry code the keep silences (`W0209`, `W0211`, ...). */
   code: string;
   /** The file, relative to the keep file's directory, forward slashes. */
   path: string;
@@ -6690,7 +6690,7 @@ async function runCommand(): Promise<void> {
     // input that is a directory named `std` (the toolchain's own tree, a
     // vendored copy — the layout the std route already reserves), or a
     // file whose parent directory is one. Files under such a root carry
-    // the std unit's doc lints (W0209 among them) wherever they compile;
+    // the std unit's doc lints (W0208 among them) wherever they compile;
     // every other compile keeps the std tree out of its lint voice.
     const stdRoots: string[] = [];
     for (const root of inputs.length > 0 ? inputs : []) {

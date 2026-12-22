@@ -3565,7 +3565,7 @@ describe("website in a real browser", () => {
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is present");
       assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is present");
-      assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is present");
+      assert.match(enRegion, /W0205, the direct/, "the cycle-lint entry is present");
       // Same rendered-text spelling as the zh pin above: the ticks render
       // into <code> and do not reach textContent.
       assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is present");

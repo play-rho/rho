@@ -230,8 +230,11 @@ describe("const-at-use: the measured size pin", () => {
     // probe's note carries: the universal site argument rides every
     // rho_alloc call, and the push/get bodies this module pulls carry the
     // extra constant. +1 when ABI v9 appended the build identity, an
-    // empty name being one length byte.
-    assert.equal(wasm.length, 4652);
+    // empty name being one length byte. +86 on the trap-law composite:
+    // the __rho_trap_leaked answer joins every module (its export entry,
+    // name-section entry and body) and main's prologue records the live
+    // count into the fixed entry word (eight bytes).
+    assert.equal(wasm.length, 4738);
   });
 });
 
@@ -510,8 +513,11 @@ describe("set-value reposition: the measured size pin", () => {
       fn main() -> i32 { return fill(64, 123456789); }
     `);
     // +1 again when ABI v9 appended the build identity, an empty name
-    // being one length byte.
-    assert.equal(wasm.length, 4323);
+    // being one length byte. +86 on the trap-law composite: the
+    // __rho_trap_leaked answer joins every module (its export entry,
+    // name-section entry and body) and main's prologue records the live
+    // count into the fixed entry word (eight bytes).
+    assert.equal(wasm.length, 4409);
   });
 });
 

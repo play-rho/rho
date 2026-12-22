@@ -336,9 +336,12 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // the OOM-site landing — rho_alloc's site argument becomes universal,
     // and the new/push helper bodies this module pulls carry one more
     // i32.const apiece; +1 when ABI v9 appended the build identity, an
-    // empty name being one length byte): a regression that re-materializes
-    // the round-trips grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 4256);
+    // empty name being one length byte; +86 on the trap-law composite —
+    // the __rho_trap_leaked answer joins every module (its export entry,
+    // name-section entry and body) and main's prologue records the live
+    // count into the fixed entry word, eight bytes): a regression that
+    // re-materializes the round-trips grows it by ~4 bytes per boundary.
+    assert.equal(wasm.length, 4342);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

@@ -1,6 +1,6 @@
 /**
- * The lint voice: the documentation-coverage lints (W0208 missing-doc,
- * W0209 missing-module-example) and the manual-index-loop lint (W0210),
+ * The lint voice: the documentation-coverage lints (W0207 missing-doc,
+ * W0208 missing-module-example) and the manual-index-loop lint (W0209),
  * with the mechanical edits `rho lint --fix` and the language server's
  * quick fixes apply.
  *
@@ -37,19 +37,19 @@ import { docExampleBlocks, isRhoDocBlock, parseDocSections } from "./doc-text.js
 import { makeWarning, type Diagnostic } from "./span.js";
 
 /** The missing-doc lint: a `pub` item with no `///` paragraph above it. */
-export const MISSING_DOC_LINT_CODE = "W0208";
+export const MISSING_DOC_LINT_CODE = "W0207";
 
 /** The missing-module-example lint: a std unit with no fenced rho example. */
-export const MISSING_MODULE_EXAMPLE_LINT_CODE = "W0209";
+export const MISSING_MODULE_EXAMPLE_LINT_CODE = "W0208";
 
 /** The manual-index-loop lint: the `let mut i = 0; while i < xs.len()` shape. */
-export const MANUAL_INDEX_LOOP_LINT_CODE = "W0210";
+export const MANUAL_INDEX_LOOP_LINT_CODE = "W0209";
 
 /** The redundant-widening-cast lint: a scalar cast the implicit widening absorbs. */
-export const REDUNDANT_CAST_LINT_CODE = "W0212";
+export const REDUNDANT_CAST_LINT_CODE = "W0211";
 
 /** The manual-unwrap-or lint: the `match o { Some(x) => x, None => d }` shape. */
-export const UNWRAP_OR_LINT_CODE = "W0213";
+export const UNWRAP_OR_LINT_CODE = "W0212";
 
 /** The lint options a compile carries: which modules the lint voice runs over. */
 export interface LintOptions {
@@ -80,15 +80,15 @@ export interface LintOptions {
 /** Which of the lint voices run over one module of a compile. */
 export interface LintVoice {
   /**
-   * The doc lints (W0208 missing pub-item paragraphs, W0209 the std unit's
+   * The doc lints (W0207 missing pub-item paragraphs, W0208 the std unit's
    * missing module example). A std unit carries them wherever it compiles
    * as the linted file, so `rho check std/text.rho` and the lint command
    * see the same state.
    */
   doc: boolean;
-  /** The style lints (W0210) — strictly the lint voice, never a plain compile. */
+  /** The style lints (W0209) — strictly the lint voice, never a plain compile. */
   indexLoop: boolean;
-  /** The manual-unwrap-or style lint (W0213) — the same lint-only voice. */
+  /** The manual-unwrap-or style lint (W0212) — the same lint-only voice. */
   unwrapOr: boolean;
 }
 
@@ -122,7 +122,7 @@ export interface LintModuleInput {
   module: Module;
   /** The composite offset of this file's first character (0 for the root). */
   base: number;
-  /** The module's display path (the W0209 message names its stem). */
+  /** The module's display path (the W0208 message names its stem). */
   path: string;
   /** True when the module sits under the std dependency root (a std unit). */
   isStdUnit: boolean;
@@ -130,7 +130,7 @@ export interface LintModuleInput {
    * True when the module is one of the std tree's own documented units — a
    * file directly inside a std root (`std/<unit>.rho`). The tree's nested
    * drivers (`std/tests/*.rho`) are programs, not documentation surface,
-   * so the module-example law (W0209) is theirs alone to satisfy.
+   * so the module-example law (W0208) is theirs alone to satisfy.
    */
   isTopLevelStdUnit: boolean;
   /** The voices the caller resolved for this module (see `lintVoiceFor`). */
@@ -146,11 +146,11 @@ export function lintModule(input: LintModuleInput): Diagnostic[] {
 }
 
 // ---------------------------------------------------------------------------
-// The redundant-widening-cast lint (W0212)
+// The redundant-widening-cast lint (W0211)
 // ---------------------------------------------------------------------------
 
 /**
- * The W0212 diagnostics for one module: the checker recorded the scalar
+ * The W0211 diagnostics for one module: the checker recorded the scalar
  * casts whose removal the implicit widening absorbs (see
  * `CheckResult.redundantCasts`); this pass attaches the file's coordinates,
  * the message, and the mechanical fix — delete the ` as T` text. A fix whose
@@ -259,11 +259,11 @@ function castRegionStart(source: string, operandEnd: number, typeStart: number):
 }
 
 // ---------------------------------------------------------------------------
-// The manual-unwrap-or lint (W0213)
+// The manual-unwrap-or lint (W0212)
 // ---------------------------------------------------------------------------
 
 /**
- * The W0213 diagnostics for one module: the checker recorded the matches it
+ * The W0212 diagnostics for one module: the checker recorded the matches it
  * resolved over the builtin Option/Result in the exact `unwrapOr` shape (see
  * `CheckResult.unwrapOrMatches`); this pass attaches the file's coordinates,
  * the message, and — where the rewrite is provably behavior-identical — the
@@ -515,7 +515,7 @@ function withData(diag: Diagnostic, data: NonNullable<Diagnostic["data"]>): Diag
   return diag;
 }
 
-/** The doc-coverage lints over one module: W0208 per undocumented pub item, W0209 for a std unit. */
+/** The doc-coverage lints over one module: W0207 per undocumented pub item, W0208 for a std unit. */
 function missingDocLints(input: LintModuleInput): Diagnostic[] {
   const { source, module, base } = input;
   // The module arrives in the driver's composite coordinates (its spans
@@ -587,7 +587,7 @@ function stemOf(path: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// The manual-index-loop lint (W0210)
+// The manual-index-loop lint (W0209)
 // ---------------------------------------------------------------------------
 
 /**
@@ -625,7 +625,7 @@ function freshFacts(): BodyFacts {
 /**
  * The manual-index-loop lint over one module: every
  * `let mut i = 0; while i < E.len() { ... E[i] ...; i += 1 }` shape in every
- * statement block, as a W0210 warning whose fix rewrites the header to
+ * statement block, as a W0209 warning whose fix rewrites the header to
  * `for i in 0..E.len()` and drops the counter's declaration and the
  * trailing increment. Every refusal fact keeps the fix off while the lint
  * still reports.

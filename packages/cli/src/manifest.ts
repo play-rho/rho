@@ -135,7 +135,7 @@ export interface BuildConfig {
    * overrides a rebuild applies, so a rebuild with the same inputs (source
    * and overrides) is the same bytes. Each value stringifies as the raw
    * text the compiler parses against the constant's declared type (a
-   * mismatch is the compile error E0233, an unknown name the W0214
+   * mismatch is the compile error E0233, an unknown name the W0213
    * warning): a quoted string rides verbatim, an integer or float spells
    * its decimal form, a boolean `true`/`false`. The command's `--set
    * NAME=value` spellings override the table per key.

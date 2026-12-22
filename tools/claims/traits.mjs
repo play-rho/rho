@@ -60,8 +60,8 @@ export const traits = [
   ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
   ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
   // The audit's lint: an explicit `as T` the widening already does is the
-  // W0212 warning, and the program still runs clean.
-  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0212", message: "cast to 'i64' is redundant", want: 0 }],
+  // W0211 warning, and the program still runs clean.
+  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0211", message: "cast to 'i64' is redundant", want: 0 }],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
   // ---- adversarial audit: weak cycles & drop timing ----
@@ -70,7 +70,7 @@ export const traits = [
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = Weak.new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match w.upgrade() { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
   // The cycle lint's exemption holds at runtime: a self-referential ENUM
   // (the standard cons spine) is the data shape — the struct-graph lint
-  // (W0207) stays silent, the program compiles warning-free, and the list
+  // (W0206) stays silent, the program compiles warning-free, and the list
   // builds and drops leak-free.
   ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));\n  return sum(l);\n}\n', "", 6],
   // The alloc-log side table (the leak report's data): a leaking mutual

@@ -1835,8 +1835,8 @@ describe("formatter: single-line if preservation", () => {
 
   it("keeps single-line ifs flat inside call arguments and struct literals", () => {
     assertWellFormatted(
-      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  use(s)\n}\n",
-      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  use(s)\n}\n",
+      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  apply(s)\n}\n",
+      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  apply(s)\n}\n",
     );
     assertWellFormatted(
       "fn f(c: bool) -> i32 {\n  let v = pick(if c { 1 } else { 2 }, 3);\n  v\n}\n",
