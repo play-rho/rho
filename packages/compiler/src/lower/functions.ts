@@ -1150,6 +1150,7 @@ return class extends Base {
       const stmt = stmts[i]!;
       if (this.debugFull) this.emitStepSite(stmt);
       if (this.covOn) this.emitCovSite(stmt);
+      if (this.smOn) this.emitSmSite(stmt);
       this.lowerStmt(stmt);
       const escapes = this.escapeFlagsOf(stmt, ownerLoop);
       if (escapes.length === 0) continue;
@@ -1169,8 +1170,11 @@ return class extends Base {
             // the coverage build stamps them HERE: a labeled jump past them
             // must not cost the statements it skips their counters, and a
             // fall-through run must count them like any other statement. The
-            // step hook keeps its own shape (no sites on this path).
+            // step hook keeps its own shape (no sites on this path); the
+            // source map stamps them the same way — the guarded copies are
+            // real code a fall-through run executes.
             if (this.covOn) this.emitCovSite(stmts[i]!);
+            if (this.smOn) this.emitSmSite(stmts[i]!);
             this.lowerStmt(stmts[i]!);
           }
           if (tail !== undefined) lowerTail(tail, after);

@@ -79,6 +79,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capture, audio alongside video, each with its reason — is on the
   site's std page, and the new modules' reference pages (audio/blocks,
   graphics/mesh) generate from their sources.
+- **source maps — the DevTools layer** — `rho build --sourcemap[=embedded|external]`
+  (and the manifest's `[build] sourcemap` key, the flag overriding it)
+  emits a Source Map v3 in the wasm debugging dialect the browsers'
+  debuggers consume and appends the module's `sourceMappingURL` custom
+  section pointing at it: `"external"` writes `<name>.wasm.map` beside the
+  artifact (the section names that side file), `"embedded"` points the
+  section at a `data:application/json;base64` URL carrying the whole map —
+  one self-contained file, DevTools included. Code generation is unchanged:
+  a build without the flag is byte-identical to the plain shape, and a
+  build with one differs by the appended custom section alone — the map
+  rides the emitter's own collection (the statement boundaries the
+  lowering stamps under the option are zero-code marks the emitter answers
+  by recording one mapping and emitting nothing), independent of `debug` —
+  a release build with a map and a debug build with one are both legal, and
+  the debug instruments compose. The map's dialect is V8's: one map per
+  module, every mapping on generated line 0 (the `mappings` string carries
+  no `;`), the generated column the mapping instruction's MODULE byte
+  offset — the same number `Error.stack`'s `wasm-function[N]:0x…` frames
+  and the debugger's `Location` spell — the original side the site's
+  `file:line:column` resolved from the compile's composite coordinates
+  against the file table, and `sourcesContent` embedding every source's
+  text, so the Sources panel shows the `.rho` file without a fetch. The
+  mapped sites: every instruction that carries a source span (the checked
+  operations' trap calls, the user call and allocation sites, the division
+  and overflow operators), every statement boundary, and each function's
+  entry; a runtime helper's body carries no mappings. Two determinism pins
+  hold the shape: two builds of one source answer byte-identical maps, and
+  the map maps the `rho_trap` call site's module offset to the trapping
+  line (the caller-frame offset is read off the engine's own
+  `Error.stack`). The same offset→line table rides the release glue
+  (the debug build keeps its fuller shadow-stack rendering): the generated
+  surface embeds the compiled table and its trap path rethrows the
+  runtime's `RhoError` — the trap record's kind words as the message,
+  `stack` rewritten so every wasm frame that maps through the table names
+  its `.rho` line:column (`at boom (src/main.rho:3:12)`), the frames that
+  map nowhere staying as the engine spelled them — and the playground's
+  release error panel reads the same table (both run paths, single file and
+  project, compile with the embedded map). The map rides the build cache
+  (the spelling is part of the hashed build options; a hit answers the
+  stored map beside the bytes, an entry whose map the disk no longer holds
+  is a miss), and the optional offline `wasm-opt` pass refuses the map by
+  name — it rewrites the code section and every offset the map names. The
+  bundler plugins carry the layer: `rhoPlugin` compiles with the map by
+  default (the dev middleware serves `<module>.wasm.map` beside the
+  content-addressed wasm asset, a build emits it into the assets
+  directory), the esbuild and webpack twins write the side file beside the
+  bundle's output; `sourcemap: false` on any of them compiles exactly the
+  plain shape. `spec/abi.md` gains "Source maps (optional)"; the site
+  guide's Debugging chapter shows both layers (the rho-native debugger
+  stays primary — the map cannot show a rho value). Pins: the compiler
+  suite's source-map describe (the byte-identical off build, the map's
+  shape and site set, the engine-offset leg, the determinism pair, the
+  no-sources build), the runtime suite's translation describe
+  (`parseWasmSourceMap`, `translateWasmStack`, the compact table the glue
+  embeds, the helper frames below every mapping, `RhoError`), the CLI
+  suite's six build legs (external, embedded, the byte-identical off
+  build, the cached rebuild, the wasm-opt refusal, the `--web` glue's
+  translated stack), and the vite plugin's browser leg — a breakpoint set
+  at a `.rho` line through the module's map pauses at the mapped offset in
+  a real Chrome, and the release glue's `RhoError` stack names the `.rho`
+  frames.
 
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the

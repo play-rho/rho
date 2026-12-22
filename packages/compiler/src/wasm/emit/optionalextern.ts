@@ -27,6 +27,7 @@ import {
   OP_TABLE_GET,
 } from "./ops.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { smSiteMark } from "./state.js";
 import { valTypeByte } from "../encoder.js";
 import { TRAP_KIND_EXTERN_BOUND } from "../../ir.js";
 
@@ -67,6 +68,7 @@ export function emitOptionalExternGuard(
   w.byte(OP_I32_CONST).s32(site);
   w.byte(OP_I32_CONST).s32(ext.msgPtr);
   w.byte(OP_I32_CONST).s32(ext.msgLen);
+  if (site > 0) smSiteMark?.(site);
   w.byte(OP_CALL).u32(indexOfTrap);
   w.byte(OP_END);
 }

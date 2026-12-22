@@ -143,6 +143,19 @@ export class Lowerer {
    */
   readonly covOn: boolean;
   /**
+   * The source-map build's mode (`build.sourcemap`): every statement
+   * boundary of every lowered body emits one zero-argument call stamped
+   * `smStmt` with the statement's span start — the same synthetic
+   * `rho_debug.step` call shape the step hook and the coverage stamp ride —
+   * and the emitter answers the stamp by recording one mapping and emitting
+   * nothing. No import joins (a source-map build declares no step extern),
+   * no byte changes: the stamps are the map's collection pass, riding the
+   * IR the ordinary machinery already keeps alive. Independent of
+   * `debugFull` and `covOn`; the three may ride one build, each boundary
+   * call carrying its own stamp (or stamps) only.
+   */
+  readonly smOn: boolean;
+  /**
    * The static data's base address (the string-literal pool's first byte):
    * STRING_POOL_BASE (4096) in every build but the dynamic-core shape's,
    * which relocates the pool to `EmitOptions.poolBase` so a core instance's
@@ -353,6 +366,12 @@ export class Lowerer {
      * division.
      */
     strengthDivRem = true,
+    /**
+     * The source-map build's mode (`build.sourcemap`): stamps every
+     * statement boundary with the `smStmt` marker the emitter maps and
+     * emits nothing for.
+     */
+    sourcemapStamps = false,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
@@ -360,6 +379,7 @@ export class Lowerer {
     this.strengthDivRem = strengthDivRem;
     this.debugFull = debugFull;
     this.covOn = coverage;
+    this.smOn = sourcemapStamps;
     this.poolBase = poolBase;
     this.sourceText = source?.text;
     this.displayPath = source?.path;
@@ -625,6 +645,7 @@ export interface Lowerer {
   emitStepSite(stmt: Stmt): void;
   stepSlotFor(frame: DebugFrameInfo, info: Omit<DebugStepLocal, "slot">): DebugStepLocal;
   emitCovSite(stmt: Stmt): void;
+  emitSmSite(stmt: Stmt): void;
   escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined): IrLocal[];
   scanLabeledJumps(stmts: Stmt[], tail: Expr | undefined, ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopExpr | ForStmt> };
   scanBlockInto(block: BlockExpr, visitStmt: (s: Stmt) => void, visitExpr: (e: Expr) => void): void;

@@ -163,6 +163,7 @@ import { rhoCachedProjectCompile, rhoSourcesUnderRoot } from "@play-rho/cli/cach
 import type { RhoCacheUnit } from "@play-rho/cli/cache";
 import { resolveHostBuild, viteMode } from "@play-rho/cli/hostmode";
 import { generateGlue } from "@play-rho/cli/glue";
+import { parseWasmSourceMap } from "@play-rho/runtime";
 import type { GlueDynamicSpec } from "@play-rho/cli/glue";
 import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "@play-rho/cli/glue";
 import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
@@ -223,6 +224,19 @@ export interface RhoPluginOptions {
    * `[dependencies]` and `[web]`; a manifest spelled here must exist.
    */
   config?: string | null;
+  /**
+   * The source map (`build.sourcemap`, default on): every `.rho` compile
+   * carries its Source Map v3 in the wasm debugging dialect, the module's
+   * `sourceMappingURL` section points at the map (a stable
+   * `<module>.wasm.map` name — the dev middleware serves it beside the
+   * content-addressed wasm asset, a build emits it into the assets
+   * directory), and the release glue embeds the compiled offset table so a
+   * trap's `RhoError.stack` names the `.rho` lines. A debug build keeps its
+   * fuller rendering and skips the glue table (the map and its section still
+   * ride — DevTools reads them either way). `sourcemap: false` compiles
+   * exactly the plain shape.
+   */
+  sourcemap?: boolean;
   /**
    * The mode the build compiles under, overriding the detection: "dev" or
    * "release" ("auto", the default, detects). The mode maps the manifest's
@@ -501,6 +515,7 @@ function embedGlue(
   moduleName: string,
   hasMain: boolean,
   glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry; dynamic?: GlueDynamicSpec },
+  sourceMap?: { sources: string[]; frames: Array<[number, number, number, number]> },
 ): { js: string; loadName: string } {
   const glue = generateGlue(wasm, declaredImports, {
     moduleName,
@@ -513,6 +528,7 @@ function embedGlue(
     ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
     ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
     ...(glueOpts?.dynamic !== undefined ? { dynamic: glueOpts.dynamic } : {}),
+    ...(sourceMap !== undefined ? { sourceMap } : {}),
   });
   if (glue === undefined) {
     throw new RhoCompileError(
@@ -687,6 +703,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
 
   let root = process.cwd();
   let isBuild = false;
+  // The build's asset directory ("assets" by default), captured in
+  // `configResolved`: the emitted map's fileName is prefixed with it so
+  // the map lands beside the wasm asset the section's URL resolves from.
+  let buildAssetsDir = "assets";
   // The mode decision and the raw mode string, resolved once in
   // `configResolved` (vite's own config is only available there); every
   // per-file compile re-runs the shared context builder with it.
@@ -704,6 +724,12 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // so a recompile that answers the same bytes reuses the URL and a changed
   // module gets a fresh one (no stale cache in sight).
   const assetBytes = new Map<string, Uint8Array>();
+  // The maps beside them: the dev middleware serves `<module>.wasm.map`
+  // under the same `/@rho/asset/` prefix, so the wasm's own section URL —
+  // the stable module name — resolves against the content-addressed asset
+  // URL DevTools fetched. A recompile refreshes the entry; a map that
+  // names no current module serves 404, the honest answer.
+  const assetMaps = new Map<string, string>();
   // The hot-update reverse graph: every imported unit -> the served roots
   // that pulled it in (recorded while serving). An edit to a unit lands on
   // its roots' glue modules, not on the unit (which no served module is).
@@ -787,6 +813,8 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     declaredImports: DeclaredImport[];
     hasMain: boolean;
     methods: string[];
+    /** The build's source map JSON, when the compile carried one. */
+    sourceMap?: string;
   } {
     let context: ReturnType<typeof hostContext>;
     try {
@@ -801,13 +829,26 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       throw err;
     }
     let failure: { diagnostics: Diagnostic[]; modules: ProjectModuleInfo[] } | undefined;
+    // The source map (the item's DevTools layer): every compile carries one
+    // unless the option opted out — the build options gain the spelling and
+    // the section's stable URL (the module's own name; the middleware and
+    // the build emission both serve exactly that name beside the wasm).
+    const buildOptions =
+      options.sourcemap === false
+        ? context.projectOptions.build
+        : {
+            ...context.projectOptions.build,
+            sourcemap: "external" as const,
+            sourcemapUrl: `${path.basename(file, ".rho")}.wasm.map`,
+          };
+    let sourceMap: string | undefined;
     const outcome = rhoCachedProjectCompile({
       file,
       source,
       manifestPath: context.manifestPath,
       manifestText: manifestTextOf(context.manifestPath),
       mode: modeDecision.mode + (rawModeName !== undefined ? `:${rawModeName}` : ""),
-      build: context.projectOptions.build,
+      build: buildOptions,
       stdDisabled: options.std === false || context.stdRefusal !== undefined,
       compile: () => {
         const watched: string[] = [];
@@ -844,6 +885,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
             watched.push(path.resolve(path.dirname(importingFile), imported));
           },
           ...context.projectOptions,
+          // The manifest's/mode's build with the host's sourcemap spelling
+          // layered last — the same options the cache key hashed, so a hit
+          // answers the map beside the bytes.
+          ...(buildOptions !== undefined ? { build: buildOptions } : {}),
         });
         if (!project.result.ok || project.result.wasm === undefined) {
           failure = { diagnostics: project.result.diagnostics, modules: project.modules };
@@ -852,9 +897,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           ok: project.result.ok && project.result.wasm !== undefined,
           wasm: project.result.wasm,
           modules: project.modules,
+          ...(project.result.sourceMap !== undefined ? { sourceMap: project.result.sourceMap } : {}),
         };
       },
     });
+    sourceMap = outcome.ok ? outcome.sourceMap : undefined;
     if (!outcome.ok) {
       const located = rhoFirstDiagnosticLocation(failure!.diagnostics, failure!.modules);
       const error = new RhoCompileError(diagnosticsMessage(file, failure!.diagnostics, failure!.modules, root));
@@ -903,6 +950,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       declaredImports,
       hasMain,
       methods,
+      ...(sourceMap !== undefined ? { sourceMap } : {}),
     };
   }
 
@@ -948,7 +996,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
  * file URL). Structural, so vite's own plugin context answers it.
  */
 interface LoadContext {
-  emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string;
+  emitFile: (asset: { type: "asset"; name: string; source: Uint8Array; fileName?: string }) => string;
   environment?: { name?: string };
 }
 
@@ -995,13 +1043,40 @@ interface LoadContext {
     file: string,
     wasmPath: string,
     glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
+    sourceMap?: string,
   ): string {
     const externsImport =
       externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
     const optionsExpr = externsSpecifier === undefined
       ? `{ write: (text, fd) => __write(text, fd) }`
       : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
-    const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain, glueOpts);
+    // The map rides the wasm's own section (its stable `<module>.wasm.map`
+    // URL is what the section spells): dev registers it for the middleware,
+    // a build emits it under the exact file name. The release glue's
+    // carry — the compiled offset table the trap translation reads — joins
+    // only where the debug carry does not (the debug rendering is the
+    // fuller one).
+    if (sourceMap !== undefined) {
+      if (isBuild) {
+        ctx.emitFile({ type: "asset", fileName: `${buildAssetsDir}/${moduleName}.wasm.map`, name: `${moduleName}.wasm.map`, source: new TextEncoder().encode(sourceMap) });
+      } else {
+        assetMaps.set(`${moduleName}.wasm.map`, sourceMap);
+      }
+    }
+    const parsedMap = sourceMap !== undefined ? parseWasmSourceMap(sourceMap) : undefined;
+    const glueTable =
+      parsedMap !== undefined && glueOpts?.debug === undefined
+        ? {
+            sources: parsedMap.sources,
+            frames: parsedMap.frames.map((row) => {
+              const [offset, source, line, column] = Array.isArray(row)
+                ? row
+                : [row.offset, row.source, row.line, row.column];
+              return [offset, source, line, column] as [number, number, number, number];
+            }),
+          }
+        : undefined;
+    const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain, glueOpts, glueTable);
     if (isBuild) {
       // The binary is a build asset; the glue fetches it by the chunk's
       // own URL (browser) or reads it from disk (Node).
@@ -1128,6 +1203,19 @@ interface LoadContext {
           return;
         }
         const name = decodeURIComponent(url.slice(prefix.length));
+        if (name.endsWith(".map")) {
+          const map = assetMaps.get(name);
+          if (map === undefined) {
+            res.statusCode = 404;
+            res.end("no such rho asset");
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(map);
+          return;
+        }
         const bytes = assetBytes.get(name);
         if (bytes === undefined) {
           res.statusCode = 404;
@@ -1192,6 +1280,11 @@ interface LoadContext {
     configResolved(config: ResolvedConfig): void {
       root = config.root;
       isBuild = config.command === "build";
+      // Where emitted assets live (vite's own build.assetsDir): the map's
+      // explicit emitFile fileName is relative to the output root, so the
+      // assetsDir prefix is what puts it beside the wasm asset — the
+      // section's relative URL resolves against the wasm's own URL.
+      buildAssetsDir = (config.build.assetsDir ?? "assets").replace(/^\/+|\/+$/g, "");
       // The MODE, decided once per build (item 53's detection law): an
       // explicit option first, then NODE_ENV, then config.command — with
       // vite's own config.mode string carried for the [profiles.<mode>]
@@ -1536,6 +1629,7 @@ interface LoadContext {
         file,
         compiled.wasmPath,
         glueOpts,
+        compiled.sourceMap,
       );
     },
   };

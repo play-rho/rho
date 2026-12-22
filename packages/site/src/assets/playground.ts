@@ -1997,19 +1997,30 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       // line numbers stay its own).
       let trapSource: string | undefined = source;
       if (files.size > 1 || hasImportDecl(source)) {
-        const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer });
+        // The project run's compile carries its source map the same way the
+        // single-file run does (the DevTools layer): the release error panel
+        // translates the trap's engine stack through it.
+        const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer }, {
+          build: { sourcemap: "embedded" },
+        });
         lastProject = project;
         compiled = project.outcome;
         view = viewOf(project);
         trapSource = project.composite;
       } else {
         lastProject = undefined;
-        compiled = compileProgram(loadedApi, source);
+        // The release run's compile carries its source map (the DevTools
+        // layer, independent of debug): a trap's engine stack translates
+        // through it, so the error panel names the .rho lines without the
+        // debug build's shadow stack.
+        compiled = compileProgram(loadedApi, source, { build: { sourcemap: "embedded" } });
         view = compiled.diagnostics;
       }
       const result = withExecution(
         compiled,
-        compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource) : undefined,
+        compiled.ok
+          ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource, undefined, compiled.sourceMap)
+          : undefined,
       );
       if (id !== latestRun) return;
       lastWasm = result.wasm;

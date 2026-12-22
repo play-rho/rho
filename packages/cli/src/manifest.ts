@@ -123,6 +123,16 @@ export interface BuildConfig {
    */
   overflow?: "wrap" | "trap";
   /**
+   * The source map, spelled as the `sourcemap` key: `"external"` (also what
+   * a bare `--sourcemap` flag spells) writes `<output>.wasm.map` beside the
+   * artifact and points the module's `sourceMappingURL` section at it;
+   * `"embedded"` points the section at a `data:` URL carrying the whole
+   * map — one file, DevTools included. The map is Source Map v3 in the wasm
+   * debugging dialect; code generation is unchanged and a build without the
+   * key is byte-identical to the plain shape. Absent: no map, no section.
+   */
+  sourcemap?: "external" | "embedded";
+  /**
    * The allocation log behind `rho run --leak-report`: true builds the
    * module with the leak-report side table (every heap allocation records
    * its type and source line; the run's exit walk prints the histogram);
@@ -948,6 +958,13 @@ function parseBuildTable(
         );
       }
       build.wasmOpt = value;
+    } else if (key === "sourcemap") {
+      if (value !== "external" && value !== "embedded") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'sourcemap' must be "external" or "embedded", found ${typeName(value)}`,
+        );
+      }
+      build.sourcemap = value;
     } else if (key === "allow-leaks") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -986,7 +1003,7 @@ function parseBuildTable(
       if (Object.keys(define).length > 0) build.define = define;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, sourcemap, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
       );
     }
   }
