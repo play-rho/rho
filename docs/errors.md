@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0237 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0238` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0239` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1658,6 +1658,36 @@ fn main() -> i32 { let p = pair.Pair { a: 1, b: 2 }; return p.sum(); }
 
 ```text
 main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
+```
+
+<a id="E0238"></a>
+
+### E0238 — host-surface
+
+`E0238` · type checker · the host surface's wasi-tier gate
+
+a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting
+
+**Cause.** the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written
+
+**Fix.** raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)
+
+**Example message.**
+
+```text
+'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() {
+  print("hello");
+}
+```
+
+```text
+main.rho:2:3: error[E0238]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
 ```
 
 <a id="E0900"></a>

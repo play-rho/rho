@@ -2468,6 +2468,11 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
     ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
+    // The host-surface gate: the build's `[host] wasi` setting (the
+    // manifest's `[host]` table, the compiler option's spelling) and the
+    // library flag (a library's main has no `_start` wrapper to refuse).
+    ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
+    ...(options.build?.library === true ? { libraryBuild: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

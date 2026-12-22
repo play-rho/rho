@@ -200,6 +200,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+- **the manifest's `[host]` table and the WASI tier gate** — the host
+  surface a build names, spelled and enforced. `[host] wasi = "none" |
+  "streams" | "fs" | "full"` (absent: `"full"`, byte-identical to the
+  shape before the key existed) says which WASI preview1 tiers the
+  module's host offers — `none` none at all (the module instantiates
+  from the empty import object), `streams` fd 0/1/2 (`fd_read`,
+  `fd_write`, `proc_exit` — what print, readLine and a status main
+  need), `fs` that plus the file functions (std/fs), `full` everything
+  the seam declares. The compiler enforces the named surface at every
+  need (E0238, the errors page's host-surface law): the print family and
+  `readLine` refuse at their call sites under `none`, a
+  status-returning `main` refuses at the entry point (its `_start`
+  wrapper imports `proc_exit`; a unit main's wrapper imports nothing and
+  compiles, a library build has no wrapper at all), and a
+  `wasi_snapshot_preview1` extern declaration refuses at the declaration
+  when its tier is withheld — the file functions under `streams`, any
+  preview1 function under `none` — each refusal naming the setting
+  verbatim and the raise-to spellings. The recording follows the
+  imports, not the setting: the section's capability list now records
+  the tiers the import section carries with the emitter's fixed imports
+  included (a print-only module records `wasi-streams` without
+  declaring any extern; a status main records it the same way; a `none`
+  build records neither tier). The named fs refusal lands in the shared
+  loader beside `rho run`'s: `@play-rho/runtime`'s `instantiateModule`
+  refuses a module whose import section names preview1 fs-tier
+  functions and an import object binding none of them with
+  `RhoFsUnavailable` — the functions and the shim cure named, on the
+  bytes, compiled-module and streamed source shapes alike — never the
+  engine's bare missing-import error.
+
 
 - **generic methods, partial impls, ext blocks and generic fns as values**
   (item 58) — the four surfaces that close the lazy-view note's walls: a
@@ -7309,17 +7339,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   own — `v: 2` invalidates every pre-move entry once — and the law
   stands in the key's comment: bump `v` whenever an output-dialect
   change rides without a toolchain or ABI bump.
-
-- **the conformance suite's and the runtime suite's hand-written string
-  readers read the payload at the moved offset** — the character-access
-  landing moved every string's inline payload from +20 to +24 (the side
-  index took the +20 word) and moved the codec/walk readers, but the
-  spec-walk helpers (`readString`, `allocString`, `readSlot`'s string
-  branch) and the runtime codec test still read +20: four conformance
-  legs trapped in `rho_drop` on garbage lengths and the codec test read
-  the index slot. Both read +24 now (Bytes paths keep +20 — the pointer
-  word is that layout's own), red on master's own tip verified before
-  the edit.
 
 - **the std package's tarball never carries a compile cache** — the
   `files` list shipped the directory modules (`json`, `iter`, `toml`,

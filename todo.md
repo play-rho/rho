@@ -104,20 +104,28 @@ sub-module's page; the pages' signatures and doc comments are generated
 from the package's sources as the std pages' are; the site's test pins
 the libraries' pages and their search entries.
 
-## 52. The ABI — phases 5 and 6
+## 52. The ABI — phase 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
 conformance leg (a), core is a package whose bytes are identical to the
 emitted runtime's, core.builtins is rho source and `std = false` is proven.
-What the spec marks *in flight* is still open: cross-module linking, the
-bootstrap set and the declared host surface. (Phase 4 landed: `rho
+What the spec marks *in flight* is still open: cross-module linking.
+(Phase 4 landed: `rho
 build --lib`'s dynamic shape — `<name>.wasm` importing `rho.core` and the
 modules it uses, `<name>.js` (a one-function loader), `<name>.d.ts`,
 `<name>.abi.json`, with the loader and the glue importing their types from
 `@play-rho/runtime`'s package — and its acceptance legs, the conformance
 test's (b) and (c), the release artifact's no-name-section law with the
 `$`-prefixed-only link-export surface, and the `.d.ts` law (no `rho_*`
-identifier, every exported type through `Type.new`).)
+identifier, every exported type through `Type.new`).) (Phase 6 landed:
+the `[host] wasi`
+setting — `none | streams | fs | full`, the manifest spelling over the
+tier recording — with `none` making `print` a compile error naming the
+setting (E0237), the declared subset recorded in `rho_abi` with the
+fixed imports riding it, and a host binding no fs shim refusing by name
+at instantiate on `rho run`'s loader and the shared runtime loader
+alike; the bootstrap module itself is `packages/core/no_core`, landed
+whole.)
 
 **Change.** (5)
 Cross-module imports — shared memory and table, type IDs through core's
@@ -137,15 +145,9 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module.
-`[host] wasi = "none" | "streams" | "fs" | "full"`
-names the manifest spelling over the tier recording that stands
-(`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
-`std/stream` and `std/fs`, a host binding no fs shim refusing by name at
-instantiate): `none` makes `print` a compile error naming the setting.
+rewritten together.
 
-**Acceptance.** `[host] wasi = "none"` makes `print` a compile error
-naming the setting. A consumer that reaches two of a binary dependency's
+**Acceptance.** A consumer that reaches two of a binary dependency's
 forty exports links a module whose other thirty-eight function bodies are
 replaced with `unreachable` and whose unreferenced data segments are
 gone, with outputs
@@ -1681,7 +1683,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
-  52 (5–6) with link-time pruning ·
+  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·

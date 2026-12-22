@@ -1964,6 +1964,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     keptFuncs,
     usedV128,
     usedTailCall,
+    // The fixed preview1 imports (print's fd_write, readLine's fd_read, a
+    // status main's proc_exit) record their seam tier beside the declared
+    // externs — the capability list is the import section's tiers, wherever
+    // each import was born.
+    fixedWasiImports: imports
+      .filter((imp) => imp.module === "wasi_snapshot_preview1")
+      .map((imp) => ({ module: imp.module, name: imp.name })),
     ...(opts !== undefined ? { opts } : {}),
     exportedTypes,
     coreVersion,

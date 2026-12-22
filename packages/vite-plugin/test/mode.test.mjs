@@ -387,11 +387,15 @@ describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest"
       const opted = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
       assert.equal(opted.failed, undefined, `${opted.failed?.message ?? ""}${opted.lines.join("\n")}`);
       assert.ok(opted.wasmBytes, "the wasm asset emitted");
-      assert.deepEqual(readRhoAbi(new Uint8Array(opted.wasmBytes))?.capabilities, ["overflow-trap"]);
+      // The recording follows the whole import section (the host-surface
+      // landing's mover): the status-returning main's _start wrapper
+      // imports proc_exit, so both builds record wasi-streams, the policy
+      // name appending after the host group.
+      assert.deepEqual(readRhoAbi(new Uint8Array(opted.wasmBytes))?.capabilities, ["wasi-streams", "overflow-trap"]);
       makeApp(dir, {});
       const plainBuild = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
       assert.equal(plainBuild.failed, undefined, `${plainBuild.failed?.message ?? ""}`);
-      assert.deepEqual(readRhoAbi(new Uint8Array(plainBuild.wasmBytes))?.capabilities, []);
+      assert.deepEqual(readRhoAbi(new Uint8Array(plainBuild.wasmBytes))?.capabilities, ["wasi-streams"]);
       assert.notDeepEqual(opted.wasmBytes, plainBuild.wasmBytes, "the opt-in changes the release bytes");
 
       // A [profiles.release] override restores the wrap law byte for byte

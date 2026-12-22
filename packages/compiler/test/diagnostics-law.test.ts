@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0238 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0239 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -117,9 +117,10 @@ describe("diagnostics numbering law", () => {
     // nothing defaults silently to i32) and the build-time constant
     // override family (E0233), the float literal fit family (E0234), the
     // panic hook's registration family (E0235), the associated-member
-    // binding family (E0236) and the impl-ownership and extension-method
-    // families (E0237) — so its next family
-    // takes E0238 —
+    // binding family (E0236), the impl-ownership and extension-method
+    // families (E0237) and the host surface's wasi-tier gate (E0238) — so
+    // its next family
+    // takes E0239 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -146,7 +147,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0238");
+    assert.equal(documented.get("E02"), "E0239");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {
