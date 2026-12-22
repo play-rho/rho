@@ -87,6 +87,7 @@ const STMT_KINDS = new Set([
   "ReturnStmt",
   "BreakStmt",
   "ContinueStmt",
+  "DeferStmt",
   "ExprStmt",
 ]);
 
@@ -495,6 +496,8 @@ function stmtPurityRefusal(doc: AnalysisDoc, stmt: Stmt, seen: Set<FnDecl>, dept
   switch (stmt.kind) {
     case "LetStmt":
       return initializerPurityRefusal(doc, stmt.init, seen, depth);
+    case "DeferStmt":
+      return stmtPurityRefusal(doc, stmt.stmt, seen, depth);
     case "ExprStmt":
       return initializerPurityRefusal(doc, stmt.expr, seen, depth);
     case "ReturnStmt":

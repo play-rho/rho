@@ -49,6 +49,7 @@ any of the three surfaces.
 | for a, b in xs, ys — the zip form, two sequences position-wise | `for a, b in xs, ys` | `tests/syntax/for-zip.rho` |
 | loop { break v } — the loop expression's break value, and divergence typing | `loop { break v }` | `tests/syntax/loop.rho` |
 | loop labels — break and continue target an outer loop | `outer: for row in 0..4` `continue outer` | `tests/syntax/loop-labels.rho` |
+| defer — a block's deferred actions run last-registered first on every exit | `defer f();` `defer x = v;` | `tests/syntax/defer.rho` |
 | match — the exhaustive pattern match over every pattern shape | `match v { pat => body }` `pat if cond => body` | `tests/syntax/match.rho` |
 | at-binding — pat @ sub binds the whole matched value while the sub-pattern checks it | `pat @ sub` `Opt.Some(v @ 1..=9)` | `tests/syntax/pattern-at-binding.rho` |
 | slice patterns — [a, b, ..rest] matches Array, Slice and fixed arrays with the length checked at run time | `[a, b, ..rest]` `[a, ..tail]` `[a, b, ..]` | `tests/syntax/slice-patterns.rho` |

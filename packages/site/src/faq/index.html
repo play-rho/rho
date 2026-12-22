@@ -237,7 +237,7 @@ fn main() -> i32 {
             histogram with the allocation sites on demand). The fix is one <code>Weak[T]</code>
             edge: the field rides <code>Option[Weak[T]]</code>, stores
             <code>Some(Weak.new(x))</code>, reads back through <code>.upgrade()</code> as an
-            <code>Option</code>. The compile-time voice is the W0207 lint: two structs whose
+            <code>Option</code>. The compile-time voice is the W0206 lint: two structs whose
             every connecting field is strong get named, with the weak spelling as the fix.
           </p>
         </div>
@@ -279,7 +279,7 @@ fn main() -> i32 {
   // no strong cycle there is nothing to keep the objects alive, and the
   // run ends at zero live objects (`rho run --leak-report` holds every
   // program to that; the all-strong spelling of this ring is exactly the
-  // leak the W0207 lint names at compile time).
+  // leak the W0206 lint names at compile time).
   a = Node { links: 0, twin: None };
   b = Node { links: 0, twin: None };
   let after = match observer.upgrade() {
@@ -359,9 +359,11 @@ fn main() -> i32 {
             The <em>fill</em> form takes the value: <code>Array.new(n, v)</code> answers
             length n with every slot holding v. The distinction matters at every read: after
             <code>Array.new(4)</code>, index 0 is still out of bounds; after
-            <code>Array.new(4, 0)</code> it is a legal 0. (The fill value refuses a mutable
-            reference type — every slot would alias one object — and names the tabulate
-            spelling as the fix.)
+            <code>Array.new(4, 0)</code> it is a legal 0. The element type comes from the
+            binding's annotation (<code>let xs: Array[i32] = Array.new(4)</code>) or explicit
+            type arguments (<code>Array.new[i32](4)</code>) — nothing defaults silently. (The
+            fill value refuses a mutable reference type — every slot would alias one object —
+            and names the tabulate spelling as the fix.)
           </p>
         </div>
         <div class="guide-cards">

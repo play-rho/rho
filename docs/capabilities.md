@@ -36,6 +36,7 @@ tree disagree, so the page cannot drift from the sources.
 | `json` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `log` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · | · | · | · |
 | `math` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `memory` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `parallel` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `parse` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `process` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | **yes** | · |
@@ -157,6 +158,32 @@ declaring the package.
 - The wasm tiers (`simd`, the opt-in `threads` and `tail-call` tiers, and the reserved `relaxed-simd`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes (`tail-call`'s codegen — the emitter's `return_call` at the lowered direct tail shapes — records the tier only when a byte went out, like simd's v128 mark). A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
 - The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.
 - Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+
+## The build policies
+
+The section's capability list also carries the *build-policy names* —
+not needs but decisions stated about the build itself, appended after
+the host groups. Three exist today:
+
+- `allow-leaks` — the build opted out of the hosts' exit-time
+  live-objects check (`[build] allow-leaks = true`); a conforming host
+  reads the record and skips the check.
+- `overflow-trap` — a release build turned the i32/i64 `+`/`-`/`*`
+  overflow checks on (`[build] overflow = "trap"`); the record is what
+  the bench records read.
+- `optional-externs` — the module carries at least one kept
+  `extern "ns" optional fn ...;` (the protocol, spec/abi.md chapter 8): it
+  instantiates on a host that binds none of the group, dispatches a
+  bound pair through the module's exported `rho_optional` funcref
+  table, and a call to an unbound slot traps with a record naming the
+  extern — the program's own `externBound(ns, name)` probe takes the
+  rho fallback instead. A host reading the capability list knows the
+  module tolerates the group's absence before it instantiates.
+
+The first two are the manifest's decisions; the third rides the
+source's own `optional` spelling on an extern declaration. The
+section records all three so every host that runs the module sees
+them.
 
 ## The engines
 

@@ -306,9 +306,9 @@ describe("web glue: the composite mappings through load()", () => {
       writeFileSync(rhoFile, VALUES_SOURCE);
       const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web");
       assert.equal(build.status, 0, build.stderr);
-      const { readRhoAbi } = await import("@play-rho/compiler");
+      const { readRhoAbi, RHO_ABI_MAJOR, RHO_ABI_MINOR } = await import("@play-rho/compiler");
       const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
-      assert.equal(abi.version, 9, "rho_abi version 9 (v3 recorded the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set, v6 the capability set, v7 the exported-type table, v8 the core version pair and the global export kind, v9 the build identity)");
+      assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, "the prologue's identity pair, the record grammar's numbering");
       const swap = abi.exports.find((e) => e.name === "swap");
       assert.deepEqual(swap.paramNames, ["p"], "the ABI source names ride the section");
       assert.equal(swap.params[0].kind, "struct");

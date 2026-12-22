@@ -369,7 +369,7 @@ describe("@play-rho/vite-plugin: the release overflow opt-in rides the manifest"
     // Under the repo's scratch root, not the OS temp dir: the served dev
     // module imports @play-rho/runtime (the glue's own imports), and a
     // bare specifier resolves from the project's node_modules chain —
-    // which the temp dir has none of.
+    // which the OS temp dir has none of.
     const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-ovtrap-"));
     try {
       makeApp(dir, { manifest: '[build]\noverflow = "trap"\n' });

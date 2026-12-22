@@ -466,6 +466,7 @@ module.exports = grammar({
         $.return_statement,
         $.break_statement,
         $.continue_statement,
+        $.defer_statement,
         $.expression_statement,
       ),
 
@@ -604,6 +605,20 @@ module.exports = grammar({
 
     continue_statement: ($) =>
       seq("continue", optional(field("label", $.identifier)), ";"),
+
+    // `defer <statement>;` — a call or an assignment the enclosing block
+    // replays at every exit. The assignment body reuses the assignment
+    // rule's target/operator/value chain (its `;` included); the call body
+    // is the ordinary expression statement's chain. The checker's two-form
+    // law sits above the parse exactly like the assignment target's law
+    // does.
+    defer_statement: ($) =>
+      seq(
+        "defer",
+        // Both arms carry their own `;`: the assignment rule's own, and the
+        // expression statement's.
+        field("statement", choice($.assignment_statement, $.expression_statement)),
+      ),
 
     expression_statement: ($) =>
       seq(field("expression", $._chained_expression), ";"),

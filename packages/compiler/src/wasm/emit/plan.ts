@@ -608,9 +608,25 @@ export function planFunc(fn: IrFunc): FnPlan {
         break;
       case "loadStaticString":
       case "constAddr":
+        noteWrite(instr.dst, undefined);
+        break;
+      // An allocation's field/payload/capture sources are operand reads:
+      // the enumeration twin (`instrReadLocals`) counts them, and every
+      // fold law below judges a temp by its total read count — a temp an
+      // allocation reads is not single-read, exactly like one a binop
+      // reads. The counts previously missed these sources, so a producer
+      // whose only other reader was an allocation field folded its store
+      // away and the allocation's `local.get` answered an unset slot.
       case "allocStruct":
+        for (const f of instr.fields) noteRead(f.src);
+        noteWrite(instr.dst, undefined);
+        break;
       case "allocEnum":
+        for (const p of instr.payloads) noteRead(p.src);
+        noteWrite(instr.dst, undefined);
+        break;
       case "allocClosure":
+        for (const c of instr.captures) noteRead(c.src);
         noteWrite(instr.dst, undefined);
         break;
       case "loadLocal":
@@ -683,6 +699,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         noteRead(instr.callee);
         noteRead(instr.slot);
         for (const arg of instr.args) noteRead(arg);
+        if (instr.dst !== undefined) noteWrite(instr.dst, undefined);
         break;
       case "if":
       case "while":

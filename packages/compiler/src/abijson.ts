@@ -145,18 +145,15 @@ export function generateAbiJson(wasm: Uint8Array, opts?: AbiJsonOptions): string
     // Chapter 1: identity.
     abi: {
       name: "rho-abi-1",
-      formatVersion: abi.version,
-      compilerVersion: abi.compilerVersion,
-      // The build's identity field (v9): the `EmitOptions.buildId` the build
-      // spelled — empty when it named none. A consumer keys caches or
-      // reports provenance off it instead of re-digesting the module.
+      formatVersion: `${abi.abiVersion.major}.${abi.abiVersion.minor}`,
       buildId: abi.buildId,
+      compilerVersion: abi.compilerVersion,
     },
     ...(opts?.moduleName !== undefined ? { module: opts.moduleName } : {}),
     link: dynamic !== undefined ? "dynamic" : "static",
     core: {
-      // The toolchain major.minor pair the module's runtime was built
-      // against (the section's trailing pair): the loader requires an
+      // The core major.minor pair the module's runtime was built against
+      // (the prologue's trailing u16s): the loader requires an
       // offered core whose major equals this one and whose minor meets it.
       major: abi.coreVersion.major,
       minor: abi.coreVersion.minor,

@@ -2,7 +2,7 @@
 // The map lives in a helper so it is dropped before main returns.
 
 fn build(n: i32) -> i32 {
-  let mut m: Map[string, i32] = map_new();
+  let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
   while i < n {
     m.set("key_${i}", i);

@@ -11,14 +11,15 @@ import assert from "node:assert/strict";
 import {
   compile,
   compileProject,
-  RHO_ABI_VERSION,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
+  ABI_RECORD,
   ABI_VALUE_KIND_CODES,
   RHO_SCALAR_TS_TYPES,
   RHO_RICH_TS_TYPES,
   rhoValueTsType,
   boundaryAbiValue,
   readRhoAbi,
-  readRhoAbiVersion,
 } from "../src/index.js";
 import type { RhoAbiValueType } from "../src/index.js";
 
@@ -77,8 +78,20 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as the section (ABI v4) encodes it. */
-function valueBytes(value: RhoAbiValueType): number[] {
+/**
+ * One LEAF boundary value's wire bytes: the kind byte plus the kind's own
+ * inline payload. Composites never spell inline — the builder interns them
+ * into the type pool and their edges read `type-ref`.
+ */
+function leafBytes(value: RhoAbiValueType): number[] {
+  if (
+    value.kind !== "scalar" && value.kind !== "string" && value.kind !== "bytes" &&
+    value.kind !== "array-byte" && value.kind !== "array-i32" && value.kind !== "array-i64" &&
+    value.kind !== "array-f32" && value.kind !== "array-f64" && value.kind !== "array-bool" &&
+    value.kind !== "array-char" && value.kind !== "type-ref"
+  ) {
+    throw new Error(`leafBytes: ${value.kind} is a pool node kind — the builder interns it`);
+  }
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
   const name = (text: string): void => {
     out.push(text.length);
@@ -92,129 +105,209 @@ function valueBytes(value: RhoAbiValueType): number[] {
       if (n === 0) break;
     }
   };
-  if (value.kind === "scalar") {
-    name(value.name ?? "");
-  } else if (value.kind === "struct") {
-    name(value.name);
-    u32(value.size);
-    u32(value.tag);
-    u32(value.fields.length);
-    for (const field of value.fields) {
-      name(field.name);
-      u32(field.offset);
-      out.push(...valueBytes(field.value));
-    }
-  } else if (value.kind === "enum") {
-    name(value.name);
-    u32(value.size);
-    u32(value.tag);
-    u32(value.variants.length);
-    for (const variant of value.variants) {
-      name(variant.name);
-      u32(variant.payloads.length);
-      for (const payload of variant.payloads) {
-        u32(payload.offset);
-        out.push(...valueBytes(payload.value));
-      }
-    }
-  } else if (value.kind === "option") {
-    u32(value.size);
-    u32(value.tag);
-    u32(value.offset);
-    out.push(...valueBytes(value.inner));
-  } else if (value.kind === "result") {
-    u32(value.size);
-    u32(value.tag);
-    u32(value.okOffset);
-    u32(value.errOffset);
-    out.push(...valueBytes(value.ok));
-    out.push(...valueBytes(value.err));
-  }
+  if (value.kind === "scalar") name(value.name ?? "");
+  if (value.kind === "type-ref") u32(value.node);
   return out;
 }
 
-/** An ABI v7 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** Fixed-width little-endian u32 bytes (the frame lengths' spelling). */
+function rawU32Bytes(value: number): number[] {
+  return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
+
+/** The ABI `rho_abi` payload under the record grammar, from parts the tests spell out. */
 function abiPayload(parts: {
-  version?: number;
+  /** The prologue's abiMajor (default this reader's). */
+  abiMajor?: number;
+  abiMinor?: number;
+  coreVersion?: { major: number; minor: number };
   compilerVersion?: string;
+  buildId?: string;
   features?: string[];
   capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
-  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
-  /** The v7 type table's composite records; the hand-built sections default to none. */
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType; /** Set to spell an optional row (the 1 byte plus the slot). */ optionalSlot?: number }[];
+  /** The exported types' composite shapes; the hand-built sections default to none. */
   types?: RhoAbiValueType[];
-  /** The v8 core version pair; the hand-built sections default to the toolchain's own. */
-  coreVersion?: { major: number; minor: number };
-  /** The v9 build identity; the hand-built sections default to none. */
-  buildId?: string;
+  /** Extra raw records: [kindByte, ...fixedU32LengthPrefixedPayload] appended after the standard ones. */
+  extraRecords?: number[][];
+  /** Drop these record kinds (the missing/duplicate law's probes). */
+  omit?: number[];
+  /** Replace the FIRST pool node's kind byte with this code (the unknown-node-kind probes). */
+  poisonPoolKind?: number;
+  /** Duplicate this record kind (its bytes ride twice). */
+  duplicate?: number;
 }): number[] {
-  const out: number[] = [];
-  const name = (text: string): void => {
-    out.push(text.length);
+  const nameBytes = (text: string): number[] => {
+    const out: number[] = [text.length];
     for (let i = 0; i < text.length; i++) out.push(text.charCodeAt(i));
+    return out;
   };
-  const u32 = (value: number): void => {
+  const u32 = (value: number): number[] => {
+    const out: number[] = [];
     for (;;) {
       const byte = value & 0x7f;
       value >>>= 7;
       out.push(value === 0 ? byte : byte | 0x80);
       if (value === 0) break;
     }
+    return out;
   };
-  const sig = (params: RhoAbiValueType[], paramNames: string[] | undefined, result?: RhoAbiValueType, exportSide = false): void => {
-    u32(params.length);
-    // ABI v2: each VALUE is followed by its parameter's source name — empty
-    // strings here, the hand-built default for a producer with no names.
-    // ABI v4 (export side only): the source name is followed by the
-    // has-default byte; these hand-built sections carry no defaults.
+  // The pool: every composite the section spells, interned children-first
+  // (post-order, so every edge references a smaller id), deduped by its
+  // canonical spelling.
+  const pool: { kindByte: number; body: number[]; canonical: string }[] = [];
+  const byCanonical = new Map<string, number>();
+  /**
+   * One edge, spelled: the wire bytes (leaves inline, composites as a
+   * type-ref to the interned node) and the canonical text the parent node
+   * dedups (and hashes) by.
+   */
+  const spell = (value: RhoAbiValueType): { wire: number[]; canon: string } => {
+    if (value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result") {
+      const id = intern(value);
+      return { wire: leafBytes({ kind: "type-ref", node: id }), canon: `#${id}` };
+    }
+    if (value.kind === "scalar") return { wire: leafBytes(value), canon: `sc:${value.name ?? ""}` };
+    return { wire: leafBytes(value), canon: value.kind };
+  };
+  const intern = (value: RhoAbiValueType): number => {
+    const composite = value as Extract<RhoAbiValueType, { kind: "struct" | "enum" | "option" | "result" }>;
+    const nameOf = (text: string): string => JSON.stringify(text);
+    let canonical: string;
+    let kindByte: number;
+    const body: number[] = [];
+    if (composite.kind === "struct") {
+      kindByte = ABI_VALUE_KIND_CODES.struct;
+      const fields = composite.fields.map((f) => ({ name: f.name, offset: f.offset, edge: spell(f.value) }));
+      canonical = `s ${nameOf(composite.name)} ${composite.size} ${composite.tag} ${fields.map((f) => `${nameOf(f.name)}@${f.offset}=${f.edge.canon}`).join(",")}`;
+      body.push(...nameBytes(composite.name), ...u32(composite.size), ...u32(composite.tag), ...u32(fields.length));
+      for (const f of fields) {
+        body.push(...nameBytes(f.name), ...u32(f.offset), ...f.edge.wire);
+      }
+    } else if (composite.kind === "enum") {
+      kindByte = ABI_VALUE_KIND_CODES.enum;
+      const variants = composite.variants.map((v) => ({
+        name: v.name,
+        payloads: v.payloads.map((s) => ({ offset: s.offset, edge: spell(s.value) })),
+      }));
+      canonical = `e ${nameOf(composite.name)} ${composite.size} ${composite.tag} ${variants.map((v) => `${nameOf(v.name)}(${v.payloads.map((p) => `${p.offset}=${p.edge.canon}`).join(",")})`).join(",")}`;
+      body.push(...nameBytes(composite.name), ...u32(composite.size), ...u32(composite.tag), ...u32(variants.length));
+      for (const v of variants) {
+        body.push(...nameBytes(v.name), ...u32(v.payloads.length));
+        for (const p of v.payloads) body.push(...u32(p.offset), ...p.edge.wire);
+      }
+    } else if (composite.kind === "option") {
+      kindByte = ABI_VALUE_KIND_CODES.option;
+      const inner = spell(composite.inner);
+      canonical = `o ${composite.size} ${composite.tag} ${composite.offset}=${inner.canon}`;
+      body.push(...u32(composite.size), ...u32(composite.tag), ...u32(composite.offset), ...inner.wire);
+    } else {
+      kindByte = ABI_VALUE_KIND_CODES.result;
+      const ok = spell(composite.ok);
+      const err = spell(composite.err);
+      canonical = `r ${composite.size} ${composite.tag} ${composite.okOffset} ${composite.errOffset} ok=${ok.canon} err=${err.canon}`;
+      body.push(...u32(composite.size), ...u32(composite.tag), ...u32(composite.okOffset), ...u32(composite.errOffset), ...ok.wire, ...err.wire);
+    }
+    const existing = byCanonical.get(canonical);
+    if (existing !== undefined) return existing;
+    const id = pool.length;
+    pool.push({ kindByte, body, canonical });
+    byCanonical.set(canonical, id);
+    return id;
+  };
+  // Signatures spell through the same edges.
+  const edge = (value: RhoAbiValueType): number[] => spell(value).wire;
+
+  /** One signature's rows: the param count, each VALUE with its source name (and, on the export side, the has-default byte), then the result. */
+  const sig = (params: RhoAbiValueType[], paramNames: string[] | undefined, result?: RhoAbiValueType, exportSide = false): number[] => {
+    const out: number[] = u32(params.length);
     params.forEach((p, i) => {
-      out.push(...valueBytes(p));
-      name(paramNames?.[i] ?? "");
-      if (exportSide) out.push(0);
+      out.push(...edge(p));
+      out.push(...nameBytes(paramNames?.[i] ?? ""));
+      if (exportSide) out.push(0); // the has-default byte: no defaults here
     });
     out.push(result !== undefined ? 1 : 0);
-    if (result !== undefined) out.push(...valueBytes(result));
+    if (result !== undefined) out.push(...edge(result));
+    return out;
   };
-  u32(parts.version ?? RHO_ABI_VERSION);
-  name(parts.compilerVersion ?? "");
-  // ABI v5: the feature set (a count, then the names) before the export
-  // table; the hand-built sections default to none.
-  const feats = parts.features ?? [];
-  u32(feats.length);
-  for (const f of feats) name(f);
-  // ABI v6: the capability set (the tiers plus the host groups) rides right
-  // after the features; the hand-built sections default to none.
-  const caps = parts.capabilities ?? [];
-  u32(caps.length);
-  for (const c of caps) name(c);
-  u32(parts.exports.length);
+
+  // The exported types intern first (the deterministic definition order).
+  const exportedTypeIds = (parts.types ?? []).map((t) => intern(t));
+  // Then every composite a signature spells.
   for (const exp of parts.exports) {
-    name(exp.name);
-    out.push(exp.kind);
-    sig(exp.params, exp.paramNames, exp.result, true);
+    exp.params.forEach(edge);
+    if (exp.result !== undefined) edge(exp.result);
   }
-  // The import table; the hand-built sections default to none. The import
-  // signature keeps the v2 shape: an extern refuses defaults, so no
-  // has-default bytes ride the import side.
+  for (const imp of parts.imports ?? []) {
+    imp.params.forEach(edge);
+    if (imp.result !== undefined) edge(imp.result);
+  }
+
+  // The records, in the fixed order.
+  const records: number[][] = [];
+  const record = (kind: number, payload: number[]): number[] => [
+    kind | 0x80,
+    ...rawU32Bytes(payload.length),
+    ...payload,
+  ];
+  records.push(record(ABI_RECORD.identity, [
+    ...nameBytes(parts.compilerVersion ?? ""),
+    ...nameBytes(parts.buildId ?? ""),
+  ]));
+  const feats = parts.features ?? [];
+  records.push(record(ABI_RECORD.features, [...u32(feats.length), ...feats.flatMap(nameBytes)]));
+  const caps = parts.capabilities ?? [];
+  records.push(record(ABI_RECORD.capabilities, [...u32(caps.length), ...caps.flatMap(nameBytes)]));
+  const poolPayload: number[] = u32(pool.length);
+  for (const node of pool) {
+    // The frame: an 8-byte structural hash (zeros here — the bytes are
+    // recorded, never interpreted by the reader), the body's fixed-width
+    // length (kind byte included), the kind byte, the body.
+    poolPayload.push(0, 0, 0, 0, 0, 0, 0, 0);
+    poolPayload.push(...rawU32Bytes(node.body.length + 1));
+    const kindByte = node === pool[0] && parts.poisonPoolKind !== undefined ? parts.poisonPoolKind : node.kindByte;
+    poolPayload.push(kindByte, ...node.body);
+  }
+  records.push(record(ABI_RECORD.types, poolPayload));
+  records.push(record(ABI_RECORD.exportedTypes, [...u32(exportedTypeIds.length), ...exportedTypeIds.flatMap(u32)]));
+  const exportsPayload: number[] = u32(parts.exports.length);
+  for (const exp of parts.exports) {
+    exportsPayload.push(...nameBytes(exp.name), exp.kind, ...sig(exp.params, exp.paramNames, exp.result, true));
+  }
+  records.push(record(ABI_RECORD.exports, exportsPayload));
   const imps = parts.imports ?? [];
-  u32(imps.length);
+  const importsPayload: number[] = u32(imps.length);
   for (const imp of imps) {
-    name(imp.module);
-    name(imp.name);
-    sig(imp.params, imp.paramNames, imp.result);
+    importsPayload.push(...nameBytes(imp.module), ...nameBytes(imp.name), ...sig(imp.params, imp.paramNames, imp.result));
+    // The optional cells: the hand-built rows are all hard imports (the 0
+    // byte); an optional row spells its slot through `optionalSlot`.
+    if (imp.optionalSlot !== undefined) {
+      importsPayload.push(1, ...u32(imp.optionalSlot));
+    } else {
+      importsPayload.push(0);
+    }
   }
-  // ABI v7: the exported types' shape records (a count, then that many
-  // composite values); the hand-built sections default to none.
-  const types = parts.types ?? [];
-  u32(types.length);
-  for (const t of types) out.push(...valueBytes(t));
-  // ABI v8: the core version pair; ABI v9: the build identity closes the
-  // payload (the empty name when the hand-built section names none).
-  const coreVersion = parts.coreVersion ?? { major: 0, minor: 1 };
-  u32(coreVersion.major);
-  u32(coreVersion.minor);
-  name(parts.buildId ?? "");
-  return out;
+  records.push(record(ABI_RECORD.imports, importsPayload));
+  for (const extra of parts.extraRecords ?? []) records.push(extra);
+  let ordered = records;
+  if (parts.duplicate !== undefined) {
+    const at = records.findIndex((r) => (r[0]! & 0x7f) === parts.duplicate);
+    ordered = [...records.slice(0, at + 1), records[at]!, ...records.slice(at + 1)];
+  }
+  const kept = ordered.filter((r) => parts.omit === undefined || !(parts.omit as number[]).includes(r[0]! & 0x7f));
+  // The prologue: four fixed-width u16s, no LEB.
+  const prologue = [
+    (parts.abiMajor ?? RHO_ABI_MAJOR) & 0xff,
+    ((parts.abiMajor ?? RHO_ABI_MAJOR) >>> 8) & 0xff,
+    (parts.abiMinor ?? RHO_ABI_MINOR) & 0xff,
+    ((parts.abiMinor ?? RHO_ABI_MINOR) >>> 8) & 0xff,
+    (parts.coreVersion?.major ?? 1) & 0xff,
+    ((parts.coreVersion?.major ?? 1) >>> 8) & 0xff,
+    (parts.coreVersion?.minor ?? 0) & 0xff,
+    ((parts.coreVersion?.minor ?? 0) >>> 8) & 0xff,
+  ];
+  return [...prologue, ...kept.flat()];
 }
 
 const KIND_FN = 0x00;
@@ -274,7 +367,9 @@ describe("abi: readRhoAbi over a real module", () => {
   const abi = readRhoAbi(compileOk(source, "9.9.9-test"))!;
 
   it("carries the ABI version and the compiler version string", () => {
-    assert.equal(abi.version, RHO_ABI_VERSION);
+    assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+    assert.deepEqual(abi.coreVersion, { major: 1, minor: 0 });
+    assert.equal(abi.buildId, "");
     assert.equal(abi.compilerVersion, "9.9.9-test");
   });
 
@@ -321,16 +416,23 @@ describe("abi: readRhoAbi over a real module", () => {
   });
 
   it("records the exports in section order, with the module's own surface first", () => {
-    // memory, the leak counter, the trap law's leak answer beside it,
-    // the host-side pair (rich exports exist), main and its _start wrapper,
-    // then the pub fns in declaration order — the exact export-section
-    // order (the `__rho_trap_leaked` entry rides the trap law).
+    // memory, the leak counter, the trap law's leak answer beside it, the
+    // memory statistics' getters (specification exports every module
+    // carries), the host-side pair (rich exports exist), main and its
+    // _start wrapper, then the pub fns in declaration order — the exact
+    // export-section order.
     assert.deepEqual(
       abi.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
         "__rho_trap_leaked",
+        "__rho_stats_allocs",
+        "__rho_stats_frees",
+        "__rho_stats_live_bytes",
+        "__rho_stats_high_water",
+        "__rho_stats_pages",
+        "__rho_stats_hist",
         "rho_abi_alloc",
         "rho_abi_free",
         "main",
@@ -431,8 +533,6 @@ describe("abi: readRhoAbi over a real module", () => {
 describe("abi: absent and synthetic sections", () => {
   it("returns undefined for a module with no custom sections at all", () => {
     assert.equal(readRhoAbi(EMPTY_MODULE), undefined);
-    // The version fast path agrees.
-    assert.equal(readRhoAbiVersion(EMPTY_MODULE), undefined);
   });
 
   it("reads a synthetic rho_abi section the way it reads a compiled one", () => {
@@ -446,7 +546,8 @@ describe("abi: absent and synthetic sections", () => {
       ],
     })));
     assert.deepEqual(readRhoAbi(wasm), {
-      version: RHO_ABI_VERSION,
+      abiVersion: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR },
+      buildId: "",
       compilerVersion: "7.7.7",
       features: [],
       capabilities: [],
@@ -464,8 +565,7 @@ describe("abi: absent and synthetic sections", () => {
       ],
       imports: [],
       types: [],
-      coreVersion: { major: 0, minor: 1 },
-      buildId: "",
+      coreVersion: { major: 1, minor: 0 },
     });
   });
 
@@ -584,68 +684,214 @@ describe("abi: absent and synthetic sections", () => {
     assert.equal(readRhoAbi(overrun), undefined, "a size past the module end is malformed");
   });
 
-  it("returns undefined for a section naming a version this reader does not implement", () => {
-    const wasm = module(customSection("rho_abi", abiPayload({ version: RHO_ABI_VERSION + 1, exports: [] })));
-    assert.equal(readRhoAbi(wasm), undefined);
-    // The version fast path still reports the number: instantiateRho is the
-    // one that refuses a mismatch loudly.
-    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION + 1);
-    // A clean break across the board: an ABI v1 module (kinds only, no
-    // parameter names — the layout before the v2 bump) is refused the same
-    // way, never approximated into a name-less declaration.
-    const v1Payload = [
-      1, // version 1
-      0, // compiler version: empty
-      1, // export count
-      1, ..."f".split("").map((c) => c.charCodeAt(0)),
-      KIND_FN, // export kind
-      1, // parameter count
-      ABI_VALUE_KIND_CODES.scalar,
-      3, ..."i32".split("").map((c) => c.charCodeAt(0)),
-      // ...and no parameter NAME after the VALUE — that absence IS v1.
-      0, // has-result
-    ];
-    const v1 = module(customSection("rho_abi", v1Payload));
-    assert.equal(readRhoAbiVersion(v1), 1, "the fast path reports the old version");
-    assert.equal(readRhoAbi(v1), undefined, "the reader refuses the pre-name layout");
+  it("refuses a prologue naming an abiMajor this reader does not implement", () => {
+    const reason: string[] = [];
+    const wasm = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR + 1, exports: [] })));
+    assert.equal(readRhoAbi(wasm, { refuse: (r) => reason.push(r) }), undefined);
+    assert.match(reason.join(""), new RegExp(`module needs rho ABI ${RHO_ABI_MAJOR + 1}.0, this reader implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`));
+    // A lower major refuses the same way — the major is an identity, not an
+    // ordering (one major is one contract).
+    const older = module(customSection("rho_abi", abiPayload({ abiMajor: RHO_ABI_MAJOR - 1, exports: [] })));
+    assert.equal(readRhoAbi(older), undefined);
+    // A higher abiMinor loads: the addition never refuses.
+    const newerMinor = module(customSection("rho_abi", abiPayload({ abiMinor: RHO_ABI_MINOR + 5, exports: [] })));
+    assert.equal(readRhoAbi(newerMinor)!.abiVersion.minor, RHO_ABI_MINOR + 5);
   });
 
-  it("returns undefined for unknown kind bytes, value kinds and bad has-result bytes", () => {
-    // (ABI v8 widened the kind byte with 3 = global, so the unknown-kind
-    // probe moved to 0x04 — still outside the reader's alphabet.)
+  it("skips an unknown clear-bit record, refuses a must-understand one naming its number", () => {
+    // An unknown record with the bit clear: skipped via its byte length —
+    // the forward-compatibility law — and everything after it still parses.
+    const unknownClear = [0x2a, ...rawU32Bytes(3), 1, 2, 3]; // kind 42, clear bit
+    const withClear = module(customSection("rho_abi", abiPayload({
+      compilerVersion: "kept",
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      extraRecords: [unknownClear],
+    })));
+    const abi = readRhoAbi(withClear)!;
+    assert.equal(abi.compilerVersion, "kept");
+    assert.deepEqual(abi.exports.map((e) => e.name), ["f"]);
+    // The same record with the must-understand bit set: refuse, naming 42.
+    const unknownSet = [0x2a | 0x80, ...rawU32Bytes(3), 1, 2, 3];
+    const withSet = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [] }],
+      extraRecords: [unknownSet],
+    })));
+    const refusal: string[] = [];
+    assert.equal(readRhoAbi(withSet, { refuse: (r) => refusal.push(r) }), undefined);
+    assert.match(refusal.join(""), /record 42/);
+    // Record kind 0 is no record at all: it refuses whichever bit rides it.
+    const zero = module(customSection("rho_abi", abiPayload({
+      exports: [],
+      extraRecords: [[0, ...rawU32Bytes(0)]],
+    })));
+    const zeroRefusal: string[] = [];
+    assert.equal(readRhoAbi(zero, { refuse: (r) => zeroRefusal.push(r) }), undefined);
+    assert.match(zeroRefusal.join(""), /record 0/);
+  });
+
+  it("refuses a duplicate, an out-of-order and a missing required record, by number", () => {
+    const base = { exports: [{ name: "f", kind: KIND_FN, params: [] }] };
+    const dup = module(customSection("rho_abi", abiPayload({ ...base, duplicate: ABI_RECORD.features })));
+    const dupRefusal: string[] = [];
+    assert.equal(readRhoAbi(dup, { refuse: (r) => dupRefusal.push(r) }), undefined);
+    assert.match(dupRefusal.join(""), new RegExp(`duplicate record ${ABI_RECORD.features}`));
+    for (const kind of [ABI_RECORD.identity, ABI_RECORD.features, ABI_RECORD.capabilities, ABI_RECORD.types, ABI_RECORD.exportedTypes, ABI_RECORD.exports, ABI_RECORD.imports]) {
+      const missing = module(customSection("rho_abi", abiPayload({ ...base, omit: [kind] })));
+      const seen: string[] = [];
+      assert.equal(readRhoAbi(missing, { refuse: (r) => seen.push(r) }), undefined, `missing record ${kind}`);
+      assert.match(seen.join(""), new RegExp(`missing required record ${kind}`));
+    }
+    // Out of order: the imports record ahead of the exports one.
+    const swapped = (() => {
+      const full = abiPayload({ ...base, imports: [{ module: "env", name: "g", params: [] }] });
+      // Locate every record by walking [kindByte][fixed u32 len].
+      const records: { start: number; end: number; kind: number }[] = [];
+      let p = 8; // the prologue
+      while (p < full.length) {
+        const kindByte = full[p++]!;
+        const len = (full[p]! | (full[p + 1]! << 8) | (full[p + 2]! << 16) | (full[p + 3]! << 24)) >>> 0;
+        p += 4;
+        records.push({ start: p - 5, end: p + len, kind: kindByte & 0x7f });
+        p += len;
+      }
+      const exportsRecord = records.find((r) => r.kind === ABI_RECORD.exports)!;
+      const importsRecord = records.find((r) => r.kind === ABI_RECORD.imports)!;
+      const exportsBytes = full.slice(exportsRecord.start, exportsRecord.end);
+      const importsBytes = full.slice(importsRecord.start, importsRecord.end);
+      return [
+        ...full.slice(0, exportsRecord.start),
+        ...importsBytes,
+        ...full.slice(exportsRecord.end, importsRecord.start),
+        ...exportsBytes,
+        ...full.slice(importsRecord.end),
+      ];
+    })();
+    const orderRefusal: string[] = [];
+    assert.equal(readRhoAbi(module(customSection("rho_abi", swapped)), { refuse: (r) => orderRefusal.push(r) }), undefined);
+    assert.match(orderRefusal.join(""), new RegExp(`record ${ABI_RECORD.exports} appears out of the fixed order`));
+  });
+
+  it("refuses bad export-kind bytes, bad edge kinds and bad has-result bytes", () => {
+    // An export-kind byte outside the alphabet (0 fn, 2 memory, 3 global).
     const badKind = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "f", kind: 0x04, params: [] }],
     })));
     assert.equal(readRhoAbi(badKind), undefined);
-    // An unknown value kind (8 is past the value-kind alphabet): the payload
-    // is not the layout this reader implements.
-    const handSpelledValue = module(customSection("rho_abi", [
-      RHO_ABI_VERSION & 0x7f, // version (single byte under 128)
-      0, // compiler version: empty
-      1, // export count
-      1, ..."f".split("").map((c) => c.charCodeAt(0)), // the name
-      KIND_FN, // export kind
-      1, // parameter count
-      8, // value kind 8: unknown
-    ]));
-    assert.equal(readRhoAbi(handSpelledValue), undefined);
+    // An unknown edge kind: the inline edge alphabet is frozen at this ABI
+    // major, so a byte outside it refuses, naming the number — a reserved
+    // one (15..127) and a refused one (128..255) alike.
+    for (const code of [15, 42, 200]) {
+      // Splice an unknown edge into the exports record: one parameter whose
+      // VALUE byte is the foreign code. The payload is rebuilt by hand
+      // because the builder only spells known kinds.
+      const legal = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [S("i32")] }] });
+      const spliceAt = legal.findIndex((b, i) => i > 8 + 7 + 1 && b === ABI_VALUE_KIND_CODES.scalar);
+      assert.ok(spliceAt > 0, "the scalar edge byte sits where the builder wrote it");
+      const spliced = [...legal.slice(0, spliceAt), code, ...legal.slice(spliceAt + 1)];
+      assert.equal(readRhoAbi(module(customSection("rho_abi", spliced))), undefined, `edge kind ${code}`);
+    }
     // has-result set with no result value behind it: the payload runs out.
-    const handSpelled = module(customSection("rho_abi", [
-      RHO_ABI_VERSION & 0x7f, // version
-      0, // compiler version: empty
-      1, // export count
-      1, ..."f".split("").map((c) => c.charCodeAt(0)), // the name
-      KIND_FN, // kind
-      0, // parameter count
-      1, // has-result
-    ]));
-    assert.equal(readRhoAbi(handSpelled), undefined);
+    const payload = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [] }] });
+    const cut = payload.length - 1;
+    assert.equal(readRhoAbi(module(customSection("rho_abi", payload.slice(0, cut)))), undefined);
   });
 
-  it("returns undefined when the payload carries bytes after the last export", () => {
-    const payload = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [] }] });
-    const wasm = module(customSection("rho_abi", [...payload, 0x00]));
-    assert.equal(readRhoAbi(wasm), undefined);
+  it("refuses a pool node whose by-value edge references a non-smaller id (the O(1) cycle law)", () => {
+    // Two nodes: the outer struct's field references the inner one — the
+    // legal DAG. Then the same bytes with the edge id pointing at the
+    // OUTER node's own id — a by-value back-reference, refused naming both
+    // ids.
+    const inner: RhoAbiValueType = {
+      kind: "struct",
+      name: "Inner",
+      size: 16,
+      tag: 15,
+      fields: [{ name: "x", offset: 12, value: S("f64") }],
+    };
+    const outer: RhoAbiValueType = {
+      kind: "struct",
+      name: "Outer",
+      size: 24,
+      tag: 16,
+      fields: [{ name: "in", offset: 12, value: inner }],
+    };
+    const legal = module(customSection("rho_abi", abiPayload({ exports: [], types: [outer] })));
+    const legalAbi = readRhoAbi(legal)!;
+    assert.equal(legalAbi.types.length, 1);
+    assert.equal((legalAbi.types[0] as { fields: { value: RhoAbiValueType }[] }).fields[0]!.value.kind, "struct");
+    // Poison the edge: the outer node's type-ref now names node 1 (itself).
+    const full = abiPayload({ exports: [], types: [outer] });
+    const typeRefCode = ABI_VALUE_KIND_CODES["type-ref"];
+    let at = -1;
+    for (let i = full.length - 1; i >= 0; i--) {
+      if (full[i] === typeRefCode) {
+        at = i;
+        break;
+      }
+    }
+    assert.ok(at > 0, "the pool carries a type-ref edge");
+    assert.equal(full[at + 1], 0, "the edge names node 0 (the inner struct)");
+    const poisoned = [...full.slice(0, at + 1), 1, ...full.slice(at + 2)];
+    const refusal: string[] = [];
+    assert.equal(readRhoAbi(module(customSection("rho_abi", poisoned)), { refuse: (r) => refusal.push(r) }), undefined);
+    assert.match(refusal.join(""), /pool node 1 references pool node 1 .* smaller ids/);
+  });
+
+  it("marks an export uncallable when its pool node's kind is unknown, never the module", () => {
+    // A future minor's node kind (42) where the struct would sit: the
+    // framed node skips, the export that references it goes uncallable
+    // naming the kind and its feature name, and the OTHER export stays
+    // callable.
+    const poisoned = abiPayload({
+      compilerVersion: "future",
+      poisonPoolKind: 42,
+      exports: [
+        { name: "plain", kind: KIND_FN, params: [S("i32")], paramNames: ["n"], result: S("i64") },
+        { name: "foreign", kind: KIND_FN, params: [{ kind: "struct", name: "X", size: 12, tag: 1, fields: [] }] },
+      ],
+    });
+    const abi = readRhoAbi(module(customSection("rho_abi", poisoned)))!;
+    const plain = abi.exports.find((e) => e.name === "plain")!;
+    assert.deepEqual(plain.params, [S("i32")]);
+    assert.deepEqual(plain.result, S("i64"));
+    assert.equal(plain.uncallable, undefined);
+    const foreign = abi.exports.find((e) => e.name === "foreign")!;
+    assert.deepEqual(foreign.params, []);
+    assert.match(foreign.uncallable ?? "", /boundary value kind 42 \(feature 'abi-kind-42'\)/);
+    // The module still carries the identity the other records spelled.
+    assert.equal(abi.compilerVersion, "future");
+  });
+
+  it("refuses an overlong LEB128 and a record whose payload is not consumed exactly", () => {
+    // 0x80 0x00 spells 0 in two bytes — the overlong encoding the canonical
+    // law refuses. Build an identity record whose compiler-version name
+    // length rides the overlong form.
+    const overlong = [
+      ...abiPayload({ exports: [] }).slice(0, 8), // the prologue
+      // identity record: kind byte, length, then a name with an overlong
+      // length prefix (0x80 0x00 = 0).
+      ABI_RECORD.identity | 0x80,
+      ...rawU32Bytes(5),
+      0x80, 0x00, // overlong 0
+      0, // build id: empty
+      0, 0, 0, // two more zero bytes to satisfy the declared length
+    ];
+    const refusal: string[] = [];
+    assert.equal(readRhoAbi(module(customSection("rho_abi", overlong)), { refuse: (r) => refusal.push(r) }), undefined);
+    assert.match(refusal.join(""), /overlong|consumed exactly|runs past/);
+    // A record whose declared payload length leaves trailing bytes inside
+    // it (the identity record carrying bytes nobody reads).
+    const trailing = [
+      ...abiPayload({ exports: [] }).slice(0, 8),
+      ABI_RECORD.identity | 0x80,
+      ...rawU32Bytes(4),
+      0, // compiler version: empty
+      0, // build id: empty
+      0xde, 0xad, // two bytes nobody reads
+    ];
+    const seen: string[] = [];
+    assert.equal(readRhoAbi(module(customSection("rho_abi", trailing)), { refuse: (r) => seen.push(r) }), undefined);
+    assert.match(seen.join(""), /consumed exactly/);
   });
 
   it("decodes the composite kinds: struct, enum, option, result, nested", () => {
@@ -719,18 +965,39 @@ describe("abi: absent and synthetic sections", () => {
       assert.equal(readRhoAbi(wasm), undefined, `payload truncated to ${cut} bytes`);
     }
     // A declared field count past the payload's end: overrun, not a read.
+    // Hand-spelled under the record grammar: a legal prologue and identity
+    // record, then an exports record whose single export spells a struct
+    // edge pointing at a pool node whose field count runs past the body.
     const overcounted = module(customSection("rho_abi", [
-      RHO_ABI_VERSION & 0x7f,
+      ...abiPayload({ exports: [] }).slice(0, 8), // the prologue
+      ABI_RECORD.identity | 0x80,
+      ...rawU32Bytes(2),
+      0, 0, // both names empty
+      ABI_RECORD.features | 0x80,
+      ...rawU32Bytes(1),
       0,
-      1,
-      1, ..."f".split("").map((c) => c.charCodeAt(0)),
-      KIND_FN,
-      1, // parameter count
+      ABI_RECORD.capabilities | 0x80,
+      ...rawU32Bytes(1),
+      0,
+      ABI_RECORD.types | 0x80,
+      ...rawU32Bytes(23),
+      ...rawU32Bytes(0), // node count 0
+      ...[0, 0, 0, 0, 0, 0, 0, 0], // a bogus frame: hash zeros
+      ...rawU32Bytes(10), // body length 10
       ABI_VALUE_KIND_CODES.struct,
       5, ..."Point".split("").map((c) => c.charCodeAt(0)),
-      40 & 0x7f, // size
+      40, // size
       16, // tag
-      9, // field count 9: no such fields behind it
+      9, // field count 9: no such fields behind the body's end
+      ABI_RECORD.exportedTypes | 0x80,
+      ...rawU32Bytes(1),
+      0,
+      ABI_RECORD.exports | 0x80,
+      ...rawU32Bytes(4),
+      0,
+      ABI_RECORD.imports | 0x80,
+      ...rawU32Bytes(1),
+      0,
     ]));
     assert.equal(readRhoAbi(overcounted), undefined);
   });

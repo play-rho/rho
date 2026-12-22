@@ -39,7 +39,7 @@
  * 7. Module metadata: the wasm binary's custom sections are parsed by hand
  *    (section id 0, LEB128 u32 sizes): a standard `name` section carrying
  *    the module and function names, and rho's `rho_abi` section carrying
- *    RHO_ABI_VERSION, the compiler version and every export's scalar
+ *    the ABI identity pair, the compiler version and every export's scalar
  *    signature — with the whole binary still byte-identical across runs.
  * 8. Exported-call failures: an OOM abort inside a non-main export traps
  *    with the kind-2 record and no location, and a module instantiates
@@ -85,8 +85,9 @@ import {
   compile,
   compileProject,
   instantiateRho,
-  RHO_ABI_VERSION,
-  readRhoAbiVersion,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
+  readRhoAbi,
   TRAP_KIND_STACK,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
@@ -205,13 +206,21 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.equal(instance.exports.main(), undefined, "unit main");
     assert.equal(instance.exports.__rho_live_objects(), 0);
     // The full export surface of a main-less-of-pubs program: memory, the
-    // live-object counter, main, and the `_start` command wrapper.
+    // live-object counter, the trap law's leak answer beside it, the memory
+    // statistics' getters (specification exports every module carries),
+    // main, and the `_start` command wrapper.
     assert.deepEqual(
       WebAssembly.Module.exports(module).map((e) => `${e.kind}:${e.name}`),
       [
         "memory:memory",
         "function:__rho_live_objects",
         "function:__rho_trap_leaked",
+        "function:__rho_stats_allocs",
+        "function:__rho_stats_frees",
+        "function:__rho_stats_live_bytes",
+        "function:__rho_stats_high_water",
+        "function:__rho_stats_pages",
+        "function:__rho_stats_hist",
         "function:main",
         "function:_start",
       ],
@@ -251,6 +260,12 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
       "memory:memory",
       "function:__rho_live_objects",
       "function:__rho_trap_leaked",
+      "function:__rho_stats_allocs",
+      "function:__rho_stats_frees",
+      "function:__rho_stats_live_bytes",
+      "function:__rho_stats_high_water",
+      "function:__rho_stats_pages",
+      "function:__rho_stats_hist",
       "function:add",
       "function:logIt",
     ]);
@@ -945,194 +960,11 @@ function parseNameSection(payload) {
   return sub;
 }
 
-// The `rho_abi` payload (ABI v2): u32 format version, compiler version
-// string, then per export: name, export-kind byte, params (u32 count + one
-// VALUE each, each VALUE followed by the parameter's SOURCE NAME string —
-// v2's addition) and a has-result byte with the result VALUE when present —
-// then the import table: a u32 import count and, per import, the
-// module name, the field name, the parameter VALUEs each with its source
-// name, and the optional result
-// VALUE: the boundary signatures of the module's reachable `extern`
-// declarations. A VALUE is one kind byte — 0 scalar (the rho prim name
-// follows), 1 string, 2 bytes, 3 array-byte — so a byte param reads back
-// "byte" and a string param reads back { kind: "string" }, not the wasm
-// (ptr, len) pair they ride.
-const VALUE_KINDS = { 0: "scalar", 1: "string", 2: "bytes", 3: "array-byte" };
-function parseRhoAbi(payload) {
-  const b = payload;
-  const decoder = new TextDecoder();
-  const cur = { p: 0 };
-  const u32 = () => {
-    let result = 0;
-    let shift = 1;
-    for (;;) {
-      const byte = b[cur.p++];
-      result += (byte & 0x7f) * shift;
-      if ((byte & 0x80) === 0) return result;
-      shift *= 128;
-    }
-  };
-  const str = () => {
-    const len = u32();
-    const s = decoder.decode(b.subarray(cur.p, cur.p + len));
-    cur.p += len;
-    return s;
-  };
-  const value = () => {
-    const kindByte = b[cur.p++];
-    const kind = VALUE_KINDS[kindByte];
-    assert.ok(kind !== undefined, `unknown value kind byte ${kindByte}`);
-    if (kind === "scalar") return { kind, name: str() };
-    return { kind };
-  };
-  // Signed LEB128 (the default record's s32/s64 rows), sign-extended like
-  // the reader's own walk.
-  const s32 = () => {
-    let result = 0;
-    let shift = 0;
-    for (;;) {
-      const byte = b[cur.p++];
-      result |= (byte & 0x7f) << shift;
-      shift += 7;
-      if ((byte & 0x80) === 0) {
-        if (shift < 32 && (byte & 0x40) !== 0) result |= -1 << shift;
-        return result;
-      }
-    }
-  };
-  const s64 = () => {
-    let result = 0n;
-    let shift = 0n;
-    for (;;) {
-      const byte = b[cur.p++];
-      result |= BigInt(byte & 0x7f) << shift;
-      shift += 7n;
-      if ((byte & 0x80) === 0) {
-        if (shift < 64n && (byte & 0x40) !== 0) result |= -1n << shift;
-        return result;
-      }
-    }
-  };
-  // ABI v4: an export parameter carries, after its source name, a
-  // has-default byte and — when set — the folded constant value (row byte
-  // 0 scalar: the prim name then the value in its own width; row byte 1
-  // string: length-prefixed UTF-8). The import table carries no such bytes
-  // (an extern refuses defaults), so the export and import signatures parse
-  // through different shapes.
-  const defaultValue = () => {
-    const row = b[cur.p++];
-    if (row === 1) return str();
-    assert.equal(row, 0, "default row kind");
-    const name = str();
-    if (name === "bool") return b[cur.p++] !== 0;
-    if (name === "i64") return s64();
-    if (name === "f32" || name === "f64") {
-      const width = name === "f32" ? 4 : 8;
-      const view = new DataView(b.buffer, b.byteOffset + cur.p, width);
-      const out = name === "f32" ? view.getFloat32(0, true) : view.getFloat64(0, true);
-      cur.p += width;
-      return out;
-    }
-    return s32();
-  };
-  const exportSig = () => {
-    const params = [];
-    const paramNames = [];
-    const paramDefaults = [];
-    const paramCount = u32();
-    for (let p = 0; p < paramCount; p++) {
-      params.push(value());
-      paramNames.push(str()); // ABI v2: the parameter's source name
-      const hasDefault = b[cur.p++]; // ABI v4: the trailing default
-      paramDefaults.push(hasDefault === 1 ? defaultValue() : undefined);
-    }
-    const hasResult = b[cur.p++];
-    return {
-      params,
-      paramNames,
-      ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
-      result: hasResult ? value() : undefined,
-    };
-  };
-  const importSig = () => {
-    const params = [];
-    const paramNames = [];
-    const paramCount = u32();
-    for (let p = 0; p < paramCount; p++) {
-      params.push(value());
-      paramNames.push(str());
-    }
-    const hasResult = b[cur.p++];
-    return { params, paramNames, result: hasResult ? value() : undefined };
-  };
-  const abi = { version: u32(), compilerVersion: str(), features: [], capabilities: [], exports: [], imports: [], coreVersion: { major: 0, minor: 0 } };
-  // ABI v5: the module's wasm feature set — a u32 count, then that many
-  // names, before the export table. A baseline module (no v128 in the code,
-  // no reserved tier declared or stated) records none.
-  const featureCount = u32();
-  for (let f = 0; f < featureCount; f++) abi.features.push(str());
-  // ABI v6: the module's capability set — a u32 count, then that many
-  // names: the feature list's tiers plus the built-in host groups among the
-  // import table's namespaces, in canonical order. A pure module records
-  // none.
-  const capabilityCount = u32();
-  for (let c = 0; c < capabilityCount; c++) abi.capabilities.push(str());
-  const count = u32();
-  for (let k = 0; k < count; k++) {
-    const name = str();
-    const kind = b[cur.p++];
-    abi.exports.push({ name, kind, ...exportSig() });
-  }
-  const importCount = u32();
-  for (let k = 0; k < importCount; k++) {
-    const impModule = str();
-    const impName = str();
-    abi.imports.push({ module: impModule, name: impName, ...importSig() });
-  }
-  // ABI v7: the exported types' shape records (a u32 count, then that many
-  // composite values). This reader walks past them — the compiler's own
-  // abi.ts reader decodes the records. ABI v8 appends the core version pair
-  // (two u32s: major, then minor — the toolchain identity the dynamic
-  // shape loads on) after the type table, and the payload still ends
-  // exactly there.
-  const typeCount = u32();
-  for (let t = 0; t < typeCount; t++) {
-    const kindByte = b[cur.p++];
-    // The composite payloads are recursive; a shape walk mirrors
-    // value()'s kind dispatch for the two kinds the table carries.
-    const skipValue = () => {
-      const kind = b[cur.p++];
-      if (kind === 0) { str(); return; } // scalar: the prim name
-      if (kind === 1 || kind === 2 || kind === 3 || (kind >= 8 && kind <= 13)) return;
-      if (kind === 4) {
-        // struct: name, size, tag, fields
-        str(); u32(); u32();
-        const fields = u32();
-        for (let i = 0; i < fields; i++) { str(); u32(); skipValue(); }
-        return;
-      }
-      if (kind === 5) {
-        // enum: name, size, tag, variants
-        str(); u32(); u32();
-        const variants = u32();
-        for (let i = 0; i < variants; i++) { str(); const payloads = u32(); for (let j = 0; j < payloads; j++) { u32(); skipValue(); } }
-        return;
-      }
-      if (kind === 6) { u32(); u32(); u32(); skipValue(); return; } // option
-      if (kind === 7) { u32(); u32(); u32(); u32(); skipValue(); skipValue(); return; } // result
-      throw new Error(`unexpected kind byte ${kind} in the type table`);
-    };
-    skipValue();
-  }
-  // ABI v8: the core version pair.
-  abi.coreVersion = { major: u32(), minor: u32() };
-  // ABI v9: the build identity, the payload's last field — the build's
-  // EmitOptions.buildId ("" when the build named none). Recorded opaque
-  // here; the reader's own tests pin the field's round-trip.
-  abi.buildId = str();
-  assert.equal(cur.p, b.length, "the payload ends at the build identity");
-  return abi;
-}
+// The hand parser this file carried (VALUE_KINDS + parseRhoAbi, the
+// pre-grammar positional layout walked by LEB) is deleted: the law leaves
+// ONE section reader in the tree (the compiler's readRhoAbi), and the
+// metadata pins below answer through it. The only duplicate the law
+// allows is tools/abi-conformance.test.mjs's spec-only parser.
 
 describe("reliability: module metadata", { skip: loadSkip }, () => {
   // moduleName + compilerVersion exercise both optional metadata fields;
@@ -1192,14 +1024,19 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
     );
   });
 
-  it("the rho_abi section pins the ABI version, compiler version and export signatures", () => {
-    const abi = parseRhoAbi(abiSection.payload);
-    assert.equal(abi.version, RHO_ABI_VERSION, "format version");
+  it("the rho_abi section pins the ABI identity, compiler version and export signatures", () => {
+    // Pinned through the ONE reader: the hand parser this file carried is
+    // gone, and the section's own bytes were already walked frame-by-frame
+    // by the custom-section walk above.
+    const abi = readRhoAbi(wasm);
+    assert.ok(abi, "the module carries a readable rho_abi section");
+    assert.deepEqual(abi.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR }, "the prologue's identity pair");
+    assert.equal(abi.buildId, "", "no build id recorded");
     assert.equal(abi.compilerVersion, "9.9.9-test", "compiler version string");
     const byName = new Map(abi.exports.map((e) => [e.name, e]));
     // Every compiled module exports its memory and the live-object counter.
     const S = (name) => ({ kind: "scalar", name });
-    assert.equal(byName.get("memory").kind, 0x02, "memory export kind");
+    assert.equal(byName.get("memory").kind, "memory", "memory export kind");
     assert.deepEqual(byName.get("memory").params, []);
     assert.equal(byName.get("memory").result, undefined);
     assert.deepEqual(byName.get("__rho_live_objects").params, []);
@@ -1210,7 +1047,7 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
     assert.deepEqual(byName.get("_start").params, []);
     assert.equal(byName.get("_start").result, undefined, "_start has no result");
     // The pub fns, with rho's own type spellings and the unit case — and
-    // ABI v2's source parameter names riding each signature.
+    // the source parameter names riding each signature.
     assert.deepEqual(byName.get("scale").params, [S("i32"), S("i32")]);
     assert.deepEqual(byName.get("scale").paramNames, ["x", "by"], "the source names ride the section");
     assert.deepEqual(byName.get("scale").result, S("i32"));
@@ -1225,7 +1062,7 @@ describe("reliability: module metadata", { skip: loadSkip }, () => {
       abi.exports.map((e) => e.name).sort(),
       [...WebAssembly.Module.exports(module).map((e) => e.name)].sort(),
     );
-    // ABI v6: this scalar-only module is pure — the empty capability set.
+    // This scalar-only module is pure — the empty capability set.
     assert.deepEqual(abi.features, []);
     assert.deepEqual(abi.capabilities, []);
   });
@@ -1342,9 +1179,9 @@ describe("reliability: exported-call failures and sync instantiation", { skip: l
 // host does not implement.
 // ===========================================================================
 
-describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, () => {
-  /** Byte-patch the rho_abi section's format version (its first payload byte). */
-  const patchAbiVersion = (wasm, version) => {
+describe("reliability: ABI major mismatch fails loudly", { skip: loadSkip }, () => {
+  /** Byte-patch the rho_abi prologue's abiMajor (its first payload byte). */
+  const patchAbiMajor = (wasm, major) => {
     const b = Buffer.from(wasm);
     let off = 8; // past the magic + version header
     while (off < b.length) {
@@ -1363,10 +1200,10 @@ describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, (
         const name = b.toString("ascii", off, off + nameLen);
         const payload = off + nameLen;
         if (name === "rho_abi") {
-          // version must encode in one byte for the patch below to stay
-          // length-stable; 0..127 covers every test value.
-          assert.ok(version < 128, "test versions must fit one LEB byte");
-          b[payload] = version;
+          // The prologue's first byte is abiMajor's low half; a u16 under
+          // 256 keeps the patch length-stable.
+          assert.ok(major < 256, "test majors must fit one byte");
+          b[payload] = major;
           return new Uint8Array(b);
         }
       }
@@ -1407,17 +1244,17 @@ describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, (
 
   const wasm = compileOk("fn main() -> i32 {\n  0\n}\n");
 
-  it("instantiateRho refuses a module whose rho_abi version differs, naming both", async () => {
-    const patched = patchAbiVersion(wasm, RHO_ABI_VERSION === 1 ? 2 : 1);
+  it("instantiateRho refuses a module whose abiMajor differs, naming both", async () => {
+    const patched = patchAbiMajor(wasm, RHO_ABI_MAJOR + 1);
     await assert.rejects(
       () => instantiateRho(patched),
       (err) => {
         assert.equal(err.name, "RhoAbiMismatch");
         assert.ok(err instanceof Error);
-        assert.match(err.message, new RegExp(`version ${RHO_ABI_VERSION === 1 ? 2 : 1}`));
-        assert.match(err.message, new RegExp(`implements ${RHO_ABI_VERSION}`));
-        assert.equal(err.moduleVersion, RHO_ABI_VERSION === 1 ? 2 : 1);
-        assert.equal(err.hostVersion, RHO_ABI_VERSION);
+        assert.match(err.message, new RegExp(`rho ABI ${RHO_ABI_MAJOR + 1}\\.`));
+        assert.match(err.message, new RegExp(`implements ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`));
+        assert.deepEqual(err.moduleVersion, { major: RHO_ABI_MAJOR + 1, minor: RHO_ABI_MINOR });
+        assert.deepEqual(err.hostVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
         return true;
       },
       "a mismatched module must be refused before instantiation",
@@ -1431,8 +1268,8 @@ describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, (
     assert.equal(instance.exports["__rho_live_objects"](), 0);
   });
 
-  it("an unmodified module loads and readRhoAbiVersion reads the version back", async () => {
-    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
+  it("an unmodified module loads and the one reader reads the pair back", async () => {
+    assert.deepEqual(readRhoAbi(wasm).abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
     const instance = await instantiateRho(wasm.slice());
     assert.equal(instance.exports["__rho_live_objects"](), 0);
   });
@@ -1453,7 +1290,7 @@ describe("reliability: ABI version mismatch fails loudly", { skip: loadSkip }, (
 // minimal wasm module in the shape packages/cli/test/cli.test.mjs's
 // buildFdWriteModule builds, with the lie baked into its data segment.
 //
-// The `readRhoAbiVersion` walk gets the same treatment from the other side:
+// The section-header walk (inside `readRhoAbi`, the one reader) gets the same treatment from the other side:
 // its inputs are section headers, also untrusted. A custom section whose
 // name-length claim or size runs past the module's end is refused in bounded
 // time and space — the walk once trusted the claim and built the string it
@@ -1895,7 +1732,7 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, ...hostileLebu(nameLeb.length + 3), ...nameLeb, 0x61, 0x62, 0x63,
     ]);
     const t0 = Date.now();
-    assert.equal(readRhoAbiVersion(evil), undefined, "a header the bytes cannot back is no section");
+    assert.equal(readRhoAbi(evil), undefined, "a header the bytes cannot back is no section");
     assert.ok(Date.now() - t0 < 1000, "the refusal must be bounded");
   });
 
@@ -1912,7 +1749,7 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, ...hostileLebu(nameLeb.length + 3), ...nameLeb, 0x61, 0x62, 0x63,
     ]);
     const t0 = Date.now();
-    assert.equal(readRhoAbiVersion(evil), undefined, "the exact claim 2^32-1 fits no module");
+    assert.equal(readRhoAbi(evil), undefined, "the exact claim 2^32-1 fits no module");
     assert.ok(Date.now() - t0 < 1000, "the refusal must be bounded");
     // And the honest twin: the same site spelled with a padded-but-legal
     // encoding (0 in five bytes) still reads EXACTLY zero — the walk then
@@ -1922,7 +1759,7 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
       0x00, 0x08, ...zeroLeb, 0x61, 0x62, 0x63,
     ]);
-    assert.equal(readRhoAbiVersion(padded), undefined, "an empty name is no rho_abi section, and the walk did not derail");
+    assert.equal(readRhoAbi(padded), undefined, "an empty name is no rho_abi section, and the walk did not derail");
   });
 
   it("refuses a section size that leaves the module or rewinds the walk", () => {
@@ -1931,7 +1768,7 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
       0x01, ...hostileLebu(0x0fffffff), 0x00,
     ]);
-    assert.equal(readRhoAbiVersion(past), undefined);
+    assert.equal(readRhoAbi(past), undefined);
     // size ff ff ff ff 0f: five LEB bytes, a claim the int32 reading of the
     // old walk turned negative (rewinding the cursor). The + walk reads the
     // true value and refuses the overrun.
@@ -1939,7 +1776,7 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
       0x01, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x0f, 0x00, 0x00, 0x00,
     ]);
-    assert.equal(readRhoAbiVersion(rewind), undefined);
+    assert.equal(readRhoAbi(rewind), undefined);
   });
 
   it("a truncated rho_abi section names no version (metadata, not a guess)", () => {
@@ -1951,8 +1788,8 @@ describe("reliability: the ABI version walk on hostile bytes", { skip: loadSkip 
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
       0x00, ...hostileLebu(body.length), ...body,
     ]);
-    assert.equal(readRhoAbiVersion(evil), undefined);
-    assert.equal(readRhoAbiVersion(evil), undefined, "the answer is stable");
+    assert.equal(readRhoAbi(evil), undefined);
+    assert.equal(readRhoAbi(evil), undefined, "the answer is stable");
   });
 });
 

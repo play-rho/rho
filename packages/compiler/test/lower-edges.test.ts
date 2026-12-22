@@ -6,8 +6,9 @@ import {
   emitWasm,
   instantiateRho,
   RhoAbiMismatch,
-  RHO_ABI_VERSION,
-  readRhoAbiVersion,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
+  readRhoAbi,
 } from "../src/index.js";
 
 /**
@@ -330,26 +331,26 @@ describe("emitWasm option validation", () => {
   });
 });
 
-describe("ABI version refusal (host.ts)", () => {
-  it("readRhoAbiVersion returns the version for a compiled module", () => {
+describe("ABI major refusal (host.ts)", () => {
+  it("readRhoAbi reports the prologue's identity pair for a compiled module", () => {
     const result = compile("fn main() -> i32 { 0 }");
     assert.ok(result.ok && result.wasm);
-    assert.equal(readRhoAbiVersion(result.wasm!), RHO_ABI_VERSION);
+    assert.deepEqual(readRhoAbi(result.wasm!)!.abiVersion, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
   });
 
-  it("readRhoAbiVersion returns undefined for bytes without the section", () => {
+  it("readRhoAbi returns undefined for bytes without the section", () => {
     const noAbi = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    assert.equal(readRhoAbiVersion(noAbi), undefined);
+    assert.equal(readRhoAbi(noAbi), undefined);
   });
 
-  it("instantiateRho refuses a module whose ABI version differs, with exact message", async () => {
+  it("instantiateRho refuses a module whose abiMajor differs, with exact message", async () => {
     const result = compile("fn main() -> i32 { 0 }");
     assert.ok(result.ok && result.wasm);
     const wasm = result.wasm!.slice();
-    // Patch the version byte inside the rho_abi custom section: find the
-    // section, then bump its version payload.
-    const version = readRhoAbiVersion(wasm);
-    assert.equal(version, RHO_ABI_VERSION);
+    // Patch the prologue's abiMajor u16 inside the rho_abi custom section:
+    // find the section, then bump the first two payload bytes.
+    const abi = readRhoAbi(wasm);
+    assert.ok(abi, "rho_abi section not found in emitted module");
     let patched = false;
     for (let p = 8; p < wasm.length - 4; ) {
       const id = wasm[p++]!;
@@ -362,12 +363,12 @@ describe("ABI version refusal (host.ts)", () => {
         if ((b & 0x80) === 0) break;
       }
       if (id === 0 && size > 0) {
-        // Custom section: name_len, name ("rho_abi"), then the version byte.
+        // Custom section: name_len, name ("rho_abi"), then the prologue.
         const nameLen = wasm[p]!;
         const name = String.fromCharCode(...wasm.slice(p + 1, p + 1 + nameLen));
         if (name === "rho_abi") {
-          const verPos = p + 1 + nameLen;
-          wasm[verPos] = (wasm[verPos]! + 1) & 0xff;
+          const majorPos = p + 1 + nameLen;
+          wasm[majorPos] = (wasm[majorPos]! + 1) & 0xff;
           patched = true;
           break;
         }
@@ -375,14 +376,14 @@ describe("ABI version refusal (host.ts)", () => {
       p += size;
     }
     assert.ok(patched, "rho_abi section not found in emitted module");
-    assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION + 1);
+    assert.equal(readRhoAbi(wasm), undefined);
     await assert.rejects(
       () => instantiateRho(wasm, () => {}),
       (err: unknown) =>
         err instanceof RhoAbiMismatch &&
         err.name === "RhoAbiMismatch" &&
         err.message ===
-          `module needs rho ABI version ${RHO_ABI_VERSION + 1}, this host implements ${RHO_ABI_VERSION} — recompile the module`,
+          `module needs rho ABI ${RHO_ABI_MAJOR + 1}.${RHO_ABI_MINOR}, this host implements ${RHO_ABI_MAJOR}.${RHO_ABI_MINOR} — recompile the module`,
     );
   });
 });

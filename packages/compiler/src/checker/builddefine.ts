@@ -6,7 +6,7 @@
 // checks in the initializer's place. The value is a literal — an integer, a
 // float, a bool or a string — checked against the declared type at compile
 // time: a mismatch is an E0233 naming both the constant and the value, and an
-// override naming a constant the source does not declare is a W0214 warning.
+// override naming a constant the source does not declare is a W0213 warning.
 
 import {
   BoolLitExpr,
@@ -20,8 +20,8 @@ import { PrimType, RhoType } from "../types.js";
 
 /** The E0233 refusal: an override value that does not fit the declared type. */
 export const DEFINE_MISMATCH_CODE = "E0233";
-/** The W0214 warning: an override naming a constant the source does not declare. */
-export const DEFINE_UNKNOWN_CODE = "W0214";
+/** The W0213 warning: an override naming a constant the source does not declare. */
+export const DEFINE_UNKNOWN_CODE = "W0213";
 
 /**
  * The int families a build override accepts, with the signed/unsigned bounds

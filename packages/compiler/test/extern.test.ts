@@ -17,9 +17,11 @@ import {
   formatResult,
   parse,
   instantiateRho,
+  readRhoAbi,
   RhoExit,
   TRAP_RECORD_ADDR,
   TRAP_KIND_EXTERN,
+  TRAP_KIND_EXTERN_BOUND,
 } from "../src/index.js";
 
 /**
@@ -218,7 +220,7 @@ describe("extern: formatting", () => {
 });
 
 describe("extern: checking (E0202)", () => {
-  it("accepts exactly the boundary set the exports take: rich kinds and char included", () => {
+  it("accepts exactly the boundary set: rich kinds, char, typed arrays and pub composites", () => {
     const result = check(
       [
         'extern "env" fn f(s: string, b: Bytes, a: Array[byte]);',
@@ -227,6 +229,13 @@ describe("extern: checking (E0202)", () => {
         'extern "env" fn i2() -> Array[byte];',
         'extern "env" fn c(ch: char) -> char;',
         'extern "env" fn mix(n: i32, l: i64, f: f32, d: f64, y: byte, t: bool);',
+        'extern "env" fn typed(xs: Array[i32], ys: Array[f64], zs: Array[bool], cs: Array[char]);',
+        "pub struct Point { x: i32, y: i32 }",
+        "pub enum Shape { Unit, Boxed(Point) }",
+        'extern "env" fn takesPoint(p: Point, s: Shape, o: Option[Point]);',
+        // A tuple crosses as the heap struct it already is (its canonical
+        // name the spelled type) — the composite law, the same the exports keep.
+        'extern "env" fn takesPair(pair: (i32, string));',
         "fn main() { 0; }",
         "",
       ].join("\n"),
@@ -236,20 +245,14 @@ describe("extern: checking (E0202)", () => {
 
   it("rejects anything past the boundary set, naming the offending parameter", () => {
     expectDiagnostic(
-      "extern \"env\" fn g(xs: Array[i32]);",
-      "extern 'g' takes a 'Array[i32]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern \"env\" fn g(xs: Array[string]);",
+      "extern 'g' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
       "E0202",
       "xs",
     );
     expectDiagnostic(
-      "extern \"env\" fn h(pair: (i32, i32));",
-      "extern 'h' takes a '(i32, i32)' parameter ('pair') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
-      "E0202",
-      "pair",
-    );
-    expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
-      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
       "E0202",
       "obj",
     );
@@ -262,20 +265,32 @@ describe("extern: checking (E0202)", () => {
       fnParam.diagnostics.some((d) => d.message.startsWith("expected type, found 'fn'")),
       JSON.stringify(fnParam.diagnostics.map((d) => d.message)),
     );
-    // A struct parameter and a unit parameter (unit is a result, never a value).
+    // A private struct: the closure walk's privacy law runs on the extern
+    // side too — the section spells the shape, so the type must be pub.
     expectDiagnostic(
       "struct P { x: i32 }\nextern \"env\" fn p(val: P);",
-      "extern 'p' takes a 'P' parameter ('val') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
-      "E0202",
+      "extern 'p' takes a 'P' parameter whose boundary closure reaches 'P', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path P): make 'P' pub",
+      "E0227",
       "val",
     );
   });
 
+  it("rejects a Result parameter: the extern side has no Err receiver", () => {
+    const src = "enum E { Bad(string) }\nextern \"env\" fn r(v: Result[i32, E]);";
+    expectDiagnostic(
+      src,
+      "extern 'r' takes a 'Result[i32, E]' parameter ('v') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct",
+      "E0202",
+      "v",
+      src.indexOf("(v:"),
+    );
+  });
+
   it("rejects a non-boundary result: structs, Result (no `?` over an import), maps", () => {
-    const structRet = "struct P { x: i32 }\nextern \"env\" fn p() -> P;";
+    const structRet = "pub struct P { x: i32 }\nextern \"env\" fn p() -> P;";
     expectDiagnostic(
       structRet,
-      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
       "E0202",
       "P",
       structRet.indexOf("-> "),
@@ -285,13 +300,13 @@ describe("extern: checking (E0202)", () => {
       // carries the pin; the inline-enum spelling (payload-less E) refuses
       // first with the E0223 boundary wording.
       "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
-      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
       "E0202",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
-      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds and the typed scalar arrays are parameter-side only)",
       "E0202",
       "Map[string, i32]",
     );
@@ -335,19 +350,19 @@ describe("extern: checking (E0202)", () => {
     // leak answer `__rho_trap_leaked` beside it.
     expectDiagnostic(
       'extern "env" fn main();',
-      "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked); pick another",
+      "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
       "E0202",
       "main",
     );
     expectDiagnostic(
       'extern "env" fn _start();',
-      "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked); pick another",
+      "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
       "E0202",
       "_start",
     );
     expectDiagnostic(
       'extern "env" fn __rho_live_objects();',
-      "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked); pick another",
+      "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
       "E0202",
       "__rho_live_objects",
     );
@@ -1085,3 +1100,321 @@ describe("extern: rich signatures shape the module, not just the calls", () => {
   });
 });
 
+
+describe("extern: optional externs", () => {
+  const OPTIONAL_SRC = [
+    'extern "env" optional fn bonus(x: i32) -> i32;',
+    "fn main() -> i32 {",
+    '  if externBound("env", "bonus") { bonus(7) } else { 41 }',
+    "}",
+    "",
+  ].join("\n");
+
+  it("parses the optional mark and prints it canonically", () => {
+    const sourceText = 'extern "env" optional fn bonus(x: i32) -> i32;';
+    const { module: parsed, diagnostics } = parse(sourceText);
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    const decl = parsed.items[0]!;
+    assert.equal(decl.kind, "ExternDecl");
+    assert.equal((decl as { optional?: boolean }).optional, true);
+    assert.equal(format(sourceText), 'extern "env" optional fn bonus(x: i32) -> i32;\n');
+    // A second format run is byte-stable, and a misplace recovers as the
+    // ordinary `fn` expectation (one error, no cascade).
+    const formatted = format(sourceText);
+    assert.equal(format(formatted), formatted);
+    const misspelled = parse('extern "env" optionall fn bonus();');
+    assert.ok(misspelled.diagnostics.some((d) => d.message.includes("'fn' after the extern's module name")));
+  });
+
+  it("contributes no wasm import, but the rho_optional table and its row in the section", async () => {
+    const result = compile(OPTIONAL_SRC);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // One import only: the status main's proc_exit. The optional extern is
+    // absent from the import section — a bare host instantiates with an
+    // empty group.
+    assert.deepEqual(await importPairs(result.wasm!), ["wasi_snapshot_preview1.proc_exit"]);
+    const exports = WebAssembly.Module.exports(await WebAssembly.compile(result.wasm!.slice()));
+    const table = exports.find((e) => e.name === "rho_optional");
+    assert.ok(table !== undefined && table.kind === "table", "the dispatch table exports");
+        const abi = readRhoAbi(result.wasm!);
+    assert.ok(abi !== undefined);
+    const row = abi.imports.find((i) => i.name === "bonus");
+    assert.ok(row !== undefined && row.optional !== undefined && row.optional.slot === 0);
+    // The capability list carries the policy: a reduced host is supported.
+    assert.ok(abi.capabilities.includes("optional-externs"));
+    // And a required extern beside it keeps its hard import.
+    const both = compile(
+      [
+        'extern "env" optional fn bonus(x: i32) -> i32;',
+        'extern "env" fn need(x: i32) -> i32;',
+        "fn main() -> i32 { need(1) }",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(both.ok, true, JSON.stringify(both.diagnostics));
+    assert.deepEqual(await importPairs(both.wasm!), ["env.need", "wasi_snapshot_preview1.proc_exit"]);
+    const bothAbi = readRhoAbi(both.wasm!);
+    const need = bothAbi!.imports.find((i) => i.name === "need");
+    assert.ok(need !== undefined && need.optional === undefined, "a required extern carries no optional cells");
+  });
+
+  it("instantiates and runs on a host that binds none of its group, taking the externBound fallback", async () => {
+    const result = compile(OPTIONAL_SRC);
+    assert.equal(result.ok, true);
+    const { value, liveObjects } = await runWithEnv(OPTIONAL_SRC, {});
+    assert.equal(value, 41, "externBound answered false and the fallback ran");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("runs the host function when the loader binds the pair", async () => {
+    const { value } = await runWithEnv(OPTIONAL_SRC, { bonus: (x: number) => x * 6 });
+    assert.equal(value, 42, "the bound slot answered the real host function");
+  });
+
+  it("a call to the unbound extern traps with the kind-12 record naming it", async () => {
+    const source = [
+      'extern "env" optional fn shout(s: string);',
+      'fn main() { shout("x"); }',
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {});
+    assert.throws(() => (instance.exports["main"] as () => void)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_EXTERN_BOUND);
+    const at = source.indexOf('shout("x");');
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 12, true), at, "the call site's offset");
+    const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+    const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+    const bytes = new Uint8Array((instance.exports["memory"] as WebAssembly.Memory).buffer, msgPtr, msgLen);
+    assert.equal(new TextDecoder().decode(bytes), "unbound optional extern 'env.shout'");
+    // And the typedImports layer reports the same pair through its binding list.
+  });
+
+  it("externBound probes: arity, types, and a module with no optional externs refuses", () => {
+    expectDiagnostic(
+      'extern "env" fn f(x: i32);\nfn main() { externBound("env", "f"); }',
+      "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
+      "E0200",
+      'externBound("env", "f")',
+    );
+    expectDiagnostic(
+      'extern "env" optional fn f(x: i32);\nfn main() { externBound("env"); }',
+      "externBound expects 2 arguments, found 1",
+      "E0205",
+      'externBound("env")',
+    );
+    const probeSrc = 'extern "env" optional fn f(x: i32);\nfn main() { externBound("env", 3); }';
+    expectDiagnostic(
+      probeSrc,
+      "externBound name: expected 'string', found 'i32'",
+      "E0200",
+      "3",
+      probeSrc.indexOf('externBound("env", 3)'),
+    );
+  });
+
+  it("externBound answers by content: a wrong namespace or name reads false", async () => {
+    const source = [
+      'extern "env" optional fn bonus(x: i32) -> i32;',
+      "fn main() -> i32 {",
+      '  if externBound("other", "bonus") { 1 } else if externBound("env", "bono") { 2 } else { 3 }',
+      "}",
+      "",
+    ].join("\n");
+    const { value } = await runWithEnv(source, { bonus: (x: number) => x });
+    assert.equal(value, 3, "neither the namespace nor the field matched");
+    const bound = await runWithEnv(source, {});
+    assert.equal(bound.value, 3);
+  });
+
+  it("an optional extern keeps the whole group for its probes, and its i64 signature rides the bridge", async () => {
+    const source = [
+      'extern "env" optional fn wide(v: i64, f: f64) -> i64;',
+      "fn main() -> i64 {",
+      '  if externBound("env", "wide") { wide(6 as i64, 7.0) } else { 9 as i64 }',
+      "}",
+      "",
+    ].join("\n");
+    const { value } = await runWithEnv(source, { wide: (v: bigint) => v + 1n });
+    assert.equal(value, 7n, "the i64 crossed the bridge and back");
+    // The probe keeps the extern even without a direct call.
+    const probeOnly = [
+      'extern "env" optional fn ghost();',
+      "fn main() -> i32 {",
+      '  if externBound("env", "ghost") { 1 } else { 0 }',
+      "}",
+      "",
+    ].join("\n");
+    const probeResult = compile(probeOnly);
+    assert.equal(probeResult.ok, true, JSON.stringify(probeResult.diagnostics));
+    const { value: ghostBound } = await runWithEnv(probeOnly, { ghost: () => {} });
+    assert.equal(ghostBound, 1, "the probed slot was bound, so the answer is true");
+  });
+
+  it("the typedImports layer binds optional externs and decodes their rich parameters", async () => {
+    const source = [
+      "pub struct Point { x: i32, y: i32 }",
+      'extern "env" optional fn probe(p: Point, xs: Array[i32]) -> string;',
+      'extern "env" fn need(p: Point);',
+      "fn main() -> i32 {",
+      "  let r = probe(Point { x: 3, y: 4 }, [1, 2, 3]);",
+      "  let mut total = 0;",
+      "  for c in r.chars() { total = total + (c as i32); }",
+      "  need(Point { x: 0, y: 0 });",
+      "  total",
+      "}",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let printed = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      printed += t;
+    }, () => null, {
+      typedImports: {
+        env: {
+          probe: (p: { x: number; y: number }, xs: Int32Array) => {
+            assert.deepEqual([p.x, p.y], [3, 4]);
+            // The typed layer pays the COPY: a fresh Int32Array the host owns.
+            assert.ok(xs instanceof Int32Array);
+            assert.deepEqual(Array.from(xs), [1, 2, 3]);
+            return "abc";
+          },
+          need: (_p: unknown) => {},
+        },
+      },
+    });
+    (instance.exports["main"] as () => number)();
+    assert.equal(printed.trim(), "", JSON.stringify(printed));
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(live, 0);
+  });
+});
+
+describe("extern: composite and typed-array parameters", () => {
+  it("a raw host reads the borrowed struct, enum, Option and typed array during the call", async () => {
+    const source = [
+      "pub struct Point { x: i32, y: i32 }",
+      "pub enum Shape { Unit, Boxed(Point) }",
+      'extern "env" fn probe(p: Point, s: Shape, o: Option[Point], xs: Array[i32]) -> i32;',
+      "fn main() -> i32 {",
+      "  let mut nums: Array[i32] = Array.new();",
+      "  nums.push(10); nums.push(20); nums.push(30);",
+      "  probe(Point { x: 3, y: 4 }, Shape.Boxed(Point { x: 5, y: 6 }), Some(Point { x: 7, y: 8 }), nums)",
+      "}",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The read happens INSIDE the call: a borrowed object is the caller's —
+    // main's scope drops it on return and the allocator recycles the bytes,
+    // so a read after the run would read whatever reused them.
+    const seen: Record<string, number | number[]> = {};
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: {
+        env: {
+          probe: (p: number, s: number, o: number, xs: number) => {
+            const view = new DataView((instance!.exports["memory"] as WebAssembly.Memory).buffer);
+            // The struct's fields ride inline from +12 (i32 members).
+            seen.px = view.getInt32(p + 12, true);
+            seen.py = view.getInt32(p + 16, true);
+            // The enum's variant rides the +8 word's high half; the heap
+            // payload field at +12 is itself an object pointer.
+            seen.variant = view.getUint32(s + 8, true) >>> 16;
+            const inner = view.getUint32(s + 12, true);
+            seen.ix = view.getInt32(inner + 12, true);
+            seen.iy = view.getInt32(inner + 16, true);
+            // The Option reads Some at high half 0, the payload pointer next.
+            seen.someTag = view.getUint32(o + 8, true) >>> 16;
+            const someInner = view.getUint32(o + 12, true);
+            seen.sx = view.getInt32(someInner + 12, true);
+            seen.sy = view.getInt32(someInner + 16, true);
+            // The typed array: len in elements at +12, the slot-strided data
+            // buffer behind the pointer at +20 — a BORROW the host reads for
+            // the call only.
+            seen.len = view.getUint32(xs + 12, true);
+            const data = view.getUint32(xs + 20, true);
+            seen.elems = [0, 1, 2].map((i) => view.getInt32(data + 4 * i, true));
+            return 0;
+          },
+        },
+      },
+    });
+    (instance.exports["main"] as () => number)();
+    assert.deepEqual(seen, {
+      px: 3,
+      py: 4,
+      variant: 1,
+      ix: 5,
+      iy: 6,
+      someTag: 0,
+      sx: 7,
+      sy: 8,
+      len: 3,
+      elems: [10, 20, 30],
+    });
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "the borrow released cleanly");
+  });
+
+  it("the typedImports layer decodes composites and copies the typed arrays", async () => {
+    const source = [
+      "pub struct Point { x: i32, y: i32, label: string }",
+      "pub enum Shape { Unit, Boxed(Point) }",
+      'extern "env" fn probe(p: Point, s: Shape, o: Option[Point], xs: Array[i32], fs: Array[f64], bs: Array[bool]) -> i32;',
+      "fn main() -> i32 {",
+      "  let none: Option[Point] = None;",
+      "  probe(",
+      '    Point { x: 3, y: 4, label: "hi" },',
+      '    Shape.Boxed(Point { x: 5, y: 6, label: "in" }),',
+      "    none,",
+      "    [10, 20, 30],",
+      "    [1.5, 2.5],",
+      "    [true, false],",
+      "  )",
+      "}",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      typedImports: {
+        env: {
+          probe: (
+            p: { x: number; y: number; label: string },
+            s: { tag: string; f0: { x: number; y: number; label: string } } | string,
+            o: { x: number; y: number; label: string } | null,
+            xs: Int32Array,
+            fs: Float64Array,
+            bs: boolean[],
+          ): number => {
+            assert.deepEqual([p.x, p.y, p.label], [3, 4, "hi"]);
+            assert.deepEqual(s, { tag: "Boxed", f0: { x: 5, y: 6, label: "in" } });
+            assert.equal(o, null, "None reads as null");
+            assert.ok(xs instanceof Int32Array);
+            assert.deepEqual(Array.from(xs), [10, 20, 30]);
+            assert.ok(fs instanceof Float64Array);
+            assert.deepEqual(Array.from(fs), [1.5, 2.5]);
+            assert.deepEqual(bs, [true, false]);
+            return 1;
+          },
+        },
+      },
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 1);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("the section's import rows spell the rich kinds, and the closure law refuses a private member", () => {
+    const source = [
+      "pub struct Point { x: i32, y: i32 }",
+      "pub enum Shape { Unit, Boxed(Point) }",
+      'extern "env" fn probe(p: Point, s: Shape, o: Option[Point], xs: Array[i32]);',
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+});

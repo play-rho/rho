@@ -1905,7 +1905,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
       }) },
     );
     assert.equal(checked.check.ok, true, "the shadow is a warning, not a refusal");
-    const lint = checked.check.diagnostics.find((d) => d.code === "W0211");
+    const lint = checked.check.diagnostics.find((d) => d.code === "W0210");
     assert.ok(lint !== undefined, JSON.stringify(checked.check.diagnostics));
     assert.equal(lint.severity, "warning");
     assert.match(lint.message, /'lib' shadows the imported module 'lib'/);

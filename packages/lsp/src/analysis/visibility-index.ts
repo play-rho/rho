@@ -287,6 +287,9 @@ function scopeIndexForFn(
       case "ReturnStmt":
         if (stmt.value !== undefined) walkExpr(stmt.value);
         return;
+      case "DeferStmt":
+        walkStmt(stmt.stmt, block);
+        return;
       case "ExprStmt":
         walkExpr(stmt.expr);
         return;
@@ -712,6 +715,9 @@ function buildModuleIndex(module: Module): ModuleIndex {
         return;
       case "ReturnStmt":
         if (stmt.value !== undefined) walkExpr(stmt.value);
+        return;
+      case "DeferStmt":
+        walkStmt(stmt.stmt);
         return;
       case "ExprStmt":
         walkExpr(stmt.expr);
