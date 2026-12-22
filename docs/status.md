@@ -898,6 +898,10 @@ registry disagree, so the page cannot drift from the probes.
 - `extern/rich-string-result-alloc`
 - `extern/rich-zero-result-trap`
 - `extern/rich-dead-no-helpers`
+- `extern/optional-unbound-fallback`
+- `extern/optional-bound-crosses`
+- `extern/optional-unbound-trap`
+- `extern/composite-typed-param-roundtrip`
 
 ## clock
 

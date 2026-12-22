@@ -158,13 +158,21 @@ byte-identity default, and the reason `--build-id`'s grammar spells
 
 **The export and import rows** keep the boundary table's shape:
 `export = name kindByte paramCount param^n hasResultByte result?`, the
-kind byte 0 fn / 2 memory / 3 global; `param = EDGE name hasDefaultByte
-default?` on the export side, `param = EDGE name` on the import side (an
-extern refuses defaults); `import = name name paramCount param^n
-hasResultByte result?` — the two names are the (module, field) pair the
-wasm import section carries. The compiler's own plumbing imports (the
-WASI shims, `rho.oom`) are never recorded: they are the runtime's, not
-the source program's surface.
+kind byte 0 fn / 1 table / 2 memory / 3 global (a table row spells the
+fn row's shape with zero params and no result — it carries no signature;
+today's only table export is the optional externs' `rho_optional`
+dispatch table, chapter 8's protocol); `param = EDGE name
+hasDefaultByte default?` on the export side, `param = EDGE name` on the
+import side (an extern refuses defaults); `import = name name paramCount
+param^n hasResultByte result? optional?` with `optional = 0 | 1 slot` —
+the optional cells: `1` spells an `optional` extern (`extern "ns"
+optional fn ...;`) and its slot in the module's exported `rho_optional`
+table, `0` the hard import every row carried before — the two names are
+the (module, field) pair the wasm import section carries. An OPTIONAL
+extern's row is here with its optional cells set, but it contributes no
+wasm import — chapter 8 carries its protocol. The compiler's own plumbing
+imports (the WASI shims, `rho.oom`) are never recorded: they are the
+runtime's, not the source program's surface.
 
 **The type pool** (record 4) is the module's *concrete* types — no type
 parameter crosses a binary interface:
@@ -392,6 +400,7 @@ operands and the message pointer/length pair:
 | 9 | integer overflow (debug builds, and a release build through the `overflow = "trap"` opt-in) | the right operand's low 32 bits | the left operand's low 32 bits | the operator's site | 0 |
 | 10 | negative constructor count | the count as computed | 0 | the call site | 0 |
 | 11 | Map/Set mutated during iteration | the recorded generation | the counter read | the loop's site | the fixed message "map changed during iteration" |
+| 12 | unbound optional extern | 0 | 0 | the call site | the message naming the extern: "unbound optional extern 'ns.name'" |
 
 The record is write-on-trap: nothing resets it during a run, `main`'s
 prologue stores kind 0 at entry (so a re-entry never sees a stale record),
@@ -510,6 +519,18 @@ honest: a nested Result stays outside the set (an Err has no throw to ride
 inside an object), an Option does not wrap an Option (both arms would read
 as null).
 
+**The extern side reads the same table.** A composite or typed-scalar-array
+PARAMETER of an extern (chapter 8) crosses as the same heap object the
+export side produces — the section's import row spells the kind, the host
+decodes through the same layout: a struct a plain object field by field,
+an enum the variant name or the tagged object, an Option the inner value
+or null, a typed scalar array its exact class over the data region. The
+decode is a borrow (chapter 8's ownership law): the objects recycle once
+the call returns, so the host reads during the call; whether a wrapper
+hands the array's live view or a fresh copy is the wrapper's mode above
+the wire — the wire hands the object pointer, length authoritative at
++12, data at +20, the same cells the table's row shapes spell.
+
 **The raw-pointer protocol is implementer territory.** The `rho_abi_*`
 accessors are the wire protocol between the generated glue and the module —
 and the law a non-JS host or a self-hosted runtime implements. They never
@@ -547,7 +568,7 @@ host surfaces, and nothing else until the cross-module link exists:
 | `rho.core` | a dynamic library (`rho build --lib`) | a core instance's exports: the runtime helpers the module's inclusion set reached (the registry names, chapter 3), the four runtime globals (`g_heap_ptr`, `g_live_objects`, `g_trap_offset`, `g_stack`) in their fixed index order, and the shared linear `memory` — one heap, one bump pointer, the only way imported core bodies and the module's own pointers name the same bytes |
 | `rho.oom` | hook-OOM builds with allocation reachable | `oom()` — the allocator's failure hook; trap-mode builds (the default) report through the kind-2 record and import nothing |
 | `rho.memory` | threads builds | the one shared `WebAssembly.Memory` every instance and worker must receive |
-| the extern namespaces | one entry per reachable `extern` declaration | the declared host functions (chapter 8); an uncalled extern contributes no import |
+| the extern namespaces | one entry per reachable REQUIRED `extern` declaration | the declared host functions (chapter 8); an uncalled extern contributes no import, and an optional extern contributes none even when called — its dispatch lives in the module's exported `rho_optional` table (chapter 8) |
 
 A static module without I/O, without the hook and without a called extern
 loads with the **empty import object** — the conformance path of chapter 10
@@ -589,7 +610,10 @@ The export surface has three classes, and the law separates them:
   annotated type with a rich member — a string, Bytes or buffer field or
   payload — exports the plain pair too; a dynamic module re-exports the
   core instance's pair under these names) — `rho_abi_reset()` (heap-reset
-  builds), and the core surface's own names a dynamic library's import
+  builds), `rho_optional` — the optional externs' dispatch table (chapter
+  8's protocol), present exactly when the module keeps an optional extern:
+  one nullable funcref slot per kept declaration, NULL the unbound law —
+  and the core surface's own names a dynamic library's import
   key carries: the registry helpers (chapter 3), the four runtime
   globals, `memory`, and the core instance's identity export
   `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
@@ -680,18 +704,32 @@ build's step hook).
 
 A user-chosen namespace (`extern "env" fn ...`) is a raw import the section's
 import table carries; it joins no capability list. Each reachable extern
-appears in the import table with its boundary signature — module, field,
-parameters with their source names, the optional result — so a binding
-generator types the host functions from the module alone. The extern
-boundary keeps to the flat set: scalars, string, Bytes, Array[byte] and the
-typed scalar arrays; a composite kind never rides an extern (the checker
-refuses the signature).
+appears in the section's import table with its boundary signature — module,
+field, parameters with their source names, the optional result, and the
+v10 optional cell — so a binding generator types the host functions from
+the module alone.
+
+**The boundary set.** An extern's RESULT keeps to the flat set: the
+scalars, string, Bytes, Array[byte] and unit — the kinds a host can
+produce through `rho_abi_alloc` alone. An extern's PARAMETERS carry the
+export side's set (chapter 5's table): the flat kinds, the typed scalar
+arrays, and the composite kinds — structs, enums, Option and the tuples-as-
+structs, decoded per the composite law read on the import side. The
+checker refuses the rest with the path named: a parameter's shape whose
+boundary closure reaches a private type or a boundary-crossing shape
+refuses like an export's (the privacy voice and the boundary voice), and
+a Result parameter refuses outright — an Err arm has no receiving mapping
+on the extern side, since a parameter cannot hand an Err back.
 
 **The ownership law** (chapter 5's, read backwards for the import side): a
 rich parameter of an extern is an object the CALLING rho code owns — the
 module passes the pointer, the host borrows the bytes for the call only and
 must not retain the pointer past it, and the caller's ordinary RC releases
-the object. A rich result of an extern is a pointer the HOST allocated
+the object. The law now covers the composite decode and the typed-array
+read: the host's decoded objects and its views over the array's data
+region are the borrow's faces — reads happen during the call (a wrapper
+may hand a fresh copy instead; the wire itself always hands the pointer,
+and the pointer dies with the call). A rich result of an extern is a pointer the HOST allocated
 first through the module's exported `rho_abi_alloc` (which is why a module
 whose reachable externs carry rich values exports the alloc/free pair),
 filled per the kind — payload inline at +20 for a string, byte-packed
@@ -705,6 +743,36 @@ call site's zero-check fills the trap record with kind 6 naming the call
 site, and the call traps. Allocation failure on the module's own side
 reports through the build's ordinary OOM mechanism (the kind-2 record, or
 the imported `rho.oom` hook in hook builds) — never silently.
+
+**Optional externs.** `extern "ns" optional fn ...;` declares a service the
+host may omit, and the protocol is **declare-and-dispatch**: the
+declaration rides the section's import table like any extern, with the
+optional cell set (`1` and the slot number) — but it contributes NO wasm
+import. Instead the module declares one funcref table over the kept
+optional externs' signatures and exports it as `rho_optional` (the export
+table's kind-1 row), one nullable slot per kept optional extern, NULL the
+unbound law. The slot numbering is the reachability walk's: only the
+optional externs the program can reach keep their slots (and their pool
+literals), numbered in declaration order among the kept. A host that holds
+a binding writes it into the table after instantiation — a plain JS
+function is not itself a funcref (the engines refuse it at `Table.set`),
+so a JS loader bridges the callable through a minimal wasm wrapper
+importing it and exporting the forwarding function (`@play-rho/runtime`'s
+`wasmBridgeFunction`; the compiler's `hostFunctionBridge` is the same law
+for its own convenience layer); a host that binds none leaves every slot
+NULL and the module still instantiates. A call to a bound slot dispatches
+through the table (`call_indirect`); a call to an unbound slot traps
+before the dispatch — the null guard fills the kind-12 record naming the
+extern and traps. The program probes instead of calling blind: the
+`externBound(ns, name)` builtin answers whether the pair is bound, through
+a runtime helper that compares the arguments against the interned
+declaration literals and reads the slot. Two reach laws keep the shape
+honest: an `externBound` probe keeps its whole optional group's slots
+alive (the helper reads every kept slot), and a module that calls an
+optional extern carries the trap helper and the string helpers the guard
+and the probe use. The build reports the `optional-externs` capability
+when any kept extern is optional — a host reading the capability list
+knows the module tolerates the group's absence before it instantiates.
 
 **The WASI subset.** The environment services every program shares ride
 WASI preview1, and today's module needs exactly the streams subset:

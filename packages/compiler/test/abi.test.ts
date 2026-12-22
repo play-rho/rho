@@ -126,7 +126,7 @@ function abiPayload(parts: {
   features?: string[];
   capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
-  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType; /** Set to spell an optional row (the 1 byte plus the slot). */ optionalSlot?: number }[];
   /** The exported types' composite shapes; the hand-built sections default to none. */
   types?: RhoAbiValueType[];
   /** Extra raw records: [kindByte, ...fixedU32LengthPrefixedPayload] appended after the standard ones. */
@@ -280,6 +280,13 @@ function abiPayload(parts: {
   const importsPayload: number[] = u32(imps.length);
   for (const imp of imps) {
     importsPayload.push(...nameBytes(imp.module), ...nameBytes(imp.name), ...sig(imp.params, imp.paramNames, imp.result));
+    // The optional cells: the hand-built rows are all hard imports (the 0
+    // byte); an optional row spells its slot through `optionalSlot`.
+    if (imp.optionalSlot !== undefined) {
+      importsPayload.push(1, ...u32(imp.optionalSlot));
+    } else {
+      importsPayload.push(0);
+    }
   }
   records.push(record(ABI_RECORD.imports, importsPayload));
   for (const extra of parts.extraRecords ?? []) records.push(extra);

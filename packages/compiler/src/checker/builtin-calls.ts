@@ -1305,6 +1305,38 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
         return this.ctx.string;
       }
+      // externBound(ns, name) -> bool: whether the module's optional extern
+      // named by the (namespace, field) pair is BOUND — the loader found an
+      // import object entry for it and filled the exported optional-extern
+      // table's slot. A module with no optional extern refuses: the answer
+      // would be a constant false, and the program should not carry a probe
+      // for a group it did not declare optional. The lookup runs at run time
+      // over the kept optional externs (content equality on both strings),
+      // so the arguments may be computed values; a pair no declaration names
+      // answers false, never traps.
+      case "externBound": {
+        if (expr.args.length !== 2) {
+          this.error(`externBound expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        const nsArg = expr.args[0]!;
+        const nameArg = expr.args[1]!;
+        const nsType = this.checkExpr(nsArg, this.ctx.string);
+        this.unify(nsType, this.ctx.string, nsArg.span, "externBound namespace");
+        const nameType = this.checkExpr(nameArg, this.ctx.string);
+        this.unify(nameType, this.ctx.string, nameArg.span, "externBound name");
+        if (!this.optionalExternsDeclared) {
+          this.error(
+            "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
+            expr.span,
+            "E0200",
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "extern_bound", isMethod: false });
+        return this.ctx.bool;
+      }
       // The assertion builtins. `assert(cond, msg)` and `unreachable(msg)`
       // check unconditionally; `debug_assert` lowers to nothing unless the
       // build sets EmitOptions.debug — but its arguments are type-checked

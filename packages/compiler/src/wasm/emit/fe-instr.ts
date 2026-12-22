@@ -12,6 +12,7 @@ import { RAW_INLINE } from "./fe-access.js";
 import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
 import { closurePoolEmit, constPoolEmit, covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, tailCallEmit, traceEmit, traceNamesEmit } from "./state.js";
 import { emitAllocSiteArg } from "./alloc.js";
+import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { parseGroupArrayHelper } from "../../grouparray.js";
 
@@ -1237,21 +1238,27 @@ return class extends Base {
           });
           return;
         }
+        const calleeDef = this.allFuncs?.get(instr.func);
+        const optionalExt = calleeDef?.extern?.optional;
         const calleeIdx = this.funcIndices.get(instr.func);
-        if (calleeIdx === undefined) {
+        if (calleeIdx === undefined && optionalExt === undefined) {
           // Every user function the reachability walk kept and every runtime
           // helper `collectCalled` saw has an index; a call that names neither
           // is an internal bug (a misnamed helper would emit nothing here and
-          // corrupt the operand stack silently).
+          // corrupt the operand stack silently). An OPTIONAL extern is the one
+          // legal miss: it contributes no import, so `funcIndices` holds no
+          // index and the dispatch below goes through its table slot instead.
           throw new Error(`internal: call to '${instr.func}' has no function index`);
         }
         // The instrumented build's step hook (debugStepEmit set, the call
         // stamped with its site id): spill the site's visible locals into
         // the frame's shadow block, push the (frame, stmt) ids and make the
         // import call. The step extern carries no rho frame, so it never
-        // rides the shadow-stack push below.
+        // rides the shadow-stack push below. (A debugStep stamp never rides
+        // an optional-extern call — the step sites are compiler-generated,
+        // and no generated callee is optional.)
         if (instr.debugStep !== undefined && debugStepEmit !== undefined) {
-          this.emitDebugStep(instr, calleeIdx);
+          this.emitDebugStep(instr, calleeIdx!);
           return;
         }
         // The debug build's shadow entry goes on BEFORE the arguments, and
@@ -1281,6 +1288,16 @@ return class extends Base {
           w.byte(OP_GLOBAL_SET).u32(GLOBAL_TRAP_OFFSET);
         }
         const foldArg = this.folds(instr).first;
+        // An OPTIONAL extern's call site guards its table slot BEFORE the
+        // arguments emit: the operand stack stays empty at the `if`, and an
+        // unbound slot traps here with the kind-12 record naming the extern —
+        // the compile knew this trap was possible, so the record is the
+        // located one (the site stages into the trap-offset global first).
+        // A bound slot falls through to the dispatch, which pushes the
+        // arguments and goes through `call_indirect` on table 1.
+        if (optionalExt !== undefined) {
+          emitOptionalExternGuard(w, optionalExt, instr.span?.start ?? 0, rt(FN_RHO_TRAP));
+        }
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
           if (idx === undefined || idx === foldArg) continue;
@@ -1332,14 +1349,29 @@ return class extends Base {
             this.zeroIfHeap(instr.args[i]!);
           }
         }
-        w.byte(OP_CALL).u32(calleeIdx);
-        // A call to an allocating runtime helper (rho_array_push's growth,
-        // a map insert's slot, a constructor) is an allocation this
-        // function's code caused: the counter records it at the call site.
-        // A user callee's internal allocations count in the callee's own
-        // row, never twice.
-        if (this.counters !== undefined && this.counters.allocating.has(calleeIdx)) {
-          this.bumpCounters(0);
+        // The dispatch: an OPTIONAL extern goes through its table slot
+        // (guarded above), every other callee through its direct index.
+        if (optionalExt !== undefined) {
+          // The dispatch's own signature — the flat (params) -> (result)
+          // shape the import would have carried — interned with the slot
+          // assignment; interning is a table lookup, so this reads the same
+          // index back.
+          const typeIdx = this.types.intern(
+            calleeDef!.params.filter((p) => p.wasm !== "none").map((p) => valTypeByte(p.wasm as WasmVal)),
+            calleeDef!.wasmRet === "none" ? [] : [valTypeByte(calleeDef!.wasmRet)],
+          );
+          w.byte(OP_I32_CONST).s32(optionalExt.slot);
+          w.byte(OP_CALL_INDIRECT).u32(typeIdx).byte(0x01); // table 1: the optional externs
+        } else {
+          w.byte(OP_CALL).u32(calleeIdx!);
+          // A call to an allocating runtime helper (rho_array_push's growth,
+          // a map insert's slot, a constructor) is an allocation this
+          // function's code caused: the counter records it at the call site.
+          // A user callee's internal allocations count in the callee's own
+          // row, never twice.
+          if (this.counters !== undefined && this.counters.allocating.has(calleeIdx!)) {
+            this.bumpCounters(0);
+          }
         }
         // The value-struct `mut self` call's writeback: the extra results —
         // the method's final `self` members — sit on TOP of the operand

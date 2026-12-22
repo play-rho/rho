@@ -190,6 +190,7 @@ export const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "assert",
   "debug_assert",
   "unreachable",
+  "externBound",
   "str_len",
   "str_chars",
   "str_char_at",

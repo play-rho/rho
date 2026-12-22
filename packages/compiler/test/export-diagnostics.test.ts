@@ -222,7 +222,7 @@ describe("export restrictions (E0201)", () => {
     assert.ok(hit !== undefined, "a Map extern parameter must still be E0202");
     assert.equal(
       hit.message,
-      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
     );
   });
 
@@ -269,13 +269,29 @@ describe("export restrictions (E0201)", () => {
     );
     // The extern boundary holds to the same law with its own wording.
     const externResult = check('struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');
-    const externHit = externResult.diagnostics.find((d) => d.code === "E0202");
-    assert.ok(externHit !== undefined, "a recursive extern parameter must still be E0202");
+    const externHit = externResult.diagnostics.find((d) => d.code === "E0227");
+    assert.ok(externHit !== undefined, "the extern closure's privacy refusal fires at the parameter");
+    // The composite kinds ride the extern boundary now, so the recursion
+    // meets the closure walk's privacy law first (N is not pub): the walk
+    // refuses at the reached type, the parameter's own span.
+    assert.equal(
+      externHit.code,
+      "E0227",
+      JSON.stringify(externResult.diagnostics.map((d) => [d.code, d.message])),
+    );
     assert.equal(
       externHit.message,
-      "extern 'h' takes a 'N' parameter ('n') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'h' takes a 'N' parameter whose boundary closure reaches 'N', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path N): make 'N' pub",
     );
     assert.deepEqual([externHit.start, externHit.end], [47, 48]);
+    // A pub recursive type keeps the walk's own refusal on this side too.
+    const pubResult = check('pub struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');
+    const pubHit = pubResult.diagnostics.find((d) => d.code === "E0228");
+    assert.ok(pubHit !== undefined, JSON.stringify(pubResult.diagnostics.map((d) => [d.code, d.message])));
+    assert.equal(
+      pubHit.message,
+      "extern 'h' takes a 'N' parameter whose boundary closure carries a member that cannot cross the host boundary: N.next → Option[N].Some → N — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
+    );
   });
 
   it("rejects a generic export", () => {

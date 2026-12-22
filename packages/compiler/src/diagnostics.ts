@@ -334,10 +334,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "extern boundary",
     summary: "an `extern` declaration violates the host ABI boundary",
     cause:
-      "an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across",
+      "an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)",
     fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
     example:
-      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+      "extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far",
     repro: {
       source:
         'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',

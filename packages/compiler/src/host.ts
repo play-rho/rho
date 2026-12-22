@@ -21,6 +21,7 @@
 
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi } from "./abi.js";
 import { typedExternImports } from "./typedexterns.js";
+import { bridgeValType, hostFunctionBridge } from "./hostbridge.js";
 import { missingWasmFeatures, wasmFeatureProbe } from "./features.js";
 import { TRAP_RECORD_ADDR } from "./ir.js";
 
@@ -815,15 +816,20 @@ export async function instantiateRho(
   // The typed extern wrappers ride the same import object: each declared
   // extern the table covers binds through typedExternImports (which reads the
   // module's own rho_abi section for the signatures), merged UNDER a raw
-  // `imports` object — the raw form is the escape hatch and wins a pair.
+  // `imports` object — the raw form is the escape hatch and wins a pair. The
+  // covered OPTIONAL externs come back separately (`optionalBindings`): they
+  // contribute no wasm import, so their wrappers join the module's exported
+  // `rho_optional` table after instantiation, below.
   let externs = opts?.imports;
   let typedAttach: ((instance: WebAssembly.Instance) => void) | undefined;
+  let optionalTypedBindings: { module: string; name: string; slot: number; wrapper: (...args: unknown[]) => unknown }[] = [];
   if (opts?.typedImports !== undefined) {
     const typed = typedExternImports(bytes, opts.typedImports);
     if (Object.keys(typed.imports).length > 0) {
       externs = externs === undefined ? typed.imports : { ...typed.imports, ...externs };
       typedAttach = typed.attach;
     }
+    optionalTypedBindings = typed.optionalBindings;
   }
   const host = wasiImports(
     write,
@@ -847,5 +853,57 @@ export async function instantiateRho(
   const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);
   typedAttach?.(instance);
+  bindOptionalExterns(instance, bytes, externs, optionalTypedBindings);
   return instance;
+}
+
+/**
+ * Bind a module's OPTIONAL externs: the pairs the host's tables covered are
+ * written into the exported `rho_optional` table at their recorded slots
+ * (typed wrappers first, the raw `imports` object underneath winning a
+ * collision — the same precedence the instantiate path keeps), the rest of
+ * the slots stay null. A JS function is not itself a funcref (the engines
+ * accept only WASM function objects in a table), so each binding crosses
+ * the host-function bridge first — the minimal module whose export forwards
+ * to the callable. An instance with no such table has nothing optional;
+ * binding nothing is the no-op every non-optional module takes.
+ */
+function bindOptionalExterns(
+  instance: WebAssembly.Instance,
+  bytes: Uint8Array<ArrayBuffer>,
+  rawImports: WebAssembly.Imports | undefined,
+  typedBindings: readonly { module: string; name: string; slot: number; wrapper: (...args: unknown[]) => unknown }[],
+): void {
+  const table = instance.exports["rho_optional"];
+  if (!(table instanceof WebAssembly.Table)) return;
+  // A typed wrapper's shape follows its row (the scalar widths, the
+  // unit-less forward otherwise); the raw form binds through the same
+  // bridge with the row's own signature.
+  const rows = readRhoAbi(bytes)?.imports ?? [];
+  const rowOf = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) rowOf.set(`${row.module}.${row.name}`, row);
+  for (const binding of typedBindings) {
+    const row = rowOf.get(`${binding.module}.${binding.name}`);
+    const params = (row?.params ?? []).map((p) => bridgeValType(p.kind === "scalar" ? p.name : undefined, p.kind));
+    const results = row?.result !== undefined ? [bridgeValType(row.result.kind === "scalar" ? row.result.name : undefined, row.result.kind)] : [];
+    table.set(
+      binding.slot,
+      hostFunctionBridge(params, results, binding.wrapper) as (...args: never[]) => unknown,
+    );
+  }
+  // The raw form's coverage of an optional pair: a raw entry needs no
+  // wrapper — the raw law hands pointers, and the host reads them itself.
+  if (rawImports !== undefined) {
+    for (const row of rows) {
+      if (row.optional === undefined) continue;
+      const provided = (rawImports[row.module] as Record<string, unknown> | undefined)?.[row.name];
+      if (typeof provided !== "function") continue;
+      const params = row.params.map((p) => bridgeValType(p.kind === "scalar" ? p.name : undefined, p.kind));
+      const results = row.result !== undefined ? [bridgeValType(row.result.kind === "scalar" ? row.result.name : undefined, row.result.kind)] : [];
+      table.set(
+        row.optional.slot,
+        hostFunctionBridge(params, results, provided as (...args: unknown[]) => unknown) as (...args: never[]) => unknown,
+      );
+    }
+  }
 }

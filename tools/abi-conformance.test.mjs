@@ -636,7 +636,7 @@ function parseRhoAbiPayload(wasm, start, end) {
     for (let e = 0; e < count; e++) {
       const exportName = name();
       const kindByte = byte();
-      if (kindByte !== 0 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
+      if (kindByte !== 0 && kindByte !== 1 && kindByte !== 2 && kindByte !== 3) fail(`unknown export kind byte ${kindByte}`);
       const paramCount = u32();
       const params = [];
       const paramNames = [];
@@ -648,7 +648,7 @@ function parseRhoAbiPayload(wasm, start, end) {
       }
       const hasResult = boolByte();
       const result = hasResult ? materialize(readEdge()) : undefined;
-      const entry = { name: exportName, kind: kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
+      const entry = { name: exportName, kind: kindByte === 1 ? "table" : kindByte === 2 ? "memory" : kindByte === 3 ? "global" : "fn", params, paramNames };
       if (paramDefaults.some((d) => d !== undefined)) entry.paramDefaults = paramDefaults;
       if (result !== undefined) entry.result = result;
       rows.push(entry);
@@ -670,8 +670,15 @@ function parseRhoAbiPayload(wasm, start, end) {
       }
       const hasResult = boolByte();
       const result = hasResult ? materialize(readEdge()) : undefined;
+      // The optional cells: a 0 byte spells the hard import; a 1 byte
+      // spells an `optional` extern, followed by its slot in the module's
+      // exported `rho_optional` table.
+      const optionalByte = byte();
+      if (optionalByte !== 0 && optionalByte !== 1) fail(`unknown optional byte ${optionalByte}`);
+      const optional = optionalByte ? { slot: u32() } : undefined;
       const entry = { module, name: field, params, paramNames };
       if (result !== undefined) entry.result = result;
+      if (optional !== undefined) entry.optional = optional;
       rows.push(entry);
     }
     return rows;

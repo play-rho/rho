@@ -541,14 +541,14 @@ main.rho:1:10: error[E0201]: exported function 'f' takes a 'Map[i32, i32]' param
 
 an `extern` declaration violates the host ABI boundary
 
-**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across
+**Cause.** an `extern` declaration takes or returns a type the host ABI does not carry — the parameter side keeps the same set the export boundary does (scalars, string, the buffer kinds, the typed scalar arrays and the composite kinds, the shape spelled in the section), the result side stays flat (a rich result is a pointer the host allocates, and no composite mapping answers one)
 
 **Fix.** keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim
 
 **Example message.**
 
 ```text
-extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)
+extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -559,7 +559,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:19: error[E0202]: extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)
+main.rho:1:19: error[E0202]: extern 'f' takes a 'Array[string]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums and Option so far
 ```
 
 <a id="E0203"></a>

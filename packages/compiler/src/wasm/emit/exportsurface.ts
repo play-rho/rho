@@ -54,12 +54,22 @@ export interface ExportSurfaceInput {
   keptFuncs: IrFunc[];
   /** The `_start` wrapper's absolute function index (fidx(startOrd)). */
   startIdx: number;
+  /** The kept optional externs' count — their dispatch table exports when nonzero. */
+  optionalExternCount: number;
 }
 
 /** The wasm-width scalar name a boundary sig spells a valtype byte with. */
 function wasmScalarName(byte: number): string {
   return byte === ValType.I64 ? "i64" : byte === ValType.F64 ? "f64" : byte === ValType.F32 ? "f32" : "i32";
 }
+
+/**
+ * The export name the optional externs' dispatch table carries:
+ * table 1 of a module whose reachable externs include an `optional` one. The
+ * spec's host-extern chapter names it; a loader writes each bound pair's
+ * slot after instantiation and leaves the rest null.
+ */
+export const OPTIONAL_TABLE_EXPORT = "rho_optional";
 
 /**
  * Every export entry, in the section's fixed order. The same array feeds
@@ -73,6 +83,15 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Memory,
       index: 0,
     },
+    // The optional externs' dispatch table: one nullable funcref
+    // slot per kept optional extern, in the declaration order the section's
+    // import rows record. Exported only when the module carries optional
+    // externs — a loader that binds the group writes the slots after
+    // instantiation; an absent table means the module has nothing optional
+    // to bind. No signature row: a table exports no boundary signature.
+    ...(input.optionalExternCount > 0
+      ? [{ name: OPTIONAL_TABLE_EXPORT, kind: ExportKind.Table, index: 1 } as AbiExportEntry]
+      : []),
     {
       name: "__rho_live_objects",
       kind: ExportKind.Func,
