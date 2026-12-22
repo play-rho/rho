@@ -1,0 +1,116 @@
+// title: Index and conversions — t[i] through impl Index, s as T and s as? T
+
+// A user type joins the index surface with one impl: `t[i]` reads through
+// `get` (the trapping read — out of range traps with its record, exactly as
+// the built-ins read), `t[i] = v` writes through `set`, and the compound
+// forms ride along. The element is the trait's associated type, so the read
+// answers the impl's own element. The conversion spellings join the same
+// way: `impl From` makes `s as T` legal where the scalar cast table names
+// no pair, and `impl TryFrom` makes `s as? T` answer a `Result` — the
+// strict-decode and parse shapes. A conversion that cannot fail never
+// pretends: the lossy decode is `as`, the strict one is `as?`.
+import "std/parse";
+import "std/test";
+import "std/text";
+
+// A fixed-capacity window over a sensor log: written by index, read by
+// index. Past the window there is nothing to read — `tryGet` answers None
+// (the ordinary method), while `w[i]` traps, the index surface's own law.
+struct Window {
+  cells: Array[i32],
+}
+
+impl Window {
+  fn tryGet(self, i: i32) -> Option[i32] {
+    if i < 0 || i >= self.cells.len() {
+      return Option.None;
+    }
+    return Option.Some(self.cells[i]);
+  }
+}
+
+impl Index for Window {
+  type Item = i32;
+
+  fn get(self, i: i32) -> i32 {
+    return self.cells[i];
+  }
+
+  fn set(mut self, i: i32, v: i32) {
+    self.cells[i] = v;
+  }
+}
+
+// `bytes as string`: the lossy decode — one U+FFFD per ill-formed run, a
+// string always. `bytes as? string`: the strict decode through
+// `string.fromBytes`, `None` (ill-formed) becoming the Err arm.
+struct DecodeErr {
+  at: i32,
+}
+
+impl From[Bytes] for string {
+  fn from(b: Bytes) -> string {
+    return string.fromBytesLossy(b);
+  }
+}
+
+impl TryFrom[Bytes] for string {
+  fn tryFrom(b: Bytes) -> Result[string, DecodeErr] {
+    return match string.fromBytes(b) {
+      Option.Some(s) => Result.Ok(s),
+      Option.None => Result.Err(DecodeErr { at: 0 }),
+    };
+  }
+}
+
+// `"42" as? i32`: the parser's own Result, reached through the index
+// spelling — `as?` on a pair the scalar cast table does not own.
+impl TryFrom[string] for i32 {
+  fn tryFrom(s: string) -> Result[i32, parse.ParseErr] {
+    return parse.parseI32(s);
+  }
+}
+
+fn readingsText() -> string {
+  // The wire bytes: ASCII, so the strict decode succeeds.
+  let mut wire = Bytes.new();
+  for c in "900\n860\n910" {
+    wire.push(c as i32);
+  }
+  return wire as string;
+}
+
+fn readingsBytes() -> Bytes {
+  return "900\n860\n910".intoBytes();
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The window: written by index, read by index, the compound form
+  // included; past the window the non-trapping read answers None.
+  let mut w = Window { cells: [0, 0, 0] };
+  w[0] = 900;
+  w[1] = 860;
+  w[2] = 860;
+  w[2] += 50;
+  let s = test.eqI32(s, "index writes land", 910, w[2]);
+  let s = test.eqBool(s, "the trapping read's neighbor answers None", true, w.tryGet(3).isNone());
+  let s = test.eqI32(s, "in range it answers Some", 900, w.tryGet(0).unwrapOr(-1));
+
+  // The decode: lossy is `as`, strict is `as?`.
+  let body = readingsText();
+  let s = test.eqStr(s, "bytes as string through the impl", "900\n860\n910", body);
+  let strict = readingsBytes() as? string;
+  let s = test.eqStr(s, "bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
+
+  // The parse: the line values come out through `as?`, the `?` riding the
+  // Result the impl already answers.
+  let first = body.split("\n")[0] as? i32;
+  let s = test.eqI32(s, "the first reading parses through as?", 900, first.unwrapOr(0));
+  let bad = "9xx" as? i32;
+  let s = test.eqBool(s, "a non-number is the Err arm", true, bad.isErr());
+
+  println(test.report(s));
+  test.exitCode(s)
+}

@@ -521,22 +521,22 @@ describe("cast checking (`as`)", () => {
   it("rejects casting between a number and a string, in both directions", () => {
     expectCastError(
       "fn main() -> i32 { let s = 5 as string; 0 }",
-      "cannot cast 'i32' to 'string': casts are only defined between numeric types and char/byte",
+      "cannot cast 'i32' to 'string': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for string' with a 'from' method ('s as string'), or through 'impl TryFrom[i32] for string' when it can fail ('s as? string')",
     );
     expectCastError(
       `fn main() -> i32 { let s = "x"; let n = s as i32; 0 }`,
-      "cannot cast 'string' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'string' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[string] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[string] for i32' when it can fail ('s as? i32')",
     );
   });
 
   it("rejects casting bool", () => {
     expectCastError(
       "fn main() -> i32 { let x = true as i32; 0 }",
-      "cannot cast 'bool' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'bool' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[bool] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[bool] for i32' when it can fail ('s as? i32')",
     );
     expectCastError(
       "fn main() -> i32 { let x = 1 as bool; 0 }",
-      "cannot cast 'i32' to 'bool': casts are only defined between numeric types and char/byte",
+      "cannot cast 'i32' to 'bool': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for bool' with a 'from' method ('s as bool'), or through 'impl TryFrom[i32] for bool' when it can fail ('s as? bool')",
     );
   });
 
@@ -569,35 +569,35 @@ describe("cast checking (`as`)", () => {
   it("rejects struct to struct and other heap-type casts", () => {
     expectCastError(
       "struct P { x: i32 }  fn main() -> i32 { let p = P { x: 1 }; let q = p as P; 0 }",
-      "cannot cast 'P' to 'P': casts are only defined between numeric types and char/byte",
+      "cannot cast 'P' to 'P': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[P] for P' with a 'from' method ('s as P'), or through 'impl TryFrom[P] for P' when it can fail ('s as? P')",
     );
     expectCastError(
       "enum E { A }  fn main() -> i32 { let e = E.A; let n = e as i32; 0 }",
-      "cannot cast 'E' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'E' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[E] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[E] for i32' when it can fail ('s as? i32')",
     );
     expectCastError(
       "fn main() -> i32 { let o = Option.Some(1); let n = o as i32; 0 }",
-      "cannot cast 'Option[i32]' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'Option[i32]' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[Option[i32]] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[Option[i32]] for i32' when it can fail ('s as? i32')",
     );
     expectCastError(
       `fn main() -> i32 { let s = "a"; let t = s as string; 0 }`,
-      "cannot cast 'string' to 'string': casts are only defined between numeric types and char/byte",
+      "cannot cast 'string' to 'string': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[string] for string' with a 'from' method ('s as string'), or through 'impl TryFrom[string] for string' when it can fail ('s as? string')",
     );
     expectCastError(
       "fn main() -> i32 { let u = () as i32; 0 }",
-      "cannot cast 'unit' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'unit' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[unit] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[unit] for i32' when it can fail ('s as? i32')",
     );
   });
 
   it("rejects pairs outside the matrix, naming both types", () => {
-    expectCastError("fn main() -> i32 { let o = 5 as Option[i32]; 0 }", "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte");
+    expectCastError("fn main() -> i32 { let o = 5 as Option[i32]; 0 }", "cannot cast 'i32' to 'Option[i32]': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for Option[i32]' with a 'from' method ('s as Option[i32]'), or through 'impl TryFrom[i32] for Option[i32]' when it can fail ('s as? Option[i32]')");
     // byte -> f32/f64 JOINED the matrix (the unsigned conversions); char ->
     // i64 is still outside it.
     expectCastError("fn main() -> i32 { let c = 'a'; let b = c as i64; 0 }", "cannot cast 'char' to 'i64'");
     expectCastError("fn main() -> i32 { let c = 'a'; let f = c as f32; 0 }", "cannot cast 'char' to 'f32': cast to i32 first");
     expectCastError(
       "fn main() -> i32 { let a: Array[i32] = Array.new(); let n = a as i32; 0 }",
-      "cannot cast 'Array[i32]' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'Array[i32]' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[Array[i32]] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[Array[i32]] for i32' when it can fail ('s as? i32')",
     );
   });
 
@@ -1392,7 +1392,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("casts name the legal cast domain", () => {
     expectCheckerError(
       'fn main() {\nlet x = "s" as bool;\n}',
-      "cannot cast 'string' to 'bool': casts are only defined between numeric types and char/byte",
+      "cannot cast 'string' to 'bool': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[string] for bool' with a 'from' method ('s as bool'), or through 'impl TryFrom[string] for bool' when it can fail ('s as? bool')",
     );
   });
 
@@ -1994,7 +1994,7 @@ describe("checker: diagnostic spans are pinned", () => {
   it("a rejected cast spans the whole cast expression", () => {
     expectSpan(
       `fn main() -> i32 { "s" as i32 }`,
-      "cannot cast 'string' to 'i32': casts are only defined between numeric types and char/byte",
+      "cannot cast 'string' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[string] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[string] for i32' when it can fail ('s as? i32')",
       19,
       29,
     );

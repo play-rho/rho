@@ -871,10 +871,22 @@ module.exports = grammar({
     cast_expression: ($) =>
       prec.left(
         PREC.CAST,
-        seq(
-          field("value", choice($._simple_expression, $._block_like_expression)),
-          "as",
-          field("type", $._type_expression),
+        choice(
+          seq(
+            field("value", choice($._simple_expression, $._block_like_expression)),
+            "as",
+            field("type", $._type_expression),
+          ),
+          // The fallible conversion: `expr as? Type` answers Result[T, E]
+          // through the project's TryFrom impl. The `?` rides the `as`
+          // spelling itself — `expr as Type ?` stays the try operator over
+          // an ordinary cast.
+          seq(
+            field("value", choice($._simple_expression, $._block_like_expression)),
+            "as",
+            "?",
+            field("type", $._type_expression),
+          ),
         ),
       ),
 

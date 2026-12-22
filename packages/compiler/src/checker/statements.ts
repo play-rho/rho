@@ -998,11 +998,31 @@ return class extends Base {
         this.checkCompoundAssign(stmt, stmt.op, elem, valueType, stmt.value.span);
         return this.ctx.unit;
       }
+      // A user type's index write: the `Index` trait's `set` requirement,
+      // dispatched exactly like the written `t.set(i, v)` call — the mut
+      // place law already ran above (a `let` root refuses with the E0218
+      // voice), the frozen-region guard too, and the synthesized call carries
+      // the whole statement (the compound form's argument is the
+      // read-compute expression whose read is the impl's own `get` call), so
+      // the lowerer lowers one call and nothing else.
+      if (
+        objectType.kind === "struct" ||
+        objectType.kind === "enum" ||
+        objectType.kind === "prim"
+      ) {
+        const setSig = this.resolveIndexMethod(objectType, "set", stmt.target.index.span);
+        if (setSig !== undefined) {
+          this.checkUserIndexAssign(stmt, setSig, objectType);
+          return this.ctx.unit;
+        }
+      }
       if (objectType.kind !== "array") {
         const hint =
           objectType.kind === "map"
             ? "use m.set(k, v) to write a map entry"
-            : "only Array[T] and Bytes values support index assignment";
+            : (objectType.kind === "struct" || objectType.kind === "enum" || objectType.kind === "prim")
+              ? `write 'impl Index for ${typeName(objectType)}' with 'fn set(mut self, i: i32, v: Item)' to write through the index`
+              : "only Array[T] and Bytes values support index assignment";
         this.error(
           `cannot assign into a value of type '${typeName(objectType)}' by index; ${hint}`,
           stmt.target.object.span,

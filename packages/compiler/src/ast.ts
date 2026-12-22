@@ -1131,11 +1131,20 @@ export interface TryExpr {
   span: Span;
 }
 
-/** A postfix type conversion: `expr as Target` (for example `count as i64`). */
+/**
+ * A postfix type conversion: `expr as Target` (for example `count as i64`).
+ * The scalar pairs ride the compiler's cast table; a pair the table does not
+ * own converts through the project's `impl From[S] for T` (the `from` method
+ * the impl carries). The fallible spelling `expr as? Target` rides `impl
+ * TryFrom[S] for T` and answers `Result[T, E]` — it never borrows the
+ * scalar table, which is total.
+ */
 export interface CastExpr {
   kind: "CastExpr";
   expr: Expr;
   targetType: TypeExpr;
+  /** The `as?` spelling: the conversion goes through `impl TryFrom`, answering `Result[T, E]`. */
+  fallible?: true;
   span: Span;
 }
 

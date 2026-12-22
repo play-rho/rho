@@ -274,36 +274,6 @@ its refusals (a downcast to a non-subtype, an operator trait as `dyn`) and
 its LSP hover; `std/fmt`'s `Show` gains a default `toStr` in the test tree;
 the `.d.ts` of an exported `dyn` parameter states the law.
 
-### 62. Indexing overloads and cast-invoked conversion traits
-
-**Why.** `arr[i]` is a language builtin for `Array`, `Bytes`, fixed arrays
-and strings' byte access; a user's matrix, ring buffer or bitset writes
-`get(i)`/`set(i, v)` and cannot be indexed. `as` converts between scalars
-by the cast table and nothing else; `From` serves `?` only, so
-`"12" as i32` or `bytes as string` cannot exist.
-
-**Change.** (1) `trait Index { type Item; fn get(self, i: i32) -> Item;
-fn set(mut self, i: i32, v: Item); }` — the associated type is item 75's,
-so this item follows it: `impl Index for T` makes `t[i]` and `t[i] = v`
-legal (the place law the tree's borrowed-receiver surface carries routes
-writes), and `t[i]` **always traps** on an out-of-range index with a
-located record: indexing never answers `Option` and never unwraps one,
-exactly as the built-ins read (`Array` and `Bytes` `get` trap,
-`getUnchecked` is the explicit unchecked read, `Map.get` is a lookup and
-answers `Option`). A non-trapping read is an ordinary method the type's
-author writes — `tryGet(i) -> Option[Item]`, `getOr(i, fallback)` — never
-an index form. (2) `impl From[S] for T`
-(`fn from(s: S) -> T`) makes `s as T` legal for non-scalar conversions —
-fallible ones through `impl TryFrom` with `s as? T` answering `Result[T,
-E]` — with the rule that the scalar cast table wins where both apply.
-
-**Acceptance.** `@rho-libs/collections/bitset` and `graphics/linalg/mat`
-gain index impls and their drivers hold byte-for-byte; `std/text`'s
-`string.fromBytes` and `parse`'s integer parsers are reachable as `as`
-and `as?` in an example; the refusals (an `as` with no `From`, an `Index`
-on a type with a builtin index) are pinned; a user index out of range
-traps with its record while the same type's `tryGet` answers `None`.
-
 ### 63. Inline collections: inline enums and value structs as elements, captures and exports
 
 **Why.** `Option[i32]` is inline in a local (16 bytes, no allocation) but
@@ -345,38 +315,6 @@ law that every `cfg` arm has a fallback or the build refuses by name.
 **Acceptance.** An example aliases a three-deep path and the formatter and
 LSP rename respect it; a file with browser/node/wasmtime arms compiles
 under each target and the capability page shows which arm built.
-
-### 73. Variadics
-
-**Why.** `println("a", 1, 2.5)` is E0205: "println takes at most 1
-argument". Interpolation is the format string (`"n=${n} x=${x:08.3}"`,
-compile-time checked), so printf is not the need — printing several
-values, `sum(1, 2, 3)`, `maxOf(xs...)` and forwarding a tail are, and
-none can be written.
-
-**Change.** (1) `fn f(a: i32, rest: T...)` — the last parameter only,
-homogeneous `T`; the callee sees `rest: Array[T]` (owned, storable);
-`T` is inferred from the arguments and must agree. (2) At the call site,
-`f(prefix, xs...)` spreads an `Array[T]` or `Slice[T]` as the last
-argument, copying prefix and spread into one array. (3) Overload
-resolution: a fixed-arity candidate wins over a variadic one at the same
-arity; a variadic candidate matches every arity at or above its required
-count. (4) `print`, `println`, `eprint`, `eprintln` are heterogeneous
-builtins of any arity — each argument formatted through its own `Show`
-into the output buffer, operands separated by one space, `println`
-ending with a newline (the Go/Python law) — with no packing and no
-allocation. (5) Zero-alloc refinement: when the callee never stores
-`rest`, the escape pass lowers it to a `Slice[T]` over a caller frame
-temp. (6) `#[export]` of a variadic `pub fn` becomes a JS rest parameter
-(`(...rest: T[])`); the `.d.ts` says so; LSP signature help shows `...`;
-the formatter and the syntax index carry the forms.
-
-**Acceptance.** `sum(1, 2, 3)`, `maxOf(xs...)`, `f(prefix, xs...)` and
-`println("a", 1, 2.5, P { x: 1 })` are pinned with exact output
-(`a 1 2.5 P { x: 1 }`); the overload law and the heterogeneity refusal
-(`fn f(a: i32...)` called with a string) are pinned; the alloc-free
-variant's alloc-log reads zero; the exported form's `.d.ts` and glue
-round-trip through the Chrome leg.
 
 ### 76. Compile-time evaluation, opt-in
 
@@ -1654,10 +1592,6 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
 
-In flight (lanes)
-  73's Chrome leg — the variadic-export round-trip through
-  tools/browser-contract.test.mjs (the item's section stays until it runs)
-
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code ·
   125 slices 3–4 (the link, the spec rewrite)
@@ -1671,9 +1605,7 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  62 Index and
-  conversion (its `Index` names its element through the landed associated
-  types) · 61 the trait system · 63 inline
+  61 the trait system · 63 inline
   collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63) · 131 const generics ·

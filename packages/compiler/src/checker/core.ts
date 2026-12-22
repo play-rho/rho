@@ -433,9 +433,39 @@ export class Checker {
   /**
    * The project's `From` conversion impls, keyed `typeName(F)\u0000typeName(E)`
    * and answered with the mangled `from` method the `?` operator calls when
-   * its operand's error type differs from the enclosing function's.
+   * its operand's error type differs from the enclosing function's, and the
+   * `as` sites call when the pair is not the scalar cast table's.
    */
   readonly fromImpls = new Map<string, string>();
+  /**
+   * The project's `TryFrom` conversion impls, keyed
+   * `typeName(T)\u0000typeName(S)` and answered with the mangled `tryFrom`
+   * method the `as?` sites call, whose answer is the impl's own
+   * `Result[T, E]`.
+   */
+  readonly tryFromImpls = new Map<string, string>();
+  /**
+   * The `as`/`as?` sites that resolved to a project conversion: the mangled
+   * conversion function the lowerer calls with the operand as its one
+   * argument (a `from` method for `as`, a `tryFrom` method answering the
+   * impl's `Result[T, E]` for `as?`).
+   */
+  readonly castCalls = new Map<CastExpr, string>();
+  /**
+   * The `t[i]` reads that resolved to an `Index` impl's `get` method: the
+   * synthesized method call (cloned receiver, the index as its argument) the
+   * lowerer lowers exactly as the written spelling would lower — mut place
+   * law, argument checks and capability checks all ran through it.
+   */
+  readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
+  /**
+   * The `t[i] = v` / `t[i] op= v` writes that resolved to an `Index` impl's
+   * `set` method: the synthesized method call whose argument list is
+   * `[index, value]` for the plain form and `[index, read op value]` for the
+   * compound one (the read is the impl's own synthesized `get` call, so the
+   * whole statement lowers as one call expression).
+   */
+  readonly userIndexAssignCalls = new Map<AssignStmt, CallExpr>();
   /**
    * The project's `FromJson` conversion impls — user-written ones only,
    * keyed by the target type's `typeName` and answered with the mangled
@@ -1457,6 +1487,9 @@ export interface Checker {
   collectDropImpl(decl: ImplDecl): void;
   collectFromImpl(decl: ImplDecl): void;
   lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined;
+  conversionImplTargetLaw(traitName: string, targetType: RhoType, srcType: RhoType): string | undefined;
+  collectTryFromImpl(decl: ImplDecl): void;
+  lookupTryFromImpl(srcType: RhoType, targetType: RhoType): string | undefined;
   isFromJsonConversionImpl(decl: ImplDecl): boolean;
   collectFromJsonImpl(decl: ImplDecl): void;
   primByName(name: string): RhoType;
@@ -1506,6 +1539,7 @@ export interface Checker {
   desugarStaticHead(expr: PathExpr): void;
   checkTryExpr(expr: TryExpr): RhoType;
   checkCastExpr(expr: CastExpr): RhoType;
+  checkTryCastExpr(expr: CastExpr, fromType: RhoType, targetType: RhoType): RhoType;
   checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType;
   resolveEnumCtor(
     enumName: string,
@@ -1688,6 +1722,21 @@ export interface Checker {
   fixArrayRuntimeIndexPath(object: Expr, fa: { elem: RhoType; n: number }): "switch" | "memory" | undefined;
   checkIndexExpr(expr: IndexExpr): RhoType;
   maybeTypeArgsHint(expr: IndexExpr): void;
+  resolveIndexMethod(
+    recvType: StructType | EnumType | PrimType,
+    methodName: "get" | "set",
+    span: Span,
+  ): FnSignature | undefined;
+  checkUserIndexCall(
+    expr: IndexExpr,
+    sig: FnSignature,
+    recvType: StructType | EnumType | PrimType,
+  ): RhoType;
+  checkUserIndexAssign(
+    stmt: AssignStmt,
+    setSig: FnSignature,
+    recvType: StructType | EnumType | PrimType,
+  ): void;
   checkSliceExpr(expr: SliceExpr): RhoType;
   fieldPathSpelling(expr: Expr): string;
   fieldPathInfo(expr: Expr): { root: LocalVar; rootName: string; steps: string[]; key: string; finalType: RhoType } | undefined;

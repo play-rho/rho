@@ -693,6 +693,24 @@ export interface CheckResult {
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
+  /**
+   * User index reads (`t[i]` through an `impl Index for T`): the synthesized
+   * `get` method call the lowerer lowers exactly as a written call.
+   */
+  userIndexCalls: Map<IndexExpr, CallExpr>;
+  /**
+   * User index writes (`t[i] = v` / compound): the synthesized `set` method
+   * call — argument list `[index, value]`, the compound form's value being
+   * the read-compute expression the checker assembled (its read is the
+   * impl's own synthesized `get` call).
+   */
+  userIndexAssignCalls: Map<AssignStmt, CallExpr>;
+  /**
+   * `as`/`as?` sites resolved to a project conversion: node -> the mangled
+   * conversion function (`T__from__S` for `as`, `T__tryFrom__S` answering the
+   * impl's `Result[T, E]` for `as?`) the lowerer calls with the operand.
+   */
+  castCalls: Map<CastExpr, string>;
   /** Labeled `break`/`continue` resolved to their target loop statement. */
   labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopExpr | ForStmt>;
   /** The declared index binding of a `for i, v in items` header, when written. */

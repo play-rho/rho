@@ -3390,16 +3390,19 @@ class Parser {
         continue;
       }
 
-      // Postfix cast: `expr as Target`. It binds tighter than every binary
-      // operator, so `x as i64 + 1` parses as `(x as i64) + 1`, and casts
-      // chain: `v as i64 as f64`.
+      // Postfix cast: `expr as Target`, or the fallible `expr as? Target`
+      // (the TryFrom conversion answering `Result[T, E]`). Both bind tighter
+      // than every binary operator, so `x as i64 + 1` parses as `(x as i64)
+      // + 1`, and casts chain: `v as i64 as f64`.
       if (this.at("As")) {
         this.advance();
+        const fallible = this.eat("Question") !== undefined;
         const targetType = this.parseTypeExpr();
         expr = {
           kind: "CastExpr",
           expr,
           targetType,
+          ...(fallible ? { fallible: true as const } : {}),
           span: mergeSpans(expr.span, targetType.span),
         };
         steps++;

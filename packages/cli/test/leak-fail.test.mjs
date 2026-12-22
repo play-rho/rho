@@ -178,17 +178,23 @@ describe("the leak exit check (leaks fail by default)", () => {
       assert.equal(test.stdout, "✔ src/main.test.rho\n1 passed, 0 failed\n");
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 0, build.stderr);
+      // wasi-streams: the emitter's fixed fd_write import records the tier
+      // beside the policy key (nocore52s6's recording law — the list follows
+      // the whole import section, the policy name rides after it).
       assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
+        "wasi-streams",
         "allow-leaks",
       ]);
     }));
 
-  it("the default build records no policy name", () =>
+  it("the default build records the fixed imports' tier and no policy name", () =>
     inScratch((dir) => {
       writeProject(dir, "");
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 0, build.stderr);
-      assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), []);
+      assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
+        "wasi-streams",
+      ]);
     }));
 
   it("a cycle through an Array fails without the key and passes with it", () =>

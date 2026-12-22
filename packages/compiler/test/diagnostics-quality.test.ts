@@ -258,7 +258,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
   it("a cast to a non-numeric type names both types and the cast law", () => {
     expectExact(
       "fn main() -> i32 { let x = 1 as Option[i32]; 0 }",
-      "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte",
+      "cannot cast 'i32' to 'Option[i32]': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for Option[i32]' with a 'from' method ('s as Option[i32]'), or through 'impl TryFrom[i32] for Option[i32]' when it can fail ('s as? Option[i32]')",
       "E0200",
     );
   });

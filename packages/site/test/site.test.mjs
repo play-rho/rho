@@ -474,8 +474,9 @@ describe("built website", () => {
       // example number. Raise when an example joins the gallery: the file
       // seam's three tools (87-cat.rho, 88-wc.rho, 89-grep.rho) joined with
       // their own group's three cards, as did the threads tier's two
-      // (90-parallel-filter.rho, 91-ring-pipeline.rho).
-      "docs/examples/index.html": 92,
+      // (90-parallel-filter.rho, 91-ring-pipeline.rho), and the index-
+      // and-conversions example joined the types group with its own card.
+      "docs/examples/index.html": 93,
       "docs/interop/index.html": 3,
     };
 

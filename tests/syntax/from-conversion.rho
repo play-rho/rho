@@ -1,5 +1,6 @@
-// title: From conversions — ? crossing error types bridges through impl From
+// title: From and TryFrom conversions — ? bridges, s as T and s as? T convert through impl From
 
+import "std/parse";
 import "std/test";
 
 enum InnerErr {
@@ -16,6 +17,28 @@ impl From[InnerErr] for OuterErr {
     match e {
       InnerErr.Lost(what) => OuterErr.Wrapped(what),
     }
+  }
+}
+
+// The same impl serves `as` when the pair is not the scalar cast table's,
+// and `as?` answers Result through an impl TryFrom — the parse shape.
+struct Seed {
+  n: i32,
+}
+
+impl From[i32] for Seed {
+  fn from(n: i32) -> Seed {
+    return Seed { n: n };
+  }
+}
+
+impl TryFrom[string] for Seed {
+  fn tryFrom(s: string) -> Result[Seed, InnerErr] {
+    let parsed = parse.parseI32(s);
+    if parsed.isErr() {
+      return Result.Err(InnerErr.Lost("not a number"));
+    }
+    return Result.Ok(Seed { n: parsed.unwrapOr(0) });
   }
 }
 
@@ -55,6 +78,21 @@ fn main() -> i32 {
 
   let direct = Ok(2);
   let s = test.eqI32(s, "the ok path crosses with no conversion", 2, direct.unwrapOr(0));
+
+  // `as` through the From impl where the cast table names no pair.
+  let seeded = 7 as Seed;
+  let s = test.eqI32(s, "as converts through the From impl", 7, seeded.n);
+
+  // `as?` answers the TryFrom impl's Result: the parse shape, both arms.
+  let good = "41" as? Seed;
+  let s = test.eqI32(
+    s,
+    "as? converts through the TryFrom impl",
+    41,
+    good.unwrapOr(Seed { n: 0 }).n,
+  );
+  let bad = "9x" as? Seed;
+  let s = test.eqBool(s, "as? answers the Err arm on a non-number", true, bad.isErr());
 
   println(test.report(s));
   test.exitCode(s)

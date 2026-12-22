@@ -880,6 +880,13 @@ return class extends Base {
     // identity re-wraps (the box is rebuilt; cheap and obvious) and a
     // different trait is the unsupported sub-trait upcast.
     if (targetType.kind === "dyn") {
+      if (expr.fallible === true) {
+        this.error(
+          `cannot '${typeName(fromType)} as? ${typeName(targetType)}': the trait-object cast is infallible ('as') — 'as?' converts through 'impl TryFrom[S] for T'`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
       return this.checkDynCastExpr(expr, targetType, fromType);
     }
     if (fromType.kind === "dyn") {
@@ -908,6 +915,13 @@ return class extends Base {
         expr.span,
       );
       return { kind: "error" };
+    }
+
+    // The fallible spelling first: `as?` never borrows the built-in paths —
+    // the scalar table is total (nothing to try), and the only conversions it
+    // knows are the project's `impl TryFrom[S] for T` methods.
+    if (expr.fallible === true) {
+      return this.checkTryCastExpr(expr, fromType, targetType);
     }
 
     // `c as string`: the one cast whose answer is a heap value. The char's
@@ -973,11 +987,56 @@ return class extends Base {
       return { kind: "error" };
     }
 
+    // The project's `From` impls: the pair the scalar table does not own
+    // converts through the impl's one `from` method, lowered as the plain
+    // call the method is. `?` shares the same table (the error-lift lookup),
+    // so one impl serves both surfaces.
+    const fromFn = this.fromImpls.get(`${typeName(targetType)}\u0000${typeName(fromType)}`);
+    if (fromFn !== undefined) {
+      this.castCalls.set(expr, fromFn);
+      return targetType;
+    }
+
     this.error(
-      `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': casts are only defined between numeric types and char/byte`,
+      `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[${typeName(fromType)}] for ${typeName(targetType)}' with a 'from' method ('s as ${typeName(targetType)}'), or through 'impl TryFrom[${typeName(fromType)}] for ${typeName(targetType)}' when it can fail ('s as? ${typeName(targetType)}')`,
       expr.span,
     );
     return { kind: "error" };
+  }
+
+  /**
+   * `expr as? T`: the fallible conversion. The scalar cast table is total —
+   * every pair it covers converts already, truncating or saturating by the
+   * table, so `as?` refuses there naming the infallible spelling. Every
+   * other pair goes through the project's `impl TryFrom[S] for T`: the
+   * impl's one `tryFrom` method answers `Result[T, E]`, and the site lowers
+   * as the plain call that method is.
+   */
+  checkTryCastExpr(expr: CastExpr, fromType: RhoType, targetType: RhoType): RhoType {
+    const sName = typeName(fromType);
+    const tName = typeName(targetType);
+    const bothCastable =
+      fromType.kind === "prim" &&
+      targetType.kind === "prim" &&
+      CAST_TARGETS[fromType.name] !== undefined &&
+      CAST_TARGETS[targetType.name] !== undefined;
+    if (bothCastable) {
+      this.error(
+        `cannot '${sName} as? ${tName}': the scalar cast table is total — '${sName} as ${tName}' already converts, truncating or saturating by the table; 'as?' converts through 'impl TryFrom[S] for T'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const tryFn = this.lookupTryFromImpl(fromType, targetType);
+    if (tryFn === undefined) {
+      this.error(
+        `cannot '${sName} as? ${tName}': no TryFrom[${sName}] for ${tName} impl in this project — write 'impl TryFrom[${sName}] for ${tName}' with a 'fn tryFrom(s: ${sName}) -> Result[${tName}, E]' method, or use 'as' for the pairs the scalar cast table owns`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    this.castCalls.set(expr, tryFn);
+    return this.functions.get(tryFn)!.returnType;
   }
 
   /**

@@ -188,6 +188,16 @@ return class extends Base {
    * exactly as the equivalent `.get` call reports its own span.
    */
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void {
+    // A user index read (`t[i]` through `impl Index for T`): the checker
+    // synthesized the `get` call — cloned receiver, the index as its
+    // argument, every law already run through it — and this lowers it
+    // exactly as a written call lowers (borrowed or owning receiver, the
+    // value-struct group ABI when the receiver is a group).
+    const userCall = this.check.userIndexCalls.get(expr);
+    if (userCall !== undefined) {
+      this.lowerCall(userCall, dst);
+      return;
+    }
     // Fixed-array read. A literal index in 0..N is the static path: plain
     // `groupGet`s — member-wise, no memory, no runtime call, no bounds check
     // (there is nothing to check: the index was proven at compile time). A
@@ -655,6 +665,17 @@ return class extends Base {
   }
 
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
+    // A user index write (`t[i] = v`, `t[i] op= v` through `impl Index for
+    // T`): the checker synthesized the `set` call carrying the whole
+    // statement — the plain form's arguments are the written index and
+    // value, the compound form's second argument is the read-compute
+    // expression whose read is the impl's own `get` call — and this lowers
+    // that one call, mut receiver shape included.
+    const userCall = this.check.userIndexAssignCalls.get(stmt);
+    if (userCall !== undefined) {
+      this.lowerCall(userCall, undefined);
+      return;
+    }
     const objType = this.typeOf(target.object);
     if (objType.kind === "bytes") {
       this.lowerBytesIndexAssign(stmt, target);

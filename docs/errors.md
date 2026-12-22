@@ -1080,13 +1080,13 @@ main.rho:1:24: error[E0218]: receiver of a mut call must be a mutable place: 'xs
 
 ### E0219 — from-conversion-impl
 
-`E0219` · type checker · From conversion impls
+`E0219` · type checker · the conversion impls (From, TryFrom)
 
-an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — violates its header law: the trait name carries exactly one source type argument (`From[E]`), the target after `for` is a concrete user struct or enum, the block carries exactly one method `fn from(e: E) -> F` (a conversion function with no `self`), the pair is defined once, and the generic-parameter form of a target is refused (each instantiation names its own concrete pair); a user `trait From` declaration is also refused — the name is the compiler's
+a conversion impl violates its header law. `impl From[S] for T { fn from(s: S) -> T }` — the conversion surface `?` consults to lift one error type into another and `s as T` consults for every pair the scalar cast table does not own — and `impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }` — the fallible surface `s as? T` consults, answering the impl's own `Result[T, E]` — each carries: exactly one source type argument on the trait name (`From[S]`), a concrete target after `for` (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no `self`), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (`impl From[i64] for i32` cannot shadow `x as i32`), a target with no conversion surface refuses (an array, a map, a slice), and a user `trait From` or `trait TryFrom` declaration is refused — the names are the compiler's
 
-**Cause.** an `impl From[E] for F` breaks its header law — the source argument is missing or duplicated, the target is generic, the `from` method misfits its one-parameter no-self shape, the pair is declared twice, or `From` itself is re-declared
+**Cause.** a conversion impl breaks its header law — the source argument is missing or duplicated, the target is generic or names a shape with no conversion surface, the pair is one the scalar cast table already owns, the method misfits its one-parameter no-self shape (or spells the wrong name, or answers the wrong type), the pair is declared twice, or `From`/`TryFrom` itself is re-declared
 
-**Fix.** write the header exactly as the law spells it — `impl From[E] for F { fn from(e: E) -> F { ... } }` with a concrete struct or enum target, once per pair
+**Fix.** write the header exactly as the law spells it — `impl From[S] for T { fn from(s: S) -> T { ... } }` or `impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] { ... } }` with a concrete target and a pair the cast table does not own, once per pair
 
 **Example message.**
 

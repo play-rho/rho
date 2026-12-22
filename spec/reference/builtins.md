@@ -536,6 +536,14 @@ fn len() -> i32
 
 Return the length of a string in bytes. User surface: `s.len()`.
 
+#### `byteLen`
+
+```rho
+fn byteLen() -> i32
+```
+
+Return the string's length in bytes — len() under the byte-level spelling, the bound every byte-surface read (byteAt, sliceBytes, charIndexAt) checks against. User surface: `s.byteLen()`.
+
 #### `chars`
 
 ```rho
@@ -560,21 +568,13 @@ fn charsCount() -> i32
 
 Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each. User surface: `s.charsCount()`.
 
-#### `byteLen`
-
-```rho
-fn byteLen() -> i32
-```
-
-Return the string's length in bytes — `len()` under the byte-level spelling, the bound every byte-surface read (`byteAt`, `sliceBytes`, `charIndexAt`) checks against. User surface: `s.byteLen()`.
-
 #### `byteAt`
 
 ```rho
 fn byteAt(index: i32) -> byte
 ```
 
-Return the single UTF-8 byte at byte offset `index` — the byte-level read on a string, no `intoBytes()` round trip. Out of range (negative or past the last byte) is a trap with the located out-of-range record, the same law `Bytes.get` answers under. User surface: `s.byteAt(i)`.
+Return the single UTF-8 byte at byte offset `index` — the byte-level read on a string. Out of range (negative or past the last byte) is a trap with the located out-of-range record, the same law `Bytes.get` answers under. Reading a string byte-by-byte needs no `intoBytes()` round trip. User surface: `s.byteAt(i)`.
 
 #### `sliceBytes`
 
@@ -582,7 +582,7 @@ Return the single UTF-8 byte at byte offset `index` — the byte-level read on a
 fn sliceBytes(start: i32, end: i32) -> string
 ```
 
-Copy the byte window `[start, end)` verbatim into a fresh string — the byte-level slice, validated at creation with the slice law (trap unless `0 <= start <= end <= byteLen()`, the located record naming the lower bound). The window is not checked against the character grid: it is the byte-level API, and the decode law makes any byte string readable (a stray fragment decodes as U+FFFD). A slice of an ASCII string is ASCII. User surface: `s.sliceBytes(a, b)`.
+Copy the byte window [start, end) verbatim into a fresh string — the byte-level slice. Validated at creation with the slice law (trap unless `0 <= start <= end <= byteLen()`, the located record naming the lower bound). The window is not checked against the character grid: it is the byte-level API, and the decode law makes any byte string readable (a stray fragment decodes as U+FFFD). A slice of an ASCII string is ASCII. User surface: `s.sliceBytes(a, b)`.
 
 #### `charIndexAt`
 
@@ -834,7 +834,7 @@ Return the number of elements of an array. User surface: `a.len()`.
 
 ### `[T; N]`
 
-Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); a literal index outside 0..N-1 is a type error (E0215), any other integer expression bounds-checks at run time and traps out of range, and `for v in arr` iterates the elements in order. `show()` prints the `[a, b, c]` form (the Show trait's default printer). Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
+Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
 
 #### `toArray`
 
@@ -1060,7 +1060,7 @@ What a registered panic hook receives on every trap: `kind` (the trap record's k
 trait Show { fn show(self) -> string; }
 ```
 
-The one printing contract: `println`/`print`/`eprint`/`eprintln` and the `${...}` interpolation render any non-scalar value through it. Implement it to control how a type prints; types without an impl print through the compiler-provided default printer, synthesized when the program first needs it — a struct or enum in source shape (`P { x: 1, y: 2 }`, `Fork(Tip, 20, Tip)`), tuples (`(3, "wasm")`), containers (`[1, 2, 3]` — a heap array or a fixed `[T; N]` alike, `{"rho": 4}` in loop order), `Bytes` as `0x`-prefixed hex, and `Option`/`Result` as `Some(..)`/`Ok(..)`/`Err(..)`. Two rendering laws: a string printed directly is raw, while a string nested inside a composite prints quoted with the lexer's escapes (`["a", "b"]` is unambiguous); a `Map` or `Set` prints in its loop order. A user impl always replaces the default.
+The one printing contract: `println`/`print`/`eprint`/`eprintln` and the `${...}` interpolation render any non-scalar value through it. Implement it to control how a type prints; types without an impl print through the compiler-provided default printer, synthesized when the program first needs it — a struct or enum in source shape (`P { x: 1, y: 2 }`, `Fork(Tip, 20, Tip)`), tuples (`(3, "wasm")`), containers (`[1, 2, 3]`, `{"rho": 4}` in loop order), `Bytes` as `0x`-prefixed hex, and `Option`/`Result` as `Some(..)`/`Ok(..)`/`Err(..)`. Two rendering laws: a string printed directly is raw, while a string nested inside a composite prints quoted with the lexer's escapes (`["a", "b"]` is unambiguous); a `Map` or `Set` prints in its loop order. A user impl always replaces the default.
 
 #### `show`
 

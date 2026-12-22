@@ -104,7 +104,7 @@ any of the three surfaces.
 | Bytes — the growable byte buffer | `Bytes.new()` `s.intoBytes()` | `tests/syntax/bytes.rho` |
 | collection literals — array, map and set spellings | `[1, 2, 3]` `{k: v}` `{}` | `tests/syntax/collection-literals.rho` |
 | constructor sugar — Type.new() beside the capacity and type-argument forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
-| indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along | `a[i]` `a[i] = v` | `tests/syntax/indexing.rho` |
+| indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along, impl Index joins | `a[i]` `a[i] = v` `impl Index for Grid` | `tests/syntax/indexing.rho` |
 | getUnchecked and setUnchecked — the explicit escape hatch | `xs.getUnchecked(i)` | `tests/syntax/get-unchecked.rho` |
 
 ## Option, Result, errors
@@ -114,13 +114,13 @@ any of the three surfaces.
 | Option and Result — the two built-in enums and their tag checks | `Option.Some(v)` `Option.None` `Result.Ok(v)` `Result.Err(e)` | `tests/syntax/option-result.rho` |
 | Option and Result methods — unwrapOr(fallback), map, mapErr, andThen | `o.unwrapOr(fallback)` `o.andThen(f)` `r.mapErr(f)` | `tests/syntax/option-methods.rho` |
 | the ? operator — the failure returns to the caller early | `parse(x)?` | `tests/syntax/question-operator.rho` |
-| From conversions — ? crossing error types bridges through impl From | `impl From[E] for F` | `tests/syntax/from-conversion.rho` |
+| From and TryFrom conversions — ? bridges, s as T and s as? T convert through impl From | `impl From[E] for F` `impl TryFrom[S] for T` `s as? T` | `tests/syntax/from-conversion.rho` |
 
 ## Strings and templates
 
 | construct | spellings | index program |
 | --- | --- | --- |
-| strings — concatenation, byte length, the char and byte surfaces | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
+| strings — concatenation, byte length, the char surface and the byte surface | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.byteLen()` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
 | string escapes — the control spellings inside literals | `"\x41"` `"\u{1F980}"` | `tests/syntax/string-escapes.rho` |
 | char -> string — the one heap-answer cast | `c as string` `s += c` | `tests/syntax/casts-char-string.rho` |
 | string interpolation — "${expr}" embeds a value in the string | `"${expr}"` | `tests/syntax/interpolation.rho` |
