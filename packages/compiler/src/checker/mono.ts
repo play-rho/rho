@@ -535,26 +535,42 @@ return class extends Base {
 
     const prevBindings = this.typeBindings;
     this.typeBindings = bindings;
-    const params: FnSignature["params"] = decl.params.map((param) => ({
-      name: param.name,
-      type: this.resolveTypeExpr(param.type),
-      nameSpan: param.nameSpan,
-      ...(param.defaultValue !== undefined ? { defaultText: formatConstDefault(param.defaultValue) } : {}),
-      ...(param.mutBinding === true ? { mutBinding: true } : {}),
-    }));
+    const params: FnSignature["params"] = decl.params.map((param) => {
+      let type = this.resolveTypeExpr(param.type);
+      // The variadic rest row wraps to the gathered `Array[elem]` — the
+      // instance's body sees `rest` as an owned array, exactly as a plain
+      // variadic function's body does.
+      if (param.variadic === true && type.kind !== "error") {
+        type = { kind: "array", elem: type };
+      }
+      return {
+        name: param.name,
+        type,
+        nameSpan: param.nameSpan,
+        ...(param.defaultValue !== undefined ? { defaultText: formatConstDefault(param.defaultValue) } : {}),
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
+      };
+    });
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
     // A slice return is legal on a generic function since the phase-2 law —
-    // each instance's body enforces the parameter rule like a plain fn's.
+    // each instance's body enforces the parameter rule like a plain fn's —
+    // but never on a variadic one: the rest array is built at the call site
+    // and no scope protects a view rooted at it.
+    if (decl.params[decl.params.length - 1]?.variadic === true) {
+      this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+    }
     this.typeBindings = prevBindings;
 
+    const instanceVariadic = this.variadicMarkerOf(decl.params, params);
     const sig: FnSignature = {
       name: mangled,
       nameSpan: decl.nameSpan,
       params,
       returnType,
       declSpan: decl.span,
+      ...(instanceVariadic !== undefined ? { variadic: instanceVariadic } : {}),
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, deepCloneAst(decl));
@@ -1116,9 +1132,17 @@ return class extends Base {
         continue;
       }
       seen.add(param.name);
+      // The variadic parameter's written type is the ELEMENT; the signature
+      // (and the callee's whole body view) carries the gathered
+      // `Array[elem]` — the call site builds that array from the arguments
+      // beyond the fixed prefix.
+      let type = this.resolveTypeExpr(param.type);
+      if (param.variadic === true && type.kind !== "error") {
+        type = { kind: "array", elem: type };
+      }
       out.push({
         name: param.name,
-        type: this.resolveTypeExpr(param.type),
+        type,
         nameSpan: param.nameSpan,
         ...(param.mutBinding === true ? { mutBinding: true } : {}),
       });
@@ -1190,6 +1214,9 @@ return class extends Base {
       return;
     }
 
+    // A host import has a fixed signature: the variadic parameter is the
+    // direct-call law's, so an extern never carries one.
+    this.refuseVariadicCarrier(decl.params, "an extern", decl.nameSpan, "E0202");
     const params = this.collectParamSignatures(decl.params);
 
     const returnType = decl.returnType
@@ -1347,6 +1374,11 @@ return class extends Base {
       if (item.kind !== "FnDecl") continue;
       const decl = item as FnDecl;
       this.lintName(decl.name, decl.nameSpan, "function");
+      // The variadic element's implicit type parameter: a bare elem name that
+      // names no visible type becomes the function's own inferred parameter
+      // BEFORE the generic branch reads `decl.typeParams`, so a `rest: T...`
+      // function registers through the ordinary generic machinery.
+      this.introduceVariadicTypeParam(decl);
 
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
@@ -1497,13 +1529,20 @@ return class extends Base {
           this.overloadSets.set(decl.name, set);
         }
         const mangled = overloadMangledName(decl.name, params);
+        const memberVariadic = this.variadicMarkerOf(decl.params, params);
         const sig: FnSignature = {
           name: mangled,
           nameSpan: decl.nameSpan,
           params,
           returnType,
           declSpan: decl.span,
+          ...(memberVariadic !== undefined ? { variadic: memberVariadic } : {}),
         };
+        // A variadic member never returns a view: the rest array is built at
+        // the call site and no scope protects a view of it.
+        if (sig.variadic !== undefined) {
+          this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+        }
         this.functions.set(mangled, sig);
         this.fnDecls.set(mangled, decl);
         this.fnOrder.push(mangled);
@@ -1572,13 +1611,20 @@ return class extends Base {
         }
       }
 
+      const variadicMarker = this.variadicMarkerOf(decl.params, params);
       const sig: FnSignature = {
         name: decl.name,
         nameSpan: decl.nameSpan,
         params,
         returnType,
         declSpan: decl.span,
+        ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
       };
+      // A variadic function never returns a view: the rest array is built at
+      // the call site, so no parameter's scope protects a view rooted at it.
+      if (variadicMarker !== undefined) {
+        this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+      }
       // The export law, at the registration: `pub fn` in the root module
       // exports under the DEFAULT mode (no `#[export]` anywhere); in EXPLICIT
       // mode only the `#[export]`-annotated ones do, under the JS-facing name

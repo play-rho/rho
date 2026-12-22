@@ -82,9 +82,11 @@ import {
   TypeContext,
   typeName,
   typesEqual,
+  VariadicSig,
   wideningTarget,
 } from "../types.js";
 import { OverloadMember, OverloadSet } from "./overload-types.js";
+import { VariadicCallInfo } from "./records.js";
 import {
   AssignmentFlow,
   BuiltinCallInfo,
@@ -499,6 +501,17 @@ export class Checker {
    * written callee name).
    */
   readonly overloadCalls = new Map<CallExpr, string>();
+  /**
+   * Variadic call sites: the CallExpr against a variadic callee, with the
+   * resolved target function (a concrete variadic fn's name, or the generic
+   * instance's mangled name), the gathered element type, the fixed-prefix
+   * count, and the argument index of a trailing spread. The lowerer reads it
+   * FIRST at every call site: a variadic call lowers its fixed arguments
+   * like a plain call's, then builds the rest parameter's `Array[elem]` from
+   * the gathered tail (or passes the spread's borrowing view straight
+   * through when the callee's refinement applies).
+   */
+  readonly variadicCalls = new Map<CallExpr, VariadicCallInfo>();
   /**
    * Default-argument fills, keyed by the CallExpr that omitted trailing
    * arguments: the cloned default EXPRESSIONS of the callee's trailing
@@ -1200,6 +1213,18 @@ export interface Checker {
   instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number): FnSignature;
   processPendingInstances(): void;
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType;
+  variadicParamOf(params: readonly Param[]): Param | undefined;
+  introduceVariadicTypeParam(decl: FnDecl): void;
+  variadicMarkerOf(declParams: readonly Param[], sigParams: { type: RhoType }[]): VariadicSig | undefined;
+  refuseVariadicCarrier(params: readonly Param[], what: string, span: Span, code?: string): void;
+  refineVariadicRests(): void;
+  restNeverStored(decl: FnDecl): boolean;
+  checkVariadicCall(
+    expr: { args: Expr[]; typeArgs?: TypeExpr[] | undefined; span: Span },
+    calleeName: string,
+    decl: FnDecl,
+    sig: { name: string; params: { type: RhoType }[]; returnType: RhoType } | undefined,
+  ): RhoType;
   inferFromArg(
     te: TypeExpr,
     actual: RhoType | undefined,

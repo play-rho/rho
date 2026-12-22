@@ -110,6 +110,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **variadic functions — a trailing rest parameter, the spread call, the
+  heterogeneous print family** (item 73) — `fn f(a: i32, rest: T...)`
+  gathers the call's remaining arguments into one array the callee owns
+  (`rest: Array[T]`, every array surface working on it), the element type
+  homogeneous and inferred from the gathered arguments (a bare name that
+  names no visible type introduces the function's own parameter; a
+  disagreement refuses naming both types, an empty tail is an empty rest
+  for a concrete element and the cannot-infer valve for an inferred one).
+  The call site spreads an `Array[T]` or a `Slice[T]` as its last argument
+  (`f(prefix, xs...)`), the source read never consumed, prefix and spread
+  gathered into one array in written order; a spread with an argument after
+  it, a parameter after the rest, and a spread to a non-variadic callee are
+  pointed syntax/checked refusals, and closures, externs, trait
+  requirements and defaults refuse the carrier. Overload resolution reads
+  arity windows: the fixed member wins at its own arity, a variadic member
+  matches every count at or above its required prefix, the tail ranking
+  against the rest's element. `print`/`println`/`eprint`/`eprintln` are
+  heterogeneous builtins of any arity — each argument through its own law,
+  one space between operands, `println` newline-terminated, nothing packed
+  and nothing allocated (the exact bytes pinned at `println("a", 1, 2.5,
+  P { x: 1 })` writing `a 1 2.5 P { x: 1 }`). The zero-alloc refinement:
+  a callee that never stores `rest` receives a `Slice[T]` view over the
+  caller's storage, so a spread-only call site files zero allocations (the
+  alloc-log's two-hundred-call run reads one build — the source literal's
+  own — against the storing form's 201). The boundary: `#[export]` of a
+  variadic `pub fn` records the gathered array as its last row (the
+  grammar's optional variadic-exports record, kind 11, written only when
+  non-empty with a clear must-understand bit), the raw declarations keep
+  that row for direct hosts, and the glue spells the JS rest parameter
+  (`...rest: T[]`), validating each element; an inferred element refuses at
+  the boundary and an export never refines. The editor surfaces carry the
+  source shape (signature help's `rest: i32...` with the gathered tail
+  naming the rest slot, hover and the formatters spelling the element),
+  the syntax index carries `tests/syntax/variadics.rho`, and the
+  claimcheck registry grows the variadics probes beside the zero-alloc
+  refinement's custom pass.
 - **the bundler tools point at the `.rho` line, remember their compiles, and
   hot-swap a running program** — every host's refusal now carries the
   structured position beside the message: esbuild's `errors[].location`,

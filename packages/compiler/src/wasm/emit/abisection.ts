@@ -32,6 +32,15 @@ export type ExportSig = {
   paramNames: string[];
   /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
   paramDefaults?: (ParamDefault | undefined)[];
+  /**
+   * True for a variadic export: the LAST parameter is the rest parameter the
+   * call sites gather into (`rest: T...`). The wasm signature stays fixed —
+   * the last row is the gathered `Array[T]` — and this mark is what makes
+   * the generated declarations spell the JS rest parameter (`...rest: T[]`)
+   * and the glue pack its rest arguments into that array. ABI v10 records
+   * the variadic exports' names as the payload's last field.
+   */
+  variadicRest?: boolean;
   result?: RhoAbiValueType;
 };
 
@@ -425,6 +434,29 @@ export function emitAbiSection(input: AbiSectionInput): void {
     const panicHookRecord = new ByteWriter();
     panicHookRecord.byte(1);
     abiPayload.byte(ABI_RECORD.panicHook).rawU32(panicHookRecord.bytes.length).raw(panicHookRecord.bytes);
+  }
+
+  // 12 variadic exports, optional: a u32 count, then that many export NAMES —
+  // the exports whose last parameter is a variadic rest (`rest: T...`). The
+  // wasm signature stays fixed (the last boundary row is the gathered
+  // `Array[T]`); the mark is what makes the generated declarations spell the
+  // JS rest parameter and the glue pack its rest arguments into one array.
+  // The record carries a CLEAR must-understand bit — a reader that does not
+  // know it skips the payload by the record's own length, the
+  // forward-compatibility law the grammar's walk runs on — and an empty list
+  // writes NO record at all: a module that exports no variadic function is
+  // byte-identical to a build that knows none. Emitted inline, not through
+  // emitRecord: that one sets the bit, and this record must not.
+  const variadicExports = exports
+    .filter((exp) => exp.sig?.variadicRest === true)
+    .map((exp) => exp.name);
+  if (variadicExports.length > 0) {
+    const variadicRecord = new ByteWriter();
+    variadicRecord.u32(variadicExports.length);
+    for (const name of variadicExports) variadicRecord.name(name);
+    abiPayload.byte(ABI_RECORD.variadicExports)
+      .rawU32(variadicRecord.bytes.length)
+      .raw(variadicRecord.bytes);
   }
 
   const abiSection = new ByteWriter();

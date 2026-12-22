@@ -118,18 +118,16 @@ fn main() -> i32 {
       let mut dirSeen = false;
       let mut deepSeen = false;
       let mut notesSeen = false;
-      let mut i = 0;
-      while i < es.len() {
-        if es[i].name == "fs_api_dir" {
+      for e in es {
+        if e.name == "fs_api_dir" {
           dirSeen = true;
         }
-        if es[i].name == "fs_api_deep" {
+        if e.name == "fs_api_deep" {
           deepSeen = true;
         }
-        if es[i].name == "fs_api_notes.txt" {
+        if e.name == "fs_api_notes.txt" {
           notesSeen = true;
         }
-        i += 1;
       }
       println("ld=${es.len()} dir=${dirSeen} deep=${deepSeen} notes=${notesSeen}");
     },

@@ -295,6 +295,20 @@ return class extends Base {
       case "ClosureExpr":
         return this.checkClosureExpr(expr, expected);
 
+      case "SpreadExpr":
+        // The spread is a call-argument shape, not a value: the parser only
+        // produces it in an argument list, and every call path that accepts
+        // it (the variadic callee's) checks the wrapped expression itself.
+        // Reaching the general checker means the spread sits where no rest
+        // parameter can receive it — the refusal names the shape.
+        this.error(
+          "a spread 'xs...' is only legal as the last argument of a call to a variadic function — write the elements where the callee's rest parameter receives them",
+          expr.span,
+          "E0205",
+        );
+        this.checkExpr(expr.expr, undefined);
+        return { kind: "error" };
+
       case "ErrorExpr":
         return { kind: "error" };
     }
@@ -367,6 +381,18 @@ return class extends Base {
       // The stated #[requires] contract rides a first-class use too: taking
       // the function as a value is a use (E0213).
       this.requireCapabilities(fnSig.name, expr.name, expr.span, fnSig, "use of");
+      // A variadic function has no first-class type: the fn type is a fixed
+      // parameter list, and a rest parameter is the call law's, not the
+      // value's. Call it directly — every argument count at or above its
+      // required prefix resolves at its own call site.
+      if (fnSig.variadic !== undefined) {
+        this.error(
+          `function '${expr.name}' is variadic and has no first-class type — call '${expr.name}' with arguments (every count at or above its ${fnSig.params.length - 1} fixed parameter(s) resolves at the call site)`,
+          expr.span,
+          "E0205",
+        );
+        return { kind: "error" };
+      }
       // First-class function value: `let f = twice;` produces a zero-capture
       // closure object wrapping the function.
       const fnType = this.ctx.internFn(

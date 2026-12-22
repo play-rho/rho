@@ -47,6 +47,12 @@ return class extends Base {
       // names what it is. Untyped calls keep the resolution order below
       // untouched (a user variant of the same bare name still wins).
       const genericFn = this.genericFns.get(name);
+      // A variadic template intercepts the typed and untyped generic routes
+      // alike: its tail arguments are the element's inference samples, not a
+      // fixed-arity parameter list.
+      if (genericFn !== undefined && !this.functions.has(name) && this.variadicParamOf(genericFn.params) !== undefined) {
+        return this.checkVariadicCall(expr, name, genericFn, undefined);
+      }
       if (expr.typeArgs !== undefined) {
         if (genericFn !== undefined && !this.functions.has(name)) {
           return this.checkGenericFnCall(expr, genericFn, expected);
@@ -104,6 +110,7 @@ return class extends Base {
       }
       // Generic function call: type parameters are inferred from the arguments.
       if (genericFn !== undefined && !this.functions.has(name)) {
+        // (A variadic template answered above.)
         // The template's stated #[requires] contract gates every
         // instantiation (E0213 before the instance is even queued). The
         // template lives in `genericFns`, not `fnDecls`, so its attribute
@@ -268,6 +275,20 @@ return class extends Base {
     // The stated #[requires] contract: a build whose features lack the
     // capability refuses the call here (E0213), naming capability and flag.
     this.requireCapabilities(name, name, expr.callee.span, sig);
+    // A variadic function's own call law: the fixed prefix checks like a
+    // plain call's, the tail gathers into the rest parameter's array (the
+    // trailing spread reads its source's elements), and the element type
+    // infers across the tail when the declaration leaves it a parameter.
+    if (sig.variadic !== undefined) {
+      const decl = this.fnDecls.get(name);
+      if (decl === undefined) {
+        // Unreachable for a body-carrying function (recovery only): check the
+        // arguments context-free and answer the declared return.
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return sig.returnType;
+      }
+      return this.checkVariadicCall(expr, name, decl, sig);
+    }
     // Trailing defaults: a call may omit the callee's defaulted trailing
     // parameters. The missing slots fill with FRESH CLONES of the
     // declaration's default expressions, checked here as the call's own
