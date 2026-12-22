@@ -237,10 +237,10 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
     assert.equal(instance.exports.__rho_live_objects(), 0, "__rho_live_objects() must be 0 after main()");
     assert.equal(stdout.text, [
       "baseAligned=true",
-      "old=0,5 cas=12,12",
+      "old=0,5 rmw=12,10,8,11,10 cas=12,12",
       "counter=100 flag=0",
-      "wide=1234567890124 oldW=1234567890123 raw=1234567890124",
-      "poll=1 woke=0",
+      "wide=1234567890124 oldW=1234567890123 subW=1234567890124 orW=1234567890122 xchgW=1234567890122 raw=1234567890124",
+      "poll=1 woke=0 pollW=1",
       "raw=true load=100",
       "",
     ].join("\n"));

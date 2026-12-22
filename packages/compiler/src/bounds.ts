@@ -239,6 +239,8 @@ function readOperandsOf(instr: IrInstr): number[] {
       return [instr.cond];
     case "while":
       return [instr.cond];
+    case "switch":
+      return [instr.cond];
     case "groupGet":
       return [instr.src];
     case "groupSet":
@@ -300,6 +302,11 @@ function readOutside(
       }
       if (ins.k === "if") {
         if (visit(ins.then, ins.then === list, inRun) || visit(ins.else, ins.else === list, inRun)) return true;
+      } else if (ins.k === "switch") {
+        for (const c of ins.cases) {
+          if (visit(c.body, c.body === list, inRun)) return true;
+        }
+        if (visit(ins.fallback, ins.fallback === list, inRun)) return true;
       } else if (ins.k === "while") {
         if (visit(ins.condInstrs, ins.condInstrs === list, inRun) || visit(ins.body, ins.body === list, inRun)) return true;
       } else if (ins.k === "blockScope") {
@@ -318,6 +325,7 @@ function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
       visit(instr);
       if (instr.k === "if") stack.push(instr.then, instr.else);
       else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+      else if (instr.k === "switch") for (const sub of instr.cases.map((c) => c.body).concat([instr.fallback])) stack.push(sub);
       else if (instr.k === "blockScope") stack.push(instr.body);
     }
   }
@@ -680,6 +688,26 @@ export function elideBoundsChecks(module: IrModule): void {
             spawnPos: pos,
           },
         );
+      } else if (instr.k === "switch") {
+        // The match dispatch's arms are branch frames like an `if`'s: each
+        // sees the state at the switch (the tag's producers). The stack pops
+        // the last push first, so the fallback goes deepest and the cases
+        // ascend to keep arm 0 first.
+        const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+        const armFrame = (body: IrInstr[]) => {
+          const map = buildMap(body);
+          return {
+            instrs: body,
+            i: 0,
+            map,
+            chain: inner,
+            traceTop: { map, limit: Infinity, parent: fr.traceTop },
+            parentFrame: fr,
+            spawnPos: pos,
+          };
+        };
+        stack.push(armFrame(instr.fallback));
+        for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
       } else if (instr.k === "blockScope") {
         // The inliner's region: straight-line for producer visibility (one
         // entry, both exits merge inside), so the body sees this list's
@@ -1017,6 +1045,25 @@ function analyzeLoop(
             whileDepth: fr.whileDepth + 1,
           },
         );
+      } else if (instr.k === "switch") {
+        // The match dispatch's arms: branch frames like an `if`'s, popped in
+        // arm order (the fallback pushed deepest).
+        const base: Frame = { map: fr.map, limit: pos, parent: fr.base };
+        const armFrame = (body: IrInstr[]) => {
+          const map = buildMap(body);
+          return {
+            instrs: body,
+            i: 0,
+            map,
+            base,
+            top: { map, limit: Infinity, parent: base },
+            parent: fr,
+            pos,
+            whileDepth: fr.whileDepth,
+          };
+        };
+        stack.push(armFrame(instr.fallback));
+        for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
       } else if (instr.k === "blockScope") {
         const base: Frame = { map: fr.map, limit: pos, parent: fr.base };
         const bodyMap = buildMap(instr.body);
@@ -1729,6 +1776,19 @@ function scanStepWrite(
         { instrs: instr.body, i: 0, map: buildMap(instr.body), traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth + 1 },
         { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth + 1 },
       );
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (the fallback pushed deepest).
+      const armFrame = (body: IrInstr[]) => ({
+        instrs: body,
+        i: 0,
+        map: buildMap(body),
+        traceTop: { map: buildMap(body), limit: Infinity, parent: fr.traceTop },
+        parent: fr,
+        pos,
+        whileDepth: fr.whileDepth,
+      });
+      stack.push(armFrame(instr.fallback));
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
     } else if (instr.k === "blockScope") {
       stack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth });
     }
@@ -2450,6 +2510,18 @@ function scanPrefix(
         { instrs: instr.body, i: 0, end: instr.body.length, top: false, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, chain: undefined },
         { instrs: instr.condInstrs, i: 0, end: instr.condInstrs.length, top: false, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop }, chain: undefined },
       );
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (the fallback pushed deepest).
+      const armFrame = (body: IrInstr[]) => ({
+        instrs: body,
+        i: 0,
+        end: body.length,
+        top: false,
+        traceTop: { map: buildMap(body), limit: Infinity, parent: fr.traceTop },
+        chain: undefined,
+      });
+      stack.push(armFrame(instr.fallback));
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
     } else if (instr.k === "blockScope") {
       stack.push({ instrs: instr.body, i: 0, end: instr.body.length, top: false, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, chain: undefined });
     }
@@ -2494,6 +2566,16 @@ function scanPrefixInto(
         { instrs: instr.body, i: 0, end: instr.body.length, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
         { instrs: instr.condInstrs, i: 0, end: instr.condInstrs.length, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
       );
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (the fallback pushed deepest).
+      const armFrame = (body: IrInstr[]) => ({
+        instrs: body,
+        i: 0,
+        end: body.length,
+        traceTop: { map: buildMap(body), limit: Infinity, parent: fr.traceTop },
+      });
+      stack.push(armFrame(instr.fallback));
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
     } else if (instr.k === "blockScope") {
       stack.push({ instrs: instr.body, i: 0, end: instr.body.length, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } });
     }
@@ -2558,6 +2640,7 @@ function tryEstablishBuild(
       instr.k === "return" ||
       instr.k === "if" ||
       instr.k === "while" ||
+      instr.k === "switch" ||
       instr.k === "blockScope"
     ) {
       // Anything that could run other code, skip the push, or nest the
@@ -2754,6 +2837,18 @@ function analyzeLoopInterval(
         { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
         { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: child, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
       );
+    } else if (instr.k === "switch") {
+      // The match dispatch's arms, in arm order (the fallback pushed deepest).
+      const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      const armFrame = (body: IrInstr[]) => ({
+        instrs: body,
+        i: 0,
+        map: buildMap(body),
+        chain: child,
+        traceTop: { map: buildMap(body), limit: Infinity, parent: fr.traceTop },
+      });
+      stack.push(armFrame(instr.fallback));
+      for (let ci = instr.cases.length - 1; ci >= 0; ci--) stack.push(armFrame(instr.cases[ci]!.body));
     } else if (instr.k === "blockScope") {
       const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
       stack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } });

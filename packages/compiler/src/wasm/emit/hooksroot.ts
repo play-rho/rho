@@ -68,6 +68,8 @@ export function rootHookFamilies(ctx: HookRootContext): boolean {
         for (const instr of stack.pop()!) {
           if (instr.k === "allocStruct") {
             constructed.add(instr.typeId);
+          } else if (instr.k === "switch") {
+            stack.push(...instr.cases.map((c) => c.body), instr.fallback);
           } else if (instr.k === "if") {
             stack.push(instr.else, instr.then);
           } else if (instr.k === "while") {
@@ -102,6 +104,7 @@ export function rootHookFamilies(ctx: HookRootContext): boolean {
           break;
         }
         if (instr.k === "if") stack.push(instr.else, instr.then);
+        else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
         else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
         else if (instr.k === "blockScope") stack.push(instr.body);
       }

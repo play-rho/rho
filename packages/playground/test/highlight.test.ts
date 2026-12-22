@@ -61,6 +61,16 @@ describe("highlightToHtml", () => {
     assert.equal(classesOf(html).join(""), "ksksknm");
   });
 
+  it("colors a raw triple-quoted string as one string span, its lines included", () => {
+    const source = `let s = """\n  fn // not a keyword\n  "quoted"\n  """;\nlet t = """x""";\n`;
+    const html = highlightToHtml(api, source);
+    assert.doesNotMatch(html, /tok-[a-z]">fn/m);
+    // let, string (the whole multi-line literal), let, string.
+    assert.equal(classesOf(html).join(""), "ksks");
+    // The multi-line literal's text is intact inside the one span, quotes included.
+    assert.match(html, /<span class="tok-s">"""\n  fn \/\/ not a keyword\n  "quoted"\n  """<\/span>/);
+  });
+
   it("escapes HTML-significant characters", () => {
     assert.equal(escapeHtml(`<a href="x"> & b</a>`), `&lt;a href="x"&gt; &amp; b&lt;/a&gt;`);
     assert.equal(escapeHtml("a < b && c > d"), "a &lt; b &amp;&amp; c &gt; d");

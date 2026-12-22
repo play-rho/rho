@@ -807,7 +807,7 @@ fn main() -> i32 {
   // snapshot cost); removing an ABSENT key returns the map unchanged;
   // a duplicate insert replaces the value and keeps the position; and
   // the min/max and lower/upper bounds land on the sorted slots.
-  ["std-law/omap-replace-snapshot", "STDDEP " + `import "collections/omap";
+  ["std-law/omap-replace-snapshot", "STDDEP " + `import "std/omap";
 
 fn lessInt(a: i32, b: i32) -> bool {
   a < b
@@ -890,6 +890,52 @@ fn main() -> i32 {
     i += 1;
   }
   if omap.omapLen(m) != 200 { return 25; }
+  0
+}
+`, "", 0],
+
+  // std/omap's sorted reads over the UNORDERED map: the builtin table
+  // iterates in hash-table slot order (unspecified), so the sorted twins
+  // answer the stated order — sortedKeys the key snapshot under the
+  // ordering given, sortedEntries the (key, value) pairs aligned (value i
+  // belongs to key i), string keys under std/text's code-point compare,
+  // an empty table empty snapshots from both, and the map itself only
+  // read (the run stays leak-free).
+  ["std-law/omap-sorted-reads", "STDDEP " + `import "std/omap";
+import "std/text";
+
+fn lessInt(a: i32, b: i32) -> bool {
+  a < b
+}
+
+fn lessStr(a: string, b: string) -> bool {
+  text.compare(a, b) < 0
+}
+
+fn main() -> i32 {
+  let mut m: Map[i32, string] = Map.new();
+  m.set(7, "g");
+  m.set(2, "b");
+  m.set(5, "e");
+  let ks = omap.sortedKeys(m, lessInt);
+  if ks.len() != 3 || ks[0] != 2 || ks[1] != 5 || ks[2] != 7 { return 1; }
+  let ps = omap.sortedEntries(m, lessInt);
+  if ps.len() != 3 { return 2; }
+  if ps[0].0 != 2 || ps[0].1 != "b" { return 3; }
+  if ps[1].0 != 5 || ps[1].1 != "e" { return 4; }
+  if ps[2].0 != 7 || ps[2].1 != "g" { return 5; }
+  // String keys under the code-point compare.
+  let mut w: Map[string, i32] = Map.new();
+  w.set("pear", 3);
+  w.set("fig", 1);
+  w.set("kiwi", 2);
+  let ws = omap.sortedEntries(w, lessStr);
+  if ws.len() != 3 || ws[0].0 != "fig" || ws[0].1 != 1 { return 6; }
+  if ws[1].0 != "kiwi" || ws[2].0 != "pear" { return 7; }
+  // An empty table answers empty snapshots; the twins never trap.
+  let e: Map[i32, string] = Map.new();
+  if omap.sortedKeys(e, lessInt).len() != 0 { return 8; }
+  if omap.sortedEntries(e, lessInt).len() != 0 { return 9; }
   0
 }
 `, "", 0],

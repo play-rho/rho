@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_GROW, OP_MEMORY_SIZE, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_AND, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_RMW_OR, SUB_ATOMIC_I32_RMW_SUB, SUB_ATOMIC_I32_RMW_XCHG, SUB_ATOMIC_I32_RMW_XOR, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_AND, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_RMW_OR, SUB_ATOMIC_I64_RMW_SUB, SUB_ATOMIC_I64_RMW_XCHG, SUB_ATOMIC_I64_RMW_XOR, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_ATOMIC_WAIT64, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SIMD_WINDOW_OF, SLOT_OF } from "./plan.js";
@@ -115,10 +115,21 @@ return class extends Base {
         memarg(shape.width);
         return;
       }
-      case "atomicRmwAdd": {
+      case "atomicRmw": {
+        // The read-modify-write family: every operator pops (address,
+        // value) and answers the OLD value, so the whole family shares this
+        // one shape — the (width, op) pair picks the 0xFE sub-opcode.
+        const rmwSub: Record<typeof shape.op, { i32: number; i64: number }> = {
+          add: { i32: SUB_ATOMIC_I32_RMW_ADD, i64: SUB_ATOMIC_I64_RMW_ADD },
+          sub: { i32: SUB_ATOMIC_I32_RMW_SUB, i64: SUB_ATOMIC_I64_RMW_SUB },
+          and: { i32: SUB_ATOMIC_I32_RMW_AND, i64: SUB_ATOMIC_I64_RMW_AND },
+          or: { i32: SUB_ATOMIC_I32_RMW_OR, i64: SUB_ATOMIC_I64_RMW_OR },
+          xor: { i32: SUB_ATOMIC_I32_RMW_XOR, i64: SUB_ATOMIC_I64_RMW_XOR },
+          xchg: { i32: SUB_ATOMIC_I32_RMW_XCHG, i64: SUB_ATOMIC_I64_RMW_XCHG },
+        };
         pushArg(0);
         pushArg(1);
-        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_RMW_ADD : SUB_ATOMIC_I32_RMW_ADD);
+        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? rmwSub[shape.op].i64 : rmwSub[shape.op].i32);
         memarg(shape.width);
         deferOrSet();
         return;
@@ -132,16 +143,19 @@ return class extends Base {
         deferOrSet();
         return;
       }
-      case "atomicWait": {
-        // memory.atomic.wait32 with the infinite timeout: the wait answers
-        // 0 (woken by a notify) or 1 (the value already differed — the
-        // cell's plain loads since never pause, so a satisfied poll is the
-        // caller's fast path); the timed-out answer is unreachable.
+      case "atomicWait":
+      case "atomicWait64": {
+        // memory.atomic.wait32/wait64 with the infinite timeout: the wait
+        // answers 0 (woken by a notify) or 1 (the value already differed —
+        // the cell's plain loads since never pause, so a satisfied poll is
+        // the caller's fast path); the timed-out answer is unreachable. The
+        // wide form's expected word is an i64 (the memarg stays the i32
+        // address's).
         pushArg(0);
         pushArg(1);
         w.byte(OP_I64_CONST).s64(-1n);
-        w.byte(OP_PREFIX_0FE).u32(SUB_ATOMIC_WAIT32);
-        memarg("i32");
+        w.byte(OP_PREFIX_0FE).u32(shape.kind === "atomicWait64" ? SUB_ATOMIC_WAIT64 : SUB_ATOMIC_WAIT32);
+        memarg(shape.kind === "atomicWait64" ? "i64" : "i32");
         deferOrSet();
         return;
       }
@@ -263,9 +277,10 @@ return class extends Base {
       shape.kind === "atomicRegionBase" ||
       shape.kind === "atomicLoad" ||
       shape.kind === "atomicStore" ||
-      shape.kind === "atomicRmwAdd" ||
+      shape.kind === "atomicRmw" ||
       shape.kind === "atomicCas" ||
       shape.kind === "atomicWait" ||
+      shape.kind === "atomicWait64" ||
       shape.kind === "atomicNotify"
     ) {
       this.emitAtomicInline(instr, inline, fail);

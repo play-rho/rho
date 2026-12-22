@@ -570,6 +570,7 @@ function contains(instrs: IrInstr[], instr: IrInstr): boolean {
     for (const cur of stack.pop()!) {
       if (cur === instr) return true;
       if (cur.k === "if") stack.push(cur.then, cur.else);
+      else if (cur.k === "switch") stack.push(...cur.cases.map((c) => c.body), cur.fallback);
       else if (cur.k === "while") stack.push(cur.condInstrs, cur.body);
       else if (cur.k === "blockScope") stack.push(cur.body);
     }

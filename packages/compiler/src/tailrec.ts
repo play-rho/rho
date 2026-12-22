@@ -166,6 +166,9 @@ function listTerminates(list: IrInstr[]): boolean {
       case "if":
         if (listTerminates(instr.then) && listTerminates(instr.else)) return true;
         break;
+      case "switch":
+        if (instr.cases.every((c) => listTerminates(c.body)) && listTerminates(instr.fallback)) return true;
+        break;
       default:
         break;
     }
@@ -245,6 +248,8 @@ function countSelfCalls(list: IrInstr[], name: string): number {
         if (instr.func === name) n++;
       } else if (instr.k === "if") {
         stack.push(instr.then, instr.else);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.condInstrs, instr.body);
       }
@@ -268,6 +273,8 @@ function countCallsTo(list: IrInstr[], names: ReadonlySet<string>): number {
         if (names.has(instr.func)) n++;
       } else if (instr.k === "if") {
         stack.push(instr.then, instr.else);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.condInstrs, instr.body);
       }
@@ -286,6 +293,9 @@ function writesOf(list: IrInstr[], local: number, into: IrInstr[]): void {
     } else if (instr.k === "if") {
       writesOf(instr.then, local, into);
       writesOf(instr.else, local, into);
+    } else if (instr.k === "switch") {
+      for (const c of instr.cases) writesOf(c.body, local, into);
+      writesOf(instr.fallback, local, into);
     } else if (instr.k === "while") {
       writesOf(instr.condInstrs, local, into);
       writesOf(instr.body, local, into);
@@ -375,6 +385,24 @@ function scanTransparentSkip(
       }
       return undefined; // deeper writes: reject
     }
+    if (instr.k === "switch") {
+      // The match dispatch's arms: any write of the skip flag inside one
+      // (beyond a single sanctioned top-level clear per arm) refuses.
+      const arms = [...instr.cases.map((c) => c.body), instr.fallback];
+      for (const arm of arms) {
+        const armWrites = countWrites(arm, skip.cond);
+        if (armWrites === 0) continue;
+        if (
+          armWrites === 1 &&
+          arm.length === 1 &&
+          arm[0]!.k === "storeLocal" &&
+          arm[0]!.dst === skip.cond
+        ) {
+          continue; // the sanctioned clear
+        }
+        return undefined; // deeper writes: reject
+      }
+    }
     if (instr.k === "while") {
       if (countWrites(instr.condInstrs, skip.cond) > 0) return undefined;
       if (countWrites(instr.body, skip.cond) > 0) return undefined;
@@ -402,6 +430,11 @@ function paramCapturedByClosure(fn: IrFunc): boolean {
       }
       if (instr.k === "if") {
         if (walk(instr.then) || walk(instr.else)) return true;
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) {
+          if (walk(c.body)) return true;
+        }
+        if (walk(instr.fallback)) return true;
       } else if (instr.k === "while") {
         if (walk(instr.condInstrs) || walk(instr.body)) return true;
       }
@@ -534,6 +567,23 @@ class BodyTransformer {
         continue;
       }
 
+      if (instr.k === "switch") {
+        // The match dispatch's arms inherit the suffix's carrier the same way
+        // an `if`'s branches do (an arm's completed body returns the carrier;
+        // the suffix after the dispatch serves the not-matched paths).
+        const chain = !inLoop ? scanSuffix(list, i + 1, ANY, target, endOk) : { ok: false, entry: VOID, end: i + 1 };
+        const arms = instr.cases.map((c) => ({
+          body: this.transformList(c.body, chain.ok ? chain.entry : VOID, chain.ok, inLoop),
+        }));
+        const fallback = this.transformList(instr.fallback, chain.ok ? chain.entry : VOID, chain.ok, inLoop);
+        out.push({ k: "switch", cond: instr.cond, base: instr.base, cases: arms, fallback });
+        if (chain.ok && !([...arms.map((a) => a.body), fallback].every(listTerminates))) {
+          for (let j = i + 1; j < chain.end; j++) out.push(list[j]!);
+        }
+        i = chain.ok ? chain.end : i + 1;
+        continue;
+      }
+
       if (instr.k === "while") {
         // Nothing inside a loop may become a back-edge: the loop iterates or
         // exits past the instruction, and an inserted `continue` there would
@@ -578,6 +628,7 @@ function countInstrs(list: IrInstr[]): number {
     for (const instr of instrs) {
       n++;
       if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "switch") stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
     }
   }
@@ -693,6 +744,8 @@ function directCallees(list: IrInstr[], known: ReadonlySet<string>): string[] {
         }
       } else if (instr.k === "if") {
         stack.push(instr.then, instr.else);
+      } else if (instr.k === "switch") {
+        stack.push(...instr.cases.map((c) => c.body), instr.fallback);
       } else if (instr.k === "while") {
         stack.push(instr.condInstrs, instr.body);
       }

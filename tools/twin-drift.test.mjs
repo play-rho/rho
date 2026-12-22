@@ -110,7 +110,7 @@ describe("fn signature drift: rho doc vs the language server", () => {
     assert.equal(formatFnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
     // A generic fn: the written `[K, V]` list is kept.
     const omapInsert = byName.get("omap#omapInsert");
-    assert.ok(omapInsert !== undefined, "collections/omap lost fn omapInsert");
+    assert.ok(omapInsert !== undefined, "std/omap lost fn omapInsert");
     assert.equal(
       fnSignature(omapInsert),
       "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",

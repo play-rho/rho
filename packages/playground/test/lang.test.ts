@@ -380,8 +380,9 @@ describe("createLanguageService hover", () => {
   it("shows builtin functions with their documentation", () => {
     const hover = service.hover("fn main() -> i32 {\n  println(1);\n  0\n}\n", 2, 4);
     assert.ok(hover !== undefined);
-    assert.equal(hover.contents.split("\n")[0], "fn println(value) -> unit");
-    assert.match(hover.contents, /stdout followed by a newline/);
+    assert.equal(hover.contents.split("\n")[0], "fn println(...values) -> unit");
+    assert.match(hover.contents, /followed by a newline/);
+    assert.match(hover.contents, /Of any arity and heterogeneous/);
   });
 
   it("shows every overload of a name, one signature per line", () => {

@@ -171,14 +171,15 @@ fn main() -> i32 {
             iteration order is deterministic within one toolchain version and a contract with
             nobody across versions — the card below prints this build's order so you can see
             it is no order anyone spelled; never write a program around it. Where the order is the
-            meaning, <code>collections/omap</code> is the ordered map: keys live under a comparison
+            meaning, <code>std/omap</code> is the ordered map: keys live under a comparison
             you give, and every walk — <code>omapPairs</code>, <code>omapKeys</code>,
-            <code>omapAt</code> — answers that order, with <code>lowerBound</code> and
-            neighbors on top.
+            <code>omapAt</code> — answers that order, with <code>lowerBound</code>,
+            neighbors and the unordered table's sorted reads
+            (<code>sortedKeys</code>/<code>sortedEntries</code>) on top.
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-inline data-needs="collections/omap std/text std/sort" data-expect="404" data-name="map-order.rho">
+          <figure class="code-card" data-inline data-needs="std/omap std/text std/sort" data-expect="404" data-name="map-order.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">map-order.rho</span>
@@ -186,7 +187,7 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @rho
-import "collections/omap";
+import "std/omap";
 import "std/text";
 
 fn main() -> i32 {
@@ -204,7 +205,7 @@ fn main() -> i32 {
   }
   println("map  : ${inMapOrder}");
 
-  // The ordered map: collections/omap keeps ITS keys under the comparison given,
+  // The ordered map: std/omap keeps ITS keys under the comparison given,
   // and every walk answers that order.
   let mut ranked = omap.omapNew[string, i32](0, fn(a: string, b: string) -> bool {
     text.compare(a, b) < 0

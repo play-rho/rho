@@ -236,12 +236,15 @@ describe("diagnostics code census", () => {
 
   it("the policy's blocks are gap-free through each block's next code", () => {
     const codes = new Set(tableCodes());
-    // The lexer block is contiguous E0001..E0010 (E0008 is the phase-wide
+    // The lexer block is contiguous E0001..E0011 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family; E0010
     // is the path-separator family — `.` is the one separator, so a double
-    // pair lexes as the pointed error).
+    // pair lexes as the pointed error; E0011 is the raw-string-layout
+    // family — the C#/Kotlin indentation and line-shape laws of the
+    // `"""…"""` literal).
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
+    assert.ok(codes.has("E0011"), "E0011 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
     // The checker block is contiguous E0200..E0231: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface

@@ -230,7 +230,11 @@ describe("inline enums: the two-layout law", () => {
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
-    assert.equal(result.wasm!.length, 5874);
+    // −4 on item 96's temp-IR diet (5874 → 5870): find's compare/return
+    // and main's eq/br_if pairs each lose their `local.set T; local.get T`
+    // to the adjacent stack ride (the while fold's straight-line twin) —
+    // two bytes per pair on the two pairs this module spells.
+    assert.equal(result.wasm!.length, 5870);
     await runMain(src, 4);
   });
 

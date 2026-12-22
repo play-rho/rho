@@ -410,11 +410,9 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
-      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
-      // 86 collided with the greet example env89 landed) joined, and the
-      // defer landing's 88-cleanup.rho joins beside it (the card this
-      // merge heals onto the gallery with the example's real badge).
-      "docs/examples/index.html": 87,
+      // threads tier's two examples (90-parallel-filter.rho and
+      // 91-ring-pipeline.rho) join with their own group's two cards.
+      "docs/examples/index.html": 89,
       "docs/interop/index.html": 3,
     };
 
@@ -829,17 +827,18 @@ describe("built website", () => {
     // programs, plus one ?std= arrival per shipped std unit. The sweep
     // compiled every payload clean above; these totals keep it from
     // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: the renumbered
-    // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
-    // payload, process joins with its ?std= arrival, memory joins with
-    // its ?std= arrival and its unit fence beside the composite's other
-    // card growth, and std/toml joins with its ?std= arrival, its unit
-    // page's fences, the api page's writer doc examples and the gallery's
-    // 88-cleanup card — 394 unique payloads, 35 ?std= arrivals, 37
-    // multi-file arrivals (2 project cards + the 35 unit arrivals).
-    assert.equal(stdPayloads, 35, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 394, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 37, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // std unit joins or an example joins the gallery: the threads tier's
+    // two examples (90-parallel-filter.rho and 91-ring-pipeline.rho) join
+    // the gallery with their own group's two card payloads (+2), and the
+    // 394 recording had already drifted to 398 on master's tip before
+    // them (the sweep's link set moved without the pin at the last two
+    // landings); the union's std/omap unit then joined the shipped set —
+    // 39 units, its ?std= arrival and its fences riding the same sweep —
+    // so the union carries 418 unique payloads, 39 ?std= arrivals and 41
+    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 418, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2003,14 +2002,14 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (process,
-    // the process surface, is the newest), and the std page's cards,
-    // the api switch's counts and the unit chunks read the same generated
-    // manifest.
+    // member — it moves exactly when a std unit joins or leaves (omap, the
+    // ordered map moved from @rho-libs/collections, is the newest), and
+    // the std page's cards, the api switch's counts and the unit chunks
+    // read the same generated manifest.
     const units = [
-      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
-      "sort", "test", "text", "time", "toml", "unicode", "wasm",
+      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "error", "fmt", "fs", "hash",
+      "hex", "io", "iter", "json", "log", "math", "memory", "omap", "parallel", "parse", "process", "props", "random", "regex", "securerandom", "simd",
+      "sort", "stream", "test", "text", "time", "toml", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2510,9 +2509,10 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    // The IO landing's cat/wc/grep examples joined the gallery (measures
-    // 152.03 over the union tree).
-    assert.ok(gzipKb("examples") < 154, "examples grew past its budget");
+    // The threads tier's two examples joined the gallery with their own
+    // group (the filter's and the pipeline's sources plus their encoded
+    // hrefs; measures 162.63 over the union tree).
+    assert.ok(gzipKb("examples") < 164, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2549,8 +2549,9 @@ describe("built website", () => {
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
     // tagline grows: memory's entry joined with the item-94 statistics
-    // landing, and the parallel entry's tagline grew with the SPSC ring
-    // landing (measures 6.14).
+    // landing, the parallel entry's tagline grew with the SPSC ring
+    // landing, and the ordered-map landing's std/omap entry joined
+    // (measures 6.69).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2576,12 +2577,13 @@ describe("built website", () => {
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
     // (the toml landing's composite measured 526.28; the IO landing's
-    // stream and fs units joined, and the SPSC ring landing grew
-    // parallel's chunk 12.92 to 18.50 — the union measures 569.62). The
-    // library modules' sources ship in their own per-package chunks
-    // beside these. Raise when the library's docs or sources grow.
+    // stream and fs units joined, the SPSC ring landing grew parallel's
+    // chunk 12.92 to 18.50, and the ordered-map landing's std/omap chunk
+    // joined at 16.31 — the union measures 585.92). The library modules'
+    // sources ship in their own per-package chunks beside these. Raise
+    // when the library's docs or sources grow.
     assert.ok(
-      unitChunkTotal < 575,
+      unitChunkTotal < 592,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2653,12 +2655,12 @@ describe("built website", () => {
     // release-note bullet (bilingual) rides it. The compiler.js budget
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The day's landings' entries — the runtime
-    // package, the trap law, the synthesized Clone, the build defines, the
-    // memory statistics and the housekeeping's additions and removal —
-    // moved it past the 192 recording (measures 193.45 there), and
-    // std/toml's Added entry joins with this landing on the composite.
-    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
+    // version's section. The day's landings' entries moved it past the
+    // 192 recording, the composite's own entries (the SPSC ring, the
+    // canonical-flat boundary, the variadics, the IO traits) landed past
+    // the 200 recording, and the ordered-map landing's entry joins (the
+    // union measures 206.37).
+    assert.ok(gzipKb("changelog") < 212, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -2677,8 +2679,12 @@ describe("built website", () => {
     // loaded through the real manifest walk) with every module's source —
     // the multi-file programs the tree opens and the Tests tab runs. Raise
     // when an example joins the gallery or a project ships; the margin
-    // stays a few percent over the measurement, not byte golfing.
-    assert.ok(gzipKb("playground-examples") < 72, "playground-examples grew past its budget");
+    // stays a few percent over the measurement, not byte golfing. The IO
+    // landing's cat/wc/grep trio joined the gallery (measures 73.03), and
+    // the threads tier's two examples join beside them (the two sources'
+    // whole bytes ride the tree's data; measures 77.17 over the union
+    // tree).
+    assert.ok(gzipKb("playground-examples") < 79, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -2689,9 +2695,10 @@ describe("built website", () => {
     // joining moves it by that unit's whole size, and the ceiling keeps
     // the ~10% margin over the measurement this tripwire has always
     // carried. It moves when a unit's source grows or a unit joins:
-    // memory, the 33rd unit, joined with the item-94 statistics landing
-    // (measures 572.9).
-    assert.ok(gzipKb("std-sources") < 616, "std-sources grew past its budget");
+    // memory, the 33rd unit, joined with the item-94 statistics landing,
+    // the IO landing's stream and fs sources joined, and the ordered-map
+    // landing's std/omap joined (the union measures 619.65).
+    assert.ok(gzipKb("std-sources") < 650, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
