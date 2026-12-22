@@ -311,8 +311,8 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 1\.1/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.0/);
+          assert.match(message, /built for rho ABI 1\.2/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 1\.1/);
           assert.match(message, /Rebuild the package/);
           return true;
         },
@@ -346,7 +346,7 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /built for rho ABI 0\.9/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.0/);
+          assert.match(message, /provides ABI 1\.1/);
           assert.match(message, /major differs/);
           return true;
         },

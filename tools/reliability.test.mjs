@@ -215,6 +215,8 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
         "memory:memory",
         "function:__rho_live_objects",
         "function:__rho_trap_leaked",
+      "function:rho_trap",
+        "function:rho_trap",
         "function:__rho_stats_allocs",
         "function:__rho_stats_frees",
         "function:__rho_stats_live_bytes",
@@ -1875,10 +1877,11 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
    * The reuse half of the contract, shared by all four trap classes: a
    * clean call computes identically, re-entry is not poisoned (the next
    * export resets the stack counter, exercised past half the budget), the
-   * record stays pending, and clean calls neither reclaim nor add to the
-   * stranded set.
+   * entry law clears the record at its door (every export entry stores
+   * kind 0 in its prologue — the trap's own words were read before the
+   * door), and clean calls neither reclaim nor add to the stranded set.
    */
-  async function assertReusable(instance, liveAfterTrap, recordAfterTrap) {
+  async function assertReusable(instance, liveAfterTrap) {
     const E = instance.exports;
     assert.equal(E.add(20, 22), 42, "a clean call on the trapped instance computes");
     assert.equal(
@@ -1887,7 +1890,7 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
       "re-entry is not poisoned: the next export's prologue resets the stack counter",
     );
     const record = trapRecord(instance);
-    assert.equal(record.kind, recordAfterTrap.kind, "the record stays pending across clean calls");
+    assert.equal(record.kind, 0, "a clean export entry cleared the record at its door (the entry law)");
     assert.equal(
       E.__rho_live_objects(),
       liveAfterTrap,
@@ -1904,7 +1907,7 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
     assert.equal(record.index, 5, "the record carries the index");
     assert.equal(record.length, 1, "the record carries the array's length");
     assert.ok(record.offset > 0, "the record carries the access's source offset");
-    await assertReusable(instance, 1, record);
+    await assertReusable(instance, 1);
   });
 
   it("a division fault (divisor zero, and i32 MIN / -1) traps with the kind-3 record", async () => {
@@ -1917,7 +1920,7 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
     assert.equal(record.index, 0, "the record's first operand is the divisor");
     assert.equal(record.length, 9, "the record's second operand is the dividend");
     assert.ok(record.offset > 0, "the record carries the division site's offset");
-    await assertReusable(instance, 1, record);
+    await assertReusable(instance, 1);
 
     // MIN / -1 is the same trap class (the hardware overflow case): the
     // divisor lands in the record and the instance survives it too.
@@ -1953,7 +1956,7 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
     // resets it, and cleanDeep(3000) proves re-entry is not poisoned (the
     // record's own kind-4 check would trip immediately on a poisoned
     // counter).
-    await assertReusable(instance, 1, record);
+    await assertReusable(instance, 1);
   });
 
   it("an out-of-memory abort traps with the kind-2 record and strands the growing array", async () => {
@@ -1967,7 +1970,7 @@ describe("reliability: the instance contract after a trap", { skip: loadSkip }, 
     assert.ok(record.index >= 100000 * 4, `the recorded size is the precise fill's allocation, got ${record.index}`);
     assert.equal(record.length, 0, "an allocation has no length operand");
     assert.equal(record.offset, 0, "an allocation has no source position to name");
-    await assertReusable(instance, 1, record);
+    await assertReusable(instance, 1);
   });
 
   it("only main's prologue clears the pending flag; stranded objects stay counted", async () => {

@@ -74,7 +74,7 @@ function stripCustomSection(wasm, name) {
 }
 
 describe("cli: the exports map", () => {
-  it("declares exactly the browserslist, doc, embed, glue, hostmode, manifest, profiles and std subpaths, and every target exists", () => {
+  it("declares exactly the browserslist, cache, doc, embed, glue, hostmode, manifest, profiles and std subpaths, and every target exists", () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
     // The CLI itself is a bin, not a library entry: importing the package
     // root would run the command, so `.` stays undeclared on purpose.
@@ -87,6 +87,7 @@ describe("cli: the exports map", () => {
     // and the one precedence chain the plugins and the CLI resolve through.
     assert.deepEqual(Object.keys(pkg.exports).sort(), [
       "./browserslist",
+      "./cache",
       "./doc",
       "./embed",
       "./glue",
