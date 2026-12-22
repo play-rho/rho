@@ -1,19 +1,35 @@
 // The type checker, index and slice expressions, frozen field paths and their call results — Checker members moved verbatim from checker.ts.
 
 import {
+  AssignStmt,
+  BinaryExpr,
   CallExpr,
   Expr,
   FieldExpr,
   IdentExpr,
   IndexExpr,
+  IndexTarget,
   IntLitExpr,
   PathExpr,
   SliceExpr,
   TypeExpr,
 } from "../ast.js";
-import { FIX_INDEX_SWITCH_MAX, RhoType, isFixArray, isSlice, typeName } from "../types.js";
+import { Span, mergeSpans } from "../span.js";
+import {
+  EnumType,
+  FIX_INDEX_SWITCH_MAX,
+  FnSignature,
+  PrimType,
+  RhoType,
+  StructType,
+  isFixArray,
+  isSlice,
+  typeName,
+} from "../types.js";
+import { COMPOUND_BINARY_OP } from "./trait-decls.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { deepCloneAst } from "./mono-helpers.js";
 import { looksLikeTypeName } from "./names.js";
 
 export function WithIndexing<TBase extends CheckerCtor>(Base: TBase) {
@@ -169,6 +185,22 @@ return class extends Base {
       this.indexSites.set(expr, { kind: "slice_get", isMethod: true, typeArgs: [objectType.def.slice.elem] });
       return objectType.def.slice.elem;
     }
+    // A user type's index read: the `Index` trait's `get` requirement,
+    // dispatched exactly like the written `t.get(i)` call — the site lowers
+    // as the same mangled method call, the associated `Item` rides the
+    // materialized signature's return type, and every law (arity, the
+    // observing-read context) runs through the ordinary method path. Tuples
+    // stay out: no impl can name one, so their read keeps the plain refusal.
+    if (
+      (objectType.kind === "struct" && objectType.def.isTuple !== true) ||
+      objectType.kind === "enum" ||
+      objectType.kind === "prim"
+    ) {
+      const getSig = this.resolveIndexMethod(objectType, "get", expr.index.span);
+      if (getSig !== undefined) {
+        return this.checkUserIndexCall(expr, getSig, objectType);
+      }
+    }
     const hint =
       objectType.kind === "map"
         ? "use m.get(k), which answers Option[V]"
@@ -176,7 +208,11 @@ return class extends Base {
           ? "sets have no positions; use s.has(v)"
           : objectType.kind === "prim" && objectType.name === "string"
             ? "use for..in to walk characters, s.charAt(i) for one character, or s.byteAt(i) for one byte"
-            : "only Array[T] and Bytes values can be indexed";
+            : (objectType.kind === "prim" ||
+                (objectType.kind === "struct" && objectType.def.isTuple !== true) ||
+                objectType.kind === "enum")
+              ? `write 'impl Index for ${typeName(objectType)}' with 'fn get(self, i: i32) -> Item' to index it`
+              : "only Array[T] and Bytes values can be indexed";
     this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
     this.checkExpr(expr.index, undefined);
     this.maybeTypeArgsHint(expr);
@@ -248,6 +284,133 @@ return class extends Base {
       index.span,
       "E0220",
     );
+  }
+
+  /**
+   * The `Index` impl's `get`/`set` requirement for a receiver, materialized
+   * exactly the way `t.get(i)`/`t.set(i, v)` would resolve it: the concrete
+   * impl registers its mangled methods in the type's method table, and a
+   * generic trait impl template (`impl[X] Index for Grid[X]`) materializes
+   * per receiver through the trait path. Answers the signature only when the
+   * method carries the `Index` trait's own name — an inherent method or
+   * another trait's method of the same name is that trait's surface, not the
+   * index form (impl methods are not overloadable, so one name is one body).
+   */
+  resolveIndexMethod(
+    recvType: StructType | EnumType | PrimType,
+    methodName: "get" | "set",
+    span: Span,
+  ): FnSignature | undefined {
+    const tName = typeName(recvType);
+    let sig = this.methods.get(tName)?.get(methodName);
+    if (
+      sig === undefined &&
+      (recvType.kind === "struct" || recvType.kind === "enum")
+    ) {
+      sig = this.instantiateGenericTraitMethod(recvType, methodName, span, "Index");
+    }
+    if (sig === undefined || sig.traitName !== "Index") return undefined;
+    return sig;
+  }
+
+  /**
+   * Check a user index read as the method call it IS: the site synthesizes
+   * the `get` call (a cloned receiver — the original already checked here —
+   * and the index as the call's argument) and runs it through the ordinary
+   * method path, so every law the written `t.get(i)` obeys, the index form
+   * obeys: the index argument checks against the trait's `i32`, the receiver
+   * obeys the observing-read context, capability contracts and the static-
+   * dispatch bound law all run. The lowerer lowers the recorded call exactly
+   * as a written call lowers (borrowed or owning receiver, value-struct group
+   * ABI — the shapes the impl's own receiver spelling chooses).
+   */
+  checkUserIndexCall(
+    expr: IndexExpr,
+    sig: FnSignature,
+    _recvType: StructType | EnumType | PrimType,
+  ): RhoType {
+    const call: CallExpr = {
+      kind: "CallExpr",
+      callee: {
+        kind: "FieldExpr",
+        object: deepCloneAst(expr.object),
+        field: "get",
+        fieldSpan: expr.index.span,
+        span: expr.index.span,
+      },
+      args: [expr.index],
+      span: expr.span,
+    };
+    const itemType = this.checkMethodCallExpr(call, call.callee as FieldExpr, undefined);
+    this.userIndexCalls.set(expr, call);
+    return itemType;
+  }
+
+  /**
+   * Check a user index write as the method call it IS. The synthesized `set`
+   * call carries the whole statement: its receiver is a cloned copy of the
+   * object expression (the original was already checked — the mut place law
+   * and the frozen-region guard ran above — and the call path checks its own
+   * copy exactly like the written `t.set(i, v)` would), its first argument
+   * is the written index, and its second argument is the written value — or,
+   * for the compound form `t[i] op= v`, the read-compute expression the
+   * checker assembles here: the impl's own `get` call on the left of the
+   * statement's binary operator, the written value on its right, checked
+   * with the `Item` expectation so the operator's ordinary rule (the plain
+   * operator, an operator-trait impl, the shift-count freedom) decides
+   * whether the computation answers the `Item` the `set` stores. The lowerer
+   * lowers the recorded call, nothing else.
+   */
+  checkUserIndexAssign(
+    stmt: AssignStmt,
+    setSig: FnSignature,
+    recvType: StructType | EnumType | PrimType,
+  ): void {
+    const target = stmt.target;
+    if (target.kind !== "IndexTarget") return; // the dispatcher guarantees it
+    let valueArg: Expr = stmt.value;
+    if (stmt.op !== "=") {
+      const getSig = this.resolveIndexMethod(recvType, "get", target.index.span);
+      if (getSig === undefined) {
+        // The trait requires both methods, so a `set` with no `get` cannot
+        // register; recovery keeps the statement checked for its value only.
+        this.checkExpr(stmt.value, undefined);
+        return;
+      }
+      const getCall: CallExpr = {
+        kind: "CallExpr",
+        callee: {
+          kind: "FieldExpr",
+          object: deepCloneAst(target.object),
+          field: "get",
+          fieldSpan: target.index.span,
+          span: target.index.span,
+        },
+        args: [deepCloneAst(target.index)],
+        span: target.span,
+      };
+      valueArg = {
+        kind: "BinaryExpr",
+        op: COMPOUND_BINARY_OP[stmt.op],
+        left: getCall,
+        right: stmt.value,
+        span: mergeSpans(target.span, stmt.value.span),
+      };
+    }
+    const setCall: CallExpr = {
+      kind: "CallExpr",
+      callee: {
+        kind: "FieldExpr",
+        object: deepCloneAst(target.object),
+        field: "set",
+        fieldSpan: target.index.span,
+        span: target.index.span,
+      },
+      args: [target.index, valueArg],
+      span: stmt.span,
+    };
+    this.checkMethodCallExpr(setCall, setCall.callee as FieldExpr, undefined);
+    this.userIndexAssignCalls.set(stmt, setCall);
   }
 
   /**

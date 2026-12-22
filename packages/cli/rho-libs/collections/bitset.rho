@@ -65,6 +65,37 @@ pub struct Bitset {
   words: Array[i64],
 }
 
+/// The index surface: `s[i]` reads bit `i` and `s[i] = v` writes it, the
+/// same walks `test`/`set`/`clear` spell, so the two surfaces cannot drift.
+/// The read answers `test`'s law: a negative or beyond-span index reads as
+/// the unset bit it is, never a trap — a bitset's universe is every
+/// non-negative index, so no read is out of range. The write answers
+/// `set`/`clear`: `true` sets (a negative index is ignored, one past the
+/// span grows the words array by whole zero words first), `false` clears
+/// (nothing beyond the span, then trimmed). The write needs a `let mut`
+/// root, exactly as every mut call does; the reads never do.
+impl Index for Bitset {
+  /// The read answers a bit: `true` when set, `false` otherwise.
+  type Item = bool;
+
+  /// Bit `i` is set — `test`'s answer, negative and beyond-span reads
+  /// included (false, never a trap: the module header's no-trap law).
+  fn get(self, i: i32) -> bool {
+    test(self, i)
+  }
+
+  /// Bit `i` becomes `v` — `set` under `true`, `clear` under `false`.
+  fn set(mut self, i: i32, v: bool) {
+    if v {
+      let grown = set(self, i);
+      self.words = grown.words;
+      return;
+    }
+    let cleared = clear(self, i);
+    self.words = cleared.words;
+  }
+}
+
 /// Equality is structural on the trimmed word arrays (the header's law),
 /// so `==` and `!=` work on two Bitset values directly.
 impl Eq for Bitset {

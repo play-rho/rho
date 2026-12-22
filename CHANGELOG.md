@@ -304,6 +304,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+- **indexing overloads and cast-invoked conversions** — a user type joins
+  the index surface with one impl, and the conversion spellings join the
+  same way. `impl Index for Grid { type Item = i32; fn get(self, i: i32)
+  -> i32 { ... } fn set(mut self, i: i32, v: i32) { ... } }` makes `t[i]`
+  and `t[i] = v` legal on that type (the compiler provides the trait —
+  a user `trait Index` refuses as a duplicate): the read dispatches to the
+  impl's `get` and the write to its `set`, lowered exactly as the written
+  method calls lower (the compound forms read, compute and write back;
+  the write needs a `let mut` root, the read never does; a generic
+  template `impl Index for Grid[T]` covers every instantiation and a
+  `T: Index` body reads through the bound with `T.Item` naming the
+  element). `t[i]` is the trapping read — `get` answers `Item`, never an
+  `Option`, and an impl binding `Item` to an `Option[...]` refuses; the
+  non-trapping read is the author's own `tryGet`/`getOr` method — and an
+  impl for a type whose `t[i]` already answers (`Array[T]`, `Bytes`, the
+  fixed arrays, the slice views, `Map`/`Set`, `string`) refuses: the
+  built-in index is the compiler's own. `s as T` converts through `impl
+  From[S] for T` for every pair the scalar cast table does not own (the
+  same impl `?` consults, one conversion serving both surfaces; the
+  target joins as a struct, enum, scalar prim, `string` or `Bytes`; a
+  pair the table owns refuses at the impl — the built-in law wins where
+  both apply), and `s as? T` is the fallible spelling, answering the
+  `impl TryFrom[S] for T` method's own `Result[T, E]` (`as?` never borrows
+  the table — it is total — and binds exactly like `as`).
+  collections/bitset and graphics/linalg/mat gain index impls (the
+  bitset's reads stay no-trap per its universe law; the matrices read
+  row-major flattened and trap out of range naming the index), their
+  drivers byte-identical; `string.fromBytes` and the parser's integers
+  are reachable as `as` and `as?` in the new example
+  (examples/92-index-and-conversions.rho, pinned in
+  tests/examples/index-conversions.test.rho); the refusals are pinned
+  (an `as` with no `From`, a cast-table-pair impl, an `Index` on a
+  builtin index, the `Item`-binds-Option law), a user index out of range
+  traps with its located record while the same type's `tryGet` answers
+  None, and the syntax index, the tree-sitter grammar (with the `as?`
+  shape), the errors page's conversion-impl family and the spec's
+  indexing and casts chapters carry the law.
 - **the manifest's `[host]` table and the WASI tier gate** — the host
   surface a build names, spelled and enforced. `[host] wasi = "none" |
   "streams" | "fs" | "full"` (absent: `"full"`, byte-identical to the

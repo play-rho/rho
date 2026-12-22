@@ -978,6 +978,22 @@ return class extends Base {
 
   /** `expr as T`: evaluate the operand, then convert it into `dst`. */
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void {
+    // A conversion the project provides (`impl From[S] for T` for `as`,
+    // `impl TryFrom[S] for T` answering `Result[T, E]` for `as?`): the plain
+    // call the impl's method is, the operand its one argument. The RC
+    // discipline is the ordinary call's — a heap operand moves into the
+    // conversion, the reference dups when the operand is used again.
+    const convFn = this.check.castCalls.get(expr);
+    if (convFn !== undefined) {
+      const arg = this.evalToTemp(expr.expr, "castArg");
+      if (arg === undefined) return;
+      if (dst !== undefined && dst.wasm !== "none") {
+        this.emit({ k: "call", dst: dst.index, func: convFn, args: [arg.index], span: expr.span });
+      } else {
+        this.emit({ k: "call", func: convFn, args: [arg.index], span: expr.span });
+      }
+      return;
+    }
     if (dst === undefined) {
       this.evalExpr(expr.expr, undefined);
       return;

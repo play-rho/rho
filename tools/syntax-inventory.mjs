@@ -490,8 +490,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "indexing.rho",
     group: "collections",
-    spellings: ["a[i]", "a[i] = v"],
-    spec: ["a[i] = v", "indexed place"],
+    spellings: ["a[i]", "a[i] = v", "impl Index for Grid"],
+    spec: ["a[i] = v", "indexed place", "impl Index for Grid", "the trapping read"],
     sections: ["Indexing sugar"],
   },
   {
@@ -531,8 +531,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "from-conversion.rho",
     group: "errors",
-    spellings: ["impl From[E] for F"],
-    spec: ["impl From", "impl From[E] for F"],
+    spellings: ["impl From[E] for F", "impl TryFrom[S] for T", "s as? T"],
+    spec: ["impl From", "impl From[E] for F", "impl TryFrom[S] for T", "s as? T", "Result[T, E]"],
     sections: ["Built-in generic and collection types"],
   },
 

@@ -48,6 +48,7 @@ import {
   canBeTraitObject,
   makeCloneTraitDecl,
   makeDropTraitDecl,
+  makeIndexTraitDecl,
   makeOperatorTraitDecl,
   makeShowTraitDecl,
 } from "./trait-decls.js";
@@ -115,6 +116,7 @@ return class extends Base {
     this.traits.set("Show", makeShowTraitDecl());
     this.traits.set("Drop", makeDropTraitDecl());
     this.traits.set("Clone", makeCloneTraitDecl());
+    this.traits.set("Index", makeIndexTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -137,6 +139,28 @@ return class extends Base {
       if (item.name === "Drop") {
         this.error(
           `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `Index` is the compiler's indexing trait: `t[i]` and `t[i] = v`
+      // consult `impl Index for T` headers, and the name must keep meaning
+      // exactly that.
+      if (item.name === "Index") {
+        this.error(
+          `trait 'Index' is the compiler's indexing trait — write 'impl Index for T { type Item = ...; fn get(self, i: i32) -> Item; fn set(mut self, i: i32, v: Item); }' to make 't[i]' and 't[i] = v' legal; the trait itself cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `TryFrom` is the compiler's fallible conversion trait: `s as? T`
+      // consults `impl TryFrom[S] for T` headers, and the name must keep
+      // meaning exactly that.
+      if (item.name === "TryFrom") {
+        this.error(
+          `trait 'TryFrom' is the compiler's fallible conversion trait — write 'impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }' to make 's as? T' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
           "E0206",
         );

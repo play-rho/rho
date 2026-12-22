@@ -540,8 +540,45 @@ fn main() -> i32 {
           <p>
             Maps, sets and strings take no index: the diagnostics name their accessors instead
             (<code>m.get(k)</code> / <code>m.set(k, v)</code>, <code>s.has(v)</code>, and for
-            strings <code>for..in</code> or <code>s.charAt(i)</code>), and indexing any other type
-            is rejected outright.
+            strings <code>for..in</code>, <code>s.charAt(i)</code> or <code>s.byteAt(i)</code>).
+          </p>
+          <p>
+            A user type joins the surface with the <code>Index</code> trait, a compiler-provided
+            declaration (a user <code>trait Index</code> is rejected as a duplicate) the impl needs
+            no trait of its own:
+          </p>
+          <pre class="code"><code>impl Index for Grid {
+  type Item = i32;
+  fn get(self, i: i32) -> i32 { ... }
+  fn set(mut self, i: i32, v: i32) { ... }
+}</code></pre>
+          <p>
+            <code>grid[i]</code> dispatches to the impl's <code>get</code> and
+            <code>grid[i] = v</code> to its <code>set</code> — the read and the write lower exactly
+            as the written <code>grid.get(i)</code> / <code>grid.set(i, v)</code> calls do, the
+            compound forms reading, computing and writing back. The element is the trait's
+            associated type, so the read answers exactly the type the impl binds
+            (<code>type Item = i32;</code>); a generic template (<code>impl Index for Grid[T]</code>,
+            binding <code>type Item = T;</code>) covers every instantiation of the type, and a body
+            bounded by the trait (<code>fn first[T: Index](m: T) -> T.Item { m[0] }</code>) reads
+            through the bound, the same static dispatch every bound method call takes. The write is
+            a mut call — a <code>let mut</code> root required, the one mutability law every write
+            through a binding obeys — and the read needs none, exactly as the built-ins read. The
+            trait's associated member keeps <code>dyn Index</code> out of the language: dispatch
+            stays compile-time.
+          </p>
+          <p>
+            <code>t[i]</code> is the trapping read. <code>get</code> answers <code>Item</code> —
+            never an <code>Option</code> — so an index with no honest element traps with its
+            located record, exactly as the built-ins read; an impl that binds <code>Item</code> to
+            an <code>Option[...]</code> refuses. The non-trapping read is an ordinary method the
+            type's author writes — <code>tryGet(i) -> Option[Item]</code>,
+            <code>getOr(i, fallback)</code> — never an index form. The types whose <code>t[i]</code>
+            already answers keep the compiler's own surface: an <code>impl Index</code> for
+            <code>Array[T]</code>, <code>Bytes</code>, the fixed arrays, the slice views,
+            <code>Map</code>/<code>Set</code> (the lookup stays a lookup answering
+            <code>Option</code>) or <code>string</code> refuses. Indexing any other type without an
+            impl is rejected, the refusal naming the impl spelling.
           </p>
           <p>
             Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
@@ -946,10 +983,11 @@ fn main() -> i32 {
             </table>
           </div>
           <p>
-            Prefix <code>!</code> and unary <code>-</code> sit above all of them. The postfix cast
-            <code>expr as Type</code> binds tighter than every operator, including unary minus:
-            <code>-1e21 as i32</code> is <code>-(1e21 as i32)</code>, not
-            <code>(-1e21) as i32</code>. <code>&amp;&amp;</code> and <code>||</code> short-circuit.
+            Prefix <code>!</code> and unary <code>-</code> sit above all of them. The postfix casts
+            <code>expr as Type</code> and <code>expr as? Type</code> bind tighter than every
+            operator, including unary minus: <code>-1e21 as i32</code> is
+            <code>-(1e21 as i32)</code>, not <code>(-1e21) as i32</code>. <code>&amp;&amp;</code>
+            and <code>||</code> short-circuit.
             Integer division and remainder truncate toward zero (<code>-7 / 2</code> is
             <code>-3</code>, <code>-7 % 2</code> is <code>-1</code>); a division or modulo by zero
             traps at run time.
@@ -1181,8 +1219,39 @@ fn main() -> i32 {
             Float-to-byte saturates first and then clamps, so <code>300.9 as byte</code> is
             <code>255</code>, never a wrapped <code>44</code>. Every other pair — including
             anything that is not a numeric type, <code>byte</code> or <code>char</code> on either
-            side, and function types — is rejected by the checker.
+            side, and function types — is rejected by the checker, with the conversion impls
+            named as the escape hatch (below).
           </p>
+          <p>
+            Every pair the table does not own joins through the project's own conversions, both
+            spellings of one law:
+          </p>
+          <ul class="spec-list">
+            <li>
+              <code>s as T</code> converts through
+              <code>impl From[S] for T { fn from(s: S) -&gt; T { ... } }</code> — the same impl the
+              <code>?</code> operator consults to lift one error type into another, so one
+              conversion serves both surfaces. The target joins as a user struct or enum, or a
+              scalar prim, <code>string</code> or <code>Bytes</code> whose conversion the project
+              provides (the decode shape: <code>impl From[Bytes] for string</code> wraps the lossy
+              decoder, and <code>bytes as string</code> becomes legal). A pair the table owns
+              refuses at the impl — <code>impl From[i64] for i32</code> cannot exist, because the
+              built-in law wins where both apply and <code>x as i32</code> already converts,
+              truncating or saturating by the table.
+            </li>
+            <li>
+              <code>s as? T</code> is the fallible spelling: it converts through
+              <code>impl TryFrom[S] for T { fn tryFrom(s: S) -&gt; Result[T, E] { ... } }</code> and
+              answers the impl's own <code>Result[T, E]</code> — the parse and strict-decode shapes
+              (<code>impl TryFrom[string] for i32</code> wrapping the parser,
+              <code>"42" as? i32</code> answering <code>Result</code>). <code>as?</code> never
+              borrows the table: a scalar pair refuses naming the infallible spelling, because the
+              table is total — nothing about it can fail. <code>as?</code> binds exactly like
+              <code>as</code> (postfix, tighter than every operator), and a <code>?</code> after it
+              rides the Result the conversion answers: <code>(s as? i32)?</code> — or without the
+              parentheses, the postfix chain reading left to right.
+            </li>
+          </ul>
 
           <h3 id="match">Matching: <code>match</code></h3>
           <ul class="spec-list">
@@ -2446,8 +2515,9 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0236</code> (E0217 the top-level-constant family, E0218 the
-              mutating-methods family, E0219 the From conversion impls family,
+              <code>E0238</code> (E0217 the top-level-constant family, E0218 the
+              mutating-methods family, E0219 the conversion impls (From, TryFrom)
+              family,
               E0220 the explicit-type-arguments family, E0221 the drop hook's
               impl law, E0222 the trait impl membership family, E0223 the
               inline-enum placements family, E0224 the import file spellings
@@ -2680,8 +2750,8 @@ fn main() -&gt; i32 {
                   <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
                   <th scope="row"><code>E0219</code></th>
                   <td>type checker</td>
-                  <td>From conversion impls</td>
-                  <td>an <code>impl From[E] for F</code> — the <code>?</code> operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (<code>From[E]</code>), the target after <code>for</code> must be a concrete user struct or enum, the block must carry exactly one method <code>fn from(e: E) -> F</code> with no <code>self</code>, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user <code>trait From</code> declaration is refused — the name is the compiler's</td>
+                  <td>the conversion impls (From, TryFrom)</td>
+                  <td>a conversion impl violating its header law. <code>impl From[S] for T { fn from(s: S) -> T }</code> — the conversion surface <code>?</code> consults to lift one error type into another and <code>s as T</code> consults for every pair the scalar cast table does not own — and <code>impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }</code> — the fallible surface <code>s as? T</code> consults, answering the impl's own <code>Result[T, E]</code> — each carries: exactly one source type argument on the trait name (<code>From[S]</code>), a concrete target after <code>for</code> (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no <code>self</code>), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (<code>impl From[i64] for i32</code> cannot shadow <code>x as i32</code>), a target with no conversion surface refuses (an array, a map, a slice), and a user <code>trait From</code> or <code>trait TryFrom</code> declaration is refused — the names are the compiler's</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0220</code></th>

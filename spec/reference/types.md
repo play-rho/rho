@@ -549,6 +549,39 @@ string element, a Map lookup. Mut-*method* calls through an index step stay
 refused (E0218's receiver law is unchanged — the borrowed-receiver surface
 does not yet traverse collections).*
 
+A user type joins the surface with the `Index` trait, a compiler-provided
+declaration (a user `trait Index` is rejected as a duplicate) the impl needs no
+trait of its own:
+
+```rho
+impl Index for Grid {
+  type Item = i32;
+  fn get(self, i: i32) -> i32 { ... }
+  fn set(mut self, i: i32, v: i32) { ... }
+}
+```
+
+`grid[i]` dispatches to the impl's `get` and `grid[i] = v` to its `set` — the read
+and the write lower exactly as the written `grid.get(i)` / `grid.set(i, v)` calls do,
+the compound forms reading, computing and writing back. The element is the trait's
+associated type, so the read answers exactly the type the impl binds (`type Item =
+i32;`); a generic template (`impl Index for Grid[T]`, binding `type Item = T;`) covers
+every instantiation of the type, and a body bounded by the trait (`fn first[T: Index](m:
+T) -> T.Item { m[0] }`) reads through the bound, the same static dispatch every bound
+method call takes. The write is a mut call — a `let mut` root required, the one
+mutability law every write through a binding obeys — and the read needs none, exactly
+as the built-ins read. The trait's associated member keeps `dyn Index` out of the
+language: dispatch stays compile-time.
+
+`t[i]` is the trapping read. `get` answers `Item` — never an `Option` — so an index
+with no honest element traps with its located record, exactly as the built-ins read;
+an impl that binds `Item` to an `Option[...]` refuses. The non-trapping read is an
+ordinary method the type's author writes — `tryGet(i) -> Option[Item]`,
+`getOr(i, fallback)` — never an index form. The types whose `t[i]` already answers
+keep the compiler's own surface: an `impl Index` for `Array[T]`, `Bytes`, the fixed
+arrays, the slice views, `Map`/`Set` (the lookup stays a lookup answering `Option`)
+or `string` refuses.
+
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases — `keys()`/`values()` and a
 `for` loop walk the same order. A `set` on a key the table

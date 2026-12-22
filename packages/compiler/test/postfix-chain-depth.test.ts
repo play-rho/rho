@@ -83,7 +83,7 @@ describe("parser limits: the postfix chain depth arms", () => {
     const { result, hits } = depthHits(`fn main() -> i32 { let a = [1]; return a${"[0]".repeat(300)}; }`);
     assert.equal(hits.length, 0, `no depth diagnostic below the limit: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
     const typeHits = result.diagnostics.filter((d) =>
-      d.message === "cannot index a value of type 'i32'; only Array[T] and Bytes values can be indexed",
+      d.message === "cannot index a value of type 'i32'; write 'impl Index for i32' with 'fn get(self, i: i32) -> Item' to index it",
     );
     assert.equal(typeHits.length, 1, "the chain's one honest type refusal stays");
   });

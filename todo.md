@@ -274,36 +274,6 @@ its refusals (a downcast to a non-subtype, an operator trait as `dyn`) and
 its LSP hover; `std/fmt`'s `Show` gains a default `toStr` in the test tree;
 the `.d.ts` of an exported `dyn` parameter states the law.
 
-### 62. Indexing overloads and cast-invoked conversion traits
-
-**Why.** `arr[i]` is a language builtin for `Array`, `Bytes`, fixed arrays
-and strings' byte access; a user's matrix, ring buffer or bitset writes
-`get(i)`/`set(i, v)` and cannot be indexed. `as` converts between scalars
-by the cast table and nothing else; `From` serves `?` only, so
-`"12" as i32` or `bytes as string` cannot exist.
-
-**Change.** (1) `trait Index { type Item; fn get(self, i: i32) -> Item;
-fn set(mut self, i: i32, v: Item); }` — the associated type is item 75's,
-so this item follows it: `impl Index for T` makes `t[i]` and `t[i] = v`
-legal (the place law the tree's borrowed-receiver surface carries routes
-writes), and `t[i]` **always traps** on an out-of-range index with a
-located record: indexing never answers `Option` and never unwraps one,
-exactly as the built-ins read (`Array` and `Bytes` `get` trap,
-`getUnchecked` is the explicit unchecked read, `Map.get` is a lookup and
-answers `Option`). A non-trapping read is an ordinary method the type's
-author writes — `tryGet(i) -> Option[Item]`, `getOr(i, fallback)` — never
-an index form. (2) `impl From[S] for T`
-(`fn from(s: S) -> T`) makes `s as T` legal for non-scalar conversions —
-fallible ones through `impl TryFrom` with `s as? T` answering `Result[T,
-E]` — with the rule that the scalar cast table wins where both apply.
-
-**Acceptance.** `@rho-libs/collections/bitset` and `graphics/linalg/mat`
-gain index impls and their drivers hold byte-for-byte; `std/text`'s
-`string.fromBytes` and `parse`'s integer parsers are reachable as `as`
-and `as?` in an example; the refusals (an `as` with no `From`, an `Index`
-on a type with a builtin index) are pinned; a user index out of range
-traps with its record while the same type's `tryGet` answers `None`.
-
 ### 63. Inline collections: inline enums and value structs as elements, captures and exports
 
 **Why.** `Option[i32]` is inline in a local (16 bytes, no allocation) but
@@ -1579,9 +1549,7 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  62 Index and
-  conversion (its `Index` names its element through the landed associated
-  types) · 61 the trait system · 63 inline
+  61 the trait system · 63 inline
   collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63) · 131 const generics ·

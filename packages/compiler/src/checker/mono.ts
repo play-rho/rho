@@ -486,6 +486,14 @@ return class extends Base {
         isImplMethod: true,
       };
       sig.traitName = traitName;
+      // The receiver's mutability rides the template's spelling to every
+      // instance (the same marking the inherent materializer applies): a
+      // `mut self` requirement materializes the borrowed receiver per
+      // instance, so the body's field writes and whole-variant replaces
+      // check through the mut-self law exactly as a concrete impl's do.
+      if (method.params[0]?.mutSelf === true) {
+        sig.mutSelf = true;
+      }
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
       // must agree with the impl's concrete signature. Associated members in

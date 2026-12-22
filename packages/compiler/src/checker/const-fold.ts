@@ -41,6 +41,8 @@ export interface ConstFoldCtx {
   readonly typeOf: Map<Expr, RhoType>;
   readonly consts: Map<string, ConstDef>;
   readonly enumCtors: Map<Expr, { def: import("../types.js").EnumDef; variantIndex: number; payloadTypes: RhoType[] }>;
+  /** Present on the checker: the `as`/`as?` sites resolved to project conversions. */
+  readonly castCalls?: Map<Expr, string>;
   error(message: string, span: Span, code?: string): Diagnostic | undefined;
 }
 
@@ -267,6 +269,10 @@ export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): C
       return foldConstBinary(c, expr, left.value, right.value);
     }
     case "CastExpr": {
+      // A conversion the project provides (`impl From`/`TryFrom`) is a call,
+      // not a compile-time table entry: the constant initializer law refuses
+      // it exactly as it refuses any call.
+      if (c.castCalls?.has(expr)) return CONST_FOLD_REFUSED;
       const operand = foldConstInit(c, expr.expr, expected);
       if (!operand.ok) return operand;
       if (leafType === undefined || leafType.kind !== "prim") return CONST_FOLD_REFUSED;

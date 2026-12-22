@@ -1251,6 +1251,28 @@ registry disagree, so the page cannot drift from the probes.
 - `assoc/constraint-pins-binding`
 - `assoc/std-iter-view-trait`
 
+## index
+
+- `index/get-set-compound`
+- `index/user-oob-traps`
+- `index/generic-template-bound`
+- `index/builtin-index-refuse`
+- `index/item-option-refuse`
+- `index/write-mut-place-law`
+- `index/trait-index-reserved`
+- `index/bitset-surface`
+- `index/mat-surface`
+
+## conv
+
+- `conv/as-from`
+- `conv/as-tryfrom-arms`
+- `conv/as-no-from-refuse`
+- `conv/as-no-tryfrom-refuse`
+- `conv/scalar-asq-refuse`
+- `conv/cast-table-pair-refuse`
+- `conv/trait-tryfrom-reserved`
+
 ## variadic
 
 - `variadic/gather-infer`

@@ -3109,9 +3109,9 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     rejected("'a' as i64", "cannot cast 'char' to 'i64'");
     rejected("5 as char", "cannot cast 'i32' to 'char': a char must stay a valid Unicode scalar value; cast to byte first for the Latin-1 range");
     rejected("5.0 as char", "cannot cast 'f64' to 'char': only byte can be cast to char (Latin-1)");
-    rejected("true as i32", "cannot cast 'bool' to 'i32': casts are only defined between numeric types and char/byte");
-    rejected('"s" as i32', "cannot cast 'string' to 'i32': casts are only defined between numeric types and char/byte");
-    rejected("() as i32", "cannot cast 'unit' to 'i32': casts are only defined between numeric types and char/byte");
+    rejected("true as i32", "cannot cast 'bool' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[bool] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[bool] for i32' when it can fail ('s as? i32')");
+    rejected('"s" as i32', "cannot cast 'string' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[string] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[string] for i32' when it can fail ('s as? i32')");
+    rejected("() as i32", "cannot cast 'unit' to 'i32': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[unit] for i32' with a 'from' method ('s as i32'), or through 'impl TryFrom[unit] for i32' when it can fail ('s as? i32')");
   });
 
   it("a 2000-arm literal match compiles and runs (iterative arm lowering)", async () => {

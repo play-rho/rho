@@ -186,6 +186,7 @@ describe("tree-sitter rho lockstep", () => {
       ["slices and for with index", 'fn f(v: Slice[i32]) -> i32 {\n  let s = v[1..3];\n  for i, x in s {\n    if x < 0 {\n      return i;\n    }\n  }\n  -1\n}\n'],
       ["mut self receiver and default parameter", 'struct C {\n  n: i32,\n}\nimpl C {\n  pub fn bump(mut self, by: i32 = 1) -> C {\n    C { n: self.n + by }\n  }\n}\n'],
       ["fixed arrays and casts", 'fn f() -> i32 {\n  let grid: [i32; 4] = [1, 2, 3, 4];\n  grid.get(0).unwrapOr(0) as i64 as i32\n}\n'],
+      ["fallible cast and try over it", 'fn f(s: string) -> i32 {\n  (s as? i32).unwrapOr(0) + s.charsCount() as? i32?\n}\n'],
       ["question operator", 'enum E {\n  Lost(string),\n}\nfn dig() -> Result[i32, E] {\n  Ok(1)\n}\nfn work() -> Result[i32, E] {\n  let n = dig()?;\n  Ok(n)\n}\n'],
       ["binary and 0x/0b literals with suffixes", 'fn f() -> i32 {\n  0xFFbyte as i32 + 0b1010 + 1_000_000i64 as i32\n}\n'],
       ["doc comments attach as nodes", '/// The doc line above a fn.\nfn f() -> i32 {\n  1\n}\n'],

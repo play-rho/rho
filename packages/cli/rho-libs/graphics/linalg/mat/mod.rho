@@ -53,6 +53,50 @@ impl Eq for Mat3[T] {
   }
 }
 
+/// The index surface: `m[i]` reads element `i` of the matrix flattened in
+/// ROW-MAJOR order — element `(i / 3, i % 3)`, row then column — and
+/// `m[i] = v` writes it, in place, the write through a `let mut` root (the
+/// mut-self law every index write obeys). `m[4]` is the center `m11`, the
+/// diagonal reads `m[0]`, `m[4]`, `m[8]`. The index law is the index
+/// surface's own: an out-of-range index TRAPS with its located record
+/// (`unreachable` names the index and the valid span), it never clamps and
+/// never answers an Option — a non-trapping read is an ordinary method the
+/// author writes, never an index form.
+impl Index for Mat3[T] {
+  /// The element type: the matrix's own `T`.
+  type Item = T;
+
+  /// Element `(i / 3, i % 3)` — row-major flattened; out of range traps.
+  fn get(self, i: i32) -> T {
+    match i {
+      0 => self.m00,
+      1 => self.m01,
+      2 => self.m02,
+      3 => self.m10,
+      4 => self.m11,
+      5 => self.m12,
+      6 => self.m20,
+      7 => self.m21,
+      8 => self.m22,
+      _ => unreachable("Mat3 index ${i} out of range 0..8"),
+    }
+  }
+
+  /// Element `(i / 3, i % 3)` written in place; out of range traps.
+  fn set(mut self, i: i32, v: T) {
+    if i == 0 { self.m00 = v; return; }
+    if i == 1 { self.m01 = v; return; }
+    if i == 2 { self.m02 = v; return; }
+    if i == 3 { self.m10 = v; return; }
+    if i == 4 { self.m11 = v; return; }
+    if i == 5 { self.m12 = v; return; }
+    if i == 6 { self.m20 = v; return; }
+    if i == 7 { self.m21 = v; return; }
+    if i == 8 { self.m22 = v; return; }
+    unreachable("Mat3 index ${i} out of range 0..8");
+  }
+}
+
 /// The Mat3 methods: the application, the determinant, the transpose, the
 /// exact algebraic inverse and the quaternion read.
 impl Mat3[T] {

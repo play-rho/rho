@@ -947,14 +947,14 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return `${inner}?`;
     }
     case "CastExpr": {
-      // `as` is postfix and binds tighter than every binary and prefix
+      // `as`/`as?` is postfix and binds tighter than every binary and prefix
       // operator, so only operands that re-parse differently without
       // parentheses need them (`(-x) as i64`, `(a + b) as i64`).
       const inner =
         expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
           ? `(${formatExpr(ctx, expr.expr, level)})`
           : formatExpr(ctx, expr.expr, level);
-      return `${inner} as ${formatTypeExpr(expr.targetType)}`;
+      return `${inner} as${expr.fallible === true ? "?" : ""} ${formatTypeExpr(expr.targetType)}`;
     }
     case "StructLitExpr": {
       const tyArgs =

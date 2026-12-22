@@ -247,6 +247,72 @@ export function makeCloneTraitDecl(): TraitDecl {
 export const SELF_ONLY: readonly string[] = ["Self"];
 
 /**
+ * The Index trait, the one user indexing contract: `impl Index for T` makes
+ * `t[i]` and `t[i] = v` legal on a user type, exactly as the built-ins read.
+ * The element names through the trait's own associated type (`type Item;`),
+ * the read answers it (`fn get(self, i: i32) -> Item`) and the write takes it
+ * (`fn set(mut self, i: i32, v: Item)`) — the mutating receiver spells the
+ * write, so the one mutability law routes `t[i] = v` the same way every mut
+ * call does. Like the operator traits and Show it is a compiler-provided
+ * declaration (a user `trait Index` is rejected as a duplicate); dispatch is
+ * compile-time through the impl's mangled methods, and the associated type
+ * keeps `dyn Index` out of the language (no vtable can spell the signatures).
+ *
+ * THE TRAP LAW: `t[i]` is the trapping read. `get` returns `Item` — never an
+ * `Option[Item]` (an impl that binds `Item` to an `Option` refuses) — so an
+ * index that has no honest element traps, with its located record, exactly as
+ * the built-ins do; a non-trapping read is an ordinary method the type's
+ * author writes (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an
+ * index form.
+ */
+export function makeIndexTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const i32Type: TypeExpr = { kind: "NamedType", name: "i32", typeArgs: [], span: zero };
+  const getMethod: TraitMethodSig = {
+    name: "get",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        span: zero,
+      },
+      { name: "i", nameSpan: zero, type: i32Type, span: zero },
+    ],
+    returnType: { kind: "NamedType", name: "Item", typeArgs: [], span: zero },
+    span: zero,
+  };
+  const setMethod: TraitMethodSig = {
+    name: "set",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        mutSelf: true,
+        span: zero,
+      },
+      { name: "i", nameSpan: zero, type: i32Type, span: zero },
+      { name: "v", nameSpan: zero, type: { kind: "NamedType", name: "Item", typeArgs: [], span: zero }, span: zero },
+    ],
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Index",
+    nameSpan: zero,
+    assocTypes: [{ kind: "AssocTypeDecl", name: "Item", nameSpan: zero, span: zero }],
+    methods: [getMethod, setMethod],
+    span: zero,
+  };
+}
+
+/**
  * Whether `dyn Trait` can be written for this trait. A trait object's flat
  * vtable needs every method signature concrete, and one that names `Self`
  * (the predefined operator traits all do) is only known per implementing

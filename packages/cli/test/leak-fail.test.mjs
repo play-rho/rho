@@ -189,7 +189,7 @@ describe("the leak exit check (leaks fail by default)", () => {
       ]);
     }));
 
-  it("the default build records no policy name", () =>
+  it("the default build records the fixed imports' tier and no policy name", () =>
     inScratch((dir) => {
       writeProject(dir, "");
       const build = rhoIn(dir, "build");
