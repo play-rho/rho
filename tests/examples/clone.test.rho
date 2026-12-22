@@ -1,0 +1,108 @@
+// title: examples — the deep-copy Clone
+//
+// In-code pins for the synthesized `Clone` law: `x.clone()` answers a value
+// that shares no heap object with `x` — a struct's composite fields are
+// rebuilt member-wise, an Array/Map clone rebuilds itself around cloned
+// elements, strings retain. Each suite check holds the computation to the
+// exact values a deep copy answers: a write through the copy never reaches
+// the original, and a copy made inside a scope outlives it.
+
+import "std/test";
+
+// --- the struct walk: composite fields rebuilt, leaves moved ---
+
+struct ItemEx {
+  id: i32,
+  name: string,
+  vals: Array[i32],
+}
+
+fn structIsolationEx() -> i32 {
+  let p = ItemEx { id: 1, name: "gear", vals: [10, 20, 30] };
+  let mut c = p.clone();
+  c.vals.set(0, 99);
+  let orig = p.vals.get(0);
+  let copy = c.vals.get(0);
+  // The original still reads 10, the copy 99: no heap object shared.
+  return orig * 100 + copy;
+}
+
+// --- the Array walk: a fresh container around cloned elements ---
+
+struct PtEx {
+  x: i32,
+}
+
+fn arrayElementsEx() -> i32 {
+  let xs = [PtEx { x: 1 }, PtEx { x: 2 }];
+  let mut c = xs.clone();
+  c.set(0, PtEx { x: 99 });
+  return xs.get(0).x * 100 + c.get(0).x;
+}
+
+// --- the Map walk: the copy re-inserts cloned keys and values ---
+
+fn mapElementsEx() -> i32 {
+  let mut m: Map[string, Array[i32]] = Map.new();
+  m.set("a", [1, 2]);
+  m.set("b", [3]);
+  let c = m.clone();
+  let mut ca = c.get("a").unwrapOr([0]);
+  ca.set(0, 99);
+  let origA = m.get("a").unwrapOr([0]).get(0);
+  let cloneA = c.get("a").unwrapOr([0]).get(0);
+  // Same keys, same lengths — and the stored elements are the copy's own.
+  return c.len() * 100 + origA * 10 + cloneA;
+}
+
+// --- the enum walk: variants rebuilt through the constructor ---
+
+enum ShapeEx {
+  Circle(i32),
+  Dot,
+}
+
+fn enumWalkEx() -> i32 {
+  let s = ShapeEx.Circle(7);
+  let c = s.clone();
+  let mut hits = 0;
+  match c {
+    ShapeEx.Circle(r) => {
+      hits += r;
+    },
+    ShapeEx.Dot => {
+      hits += 100;
+    },
+  }
+  if c == s { hits += 1; }
+  return hits;
+}
+
+// --- the copy survives the scope that produced it ---
+
+fn outlivesScopeEx() -> i32 {
+  let d: ItemEx;
+  {
+    let p = ItemEx { id: 2, name: "cog", vals: [4, 5] };
+    d = p.clone();
+  }
+  // The original died with its block; the copy answers with its own.
+  return d.id * 100 + d.vals.get(1);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eqI32("clone: struct isolation (original 10, copy 99)", 1099, structIsolationEx());
+
+  s.eqI32("clone: Array elements cloned (original 1, copy 99)", 199, arrayElementsEx());
+
+  s.eqI32("clone: Map elements cloned (len 2, original 1, copy 99)", 309, mapElementsEx());
+
+  s.eqI32("clone: enum variant rebuilt (r 7, equal)", 8, enumWalkEx());
+
+  s.eqI32("clone: the copy outlives the original's scope (id 2, val 5)", 205, outlivesScopeEx());
+
+  println(s.report());
+  s.exitCode()
+}

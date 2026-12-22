@@ -22,6 +22,8 @@ import { WithImpls } from "./checker/impls.js";
 import { WithTypes } from "./checker/types.js";
 import { WithExpressions } from "./checker/expressions.js";
 import { WithShow } from "./checker/show.js";
+import { WithEqCmp } from "./checker/eqcmp.js";
+import { WithClone } from "./checker/clone.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
 import { WithOperators } from "./checker/operators.js";
@@ -86,6 +88,8 @@ const CheckerFull =
   WithTypes(
   WithExpressions(
   WithShow(
+  WithEqCmp(
+  WithClone(
   WithKeys(
   WithJson(
   WithOperators(
@@ -124,6 +128,8 @@ const CheckerFull =
   )
   )
   )
+  )
+  )
   );
 
 /**
@@ -137,6 +143,8 @@ export function checkModule(
     moduleHints?: ReadonlyMap<string, string>;
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
+    define?: Readonly<Record<string, string>>;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);
@@ -256,6 +264,9 @@ export function checkModule(
     operatorCalls: checker.operatorCalls,
     showCalls: checker.showCalls,
     showDefaults: checker.showDefaults,
+    eqDefaults: checker.eqDefaults,
+    cmpDefaults: checker.cmpDefaults,
+    cloneDefaults: checker.cloneDefaults,
     keyHelpers: checker.keyHelpersMap,
     mainErrShow: checker.mainErrShow,
     compoundAssignCalls: checker.compoundAssignCalls,

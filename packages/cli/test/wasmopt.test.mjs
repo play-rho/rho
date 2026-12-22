@@ -31,10 +31,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { instantiateRho } from "@play-rho/compiler";
+import { SCRATCH_ROOT } from "./scratch-root.mjs";
+
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -61,7 +62,7 @@ function rhoEnv(env, ...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-wasmopt-"));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-wasmopt-"));
   try {
     return await body(dir);
   } finally {

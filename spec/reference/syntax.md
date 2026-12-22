@@ -84,6 +84,7 @@ any of the three surfaces.
 | trait bounds — what a generic needs from its parameters | `fn draw[T: Shape](x: T)` `struct Box[T: Draw]` | `tests/syntax/trait-bounds.rho` |
 | dyn Trait — erased dispatch through a vtable box | `dyn Shape` `Array[dyn Shape]` | `tests/syntax/dyn-trait.rho` |
 | operator overloading — the predefined traits behind the operators | `impl Add for Vec2` `fn cmp(self, other: T) -> i32` | `tests/syntax/operator-overload.rho` |
+| the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |
 | call-site type arguments — id[i32](5) and the zero-sample constructors | `id[i32](5)` `Map.new[string, i32]()` | `tests/syntax/generics-call-type-args.rho` |
 | inline enums — the two-layout law, an all-scalar enum stored inline | `enum E { A, B(i32) }` `match e { E.A(v) => ... }` | `tests/syntax/inline-enums.rho` |

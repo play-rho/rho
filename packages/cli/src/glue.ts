@@ -149,7 +149,13 @@
  * Imports: a module that declares none instantiates with an empty import
  * object; a program's WASI shims (`proc_exit`, `fd_write`, `fd_read`) and the
  * `rho.oom` hook are built exactly when the module declares them (the CLI
- * enumerates the import section at build time and embeds the list); anything
+ * enumerates the import section at build time and embeds the list); the
+ * built-in `rho_env` program environment and `rho_process` surface (std/env
+ * and std/process's groups) bind under the same when-declared law — exit
+ * throws `RhoExit` for the caller to catch (not a trap: no trap record, the
+ * next export call runs), the cancellation flag rides the object's
+ * `setCancelled()` for the host to set, and the interrupt registration
+ * refuses by name — anything
  * else is an `extern` the host supplies through `options.imports` — and an
  * extern whose signature carries rich values is WRAPPED, not passed through:
  * the host implements the natural JS shape the .d.ts spells (a string comes
@@ -181,6 +187,7 @@ import {
   ABI_VALUE_KIND_CODES,
   CORE_VERSION_EXPORT,
   DYNAMIC_POOL_BASE,
+  INTERRUPT_REFUSAL_MESSAGE,
   RHO_CORE_MODULE,
   isArrayValue,
   isObjectValue,
@@ -801,6 +808,13 @@ export interface GlueDeclarationOptions {
    */
   reset?: boolean;
   /**
+   * The module declares `rho_process` imports (std/process): the
+   * declarations add the host's interruption handle —
+   * `setCancelled(flag?)` sets (or, with false, clears) the flag the
+   * module's `cancelled()` poll reads.
+   */
+  process?: boolean;
+  /**
    * The dynamic-core shape (`rho build --lib`): the load options carry the
    * required `core` instance (the CoreExports interface spells what the
    * loader reads off it: the shared memory, the heap-pointer global, the
@@ -1168,8 +1182,28 @@ export function generateGlueDeclarations(
     );
     lines.push("  reset(): number;");
   }
+  if (opts?.process) {
+    lines.push(
+      "  /** The host's interruption handle (std/process): sets the flag the",
+      "   *  module's cancelled() poll reads; setCancelled(false) clears it.",
+      "   */",
+    );
+    lines.push("  setCancelled(flag?: boolean): void;");
+  }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
+  lines.push("  /** The build identity the module's rho_abi section records ('' when the build named none). */");
+  lines.push("  buildId: string;");
+  lines.push(
+    "  /** The trap law's answer after a trapped call: the trap record's kind",
+    "   *  (0 = none pending — a fresh module, or cleared by a fresh main run;",
+    "   *  the record stays pending across clean calls) and the trapped call's",
+    "   *  surviving allocations — an upper bound on what the trap leaked,",
+    "   *  exact when read right after the trap. The heap stays valid; a",
+    "   *  stateful kernel is re-instantiated, a stateless one may continue.",
+    "   */",
+  );
+  lines.push("  trapState(): { kind: number; leaked: number };");
   if (opts?.typeClasses !== undefined) {
     for (const t of opts.typeClasses) {
       lines.push(`  /** The exported type's constructor surface (\`${t.jsName}.new(...)\` — the class law, spec/abi.md chapter 5). */`);
@@ -1343,13 +1377,20 @@ export function generateGlueDeclarations(
     lines.push(" * null. Pass the bytes explicitly when the module lives elsewhere.");
     lines.push(" */");
     lines.push(
-      `export declare function ${names.load}(source?: BufferSource | ${names.loadOptions} | null, options?: ${names.loadOptions}): Promise<${names.module}>;`,
+      `export declare function ${names.load}(source?: BufferSource | WebAssembly.Module | ${names.loadOptions} | null, options?: ${names.loadOptions}): Promise<${names.module}>;`,
     );
   } else {
     lines.push(
-      `export declare function ${names.load}(source: BufferSource, options?: ${names.loadOptions}): Promise<${names.module}>;`,
+      `export declare function ${names.load}(source: BufferSource | WebAssembly.Module, options?: ${names.loadOptions}): Promise<${names.module}>;`,
     );
   }
+  lines.push("/**");
+  lines.push(" * Compiles the module once — the expensive step — into a WebAssembly.Module");
+  lines.push(` * that ${names.load} instantiates over and over (every instance its own`);
+  lines.push(" * linear memory, heap and leak counter). A module whose rho_abi section");
+  lines.push(" * names another ABI version — or none — is refused here, by class.");
+  lines.push(" */");
+  lines.push(`export declare function ${names.compile}(source: BufferSource): WebAssembly.Module;`);
   return { text: lines.map((line) => `${line}\n`).join(""), exports: walked.methods.length };
 }
 
@@ -1564,6 +1605,51 @@ export function generateGlue(
   const lines: string[] = [];
   const emit = (line = ""): void => void lines.push(line);
 
+  // The declared imports, as (module, field) pairs — never a joined string,
+  // because a module name may itself carry dots and the split would land in
+  // the wrong place.
+  const importPairs = imports.map((imp) => [imp.module, imp.name] as const);
+
+  // The boundary flags the import header and the body both read, hoisted
+  // above the emission (the header needs them before the body's own flag
+  // declarations run).
+  const hasRichImports = abi.imports.some(
+    (imp) => imp.params.some((p) => p.kind !== "scalar") || (imp.result !== undefined && imp.result.kind !== "scalar"),
+  );
+  const hasBuffers =
+    abi.exports.some(
+      (e) => e.kind === "fn" && (e.params.some((p) => p.kind !== "scalar") || (e.result !== undefined && e.result.kind !== "scalar")),
+    ) || hasRichImports;
+
+  // The WASI streams fields this module declares, hoisted from the import
+  // pairs (the generated text's import header names the runtime machinery
+  // only when the module actually reaches it).
+  const wasiFields = new Set(importPairs.filter(([m]) => m === "wasi_snapshot_preview1").map(([, f]) => f));
+  const hasWasiStreams = wasiFields.has("fd_write") || wasiFields.has("fd_read");
+  const hasProcExit = wasiFields.has("proc_exit");
+  const hasFeatureProbes = abi.features.length > 0;
+  const hasWrappedImports = [...importByKey.values()].some((imp) => needsImportWrapper(imp));
+
+  // The generated glue imports its machinery from @play-rho/runtime (item
+  // 78's JS-boundary decision): the wire protocol — the load gate, the
+  // instantiate paths, the WASI shims, the view cache, the composite walk,
+  // the import codec, the module-level error classes — is written once
+  // there, and this text carries one wrapper per export. Only the names
+  // this module actually reaches are imported; the import header is
+  // emitted first, so the name list must settle before the body below.
+  const runtimeNames: string[] = [];
+  if (hasWasiStreams || hasProcExit) runtimeNames.push("wasiStreams");
+  runtimeNames.push("makeViews"); // the linear-memory view cache, always bound
+  if (hasWrappedImports) runtimeNames.push("makeImportCodec");
+  if (hasBuffers || hasTypeClasses) runtimeNames.push("isDetached");
+  if (hasComposites || hasTypeClasses) runtimeNames.push("makeCompositeWalk");
+  if (opts?.debug !== undefined) runtimeNames.push("RhoRuntimeError");
+  if (hasProcExit || importPairs.some(([m]) => m === "rho_process")) runtimeNames.push("RhoExit"); // the process surface's exit throws the same shape
+  if (hasFeatureProbes) runtimeNames.push("RhoFeatureUnsupported");
+  runtimeNames.push("instantiateModule", "compileRhoModule", "checkAbiVersion", "RhoOOM", "defaultBinding");
+  emit(`import { ${[...new Set(runtimeNames)].join(", ")} } from "@play-rho/runtime";`);
+  emit("");
+
   emit(`// Generated by ${who !== "" ? `rho ${who}` : "rho"} from the module's rho_abi section — do not edit.`);
   emit(`// rho ABI version ${abi.version}.`);
   if (opts?.moduleName !== undefined) emit(`// Module: ${opts.moduleName}.`);
@@ -1666,10 +1752,6 @@ export function generateGlue(
   emit("//   JS boolean and its wasm i32; every other scalar passes through.");
   emit("");
 
-  // The declared imports, as (module, field) pairs — never a joined string,
-  // because a module name may itself carry dots and the split would land in
-  // the wrong place.
-  const importPairs = imports.map((imp) => [imp.module, imp.name] as const);
   emit(`const IMPORTS = ${JSON.stringify(importPairs.map((p) => [p[0], p[1]]))};`);
   emit("");
   // The typed Err carrier, one class per glue module (a top-level export,
@@ -1713,24 +1795,26 @@ export function generateGlue(
     );
     emit("    }");
     emit("  }");
-    emit("  const response = await fetch(url);");
-    emit("  if (!response.ok) {");
-    emit(
-      `    throw new Error(${JSON.stringify(`${opts.wasmName} was not found beside the glue (fetch `)} + url.href + ": " + response.status + " — pass the module bytes as ${names.load}()'s first argument");`,
-    );
-    emit("  }");
-    emit("  return response.arrayBuffer();");
+    emit("  // The Response itself, not its bytes: the runtime's instantiate path");
+    emit("  // streams it (compiling while the download runs) with the buffered");
+    emit("  // read as the fallback for an engine without streaming support.");
+    emit("  return response;");
     emit("}");
     emit("");
   }
   emit(`export async function ${names.load}(source, options = {}) {`);
   if (opts?.wasmName !== undefined) {
     // The bytes and the options share the call's first slot: an argument
-    // that is not a buffer source IS the options — `load({ write })` needs
-    // no positional null, and the bytes still take the slot when they ride
-    // it (an ArrayBuffer or a typed array / DataView view, Node Buffer
-    // included).
-    emit("  if (source !== undefined && source !== null && !(source instanceof ArrayBuffer) && !ArrayBuffer.isView(source)) {");
+    // that is not a buffer source, a compiled module or a Response IS the
+    // options — `load({ write })` needs no positional null, and the bytes
+    // still take the slot when they ride it (an ArrayBuffer or a typed
+    // array / DataView view, Node Buffer included).
+    emit("  if (");
+    emit("    source !== undefined && source !== null &&");
+    emit("    !(source instanceof ArrayBuffer) && !ArrayBuffer.isView(source) &&");
+    emit("    !(source instanceof WebAssembly.Module) &&");
+    emit('    !(typeof Response === "function" && source instanceof Response)');
+    emit("  ) {");
     emit("    options = source;");
     emit("    source = undefined;");
     emit("  }");
@@ -1747,8 +1831,10 @@ export function generateGlue(
   // allocates through the module's own rho_abi_alloc, fills the payload,
   // and hands the module the pointer it owns from there; null/undefined
   // crosses as 0, the allocation-failure report that traps with the kind-6
-  // record. The wrappers reference V/ALLOC/ENC/DEC, declared further down
-  // the same function: fine, because nothing here RUNS until a method call
+  // record. The decode/encode halves are the runtime import codec's
+  // (`__codec`, created just after the machinery it closes over); the
+  // wrappers reference it, V/ALLOC/ENC — declared further down the same
+  // function: fine, because nothing here RUNS until a method call
   // re-enters the module. Scalars cross unwrapped except the bool cells.
   if (importByKey.size > 0) {
     emit("  const WRAP = {");
@@ -1765,16 +1851,13 @@ export function generateGlue(
           return;
         }
         if (param.kind === "string") {
-          emit(`      const { view: pv${i}, bytes: pb${i} } = V();`);
-          emit(`      const t${i} = DEC.decode(pb${i}.subarray(${arg} + 20, ${arg} + 20 + pv${i}.getUint32(${arg} + 12, true)));`);
+          emit(`      const t${i} = __codec.readString(${key}, ${arg});`);
           callArgs.push(`t${i}`);
           return;
         }
         // Bytes / Array[byte]: len at +12, byte-packed payload behind the
         // data pointer at +20 — one subarray, a view over module memory.
-        emit(`      const { view: pv${i}, bytes: pb${i} } = V();`);
-        emit(`      const d${i} = pv${i}.getUint32(${arg} + 20, true);`);
-        emit(`      const t${i} = pb${i}.subarray(d${i}, d${i} + pv${i}.getUint32(${arg} + 12, true));`);
+        emit(`      const t${i} = __codec.readBytes(${key}, ${arg});`);
         callArgs.push(`t${i}`);
       });
       const call = `provided(${callArgs.join(", ")})`;
@@ -1787,27 +1870,10 @@ export function generateGlue(
         emit("      return r ? 1 : 0;");
       } else if (result.kind === "scalar") {
         emit(`      return ${call};`);
+      } else if (result.kind === "string") {
+        emit(`      return __codec.storeString(${key}, ${call});`);
       } else {
-        emit(`      const r = ${call};`);
-        emit("      if (r === null || r === undefined) return 0;");
-        if (result.kind === "string") {
-          emit(`      if (typeof r !== "string") throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a string (or null to report allocation failure)`)});`);
-          emit("      const e = ENC.encode(r);");
-          emit(`      if (e.length > ${MAX_BYTES}) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a string of at most ${MAX_BYTES} bytes`)});`);
-          emit(`      const p = ALLOC(e.length, ${ABI_VALUE_KIND_CODES.string});`);
-          emit("      V().bytes.set(e, p + 20);");
-          emit("      return p;");
-        } else {
-          emit(`      if (!(r instanceof Uint8Array)) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a Uint8Array (or null to report allocation failure)`)});`);
-          const isByteElem = result.kind === "array-byte";
-          const bound = isByteElem ? MAX_ELEMS : MAX_BYTES;
-          const unit = isByteElem ? "elements" : "bytes";
-          emit(`      if (r.length > ${bound}) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a Uint8Array of at most ${bound} ${unit}`)});`);
-          emit(`      if (r.byteLength === 0 && detached(r)) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a live Uint8Array (one over a detached ArrayBuffer is refused)`)});`);
-          emit(`      const p = ALLOC(r.length, ${ABI_VALUE_KIND_CODES[result.kind as "bytes" | "array-byte"]});`);
-          emit("      { const v = V(); v.bytes.set(r, v.view.getUint32(p + 20, true)); }");
-          emit("      return p;");
-        }
+        emit(`      return __codec.storeBytes(${key}, ${call}, ${JSON.stringify(result.kind)});`);
       }
       emit("    },");
     }
@@ -1856,6 +1922,19 @@ export function generateGlue(
     emit("    CORE.g_heap_ptr.value = HEAP_START;");
     emit("  }");
   }
+  // WASI shims, exactly the declared subset, from the runtime's
+  // wasiStreams: the fd_write/fd_read bodies (the iovec table, the result
+  // pointer and every span checked inside linear memory before anything
+  // moves, EBADF 8 on any lie, the count cell written only on success, the
+  // streaming decode across iovecs and the short-read remainder) live
+  // there once. proc_exit is matched in the loop only so the else branch
+  // never demands it from options.imports — the shim itself is installed
+  // after the loop (its throw is the run's end). The runtime's shims share
+  // this glue's own view cache: `views: () => V()` defers to the cache
+  // defined after instantiate, and a shim body only ever RUNS after that.
+  if (hasWasiStreams || hasProcExit) {
+    emit("  const __wasi = wasiStreams({ views: () => V(), write, read });");
+  }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
   // The built-in program environment (std/env's `rho_env` group), emitted
@@ -1889,145 +1968,52 @@ export function generateGlue(
     emit("  };");
     emit("");
   }
+  // The built-in process surface (std/process's `rho_process` group),
+  // emitted only when the module declares it. Exit throws RhoExit — the
+  // shape the WASI proc_exit shim has always thrown, the caller catches it
+  // (NOT a trap: no trap record, the instance stays usable); cancelled
+  // reads this object's flag (the module object gains setCancelled());
+  // the interrupt registration refuses by name on every host. A host
+  // table for the namespace replaces the group wholesale.
+  const hasProcImports = importPairs.some(([m]) => m === "rho_process");
+  if (hasProcImports) {
+    emit("  let PROC_CANCELLED = false;");
+    emit("  const PROC_FNS = {");
+    emit("    procExitHost: (code) => { throw new RhoExit((code & 255) | 0); },");
+    emit("    cancelPoll: () => (PROC_CANCELLED ? 1 : 0),");
+    emit("    armInterrupt: () => {");
+    emit(`      const refused = new Error(${JSON.stringify(INTERRUPT_REFUSAL_MESSAGE)});`);
+    emit('      refused.name = "RhoRefused";');
+    emit("      throw refused;");
+    emit("    },");
+    emit("  };");
+    emit("");
+  }
   emit("  for (const [module, field] of IMPORTS) {");
   if (dynamic !== undefined) {
     emit(`    if (module === ${JSON.stringify(RHO_CORE_MODULE)}) { imports[module] = CORE; continue; }`);
   }
   emit("    if (module === \"wasi_snapshot_preview1\" && (field === \"fd_write\" || field === \"fd_read\" || field === \"proc_exit\")) {");
   emit("      imports[module] = imports[module] ?? {};");
-
-  // WASI shims, exactly the declared subset. proc_exit is matched here only
-  // so the else branch never demands it from options.imports — the shim
-  // itself is installed after the loop (its throw is the run's end). The
-  // fd_write/fd_read bodies mirror the compiler's own host shims under the
-  // full span law: the iovec table, the result pointer and every span are
-  // checked inside linear memory before anything moves, a lie anywhere
-  // answers the same EBADF 8 a bad descriptor gets (never a host-side
-  // RangeError escaping into the module call), and the count cell is
-  // written only on success. fd_read's pre-pass walks every span before
-  // the first pull, and its fill loop re-checks each span, because a
-  // self-overlapping table's earlier fill can overwrite a later entry.
-  // On top of the law: the streaming decode across iovecs and the
-  // short-read remainder, so a program behaves identically under both
-  // hosts. The view caches re-wrap on a changed buffer identity OR byte
-  // length: a grow detaches the old ArrayBuffer, and the detach is what the
-  // byte-length check catches even if an identity check alone ran first.
-  const wasiFields = new Set(importPairs.filter(([m]) => m === "wasi_snapshot_preview1").map(([, f]) => f));
-  if (wasiFields.has("fd_write") || wasiFields.has("fd_read")) {
-    emit("      let ioBuf = null, ioLen = 0, ioView = null, ioBytes = null;");
-    emit("      const io = () => {");
-    emit("        const b = MEM.buffer;");
-    emit("        if (b !== ioBuf || b.byteLength !== ioLen) { ioBuf = b; ioLen = b.byteLength; ioView = new DataView(b); ioBytes = new Uint8Array(b); }");
-    emit("        return { view: ioView, bytes: ioBytes, size: ioLen };");
-    emit("      };");
-  }
   if (wasiFields.has("fd_write")) {
-    emit("      const dec = new TextDecoder();");
-    emit("      imports.wasi_snapshot_preview1.fd_write = (fd, iovs, iovsLen, nwritten) => {");
-    emit("        if (fd !== 1 && fd !== 2) return 8;");
-    emit("        const { view, bytes, size } = io();");
-    emit("        // The iovec arguments are the module's own numbers, so every read this");
-    emit("        // loop is about to make is checked first: the iovec table and the");
-    emit("        // result pointer must sit inside linear memory, and each iovec's span");
-    emit("        // must too. A module that lies about any of them gets the same EBADF");
-    emit("        // refusal a bad descriptor gets — never a host-side RangeError");
-    emit("        // escaping into the module call, and never a decode driven past the");
-    emit("        // memory's end by a claimed length. The count cell is written only");
-    emit("        // on success.");
-    emit("        if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return 8;");
-    emit("        if (nwritten < 0 || nwritten + 4 > size) return 8;");
-    emit("        let total = 0;");
-    emit("        let text = \"\";");
-    emit("        for (let i = 0; i < iovsLen; i++) {");
-    emit("          const ptr = view.getUint32(iovs + i * 8, true);");
-    emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
-    emit("          if (ptr + len > size) return 8;");
-    emit("          text += dec.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });");
-    emit("          total += len;");
-    emit("        }");
-    emit("        view.setUint32(nwritten, total, true);");
-    emit("        write(text, fd);");
-    emit("        return 0;");
-    emit("      };");
+    emit("      imports.wasi_snapshot_preview1.fd_write = __wasi.fd_write;");
   }
   if (wasiFields.has("fd_read")) {
-    emit("      let pending = null, pendingOffset = 0;");
-    emit("      const pull = (target, start, want) => {");
-    emit("        let filled = 0;");
-    emit("        while (filled < want) {");
-    emit("          if (pending === null || pendingOffset >= pending.length) {");
-    emit("            const chunk = read();");
-    emit("            pendingOffset = 0;");
-    emit("            if (chunk === null || chunk === undefined || chunk.length === 0) { pending = null; break; }");
-    emit("            pending = chunk;");
-    emit("          }");
-    emit("          const take = Math.min(want - filled, pending.length - pendingOffset);");
-    emit("          target.set(pending.subarray(pendingOffset, pendingOffset + take), start + filled);");
-    emit("          pendingOffset += take;");
-    emit("          filled += take;");
-    emit("        }");
-    emit("        return filled;");
-    emit("      };");
-    emit("      imports.wasi_snapshot_preview1.fd_read = (fd, iovs, iovsLen, nread) => {");
-    emit("        if (fd !== 0) return 8;");
-    emit("        const { view, bytes, size } = io();");
-    emit("        // The same law fd_write applies, enforced before ANY byte moves: the");
-    emit("        // table and the result pointer are checked below, and then a pre-pass");
-    emit("        // walks EVERY span before the first pull. A lie in a later entry must");
-    emit("        // not cost the honest earlier spans their input and their bytes in");
-    emit("        // memory — a refused call leaves the source and the module's memory");
-    emit("        // exactly as it found them, answered with the same EBADF a bad");
-    emit("        // descriptor gets, never a host-side RangeError escaping into the");
-    emit("        // module call.");
-    emit("        if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return 8;");
-    emit("        if (nread < 0 || nread + 4 > size) return 8;");
-    emit("        for (let i = 0; i < iovsLen; i++) {");
-    emit("          const ptr = view.getUint32(iovs + i * 8, true);");
-    emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
-    emit("          if (ptr + len > size) return 8;");
-    emit("        }");
-    emit("        let total = 0;");
-    emit("        let exhausted = false;");
-    emit("        // The fill loop keeps its own per-span check because an earlier");
-    emit("        // span's fill can overwrite a later entry of a self-overlapping");
-    emit("        // table: the pre-pass validated the original values, and every");
-    emit("        // write must still be bounded by the values it actually uses.");
-    emit("        for (let i = 0; i < iovsLen && !exhausted; i++) {");
-    emit("          const ptr = view.getUint32(iovs + i * 8, true);");
-    emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
-    emit("          if (ptr + len > size) return 8;");
-    emit("          const filled = pull(bytes, ptr, len);");
-    emit("          total += filled;");
-    emit("          exhausted = filled < len;");
-    emit("        }");
-    emit("        view.setUint32(nread, total, true);");
-    emit("        return 0;");
-    emit("      };");
+    emit("      imports.wasi_snapshot_preview1.fd_read = __wasi.fd_read;");
   }
   emit("    } else if (module === \"rho\" && field === \"oom\") {");
   // The hook receives the refused byte count and the allocation site — the
-  // same two facts the trap-mode record carries — and the error carries both,
-  // so a host that compiled the source can resolve `site` to file:line:col.
-  // A debug carry also renders the located message here, the way __TRAP
-  // renders a record's; a release glue carries the raw offset alone. The
-  // __LOC reference sits inside a closure the module only runs after load()
-  // finished, so its later const declaration is live by then.
+  // same two facts the trap-mode record carries — and the runtime's RhoOOM
+  // carries both, so a host that compiled the source can resolve `site` to
+  // file:line:col. A debug carry also renders the located message here, the
+  // way __TRAP renders a record's; a release glue carries the raw offset
+  // alone. The __LOC reference sits inside a closure the module only runs
+  // after load() finished, so its later const declaration is live by then.
   if (opts?.debug !== undefined) {
-    emit("      class RhoOOM extends Error {");
-    emit("        constructor(bytes, site) {");
-    emit("          const at = site > 0 ? __LOC(site) : undefined;");
-    emit(`          super(at === undefined ? "out of memory (" + bytes + " bytes)" : "out of memory (" + bytes + " bytes) at " + at);`);
-    emit("          this.name = \"RhoOOM\";");
-    emit("          this.bytes = bytes;");
-    emit("          this.site = site;");
-    emit("        }");
-    emit("      }");
+    emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site, site > 0 ? __LOC(site) : undefined); } };");
   } else {
-    emit("      class RhoOOM extends Error {");
-    emit("        constructor(bytes, site) { super(\"out of memory (\" + bytes + \" bytes)\"); this.name = \"RhoOOM\"; this.bytes = bytes; this.site = site; }");
-    emit("      }");
+    emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
   }
-  emit("      imports.rho = { oom: (bytes, site) => { throw new RhoOOM(bytes, site); } };");
   if (hasEnvImports) {
     emit("    } else if (module === \"rho_env\") {");
     emit("      imports.rho_env = imports.rho_env ?? {};");
@@ -2054,8 +2040,35 @@ export function generateGlue(
     emit("        imports.rho_env[field] = fallback;");
     emit("      }");
   }
+  if (hasProcImports) {
+    emit("    } else if (module === \"rho_process\") {");
+    emit("      imports.rho_process = imports.rho_process ?? {};");
+    emit("      const providedGroup = external?.rho_process;");
+    emit("      if (providedGroup !== undefined) {");
+    emit("        // The host's table replaces the built-in group wholesale: a field");
+    emit("        // it does not carry is the loud refusal, the shape an unbound");
+    emit("        // extern gets anywhere else.");
+    emit("        if (typeof providedGroup[field] !== \"function\") {");
+    emit("          throw new TypeError(`load: this module imports \"rho_process.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_process[field] = providedGroup[field];");
+    emit("      } else {");
+    emit("        // The after-dot law: `process.cancelPoll` binds the group's");
+    emit("        // `cancelPoll`. The hasOwn guard keeps a field like `constructor`");
+    emit("        // from answering an inherited member instead of the loud refusal.");
+    emit("        const plain = field.includes(\".\") ? field.slice(field.lastIndexOf(\".\") + 1) : field;");
+    emit("        const fallback = Object.hasOwn(PROC_FNS, plain) ? PROC_FNS[plain] : undefined;");
+    emit("        if (fallback === undefined) {");
+    emit("          throw new TypeError(`load: this module imports \"rho_process.${field}\" — supply it via options.imports`);");
+    emit("        }");
+    emit("        imports.rho_process[field] = fallback;");
+    emit("      }");
+  }
   emit("    } else {");
-  emit("      const provided = external?.[module]?.[field];");
+  emit("      // std's system-service groups carry defaults in the runtime: a library");
+  emit("      // using std/clock, std/securerandom or std/log loads with no shim —");
+  emit("      // and an options.imports entry for the same pair overrides it.");
+  emit("      const provided = external?.[module]?.[field] ?? defaultBinding(module, field);");
   emit("      if (typeof provided !== \"function\") {");
   emit(`        throw new TypeError(\`load: this module imports "\${module}.\${field}" — supply it via options.imports\`);`);
   emit("      }");
@@ -2066,74 +2079,17 @@ export function generateGlue(
   emit("  }");
   emit("");
 
-  // proc_exit ends the run the way WASI does: the throw is the run's end.
-  if (wasiFields.has("proc_exit")) {
-    emit("  class RhoExit extends Error {");
-    emit("    constructor(code) { super(`rho module exited with status ${code}`); this.name = \"RhoExit\"; this.code = code; }");
-    emit("  }");
+  // proc_exit ends the run the way WASI does: the throw is the run's end
+  // (the runtime's RhoExit, the class a consumer can `instanceof`). The
+  // process surface's exit (std/process through rho_process) throws the
+  // same shape, so the gate is emitted for a module that declares either —
+  // a library build imports no proc_exit of its own.
+  if (wasiFields.has("proc_exit") || hasProcImports) {
     emit("  imports.wasi_snapshot_preview1 = imports.wasi_snapshot_preview1 ?? {};");
     emit("  imports.wasi_snapshot_preview1.proc_exit = (code) => { throw new RhoExit(code); };");
     emit("");
   }
 
-  // The module-glue pair law (spec/versions.md's ABI format version): this
-  // glue was generated from a module whose `rho_abi` section names version
-  // N, and every wrapper below bakes that layout in (lengths at +12, data at
-  // +20, the section's own recorded offsets). A module whose section names
-  // another version — or carries none at all — is refused here the way
-  // `instantiateRho` refuses it, before any wrapper can misread a foreign
-  // layout. The walk is the same bounds-checked one the compiler's host
-  // applies (a hostile section header must never drive this loop past the
-  // module's end); a `source` that is not raw bytes (the type is
-  // `BufferSource`, so this is already outside the documented contract) skips
-  // the check and answers to the engine alone.
-  emit("  const abiBytes = source instanceof Uint8Array ? source");
-  emit("    : source instanceof ArrayBuffer ? new Uint8Array(source) : null;");
-  emit("  if (abiBytes !== null) {");
-  emit("    let p = 8;");
-  emit("    let version;");
-  emit("    const rdU32 = () => {");
-  emit("      let r = 0, s = 0;");
-  emit("      for (;;) {");
-  emit("        if (p >= abiBytes.length) return NaN;");
-  emit("        const b = abiBytes[p++];");
-  emit("        r += (b & 127) * 2 ** s;");
-  emit("        s += 7;");
-  emit("        if ((b & 128) === 0) return r;");
-  emit("      }");
-  emit("    };");
-  emit("    while (version === undefined && p < abiBytes.length) {");
-  emit("      const id = abiBytes[p++];");
-  emit("      const size = rdU32();");
-  emit("      if (Number.isNaN(size)) break;");
-  emit("      const bodyEnd = p + size;");
-  emit("      if (bodyEnd < p || bodyEnd > abiBytes.length) break;");
-  emit("      if (id === 0) {");
-  emit("        const nameLen = rdU32();");
-  emit("        if (Number.isNaN(nameLen) || p + nameLen > abiBytes.length) break;");
-  emit("        let name = \"\";");
-  emit("        for (let i = 0; i < nameLen; i++) name += String.fromCharCode(abiBytes[p++]);");
-  emit("        if (name === \"rho_abi\") {");
-  emit("          const v = rdU32();");
-  emit("          if (!Number.isNaN(v)) version = v;");
-  emit("          break;");
-  emit("        }");
-  emit("      }");
-  emit("      p = bodyEnd;");
-  emit("    }");
-  emit(`    if (version !== ${abi.version}) {`);
-  emit("      class RhoAbiMismatch extends Error {");
-  emit("        constructor(moduleVersion, hostVersion) {");
-  emit("          super(`module needs rho ABI version ${moduleVersion}, this glue implements ${hostVersion} — recompile the module`);");
-  emit('          this.name = "RhoAbiMismatch";');
-  emit("          this.moduleVersion = moduleVersion;");
-  emit("          this.hostVersion = hostVersion;");
-  emit("        }");
-  emit("      }");
-  emit(`      throw new RhoAbiMismatch(version === undefined ? \"none\" : version, ${abi.version});`);
-  emit("    }");
-  emit("  }");
-  emit("");
   // The feature probes (ABI v5): the module's rho_abi section names the
   // wasm feature tiers its code needs, spelled into this glue at build
   // time. Each probe module below validates only on an engine that
@@ -2141,7 +2097,8 @@ export function generateGlue(
   // before any real module bytes are compiled. A recorded name with no
   // probe (a tier whose proposal is import-shaped) passes through: the
   // engine answers at instantiate, where its builtin resolves or the
-  // missing import names itself.
+  // missing import names itself. The refusal carries the runtime's
+  // RhoFeatureUnsupported, so a host can catch it by class.
   if (abi.features.length > 0) {
     emit("  const __rhoMissingFeatures = [];");
     for (const feature of abi.features) {
@@ -2153,30 +2110,25 @@ export function generateGlue(
       const bytes = [...probe].map((b) => "0x" + b.toString(16).padStart(2, "0")).join(", ");
       emit(`  if (!WebAssembly.validate(new Uint8Array([${bytes}]))) __rhoMissingFeatures.push("${feature}");`);
     }
-    emit("  if (__rhoMissingFeatures.length > 0) {");
-    emit("    class RhoFeatureUnsupported extends Error {");
-    emit("      constructor(missing) {");
-    emit('        super(`this WebAssembly engine cannot run the compiled module — it needs the wasm feature${missing.length === 1 ? "" : "s"} ` + missing.map((f) => `\'${f}\'`).join(", ") + ", which this engine does not provide (rebuild without the feature, or run on an engine that has it)");');
-    emit('        this.name = "RhoFeatureUnsupported";');
-    emit("        this.missing = missing;");
-    emit("      }");
-    emit("    }");
-    emit("    throw new RhoFeatureUnsupported(__rhoMissingFeatures);");
-    emit("  }");
+    emit("  if (__rhoMissingFeatures.length > 0) throw new RhoFeatureUnsupported(__rhoMissingFeatures);");
     emit("");
   }
-  emit("  const { instance } = await WebAssembly.instantiate(source, imports);");
+  // The module-glue pair law (spec/versions.md's ABI format version): this
+  // glue was generated from a module whose `rho_abi` section names version
+  // N, and every wrapper below bakes that layout in. The gate rides the
+  // runtime's instantiateModule: a module whose section names another
+  // version — or carries none at all — is refused with RhoAbiMismatch
+  // before any wrapper can misread a foreign layout, whatever shape the
+  // source arrived in (bytes gated off the bytes, a compiled Module off its
+  // own custom section, a streamed fetch off the module the engine
+  // answers).
+  emit(`  const instance = await instantiateModule(source, imports, { requiredAbi: ${abi.version} });`);
   emit("  const M = instance.exports;");
   emit("  const MEM = M.memory;");
-  emit("  let buf = null, bufLen = 0, view = null, bytes = null;");
   emit("  // Views over linear memory, rebuilt whenever a grow replaced the buffer —");
   emit("  // checked by identity AND byte length, because the grow detaches the old");
-  emit("  // ArrayBuffer whose detached length reads 0.");
-  emit("  const V = () => {");
-  emit("    const b = MEM.buffer;");
-  emit("    if (b !== buf || b.byteLength !== bufLen) { buf = b; bufLen = b.byteLength; view = new DataView(b); bytes = new Uint8Array(b); }");
-  emit("    return { view, bytes };");
-  emit("  };");
+  emit("  // ArrayBuffer whose detached length reads 0. The cache is the runtime's.");
+  emit("  const V = makeViews(MEM);");
 
   // The debug carry (item 53): the trap record and the shadow call stack,
   // rendered the way `rho run` prints them, located against the compile's
@@ -2267,10 +2219,7 @@ export function generateGlue(
     emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
     emit(`    const what = __TRAP();`);
     emit(`    if (what === null) return err;`);
-    emit(`    const trace = __TRACE();`);
-    emit(`    const out = new Error(trace === undefined ? what : what + "\\n" + trace);`);
-    emit(`    out.name = "RhoRuntimeError";`);
-    emit(`    throw out;`);
+    emit(`    throw new RhoRuntimeError(what, __TRACE());`);
     emit(`  };`);
     if (debugCarry.leakReport === true) {
       emit(`  // The dev build's page-unload leak report: the allocation-log walk`);
@@ -2323,13 +2272,6 @@ export function generateGlue(
     emit("");
   }
 
-  const hasRichImports = abi.imports.some(
-    (imp) => imp.params.some((p) => p.kind !== "scalar") || (imp.result !== undefined && imp.result.kind !== "scalar"),
-  );
-  const hasBuffers =
-    abi.exports.some(
-      (e) => e.kind === "fn" && (e.params.some((p) => p.kind !== "scalar") || (e.result !== undefined && e.result.kind !== "scalar")),
-    ) || hasRichImports;
   const hasCharStrings = charStrings.size > 0;
   // The view registry and release() exist only when some export hands out a
   // view result — pay for what the boundary uses.
@@ -2341,7 +2283,11 @@ export function generateGlue(
   const hasReset = abi.exports.some((e) => e.kind === "fn" && e.name === "rho_abi_reset");
   // Validation applies to scalars too, so `fail` exists whenever any export
   // is exposed; the buffer machinery only when a rich value crosses.
-  if (declaredNames.size > 0) {
+  // The trio's TypeError thrower: validation names the parameter (and the
+  // field/variant path), so it exists whenever any export is exposed — or
+  // whenever the composite walk rides (the class surface validates through
+  // the same trio).
+  if (declaredNames.size > 0 || hasComposites || hasTypeClasses) {
     emit("  const fail = (fn, param, expected) => {");
     emit("    throw new TypeError(`${fn}: parameter '${param}' must be ${expected}`);");
     emit("  };");
@@ -2365,14 +2311,12 @@ export function generateGlue(
     emit("  const FREE = M.rho_abi_free;");
     emit("  const ENC = new TextEncoder();");
     emit("  const DEC = new TextDecoder(); // non-fatal: invalid UTF-8 reads as U+FFFD");
-    emit("  // A host typed array over a DETACHED ArrayBuffer reads as length 0 —");
-    emit("  // exactly an empty buffer to every read — but writing through it throws,");
-    emit("  // and reading a byte out of one hands the fill `undefined`. A zero-length");
-    emit("  // argument is probed (slice throws exactly on a detached buffer), so a");
-    emit("  // detached one is refused here by name, never deeper and never silently.");
-    emit("  const detached = (a) => {");
-    emit("    try { a.buffer.slice(0, 0); return false; } catch { return true; }");
-    emit("  };");
+    if (hasWrappedImports) {
+      emit("  // The runtime import codec the WRAP wrappers ride: the rich halves of");
+      emit("  // the extern boundary (decode a string/buffer parameter out, validate");
+      emit("  // and store a rich result through rho_abi_alloc) written once there.");
+      emit("  const __codec = makeImportCodec({ views: V, alloc: ALLOC, enc: ENC });");
+    }
     emit("");
   }
   if (hasViews) {
@@ -2448,169 +2392,21 @@ export function generateGlue(
       }
       emit("  };");
     }
-    emit("  // Recursive validation, before ANY allocation: a wrong object fails with");
-    emit("  // a TypeError naming the parameter and the path it failed at.");
-    emit("  const checkV = (fn, param, d, v, path) => {");
-    emit("    const k = d.k;");
-    emit("    if (k === \"struct\") {");
-    emit("      if (!isObj(v)) fail(fn, param + path, d.x);");
-    emit("      for (const f of d.f) {");
-    emit("        if (!(f[0] in v)) fail(fn, param + path + \".\" + f[0], X(f[2]));");
-    emit("      }");
-    emit("      if (Object.keys(v).length !== d.f.length) {");
-    emit("        const known = new Set(d.f.map((f) => f[0]));");
-    emit("        for (const key of Object.keys(v)) {");
-    emit("          if (!known.has(key)) fail(fn, param + path + \".\" + key, \"an unused-property-free \" + d.n + \" object\");");
-    emit("        }");
-    emit("      }");
-    emit("      for (const f of d.f) checkV(fn, param, f[2], v[f[0]], path + \".\" + f[0]);");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"enum\") {");
-    emit("      if (typeof v === \"string\") {");
-    emit("        const x = d.v.find((w) => w[0] === v);");
-    emit("        if (x === undefined || x[1].length !== 0) fail(fn, param + path, d.x);");
-    emit("        return;");
-    emit("      }");
-    emit("      if (!isObj(v) || typeof v.tag !== \"string\") fail(fn, param + path, d.x);");
-    emit("      const x = d.v.find((w) => w[0] === v.tag);");
-    emit("      if (x === undefined || x[1].length === 0) fail(fn, param + path, d.x);");
-    emit("      if (Object.keys(v).length !== x[1].length + 1) fail(fn, param + path, d.x + \" (variant \" + v.tag + \")\");");
-    emit("      for (let i = 0; i < x[1].length; i++) {");
-    emit("        const key = \"f\" + i;");
-    emit("        if (!(key in v)) fail(fn, param + path + \".\" + v.tag + \".\" + key, X(x[1][i][1]));");
-    emit("        checkV(fn, param, x[1][i][1], v[key], path + \".\" + v.tag + \".\" + key);");
-    emit("      }");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"option\") {");
-    emit("      if (v === null) return;");
-    emit("      checkV(fn, param, d.in, v, path);");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"result\") {");
-    emit(`      if (v instanceof ${names.error}) {`);
-    emit("        checkV(fn, param, d.err, v.payload, path + \" (Err)\");");
-    emit("        return;");
-    emit("      }");
-    emit("      checkV(fn, param, d.ok, v, path + \" (Ok)\");");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"array-i32\" || k === \"array-i64\" || k === \"array-f32\" || k === \"array-f64\" || k === \"array-bool\" || k === \"array-char\") {");
-    emit("      const a = ARR[k];");
-    emit("      const plain = Array.isArray(v);");
-    emit("      if (!(plain || (a.c !== null && v instanceof a.c))) fail(fn, param + path, X(d));");
-    emit("      else if (plain) {");
-    emit("        if (v.length > a.b) fail(fn, param + path, X(d));");
-    emit("        for (let j = 0; j < v.length; j++) {");
-    emit("          const x = v[j];");
-    emit(`          if (!ELEM_CHECK[a.e](x)) fail(fn, param + path + "[" + j + "]", LEAFX[a.e]);`);
-    emit("        }");
-    emit("      }");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"i32\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647)) fail(fn, param + path, X(d)); return; }");
-    emit(`    if (k === \"i64\") { if (!(${SCALAR_CHECKS.i64!("v")})) fail(fn, param + path, X(d)); return; }`);
-    emit("    if (k === \"f32\" || k === \"f64\") { if (typeof v !== \"number\") fail(fn, param + path, X(d)); return; }");
-    emit("    if (k === \"byte\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 255)) fail(fn, param + path, X(d)); return; }");
-    emit("    if (k === \"char\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 0x10ffff && !(v >= 0xd800 && v <= 0xdfff))) fail(fn, param + path, X(d)); return; }");
-    emit("    if (k === \"bool\") { if (typeof v !== \"boolean\") fail(fn, param + path, X(d)); return; }");
-    emit(`    if (k === \"string\") { if (typeof v !== \"string\" || ENC.encode(v).length > ${MAX_BYTES}) fail(fn, param + path, X(d)); return; }`);
-    emit(`    if (!(v instanceof Uint8Array) || v.length > ${MAX_BYTES}) fail(fn, param + path, X(d));`);
-    emit("  };");
     emit("  const ALLOC_OBJ = M.rho_abi_alloc_obj;");
-    emit("  // Build one checked value into module memory (the module owns the object");
-    emit("  // tree from the call on): the shell via alloc_obj, heap-typed slots");
-    emit("  // allocated first (ALLOC for the buffer kinds, buildV recursively), then");
-    emit("  // the pointer stored at the slot the descriptor names.");
-    emit("  const setSlot = (obj, off, d, v) => {");
-    emit("    const k = d.k;");
-    emit("    if (k === \"i32\") { V().view.setInt32(obj + off, v, true); return; }");
-    emit("    if (k === \"i64\") { V().view.setBigInt64(obj + off, typeof v === \"bigint\" ? v : BigInt(v), true); return; }");
-    emit("    if (k === \"f32\") { V().view.setFloat32(obj + off, v, true); return; }");
-    emit("    if (k === \"f64\") { V().view.setFloat64(obj + off, v, true); return; }");
-    emit("    if (k === \"byte\") { V().view.setUint8(obj + off, v); return; }");
-    emit("    if (k === \"bool\") { V().view.setUint32(obj + off, v ? 1 : 0, true); return; }");
-    emit("    if (k === \"char\") { V().view.setUint32(obj + off, v, true); return; }");
-    emit("    if (k === \"string\") { const e = ENC.encode(v); const p = ALLOC(e.length, 1); V().bytes.set(e, p + 20); V().view.setUint32(obj + off, p, true); return; }");
-    emit("    if (k === \"bytes\" || k === \"array-byte\") {");
-    emit(`      const p = ALLOC(v.length, k === \"bytes\" ? ${ABI_VALUE_KIND_CODES.bytes} : ${ABI_VALUE_KIND_CODES["array-byte"]});`);
-    emit("      { const w = V(); w.bytes.set(v, w.view.getUint32(p + 20, true)); }");
-    emit("      V().view.setUint32(obj + off, p, true);");
-    emit("      return;");
-    emit("    }");
-    emit("    if (k === \"array-i32\" || k === \"array-i64\" || k === \"array-f32\" || k === \"array-f64\" || k === \"array-bool\" || k === \"array-char\") {");
-    emit("      const p = ALLOC(v.length, ARR[k].code);");
-    emit("      { const w = V(); const d = w.view.getUint32(p + 20, true);");
-    emit("        if (ARR[k].c === null) { for (let j = 0; j < v.length; j++) w.view.setUint32(d + 4 * j, v[j] ? 1 : 0, true); }");
-    emit("        else { new (ARR[k].c)(w.bytes.buffer, d, v.length).set(ARR[k].e === \"i64\" && Array.isArray(v) ? v.map((x) => typeof x === \"bigint\" ? x : BigInt(x)) : v); }");
-    emit("      }");
-    emit("      V().view.setUint32(obj + off, p, true);");
-    emit("      return;");
-    emit("    }");
-    emit("    V().view.setUint32(obj + off, buildV(d, v), true);");
-    emit("  };");
-    emit("  const buildV = (d, v) => {");
-    emit("    const obj = ALLOC_OBJ(d.s, d.t);");
-    emit("    if (d.k === \"struct\") {");
-    emit("      for (const f of d.f) setSlot(obj, f[1], f[2], v[f[0]]);");
-    emit("    } else if (d.k === \"enum\") {");
-    emit("      const i = typeof v === \"string\" ? d.v.findIndex((w) => w[0] === v) : d.v.findIndex((w) => w[0] === v.tag);");
-    emit("      V().view.setUint32(obj + 8, d.t | (i << 16), true);");
-    emit("      const slots = d.v[i][1];");
-    emit("      for (let j = 0; j < slots.length; j++) setSlot(obj, slots[j][0], slots[j][1], typeof v === \"string\" ? undefined : v[\"f\" + j]);");
-    emit("    } else if (d.k === \"option\") {");
-    emit("      if (v === null) { V().view.setUint32(obj + 8, d.t | (1 << 16), true); }");
-    emit("      else { setSlot(obj, d.o, d.in, v); }");
-    emit("    } else {");
-    emit(`      if (v instanceof ${names.error}) { V().view.setUint32(obj + 8, d.t | (1 << 16), true); setSlot(obj, d.ero, d.err, v.payload); }`);
-    emit("      else { setSlot(obj, d.oko, d.ok, v); }");
-    emit("    }");
-    emit("    return obj;");
-    emit("  };");
-    emit("  // Read one slot (an absolute address of the value cell) back out: scalars");
-    emit("  // ride inline, heap kinds follow the pointer at the cell (a string's bytes");
-    emit("  // inline at +20, a buffer's behind the data pointer), a composite follows");
-    emit("  // it into readObj. Nothing is freed here — a result tree is read whole,");
-    emit("  // then the ROOT is released once and the module's disposal walk frees the");
-    emit("  // nested objects with it.");
-    emit("  const readSlot = (d, base, off) => {");
-    emit("    const k = d.k;");
-    emit("    if (k === \"i32\") return V().view.getInt32(base + off, true);");
-    emit("    if (k === \"i64\") return V().view.getBigInt64(base + off, true);");
-    emit("    if (k === \"f32\") return V().view.getFloat32(base + off, true);");
-    emit("    if (k === \"f64\") return V().view.getFloat64(base + off, true);");
-    emit("    if (k === \"byte\") return V().view.getUint8(base + off);");
-    emit("    if (k === \"bool\") return V().view.getUint32(base + off, true) !== 0;");
-    emit("    if (k === \"char\") return V().view.getUint32(base + off, true);");
-    emit("    if (k === \"string\") { const p = V().view.getUint32(base + off, true); const w = V(); const len = w.view.getUint32(p + 12, true); return DEC.decode(w.bytes.subarray(p + 20, p + 20 + len)); }");
-    emit("    if (k === \"bytes\" || k === \"array-byte\") { const p = V().view.getUint32(base + off, true); const w = V(); const len = w.view.getUint32(p + 12, true); const data = w.view.getUint32(p + 20, true); return w.bytes.slice(data, data + len); }");
-    emit("    if (k === \"array-i32\" || k === \"array-i64\" || k === \"array-f32\" || k === \"array-f64\" || k === \"array-bool\" || k === \"array-char\") { const p = V().view.getUint32(base + off, true); const w = V(); const len = w.view.getUint32(p + 12, true); const data = w.view.getUint32(p + 20, true); if (ARR[k].c === null) { const out = new Array(len); for (let j = 0; j < len; j++) out[j] = w.view.getUint32(data + 4 * j, true) !== 0; return out; } return new (ARR[k].c)(w.bytes.buffer, data, len).slice(); }");
-    emit("    return readObj(d, V().view.getUint32(base + off, true));");
-    emit("  };");
-    emit("  const readObj = (d, ptr) => {");
-    emit("    if (d.k === \"struct\") {");
-    emit("      const out = {};");
-    emit("      for (const f of d.f) out[f[0]] = readSlot(f[2], ptr, f[1]);");
-    emit("      return out;");
-    emit("    }");
-    emit("    if (d.k === \"enum\") {");
-    emit("      const i = V().view.getUint32(ptr + 8, true) >>> 16;");
-    emit("      const x = d.v[i];");
-    emit("      if (x === undefined) throw new Error(\"rho enum \" + d.n + \": variant tag \" + i + \" is outside the declared set\");");
-    emit("      if (x[1].length === 0) return x[0];");
-    emit("      const out = { tag: x[0] };");
-    emit("      for (let j = 0; j < x[1].length; j++) out[\"f\" + j] = readSlot(x[1][j][1], ptr, x[1][j][0]);");
-    emit("      return out;");
-    emit("    }");
-    emit("    if (d.k === \"option\") {");
-    emit("      return (V().view.getUint32(ptr + 8, true) >>> 16) === 0 ? readSlot(d.in, ptr, d.o) : null;");
-    emit("    }");
-    emit("    // A nested Result never crosses (the boundary rejects the shape); only a");
-    emit("    // hand-built section could carry one, and it is refused, not misread.");
-    emit("    throw new Error(\"rho Result crosses only as an export's result or parameter\");");
-    emit("  };");
-    emit("");
+    // The one check/build/read trio every composite parameter, result and
+    // class surface walks — the runtime's makeCompositeWalk, bound to this
+    // instance's machinery. The per-module shape records above stay in the
+    // glue; the tables and the recursive walk over them live in the
+    // runtime package once.
+    emit("  const { check: checkV, build: buildV, setSlot, readSlot, readObj } = makeCompositeWalk({");
+    emit("    views: V,");
+    emit("    alloc: ALLOC,");
+    emit("    allocObj: ALLOC_OBJ,");
+    emit("    free: FREE,");
+    emit("    enc: ENC,");
+    emit(`    error: ${hasResultClass ? names.error : "Error"},`);
+    emit("    fail,");
+    emit("  });");
   }
 
   // One method per declared fn export, in section order.
@@ -2691,7 +2487,7 @@ export function generateGlue(
         emit("      }");
         emit("    }");
         emit(
-          `    if (${arg}.byteLength === 0 && detached(${arg})) fail(${JSON.stringify(exp.name)}, ${label}, ${JSON.stringify("a live typed array (one over a detached ArrayBuffer is refused)")});`,
+          `    if (${arg}.byteLength === 0 && isDetached(${arg})) fail(${JSON.stringify(exp.name)}, ${label}, ${JSON.stringify("a live typed array (one over a detached ArrayBuffer is refused)")});`,
         );
         return;
       }
@@ -2753,7 +2549,7 @@ export function generateGlue(
       const unit = isByteElem ? "elements" : "bytes";
       const expected = JSON.stringify(`${expectedOf(param)} of at most ${bound} ${unit}`);
       emit(`    if (${encoded}.length > ${bound}) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${expected});`);
-      emit(`    if (${encoded}.byteLength === 0 && detached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
+      emit(`    if (${encoded}.byteLength === 0 && isDetached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
@@ -3012,8 +2808,38 @@ export function generateGlue(
   if (hasReset) {
     emit("    reset,");
   }
+  // The build identity (rho_abi v9): the glue reports it, so an app can
+  // print or check which build it loaded — a literal, a content or
+  // module-hash digest, or "" when the build named none. Before the
+  // liveObjects line, whose spelling the vite plugin's injection anchor
+  // pins.
+  emit(`    buildId: ${JSON.stringify(abi.buildId ?? "")},`);
+  emit("    trapState: () => {");
+  emit("      const { view } = V();");
+  emit(`      const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
+  emit("      if (kind === 0) return { kind: 0, leaked: 0 };");
+  emit("      return { kind, leaked: M.__rho_trap_leaked() };");
+  emit("    },");
+  if (hasProcImports) {
+    // The host's interruption handle (std/process's cancelled flag): the
+    // page or embedder sets it and the module's next cancelled() poll
+    // reads true. No argument sets the flag; false clears it.
+    emit("    setCancelled: (flag = true) => { PROC_CANCELLED = flag !== false; },");
+  }
   emit("    liveObjects: () => M.__rho_live_objects(),");
   emit("  };");
+  emit("}");
+
+  // Compile once, instantiate many: `compile()` answers the compiled
+  // WebAssembly.Module (the expensive step, gated against this glue's ABI
+  // version the way load gates it), and `load()` accepts one — every
+  // instance from the same module carries its own linear memory, heap and
+  // leak counter. The gate reads the module's own custom section, so the
+  // mismatch refusal names both versions before anything instantiates.
+  emit(`export function ${names.compile}(source) {`);
+  emit("  const module = compileRhoModule(source);");
+  emit(`  checkAbiVersion(module, ${abi.version}, true);`);
+  emit("  return module;");
   emit("}");
 
   const dts = generateGlueDeclarations(walked!, {
@@ -3021,6 +2847,7 @@ export function generateGlue(
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
     ...(hasReset ? { reset: true } : {}),
+    ...(hasProcImports ? { process: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
     ...(dynamic !== undefined ? { dynamic } : {}),
     ...(hasTypeClasses

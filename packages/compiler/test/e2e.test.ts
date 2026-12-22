@@ -71,8 +71,9 @@ describe("end-to-end wasm execution", () => {
   it("the empty program compiles, instantiates clean, and exports no functions", async () => {
     // `""` is a valid module with no items: the pipeline answers with a
     // module whose surface is exactly the runtime's own exports — memory,
-    // the leak probe and the memory statistics' getters — and no `main`, so
-    // a host that calls into it finds nothing to call and nothing leaks.
+    // the leak probe, the trap-law twin `__rho_trap_leaked` beside it and
+    // the memory statistics' getters — and no `main`, so a host that calls
+    // into it finds nothing to call and nothing leaks.
     const result = compile("", { path: "empty.rho" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
@@ -86,6 +87,7 @@ describe("end-to-end wasm execution", () => {
       "__rho_stats_hist",
       "__rho_stats_live_bytes",
       "__rho_stats_pages",
+      "__rho_trap_leaked",
       "memory",
     ]);
     assert.equal(instance.exports["main"], undefined, "no main exists to call");
@@ -1744,8 +1746,12 @@ describe("the `_start` WASI-command wrapper", () => {
       WebAssembly.Module.exports(mod)
         .filter((e) => e.kind === "function")
         .map((e) => e.name),
+      // The trap law's `__rho_trap_leaked` rides every module's export
+      // surface right after its leak-counter twin, then the six statistics
+      // getters.
       [
         "__rho_live_objects",
+        "__rho_trap_leaked",
         "__rho_stats_allocs",
         "__rho_stats_frees",
         "__rho_stats_live_bytes",

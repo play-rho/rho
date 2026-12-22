@@ -24,6 +24,7 @@
   "devDependencies": {
     "@play-rho/prettier-plugin-rho": "workspace:*",
     "@play-rho/std": "workspace:*",
+    "@play-rho/runtime": "workspace:*",
     "@rho-libs/audio": "workspace:*",
     "@rho-libs/binary": "workspace:*",
     "@rho-libs/collections": "workspace:*",

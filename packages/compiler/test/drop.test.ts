@@ -510,9 +510,15 @@ describe("drop hooks: the byte-identity law", () => {
   // replace-in-place law then moved strings alone (−13, 7523 → 7510): its
   // module is the one that sets an existing key, so rho_map_set's
   // modification-counter bump sequence leaves it; the other pins never
-  // overwrite and hold.
+  // overwrite and hold. Every pin re-pinned again (+1) when ABI v9
+  // appended the build identity — an empty name, one length byte — the
+  // hashes recomputed the same way. The trap law then moved every pin
+  // +86: the __rho_trap_leaked answer joins every module (its export
+  // entry, name-section entry and body) and main's prologue records the
+  // live count into the fixed entry word (eight bytes) — the hashes
+  // recomputed over the same sources on the trap-law composite.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1061, sha256: "35a819177dd86704a70918a23beb8272da2c42ebe840dc38dd00fe22a1d35b8b" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1148, sha256: "ef26d3ae870124000e3b65449ca6c462e65005a190516b725bd26a6e8d74ffcd" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -532,8 +538,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 6281,
-      sha256: "d0ebf12b786e5fb1f997c584eb0b0843a4ebe3fd498107c35f4c64d22d3c29cf",
+      bytes: 6368,
+      sha256: "fe58d5cd17ee694a9a4244c6380b27ef0c8f186316d7c3eaed77d10f188bc519",
     },
     {
       name: "weak",
@@ -547,23 +553,26 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 4881,
-      sha256: "c726d186b8bfa9e35088d254bebe701206d9791a195dd61579616cf2ac02e1a6",
+      bytes: 4968,
+      sha256: "8515f5cce778a4b8eadcbf519ca1ccdeab44c36252e76f6a90c4559c5a7e3e80",
     },
     {
       name: "strings",
       // The inline-enums landing deliberately moved this module: the map
       // get's Option[i32] answer rides the inline lookup flavor now, so the
       // boxed wrapper machinery drops out (6403 bytes on the pre-inline
-      // compiler). The aggregate-constants landing moved it once more. The
-      // ergonomics batch's replace-in-place law moved it again: the
-      // found-key path of rho_map_set no longer bumps the modification
-      // counter and the counter's bump sequence leaves the module (−13,
-      // 7523 → 7510). The memory-statistics landing moved every pin once
-      // more (the six getters join every module's export surface and body
-      // set, the allocating pins add the two counting helpers): trivial
-      // 458 → 1061, structs 5347 → 6281, weak 3933 → 4881, strings
-      // 7510 → 8444 — the hashes recomputed over the same sources.
+      // compiler). Every other pin stays at its pre-hook bytes. The
+      // ergonomics batch's replace-in-place law moved this module (−13,
+      // 7523 → 7510: the found-key path of rho_map_set no longer bumps the
+      // modification counter and the counter's bump sequence leaves the
+      // module). All four re-pinned (+2) when ABI v8 appended the core
+      // version pair to the rho_abi section — two u32s, one LEB byte each —
+      // with the hashes recomputed over the same sources, and re-pinned
+      // again (+1) when ABI v9 appended the build identity — an empty
+      // name, one length byte — and again when the trap law's leak answer
+      // joined every module and the memory statistics' getters joined the
+      // export surface and body set (the allocating pins add the two
+      // counting helpers) — the hashes recomputed the same way each time.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -582,8 +591,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 8444,
-      sha256: "fffba1f7e923be4fa88f5c6fa359839e99410634f6711620eba8c627fffd75fb",
+      bytes: 8531,
+      sha256: "bee37916032706e4c8201768fc17515fb19583a035566cdf06f7f7f131be607a",
     },
   ];
 

@@ -205,14 +205,15 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.equal(instance.exports.main(), undefined, "unit main");
     assert.equal(instance.exports.__rho_live_objects(), 0);
     // The full export surface of a main-less-of-pubs program: memory, the
-    // live-object counter, the memory statistics' getters (specification
-    // exports every module carries), main, and the `_start` command
-    // wrapper.
+    // live-object counter, the trap law's leak answer beside it, the memory
+    // statistics' getters (specification exports every module carries),
+    // main, and the `_start` command wrapper.
     assert.deepEqual(
       WebAssembly.Module.exports(module).map((e) => `${e.kind}:${e.name}`),
       [
         "memory:memory",
         "function:__rho_live_objects",
+        "function:__rho_trap_leaked",
         "function:__rho_stats_allocs",
         "function:__rho_stats_frees",
         "function:__rho_stats_live_bytes",
@@ -257,6 +258,7 @@ describe("reliability: modules load with no host", { skip: loadSkip }, () => {
     assert.deepEqual(names, [
       "memory:memory",
       "function:__rho_live_objects",
+      "function:__rho_trap_leaked",
       "function:__rho_stats_allocs",
       "function:__rho_stats_frees",
       "function:__rho_stats_live_bytes",
@@ -1136,9 +1138,13 @@ function parseRhoAbi(payload) {
     };
     skipValue();
   }
-  // ABI v8: the core version pair, the payload's last field.
+  // ABI v8: the core version pair.
   abi.coreVersion = { major: u32(), minor: u32() };
-  assert.equal(cur.p, b.length, "the payload ends at the core version pair");
+  // ABI v9: the build identity, the payload's last field — the build's
+  // EmitOptions.buildId ("" when the build named none). Recorded opaque
+  // here; the reader's own tests pin the field's round-trip.
+  abi.buildId = str();
+  assert.equal(cur.p, b.length, "the payload ends at the build identity");
   return abi;
 }
 

@@ -73,7 +73,13 @@
  * JavaScript can construct a type even when no export's signature mentions
  * it; a reader that only
  * implements an earlier version refuses a later section loudly rather than
- * guessing, and this reader refuses a v1 section the same way.
+ * guessing, and this reader refuses a v1 section the same way. Version 9
+ * appended the BUILD IDENTITY — one string at the payload's end, after the
+ * core version pair: the build's `EmitOptions.buildId` (a literal, the
+ * content digest over source and defines, the module-hash digest over the
+ * module's pre-section bytes; empty when the build names none), the
+ * identity field the glue reports, the capability page shows and `rho run
+ * --build-info` prints.
  *
  * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
  * fast path for `instantiateRho`), but every read is bounds-checked and the
@@ -322,9 +328,10 @@ export interface RhoAbi {
    * `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`, `rho_securerandom`,
    * `rho_log`, `rho_stream`, `rho_env`, `rho_debug`) among the
    * import table's namespaces, in canonical order — tiers first, then host
-   * groups — then any build-policy names the build states (today only
-   * `allow-leaks`, the exit-check opt-out the manifest's
-   * `[build] allow-leaks = true` records). The one list a consumer reads to
+   * groups — then any build-policy names the build states (`allow-leaks`,
+   * the exit-check opt-out the manifest's `[build] allow-leaks = true`
+   * records; `overflow-trap`, the release build's overflow-check opt-in the
+   * manifest's `[build] overflow = "trap"` records). The one list a consumer reads to
    * answer "what does this module need": `rho doc --capabilities`, the
    * capability page and the generated glue all read it instead of
    * re-deriving groups from the import table. Empty for a pure module.
@@ -355,6 +362,15 @@ export interface RhoAbi {
    * consumer reads the identity without parsing the section.
    */
   coreVersion: { major: number; minor: number };
+  /**
+   * The build identity (v9): the string the build's `EmitOptions.buildId`
+   * spelled — a literal, the content digest over the compile's source and
+   * defines, or the module-hash digest over the module's pre-section bytes;
+   * empty when the build named none (the byte-identity default). The glue
+   * reports it, the capability page shows it, and `rho run --build-info`
+   * prints it (`none` for the empty string).
+   */
+  buildId: string;
 }
 
 /**
@@ -969,9 +985,15 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     // param count and a 0 has-result byte — so the export walk above reads
     // it unchanged.
     const coreVersion = { major: readU32(), minor: readU32() };
-    // The emitter ends the payload at the core version pair; trailing bytes
+    // v9's build identity, the payload's last field: the build's
+    // `EmitOptions.buildId` — a literal, the content digest, the module-hash
+    // digest, or the empty string when the build named none. Read back as
+    // the opaque string it is; `rho run --build-info`, the glue and the
+    // capability page report it.
+    const buildId = readName();
+    // The emitter ends the payload at the build identity; trailing bytes
     // mean the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
+    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
   }
 }

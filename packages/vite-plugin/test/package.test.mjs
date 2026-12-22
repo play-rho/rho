@@ -16,11 +16,11 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -165,7 +165,7 @@ describe("@play-rho/vite-plugin: installed rho packages", () => {
     const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
     assert.equal(provider.ok, true, "the core provider compile failed");
     CORE_PROVIDER_WASM = Buffer.from(provider.wasm);
-    fixtureDir = mkdtempSync(join(tmpdir(), "rho-vite-pkg-"));
+    fixtureDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-pkg-"));
     const geomTgz = makeLib(fixtureDir, "geomlib", GEOMLIB);
     const strTgz = makeLib(fixtureDir, "strlib", STRLIB);
     app = makeApp(fixtureDir, [geomTgz, strTgz]);
@@ -176,7 +176,7 @@ describe("@play-rho/vite-plugin: installed rho packages", () => {
   });
 
   it("a vite build serves both packages' prebuilt wasm and the output runs", async () => {
-    const outDir = mkdtempSync(join(tmpdir(), "rho-vite-pkg-out-"));
+    const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-pkg-out-"));
     try {
       await build({
         root: app,

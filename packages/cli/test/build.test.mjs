@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantiateRho } from "@play-rho/compiler";
+import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -391,7 +391,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, overflow, alloc-log, cycle-collector, heap-reset, static-closures, coverage, wasm-opt, allow-leaks, define`,
         ],
         ["[build]\ncoverage = 1\n", `'coverage' must be true or false, found integer`],
         [
@@ -403,6 +403,8 @@ describe("rho build options", () => {
         ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration`],
         ['[build]\nfeatures = ["simd", "simd"]\n', `'features' names 'simd' twice`],
         ['[build]\nfeatures = ["simd"]\nsimd = true\n', `'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from '[build]' and keep features = ["simd"]`],
+        ['[build]\noverflow = true\n', `'overflow' must be "wrap" or "trap", found boolean`],
+        ['[build]\noverflow = "saturate"\n', `'overflow' must be "wrap" or "trap", found string`],
         ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
@@ -456,6 +458,29 @@ describe("rho build options", () => {
         min: 1,
         max: 1,
       });
+    }));
+
+  it("[build] overflow = \"trap\" builds a release module whose arithmetic traps; the default build wraps", () =>
+    inScratch(async (dir) => {
+      const SOURCE = "fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n";
+      const project = makeProject(dir, "ovt", '[build]\noverflow = "trap"\n');
+      writeFileSync(join(project, "src", "main.rho"), SOURCE);
+      const built = rhoIn(project, "build");
+      assert.equal(built.status, 0, built.stderr);
+      const wasm = new Uint8Array(readFileSync(join(project, "target", "ovt", "ovt.wasm")));
+      assert.deepEqual(readRhoAbi(wasm)?.capabilities, ["overflow-trap"], "the opt-in rides the rho_abi record");
+      const trapped = await instantiateRho(wasm, () => {});
+      assert.throws(() => trapped.exports["main"](), "the release build's arithmetic traps");
+
+      // The same source without the key: the wrap law, and no policy name.
+      const plain = makeProject(dir, "ovw", "");
+      writeFileSync(join(plain, "src", "main.rho"), SOURCE);
+      const plainBuilt = rhoIn(plain, "build");
+      assert.equal(plainBuilt.status, 0, plainBuilt.stderr);
+      const plainWasm = new Uint8Array(readFileSync(join(plain, "target", "ovw", "ovw.wasm")));
+      assert.deepEqual(readRhoAbi(plainWasm)?.capabilities, []);
+      const wrapped = await instantiateRho(plainWasm, () => {});
+      assert.equal(wrapped.exports["main"](), -2147483648, "the default build wraps silently");
     }));
 
   // ------------------------------------------------------------------

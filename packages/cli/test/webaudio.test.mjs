@@ -166,7 +166,7 @@ describe("rho run: the built-in host audio graph", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(rho_webaudio\.sceneRender\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
+        /needs host imports \(rho_webaudio\.sceneRender\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports, the built-in rho_webcodecs webcodecs frames and encoders, the built-in rho_webgl replay contexts, the built-in rho_webgpu WebGPU devices, the built-in rho_env program environment, the built-in rho_process surface \(exit, the cancellation poll\) and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
       );
       assert.equal(result.stdout, "");
     }));

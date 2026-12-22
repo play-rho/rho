@@ -32,10 +32,10 @@ import sections read verbatim:
 
 | Fixture | Exports | Imports |
 | --- | --- | --- |
-| a library (no main) | `memory`, `__rho_live_objects`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `add` | none |
-| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
-| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
-| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
+| a library (no main) | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `add` | none |
+| a program that prints, reads and exits with a status | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `wasi_snapshot_preview1.fd_write`, `wasi_snapshot_preview1.fd_read`, `wasi_snapshot_preview1.proc_exit` |
+| a program with string and composite values crossing | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `rho_abi_alloc`, `rho_abi_free`, `rho_abi_alloc_obj`, `main`, `_start`, `make` | `wasi_snapshot_preview1.fd_write` |
+| the same allocation under oom = "hook" | `memory`, `__rho_live_objects`, `__rho_trap_leaked`, `__rho_stats_allocs`, `__rho_stats_frees`, `__rho_stats_live_bytes`, `__rho_stats_high_water`, `__rho_stats_pages`, `__rho_stats_hist`, `main`, `_start` | `rho.oom`, `wasi_snapshot_preview1.proc_exit` |
 
 The membership law the rows show: `memory` and `__rho_live_objects` are
 in every module; `main` and `_start` (the WASI-command wrapper) only in
@@ -160,14 +160,15 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 83 | `rho_gc_collect` | () -> i32 | `__rho_gc_pop`, `__rho_gc_trailer`, `__rho_gc_walk`, `__rho_gc_dispose_one` |
 | 84 | `rho_abi_reset` | () -> i32 | `__rho_gc_trailer` |
 | 85 | `__rho_gc_child` | (i32, i32, i32) -> i32 | `__rho_gc_push` |
-| 86 | `__rho_stats_alloc` | (i32, i32) -> () | — |
-| 87 | `__rho_stats_free` | (i32) -> () | `__rho_class_size`, `__rho_class_index` |
-| 88 | `__rho_stats_allocs` | () -> i64 | — |
-| 89 | `__rho_stats_frees` | () -> i64 | — |
-| 90 | `__rho_stats_live_bytes` | () -> i64 | — |
-| 91 | `__rho_stats_high_water` | () -> i64 | — |
-| 92 | `__rho_stats_pages` | () -> i32 | — |
-| 93 | `__rho_stats_hist` | (i32) -> i32 | — |
+| 86 | `__rho_trap_leaked` | () -> i32 | — |
+| 87 | `__rho_stats_alloc` | (i32, i32) -> () | — |
+| 88 | `__rho_stats_free` | (i32) -> () | `__rho_class_size`, `__rho_class_index` |
+| 89 | `__rho_stats_allocs` | () -> i64 | — |
+| 90 | `__rho_stats_frees` | () -> i64 | — |
+| 91 | `__rho_stats_live_bytes` | () -> i64 | — |
+| 92 | `__rho_stats_high_water` | () -> i64 | — |
+| 93 | `__rho_stats_pages` | () -> i32 | — |
+| 94 | `__rho_stats_hist` | (i32) -> i32 | — |
 
 ### The demand-included families
 

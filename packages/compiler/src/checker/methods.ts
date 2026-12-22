@@ -189,7 +189,8 @@ return class extends Base {
     // Fixed-array surface: exactly one method, `toArray()` — the explicit,
     // copying escape hatch to a heap `Array[T]` (one allocation, N
     // bounds-proven unchecked stores). Everything else is refused with the
-    // array's own voice, so a stray `push` names the law instead of the
+    // array's own voice (a `.clone()` gets the Clone law's wording — the
+    // Clone mixin owns it), so a stray `push` names the law instead of the
     // generic no-method error.
     if (isFixArray(recvType)) {
       const fa = recvType.def.fixArray!;
@@ -202,6 +203,11 @@ return class extends Base {
         // pointer family's dup law.
         this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
         return { kind: "array", elem: fa.elem };
+      }
+      if (methodName === "clone" && expr.args.length === 0) {
+        if (this.refuseFixArrayClone(typeName(recvType), typeName(fa.elem), callee.fieldSpan, expr.args)) {
+          return { kind: "error" };
+        }
       }
       this.error(
         `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's only method is 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]'); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
@@ -885,7 +891,16 @@ return class extends Base {
     // A `dyn Trait` receiver: dispatch through the trait's method set. The
     // method must be declared by the trait itself; the static signature is
     // the trait's requirement signature (concrete by construction), and the
-    // lowering loads the vtable slot and goes through call_indirect.
+    // lowering loads the vtable slot and goes through call_indirect. A
+    // `.clone()` on a trait object is refused before that dispatch with the
+    // Clone law's own wording (the Clone mixin owns it) — unless the trait
+    // itself declares a method of the name, which stays the ordinary
+    // vtable surface.
+    if (recvType.kind === "dyn" && methodName === "clone") {
+      if (this.refuseDynClone(recvType, typeName(recvType), callee.fieldSpan, expr.args)) {
+        return { kind: "error" };
+      }
+    }
     if (recvType.kind === "dyn") {
       return this.checkDynMethodCall(expr, callee, recvType);
     }
@@ -972,6 +987,19 @@ return class extends Base {
           }
         }
       }
+    }
+    if (
+      sig === undefined &&
+      methodName === "clone"
+      // `v.clone()` on a type with no user impl materializes the
+      // compiler-provided deep copy on demand — the reachability law `show`
+      // and `toJson` follow (the Clone mixin owns the resolution and the
+      // refusals). `dyn` receivers never reach here: the dispatch above
+      // answered.
+    ) {
+      const cloneSig = this.resolveCloneCall(recvType, tName, callee.fieldSpan, expr.args);
+      if (cloneSig === undefined) return { kind: "error" };
+      sig = cloneSig;
     }
     if (sig === undefined) {
       // A struct field holding a function value is callable through the
@@ -1528,9 +1556,10 @@ return class extends Base {
    * fixed array of them), field steps over group bindings, literal-index
    * steps over fixed arrays, and — once the chain's head is a heap object —
    * any field path over that object's inline words. Everything else refuses
-   * with the same voices the pointer-ABI law uses (the root laws identical,
-   * the immutable-`let` declaration span with them; a step whose carrier
-   * hands back a fresh value names the bind-first fix).
+   * with the same voices the pointer-ABI law uses (the root laws identical —
+   * the immutable-`let` refusal with its declaration span and the constant
+   * root's no-place refusal with them; a step whose carrier hands back a
+   * fresh value names the bind-first fix).
    */
   mutValueReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined {
     const tempMessage = (what: string): string =>
@@ -1564,7 +1593,17 @@ return class extends Base {
     if (object.kind === "IdentExpr") {
       const name = (object as IdentExpr).name;
       const local = this.lookupLocal(name);
-      if (local === undefined) return undefined; // a type sugar or an already-reported name
+      if (local === undefined) {
+        // A constant receiver rides the pointer-ABI law's root voice: the
+        // read answers the constant's static value, and the write-back has
+        // no place to land in — the const law refuses the write.
+        if (this.consts.has(name)) {
+          return {
+            message: `receiver of a mut call must be a mutable place: '${name}' is a constant — constants are not addressable for writing, and the method writes through the caller's object — bind it first ('let mut c = ${name}; c.${methodName}();')`,
+          };
+        }
+        return undefined; // a type sugar or an already-reported name
+      }
       if (local.moved) return undefined; // E0208 fired at the receiver read
       if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
       if (!local.mutable) {

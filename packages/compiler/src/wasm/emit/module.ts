@@ -12,7 +12,7 @@ import { OP_END, OP_I32_CONST, OP_I64_CONST, REFTYPE_FUNCREF } from "./ops.js";
 import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
 import { RHO_ABI_VERSION } from "../../host.js";
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
-import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
@@ -266,13 +266,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (threadsOn) maxPages = threadsMaxPages(maxPages, initialPages);
   setOomEmit(oom);
   setFixedMemoryEmit(opts?.fixedMemory === true);
-  // The debug build's overflow checks (`EmitOptions.debug`): the sites the
-  // lowering stamped carry their per-op test and the kind-9 record; a
+  // The debug build's overflow checks (`EmitOptions.debug`), plus the
+  // release opt-in (`EmitOptions.overflow = "trap"`): the sites the
+  // lowering stamped carry their per-op test and the kind-9 record; a plain
   // release build stamps nothing, so the predicate can never fire and the
   // module stays byte-identical to the unchecked shape. The instrumented
   // `"full"` build carries every plain-debug instrument too.
   const debugOn = opts?.debug === true || opts?.debug === "full";
-  setOverflowChecksEmit(debugOn);
+  setOverflowChecksEmit(debugOn || opts?.overflow === "trap");
   // The same flag's shadow call stack: calls push (caller name, call site)
   // onto the linear-memory trace stack, returns pop. The name map comes from
   // the lowering (debug builds intern every function's name into the pool).
@@ -690,24 +691,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     noteDirectHelperCalls(fn);
   }
   // `__rho_live_objects` is exported from every module (the host's exit-time
-  // leak checks read it), so its helper is always in.
+  // leak checks read it), so its helper is always in. Its trap-law twin
+  // `__rho_trap_leaked` rides along — the specification export that answers
+  // the trapped call's surviving allocations (see FN_RHO_TRAP_LEAKED and the
+  // export surface's order).
   called.add("__rho_live_objects");
+  called.add("__rho_trap_leaked");
   // The memory statistics' specification exports join it: every module
   // carries the six getters (the host's `--mem-report` and std/memory both
   // read them), so their bodies are always in. The counting helpers ride
   // the allocators' dependency edges instead — a module that cannot
   // allocate counts nothing, and its getters answer zeros (a correct
   // statistic).
-  for (const statsExport of [
-    "__rho_stats_allocs",
-    "__rho_stats_frees",
-    "__rho_stats_live_bytes",
-    "__rho_stats_high_water",
-    "__rho_stats_pages",
-    "__rho_stats_hist",
-  ]) {
-    called.add(statsExport);
-  }
+  for (const statsExport of STATS_EXPORT_NAMES) called.add(statsExport);
   // The gc exports: `rho_gc_collect` only in a cycle-collector build,
   // `rho_abi_reset` only in a heap-reset one. Either flag's registry
   // machinery (the alloc/link/dead writes) rides the allocator bodies, whose
@@ -1638,8 +1634,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       funcIndices,
       types,
       plans.get(fn)!,
+      // main's prologue clears any pending trap record (the record is
+      // otherwise write-on-trap and stays pending across clean calls); the
+      // trap law's entry recording follows the instance-entry set.
       fn.name === "main",
       countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
+      // The trap law's entry recording: `main` and every `pub fn` export —
+      // the same instance-entry set the stack-budget and trace resets
+      // follow — store g_live_objects into TRAP_ENTRY_LIVE in their
+      // prologues, so `__rho_trap_leaked()` answers the trapped call's
+      // surviving allocations.
+      fn.name === "main" || fn.exported === true,
     );
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;

@@ -631,6 +631,12 @@ export interface CheckResult {
   showCalls: Map<Expr, ShowCallSite>;
   /** The types whose Show impl is a compiler-provided default printer. */
   showDefaults: Set<string>;
+  /** The types whose Eq impl is a compiler-provided structural walk (see `ensureEqDefault`). */
+  eqDefaults: Set<string>;
+  /** The types whose Cmp impl is a compiler-provided structural walk (see `ensureCmpDefault`). */
+  cmpDefaults: Set<string>;
+  /** The types whose Clone impl is a compiler-provided deep copy (see `ensureCloneDefault`). */
+  cloneDefaults: Set<string>;
   /**
    * The composite key types' synthesized table walks (see `Checker.keyHelpersFor`),
    * keyed by the boxed key type's `typeName`. The lowerer reads it at every

@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0233 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0215 for warnings, E0234 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -101,8 +101,9 @@ describe("diagnostics numbering law", () => {
     // coverage lints and the manual-index-loop lint), and the project
     // driver's module-shadowing warning took W0211, and the checker's
     // redundant-widening-cast lint took W0212, and the manual-unwrap-or
-    // style lint took W0213, so the warning block's next
-    // family takes W0214; the checker block ran through
+    // style lint took W0213, and the checker's unknown-build-time-override
+    // warning took W0214, so the warning block's next
+    // family takes W0215; the checker block ran through
     // E0221 (the drop hook's impl law), E0222 (the trait impl membership
     // law), E0223 (the inline-enum placements family) and E0224 (the import
     // file spellings family — an import names a module, never a file), and
@@ -110,8 +111,9 @@ describe("diagnostics numbering law", () => {
     // collision law (E0226) and the export closure's two families (E0227
     // the privacy law, E0228 the boundary law), the generic-declaration
     // family (E0229), closure inference (E0230), the Map/Set key-type law
-    // (E0231) and the type-less collection construction family (E0232 —
-    // nothing defaults silently to i32) — so its next family takes E0233 —
+    // (E0231), the type-less collection construction family (E0232 —
+    // nothing defaults silently to i32) and the build-time constant
+    // override family (E0233) — so its next family takes E0234 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
@@ -137,8 +139,8 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0233");
+    assert.equal(documented.get("W02"), "W0215");
+    assert.equal(documented.get("E02"), "E0234");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

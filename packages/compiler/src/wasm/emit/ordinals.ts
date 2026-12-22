@@ -176,16 +176,26 @@ export const FN_RHO_GC_RESET = 84;
 export const FN_RHO_GC_CHILD = 85;
 
 /**
- * The memory statistics (ordinals appended so the existing ones never move;
- * see STATS_BASE_ADDR in ir.ts for the region and the counting law).
- * `__rho_stats_alloc`/`__rho_stats_free` are the counting helpers the
+ * The trap law's leak answer (`__rho_trap_leaked() -> i32`, appended so the
+ * existing ordinals never move): `g_live_objects` minus the entry count the
+ * most recent crossing of an export entry recorded — the trapped call's
+ * surviving allocations after a trap. A specification export, in every
+ * module beside `__rho_live_objects` (see the seeding in emitWasm and the
+ * surface order in exportsurface.ts).
+ */
+export const FN_RHO_TRAP_LEAKED = 86;
+
+/**
+ * The memory statistics' counting helpers (ordinals appended so the existing
+ * ones never move; see STATS_BASE_ADDR in ir.ts for the region and the
+ * counting law). `__rho_stats_alloc`/`__rho_stats_free` are the helpers the
  * allocation tail and the recycle sites call; the six getters are the
  * specification exports every module carries beside `__rho_live_objects`
  * (their bodies read the shared region, so a dynamic-core build imports
  * them like any other non-module-shaped fixed helper).
  */
-export const FN_RHO_STATS_ALLOC = 86;
-export const FN_RHO_STATS_FREE = 87;
+export const FN_RHO_STATS_ALLOC = 87;
+export const FN_RHO_STATS_FREE = 88;
 
 /**
  * Imported functions come first in the function index space: up to the four

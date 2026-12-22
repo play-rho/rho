@@ -36,8 +36,8 @@
  *   written beside each `.rho` source, so `import { fn } from "./app.rho"`
  *   type-checks with no editor plugin: one `export declare const` per
  *   exported `pub fn` (typed by the module's own `rho_abi` section), `main`
- *   when there is one, the `liveObjects`/`setWrite` pair, and the
- *   module-named imports interface for a module with externs. The vite
+ *   when there is one, the `trapState`/`liveObjects`/`setWrite` surface, and
+ *   the module-named imports interface for a module with externs. The vite
  *   plugin re-exports the generator under its name; the webpack loader and
  *   the esbuild plugin write it beside the source with the shared writer.
  *
@@ -104,11 +104,13 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
     ...(build.features !== undefined ? { features: build.features } : {}),
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
+    ...(build.overflow !== undefined ? { overflow: build.overflow } : {}),
     ...(build.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(build.heapReset === true ? { heapReset: true } : {}),
     ...(build.staticClosures === true ? { staticClosures: true } : {}),
+    ...(build.define !== undefined ? { define: build.define } : {}),
   };
 }
 
@@ -193,6 +195,15 @@ export interface RhoHostContextOptions {
   features?: string[];
   /** DEPRECATED — the SIMD tier's old spelling; `features` decides when both appear. */
   simd?: boolean;
+  /**
+   * The integration's own build-time constant overrides (`rhoPlugin({
+   * define })`, the loaders' spelling): layered OVER the manifest's
+   * `[build.define]` per key — the host's explicit configuration wins,
+   * the way a CLI flag does. Values are the raw texts the compiler parses
+   * against each constant's declared type (E0233 on a mismatch, W0214 for
+   * a name nothing declares).
+   */
+  define?: Record<string, string>;
 }
 
 /**
@@ -265,7 +276,11 @@ export function rhoHostContextForFile(
       projectOptions: {
         scopes,
         dependencyUnits: dependencyUnitsFor(scopes),
-        ...(gated ? { build: gate } : {}),
+        // The integration's own define table (no manifest beneath it, so
+        // there is nothing to layer over — the table alone decides).
+        ...(gated || opts.define !== undefined
+          ? { build: { ...gate, ...(opts.define !== undefined ? { define: opts.define } : {}) } }
+          : {}),
       },
       web: {},
       manifestPath: null,
@@ -303,8 +318,21 @@ export function rhoHostContextForFile(
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
       // The mode-resolved [build] (profiles layered, the explicit debug
-      // option applied), with the loader's own feature gate last.
-      build: { ...emitOptionsFromBuild(decision.base), ...(gated ? gate : {}) },
+      // option applied), with the loader's own feature gate and define
+      // table last — each the host's explicit configuration over the
+      // manifest's.
+      build: {
+        ...emitOptionsFromBuild(decision.base),
+        ...(gated ? gate : {}),
+        ...(opts.define !== undefined
+          ? {
+              define: {
+                ...(decision.base.define ?? {}),
+                ...opts.define,
+              },
+            }
+          : {}),
+      },
     },
     web: manifest.web,
     manifestPath,
@@ -553,8 +581,8 @@ export interface EmbedGlueOptions {
  * (`generateGlue`) embedded with its load entry un-exported and `main`
  * injected when the module has one, then an epilogue that instantiates the
  * module once at import time (top-level await) and binds the exports — one
- * named binding per method plus `liveObjects` and `setWrite`, and the whole
- * module object as the default export. The wasm rides the source as base64;
+ * named binding per method plus `trapState`, `liveObjects` and `setWrite`,
+ * and the whole module object as the default export. The wasm rides the source as base64;
  * the write shim branches on `process.versions.node`, so the same module
  * runs in Node and in a browser bundle. Throws when the module carries no
  * readable `rho_abi` section (there is no surface to expose) or when the
@@ -578,6 +606,11 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
     throw new RhoEmbedError(`the generated glue's shape moved: no '${loadExport}' — update the embedding`);
   }
   let js = glue.js.replace(loadExport, `async function ${loadName}(`);
+  // The compile() entry joins the load entry on the un-export list: an
+  // embedded module instantiates once at import time, and nothing here
+  // compiles another.
+  const compileName = rhoTsNames(options.moduleName).compile;
+  js = js.replace(`export function ${compileName}(source)`, `function ${compileName}(source)`);
   if (options.hasMain) {
     if (!js.includes(GLUE_RETURN_ANCHOR)) {
       throw new RhoEmbedError("the generated glue's shape moved: no return-object anchor — update the embedding");
@@ -615,6 +648,7 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
   for (const method of options.methods) {
     lines.push(`export const ${method} = __module.${method};`);
   }
+  lines.push(`export const trapState = __module.trapState;`);
   lines.push(`export const liveObjects = __module.liveObjects;`);
   lines.push(`export default __module;`);
   return `${lines.join("\n")}\n`;
@@ -642,13 +676,19 @@ export function rhoModuleSurface(
     throw new RhoEmbedError(`the compiled module '${file}' carries no rho_abi section`);
   }
   const declaredImports: ModuleImport[] = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice()));
-  // The `rho_env` namespace joins the WASI shims in the exemption: the
-  // generated glue answers the built-in program environment itself (the
-  // process's argv and environment on Node, the playground's own answers in
-  // a browser), so a module whose externs are std/env's alone needs no
-  // externs configuration. Any other namespace is the caller's to provide.
+  // The `rho_env` and `rho_process` namespaces join the WASI shims in the
+  // exemption: the generated glue answers the built-in program environment
+  // itself (the process's argv and environment on Node, the playground's
+  // own answers in a browser) and the built-in process surface itself
+  // (exit throws RhoExit, the cancellation poll reads the glue's flag, the
+  // interrupt registration refuses by name), so a module whose externs are
+  // std/env's and std/process's alone needs no externs configuration. Any
+  // other namespace is the caller's to provide.
   const externPairs = declaredImports.filter(
-    (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho_env",
+    (imp) =>
+      imp.module !== "wasi_snapshot_preview1" &&
+      imp.module !== "rho_env" &&
+      imp.module !== "rho_process",
   );
   if (externPairs.length > 0 && !externsConfigured) {
     const first = externPairs[0]!;
@@ -788,6 +828,13 @@ export function generateModuleDeclarations(
       .join(", ");
     lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
   }
+  lines.push(
+    "/** The trap law's answer after a trapped call: the trap record's kind",
+    " *  (0 = none pending; the record stays pending across clean calls and a",
+    " *  fresh main run clears it) and the trapped call's surviving",
+    " *  allocations — exact when read right after the trap. */",
+  );
+  lines.push("export declare const trapState: () => { kind: number; leaked: number };");
   lines.push("/** Live heap objects — the module's leak counter. */");
   lines.push("export declare const liveObjects: () => number;");
   lines.push("/** Points the program's output (fd_write) somewhere else. */");

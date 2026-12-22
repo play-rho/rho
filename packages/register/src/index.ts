@@ -13,8 +13,9 @@
  * import time (multi-file projects included — `import "lib";` resolves
  * through the filesystem exactly as the CLI resolves it), the wasm
  * instantiates once at import time through the `rho build --web` glue, and
- * the import answers one function per `pub fn` plus `main`, `liveObjects`
- * and `setWrite`, with the whole module object as the default export. A
+ * the import answers one function per `pub fn` plus `main`, `trapState`,
+ * `liveObjects` and `setWrite`, with the whole module object as the default
+ * export. A
  * `rho.toml` above the file supplies the project's `[build]` options, `[web]`
  * glue configuration and `[dependencies]` graph; without one the file
  * compiles as a single-file program with the builtin `std` dependency,

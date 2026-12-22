@@ -49,24 +49,51 @@ const task = workerData as RunWorkerTask;
 // instantiateRho documents — no trust added, the bytes came from the parent).
 const bytes = new Uint8Array(task.wasm);
 
-try {
-  const module = new WebAssembly.Module(bytes);
-  // WASI errno: bad file descriptor — a worker never reads.
-  const EBADF = 8;
-  const instance = new WebAssembly.Instance(module, {
-    rho: { memory: task.memory },
-    wasi_snapshot_preview1: {
-      proc_exit(code: number): never {
-        throw new RhoExit(code);
+  try {
+    const module = new WebAssembly.Module(bytes);
+    // WASI errno: bad file descriptor — a worker never reads.
+    const EBADF = 8;
+    // The process surface (std/process's group), bound under the field
+    // spellings the module declares — exit throws RhoExit the way the
+    // WASI shim's does, the cancellation poll answers 0 (a worker is never
+    // cancelled; the parent terminates the pool instead), and the
+    // interrupt registration refuses by name.
+    const procFields = WebAssembly.Module.imports(module)
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_process")
+      .map((imp) => imp.name);
+    const procGroup: Record<string, (...args: number[]) => number> = {};
+    for (const field of procFields) {
+      const plain = field.includes(".") ? field.slice(field.lastIndexOf(".") + 1) : field;
+      procGroup[field] =
+        plain === "procExitHost"
+          ? (code: number): never => {
+              throw new RhoExit(code);
+            }
+          : plain === "cancelPoll"
+            ? () => 0
+            : (): number => {
+                const refused = new Error(
+                  "std/process.onInterrupt is refused on this host: no host dispatches interrupt handlers yet (calling a rho handler back needs the core handler slot, still to come) — poll process.cancelled() in the loop and end with process.exit(code)",
+                );
+                refused.name = "RhoRefused";
+                throw refused;
+              };
+    }
+    const instance = new WebAssembly.Instance(module, {
+      rho: { memory: task.memory },
+      ...(procFields.length > 0 ? { rho_process: procGroup } : {}),
+      wasi_snapshot_preview1: {
+        proc_exit(code: number): never {
+          throw new RhoExit(code);
+        },
+        fd_write(_fd: number, _iovs: number, _iovsLen: number, _nwritten: number): number {
+          return 0;
+        },
+        fd_read(_fd: number, _iovs: number, _iovsLen: number, _nread: number): number {
+          return EBADF;
+        },
       },
-      fd_write(_fd: number, _iovs: number, _iovsLen: number, _nwritten: number): number {
-        return 0;
-      },
-      fd_read(_fd: number, _iovs: number, _iovsLen: number, _nread: number): number {
-        return EBADF;
-      },
-    },
-  });
+    });
   const entry = instance.exports[task.entry];
   if (typeof entry !== "function") {
     port.postMessage({ ok: false, message: `module exports no '${task.entry}' function` });

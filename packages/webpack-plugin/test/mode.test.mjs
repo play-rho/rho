@@ -13,15 +13,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import webpack from "webpack";
 import { rhoWebpackPlugin } from "../dist/index.js";
+import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 /** A fresh output dir per build, removed by the caller. */
 function outDir(name) {
-  return mkdtempSync(join(tmpdir(), `rho-webpack-mode-${name}-`));
+  return mkdtempSync(join(SCRATCH_ROOT, `rho-webpack-mode-${name}-`));
 }
 
 /** The overflowing app the debug pins use (a padded chain keeps the frame real). */
@@ -86,7 +86,7 @@ function rhoLogLines(json) {
 
 describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", () => {
   it("mode development selects [profiles.dev]: the bundle traps with the rendered trace; the decision line names mode, signal and profile", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-webpack-devprof-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-devprof-"));
     try {
       const entry = makeApp(src, "[profiles.dev]\ndebug = true\n");
       const out = outDir("dev");
@@ -106,7 +106,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("mode production over [build] debug = true warns; strict throws before any compile; mode none lands on release like webpack's default", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-webpack-prod-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-prod-"));
     try {
       const entry = makeApp(src, "[build]\ndebug = true\n");
       const json = await webpackBuild(entry, outDir("prod"), "production");
@@ -132,7 +132,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("the raw mode string selects [profiles.<mode>] when the manifest defines it; an explicit debug option beats every layer", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-webpack-staging-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-staging-"));
     try {
       // webpack validates its own mode strings (production/development/none),
       // so the raw-name lookup runs against those spellings — a manifest can
@@ -159,7 +159,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug (item 53)", ()
   });
 
   it("std: false refuses a std import naming the setting; the removed spellings refuse with their cure named", async () => {
-    const src = mkdtempSync(join(tmpdir(), "rho-webpack-nostd-"));
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-nostd-"));
     try {
       mkdirSync(join(src, "src"), { recursive: true });
       writeFileSync(join(src, "rho.toml"), '[package]\nname = "app"\n');

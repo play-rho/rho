@@ -87,6 +87,11 @@ export interface RhoLoaderOptions {
   std?: boolean;
   /** The wasm feature tiers the build declares (the integration's own gate). */
   features?: string[];
+  /**
+   * The build-time constant overrides (the plugin's `define` option),
+   * layered over the manifest's `[build.define]` by the shared context.
+   */
+  define?: Record<string, string>;
   /** Write the generated `.d.ts` beside each `.rho` source (default true). */
   dts?: boolean;
   /** Escalates the warning law to errors (the plugin already refused those). */
@@ -114,6 +119,7 @@ function writeImportedDts(
       ...(loaderOptions.std !== undefined ? { std: loaderOptions.std } : {}),
       stdSetting: "rhoWebpackPlugin({ std: false })",
       ...(loaderOptions.features !== undefined ? { features: loaderOptions.features } : {}),
+      ...(loaderOptions.define !== undefined ? { define: loaderOptions.define } : {}),
       ...(loaderOptions.strict === true ? { strict: true } : {}),
     });
     // strict: a per-file warning law error leaves the declarations unwritten,
@@ -169,6 +175,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
       ...(options.std !== undefined ? { std: options.std } : {}),
       stdSetting: "rhoWebpackPlugin({ std: false })",
       ...(options.features !== undefined ? { features: options.features } : {}),
+      ...(options.define !== undefined ? { define: options.define } : {}),
       ...(options.strict === true ? { strict: true } : {}),
     });
     // A per-file resolution can trip a line the root's did not (a monorepo

@@ -410,8 +410,10 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
-      // args/env landing's greet example is the newest card.
-      "docs/examples/index.html": 85,
+      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
+      // 86 collided with the greet example env89 landed) is the newest
+      // card.
+      "docs/examples/index.html": 86,
       "docs/interop/index.html": 3,
     };
 
@@ -827,14 +829,15 @@ describe("built website", () => {
     // programs, plus one ?std= arrival per shipped std unit. The sweep
     // compiled every payload clean above; these totals keep it from
     // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: memory, the 33rd
-    // unit, joined with the item-94 statistics landing (its ?std= arrival
-    // and its unit fence are the new payloads) — 383 unique payloads, 33
-    // ?std= arrivals, 35 multi-file arrivals (2 project cards + the 33
+    // std unit joins or an example joins the gallery: the renumbered
+    // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
+    // payload, process joins with its ?std= arrival, and memory joins with
+    // its ?std= arrival and its unit fence — 384 unique payloads, 34
+    // ?std= arrivals, 36 multi-file arrivals (2 project cards + the 34
     // unit arrivals).
-    assert.equal(stdPayloads, 33, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 383, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 35, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 34, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 384, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 36, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1998,13 +2001,13 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (env, the
-    // program environment, is the newest), and the std page's cards,
+    // member — it moves exactly when a std unit joins or leaves (process,
+    // the process surface, is the newest), and the std page's cards,
     // the api switch's counts and the unit chunks read the same generated
     // manifest.
     const units = [
       "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
-      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "props", "random", "regex", "securerandom",
+      "hex", "io", "iter", "json", "log", "math", "memory", "parallel", "parse", "process", "props", "random", "regex", "securerandom",
       "simd", "sort", "test", "text", "time", "unicode", "wasm",
     ];
     assert.equal(
@@ -2560,10 +2563,11 @@ describe("built website", () => {
     }
     // The reference union over @play-rho/std's units — every unit's chunk
     // carries its generated body plus its complete highlighted source
-    // (measures 479.27: env's chunk joined with the args/env landing, and
-    // the std splits' directory composites grew the split units' sources).
-    // The library modules' sources ship in their own per-package chunks
-    // beside these. Raise when the library's docs or sources grow.
+    // (measures 490.59: memory's and process's chunks joined with the two
+    // units' landings, and the std splits' directory composites grew the
+    // split units' sources). The library modules' sources ship in their
+    // own per-package chunks beside these. Raise when the library's docs
+    // or sources grow.
     assert.ok(
       unitChunkTotal < 520,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
@@ -2632,11 +2636,11 @@ describe("built website", () => {
     // release-note bullet (bilingual) rides it. The compiler.js budget
     // below is the one that stays pinned; this one tracks the release
     // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The day's landings' entries — the borrowed
-    // receivers, the aggregate constants, the std splits, the sited OOM,
-    // args/env and the memory statistics — moved it past the 182 recording
-    // (measures 186.49).
-    assert.ok(gzipKb("changelog") < 192, "changelog grew past its budget");
+    // version's section. The day's landings' entries — the runtime
+    // package, the trap law, the synthesized Clone, the build defines and
+    // the memory statistics — moved it past the 192 recording (measures
+    // 192.49).
+    assert.ok(gzipKb("changelog") < 200, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
@@ -3304,12 +3308,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 33 units on
-      // the api page (memory the heap statistics is the newest), so 34
-      // sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 34 units on
+      // the api page (memory the heap statistics and process the program
+      // surface are the newest), so 35 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        34,
+        35,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3356,10 +3360,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 32 units,
+      // One unit-page link per unit section — @play-rho/std's 34 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 33, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 34, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

@@ -3,7 +3,6 @@ import { LIBRARIES, unitNames } from "./package-catalog.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compile, compileProject, instantiateRho, rhoWebAudioGroupFor } from "../packages/compiler/dist/src/index.js";
@@ -28,6 +27,8 @@ import { STD_UNIT_COPY } from "../packages/site/src/assets/std-unit-copy.ts";
 // The unit pages' per-unit layer is generated (prepare.mjs writes it next
 // to the pages' bodies); the tests read it like any hand-written layer.
 import { STD_UNIT_PAGES_COPY } from "../packages/site/app/data/generated/std-unit-copy.ts";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
+
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "packages", "site", "dist");
@@ -246,7 +247,7 @@ async function moduleSnippetOf(pagePath, cards, name) {
   if (!moduleSnippets.has(key)) {
     const card = cards.find((c) => new RegExp(`data-name="${name}"`).test(c.head));
     assert.ok(card, `no module snippet card named '${name}'`);
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-module-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-module-"));
     const file = join(dir, `${name}.ts`);
     writeFileSync(file, card.code);
     moduleSnippets.set(key, (await import(pathToFileURL(file).href)).default);
@@ -443,7 +444,7 @@ describe("site docs: the pages only show code that is real", () => {
     assert.equal(compiled.ok, true, "the demo module compiles");
     const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library", wasmName: "library.wasm" });
 
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-glue-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-glue-"));
     try {
       // The usage card's call, verbatim: loadLibrary() called bare reads
       // library.wasm from beside the glue — the wasm sits there, and no
@@ -564,7 +565,7 @@ describe("site docs: the pages only show code that is real", () => {
 
     // The source the card runs: the section's own module, verbatim. No
     // .wasm step — the card's whole point is source in, report out.
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-nobundler-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-nobundler-"));
     try {
       writeFileSync(join(dir, "app.rho"), appCard.code);
       // The shown specifier is what an installed app uses; the test points
@@ -592,7 +593,7 @@ describe("site docs: the pages only show code that is real", () => {
     // math.rho whose main prints "rho ready" and returns double(42) — the
     // terminal block's own numbers — through the real register package,
     // resolved the way an installed app resolves it (a node_modules link).
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-"));
     try {
       mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
       symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
@@ -623,7 +624,7 @@ describe("site docs: the pages only show code that is real", () => {
 
     // The card's text claims to be Node's own report: run the exact broken
     // file the card shows and hold the card to the run's stderr.
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-broken-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-broken-"));
     try {
       mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
       symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
@@ -649,7 +650,7 @@ describe("site docs: the pages only show code that is real", () => {
       assert.ok(esbuildCard.code.includes(line), `the esbuild card no longer shows: ${line}`);
     }
 
-    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-esbuild-"));
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-site-node-esbuild-"));
     try {
       // The card's entry name and the module it imports, resolved through
       // the workspace's own esbuild and esbuild-plugin packages.
