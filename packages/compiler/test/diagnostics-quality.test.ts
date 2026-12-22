@@ -1376,15 +1376,19 @@ describe("corpus: the structured diagnostic fields", () => {
   });
 
   it("a parser refusal carries its help footer and the CLI shape prints it", () => {
-    const source = "trait T { fn m(self) -> i32 { 42 } }\nfn main() -> i32 { 0 }";
+    // The reserved-word pin (the trait default body, this footer's previous
+    // sample, joined the language with the trait system): the refusal names
+    // the word's future construct, and the rendered CLI shape carries the
+    // help line.
+    const source = "fn main() -> i32 { let await = 1; return 0; }";
     const result = check(source);
     assert.equal(result.ok, false);
     const hit = result.diagnostics[0]!;
     assert.equal(hit.code, "E0100");
-    assert.ok(hit.message.startsWith("a trait method cannot carry a default body yet"), hit.message);
-    assert.ok(hit.help !== undefined && hit.help.includes("impl T for X"), hit.help);
+    assert.ok(hit.message.startsWith("'await' is a reserved word"), hit.message);
+    assert.ok(hit.help !== undefined && hit.help.includes("'await' expression"), hit.help);
     const rendered = formatDiagnostic(source, hit, "main.rho");
-    assert.match(rendered, /help: declare the requirement bare/);
+    assert.match(rendered, /help: /);
   });
 
   it("the E0213 refusal carries the features-list help footer", () => {

@@ -38,7 +38,7 @@ import {
 } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { typeExprMentionsAny } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -759,8 +759,9 @@ return class extends Base {
           const params =
             this.genericStructs.get(pending.base)?.typeParams ??
             this.genericEnums.get(pending.base)?.typeParams ?? [];
+          const paramList = params.join(", ");
           this.error(
-            `the impl of '${pending.traitName}' for '${pending.base}[${params.join(", ")}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl[${params.join(", ")}] ${superName} for ${pending.base}[${params.join(", ")}]'`,
+            `the impl of '${pending.traitName}' for '${pending.base}[${paramList}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl ${superName} for ${pending.base}[${paramList}]'`,
             pending.span,
             "E0206",
           );
@@ -787,14 +788,19 @@ return class extends Base {
       if (req.body === undefined) continue;
       if (decl.methods.some((m) => m.name === req.name)) continue;
       if (this.functions.has(mangle(req.name))) continue;
+      // The synthesized method owns a DEEP CLONE of the trait's signature
+      // and body: the checker and the lowerer key their answers by AST node
+      // identity, and two impls inheriting the same default must not share
+      // the nodes — the second body's check would overwrite the first's
+      // resolutions (a `self` in Plot's bundle resolving to Row's methods).
       const fnDecl: FnDecl = {
         kind: "FnDecl",
         isPub: false,
         name: req.name,
         nameSpan: req.nameSpan,
-        params: req.params,
-        ...(req.returnType !== undefined ? { returnType: req.returnType } : {}),
-        body: req.body,
+        params: req.params.map((p) => deepCloneAst(p)),
+        ...(req.returnType !== undefined ? { returnType: deepCloneAst(req.returnType) } : {}),
+        body: deepCloneAst(req.body),
         span: req.span,
       };
       decl.methods.push(fnDecl);

@@ -414,7 +414,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
     );
   });
 
-  it("a trait object refuses: Clone rides a supertrait the language does not carry yet", () => {
+  it("a trait object refuses: Clone must be the trait's own requirement or a declared supertrait", () => {
     expectOneError(
       `
       trait Greet { fn hi(self) -> string }
@@ -429,6 +429,44 @@ describe("the never-copy shapes refuse with their own wording", () => {
       "E0206",
       "a trait object is Clone only when its trait declares Clone as a supertrait",
     );
+  });
+
+  it("a Clone supertrait's object upcasts and clones through the boxed-result vtable", async () => {
+    const result = compile(`
+      trait Persistent: Clone {
+        fn stamp(self) -> i32;
+      }
+      struct Seal { n: i32 }
+      impl Clone for Seal {
+        fn clone(self) -> Self {
+          return Seal { n: self.n + 1 };
+        }
+      }
+      impl Persistent for Seal {
+        fn stamp(self) -> i32 { return self.n; }
+      }
+      fn main() -> i32 {
+        let d: dyn Persistent = Seal { n: 10 };
+        let c = (d as dyn Clone).clone();
+        let mut acc = d.stamp();
+        match c {
+          s: Seal => { acc = acc * 10 + s.n; }
+          _ => { acc = -1; }
+        }
+        return acc;
+      }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.wasm);
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      stdout += t;
+    });
+    const main = instance.exports.main as () => number | bigint;
+    const liveObjects = instance.exports.__rho_live_objects as () => number;
+    // stamp 10; the upcast's clone answers a fresh Seal n=11: 10*10+11 = 111.
+    assert.equal(main(), 111);
+    assert.equal(liveObjects(), 0);
   });
 
   it("a fixed array receiver refuses: assignment is already the member-wise copy", () => {

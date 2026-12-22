@@ -1352,10 +1352,19 @@ class Parser {
       }
       const semi = this.eat("Semi");
       if (body === undefined && semi === undefined) {
-        this.error(
-          `expected ';' or a default body after the trait method's signature — write 'fn ${mName}(...);' for the requirement form, or 'fn ${mName}(...) { ... }' for the default the impls inherit`,
-          this.peek().span,
-        );
+        // The missing terminator answers once — and only where no member
+        // follows: a `}` closing the trait, or the next member's own keyword,
+        // is the recovery the requirement form always tolerated (one line's
+        // `;` missing never cascades into a fake diagnostic).
+        const at = this.peek();
+        const startsMember =
+          at.kind === "Fn" || at.kind === "Const" || (at.kind === "Ident" && at.text === "type");
+        if (!startsMember && at.kind !== "RBrace" && !this.atEof()) {
+          this.error(
+            `expected ';' or a default body after the trait method's signature — write 'fn ${mName}(...);' for the requirement form, or 'fn ${mName}(...) { ... }' for the default the impls inherit`,
+            at.span,
+          );
+        }
       }
       const endSpan = semi?.span ?? body?.span ?? returnType?.span ?? this.prev().span;
       const sig: TraitMethodSig =

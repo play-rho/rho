@@ -287,8 +287,11 @@ export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
   return trait.methods.every(
     (method) =>
+      // Self may appear only in the RECEIVER (the first parameter — the
+      // operator traits' `other: Self` is position 1 and refuses here, which
+      // is what keeps them static-only, stated).
       method.params.every(
-        (param) => param.isSelf === true || !typeExprMentionsAny(param.type, SELF_ONLY),
+        (param, i) => i === 0 || !typeExprMentionsAny(param.type, SELF_ONLY),
       ) && objectSafeReturnType(method),
   );
 }
