@@ -405,7 +405,13 @@ function formatTypeExpr(t: TypeExpr): string {
       return `(${t.elems.map(formatTypeExpr).join(", ")})`;
     case "ArrayTypeExpr":
       // The fixed-array type prints exactly as written: element, semicolon,
-      // length — one space on each side of the semicolon.
+      // length — one space on each side of the semicolon. A length written
+      // as an associated-const projection (`[f32; T.CAP]`) prints the
+      // projection back — the resolved value is the checker's, never the
+      // formatter's.
+      if (t.lengthProj !== undefined) {
+        return `[${formatTypeExpr(t.elem)}; ${t.lengthProj.head}.${t.lengthProj.member}]`;
+      }
       return `[${formatTypeExpr(t.elem)}; ${t.lengthText}]`;
     case "ErrorType":
       return "_";
@@ -495,7 +501,14 @@ function formatTypeParams(typeParams?: string[], bounds?: TypeParamBound[]): str
   const printed = typeParams.map((p) => {
     const bound = byParam.get(p);
     if (bound === undefined) return p;
-    return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+    const traitText = bound.traits
+      .map((t) =>
+        t.assoc !== undefined && t.assoc.length > 0
+          ? `${t.name}[${t.assoc.map((c) => `${c.name} = ${formatTypeExpr(c.type)}`).join(", ")}]`
+          : t.name,
+      )
+      .join(" + ");
+    return `${p}: ${traitText}`;
   });
   return `[${printed.join(", ")}]`;
 }
@@ -1337,23 +1350,22 @@ function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
 
 function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
   const pub = t.isPub ? "pub " : "";
-  // The associated requirements print with the methods, in written order:
-  // a `type Item;` / `const CAP: i32;` requirement rides its own span like
-  // a method's, so a comment above it stays placed (the
-  // never-lose-a-comment law).
-  const members: Printable[] = [];
-  for (const at of t.assocTypes ?? []) {
-    members.push({
+  // The associated requirements print with the methods, in written order
+  // (the two member families interleave freely in the source, so the list
+  // sorts by span — the written order). A `type Item;` / `const CAP: i32;`
+  // requirement rides its own span like a method's, so a comment above it
+  // stays placed (the never-lose-a-comment law).
+  const members: Printable[] = [
+    ...(t.assocTypes ?? []).map((at) => ({
       span: at.span,
       print: () => `type ${at.name};`,
-    });
-  }
-  for (const ac of t.assocConsts ?? []) {
-    members.push({
+    })),
+    ...(t.assocConsts ?? []).map((ac) => ({
       span: ac.span,
       print: () => `const ${ac.name}: ${formatTypeExpr(ac.type)};`,
-    });
-  }
+    })),
+  ];
+  members.sort((a, b) => a.span.start - b.span.start);
   for (const m of t.methods) {
     members.push({
       span: m.span,
@@ -1376,22 +1388,21 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
 
 function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   const target = formatTypeExpr(im.targetType);
-  // The associated bindings print first, in written order, ahead of the
-  // methods: `type Item = U;` / `const CAP: i32 = 64;` on their own spans,
-  // so a comment above a binding stays placed like a method's.
-  const methods: Printable[] = [];
-  for (const at of im.assocTypes ?? []) {
-    methods.push({
+  // The associated bindings print ahead of the methods, in written order
+  // (the two families interleave freely in the source, so the list sorts by
+  // span): `type Item = U;` / `const CAP: i32 = 64;` on their own spans, so
+  // a comment above a binding stays placed like a method's.
+  const methods: Printable[] = [
+    ...(im.assocTypes ?? []).map((at) => ({
       span: at.span,
       print: () => `type ${at.name} = ${formatTypeExpr(at.type)};`,
-    });
-  }
-  for (const ac of im.assocConsts ?? []) {
-    methods.push({
+    })),
+    ...(im.assocConsts ?? []).map((ac) => ({
       span: ac.span,
       print: () => `const ${ac.name}: ${formatTypeExpr(ac.type)} = ${formatExpr(ctx, ac.init, 0)};`,
-    });
-  }
+    })),
+  ];
+  methods.sort((a, b) => a.span.start - b.span.start);
   methods.push(...im.methods.map((m) => ({
     span: m.span,
     // A method's `#[...]` attributes print above it exactly like a top-level
