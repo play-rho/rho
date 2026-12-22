@@ -1,7 +1,7 @@
 /**
  * The host-function bridge: a minimal wasm module that turns a JavaScript
  * callable into a WASM function object, the only value a funcref table
- * accepts. The optional externs' dispatch table (`rho_optional`, ABI v10)
+ * accepts. The optional externs' dispatch table (`rho_optional`)
  * is a module-owned funcref table the loader fills after instantiation —
  * and a loader holding a plain JS function cannot `Table.set` it directly:
  * the engines answer "must be null or a Wasm function object". The bridge

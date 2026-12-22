@@ -44,6 +44,17 @@ const CONTROL_KEYWORDS: ReadonlySet<string> = new Set([
   "For",
 ]);
 
+// The reserved words: lexer keywords whose constructs are not wired yet —
+// the editor colors them like keywords, so the page shows the word as taken.
+const RESERVED_KEYWORDS: ReadonlySet<string> = new Set([
+  "Derive",
+  "Defer",
+  "Use",
+  "Ext",
+  "Async",
+  "Await",
+]);
+
 /** A lowercase identifier directly before one of these is a call. */
 const CALL_FOLLOWS: ReadonlySet<string> = new Set(["LParen"]);
 
@@ -64,6 +75,7 @@ function classOf(kind: string, text: string, nextKind: string | undefined): stri
   }
   if (DECLARATION_KEYWORDS.has(kind)) return "k";
   if (CONTROL_KEYWORDS.has(kind)) return "c";
+  if (RESERVED_KEYWORDS.has(kind)) return "k";
   return undefined;
 }
 

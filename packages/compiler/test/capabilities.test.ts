@@ -21,11 +21,11 @@ import {
   enabledFeatures,
   attributeSelects,
   readRhoAbi,
-  readRhoAbiFeatures,
+  RHO_ABI_MAJOR,
+  RHO_ABI_MINOR,
   instantiateRho,
   HOST_GROUP_NAMES,
   WASM_FEATURES,
-  RHO_ABI_VERSION,
 } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but a clean result. */
@@ -264,7 +264,7 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
     assert.deepEqual(readRhoAbi(dead.wasm!)!.capabilities, []);
     const pure = compileOk("fn main() -> i32 { 0 }", { features: [] });
     assert.deepEqual(readRhoAbi(pure.wasm!)!.capabilities, []);
-    assert.deepEqual(readRhoAbiFeatures(pure.wasm!), [], JSON.stringify(readRhoAbiFeatures(pure.wasm!)));
+    assert.deepEqual(readRhoAbi(pure.wasm!)!.features, [], JSON.stringify(readRhoAbi(pure.wasm!)!.features));
   });
 
   it("used v128 records the simd tier first; a stated contract joins after it", () => {
@@ -306,7 +306,8 @@ describe("capabilities: the inference and the ABI v6 recording", () => {
         `unknown capability '${capability}' in the section`,
       );
     }
-    assert.equal(RHO_ABI_VERSION, 10, "ABI v10 is v9's surface (capability set, exported types, core version pair, build identity) plus the import rows' optional cells");
+    assert.equal(RHO_ABI_MAJOR, 1, "abi 1.0: the record grammar restarts the numbering (the pre-grammar counter's 1..8 left the tree)");
+    assert.equal(RHO_ABI_MINOR, 0, "abiMinor 0: the first grammar revision, carrying the import rows' optional cells and the table export kind");
   });
 
   it("the source-level inference matches the abi recording on the same source", () => {

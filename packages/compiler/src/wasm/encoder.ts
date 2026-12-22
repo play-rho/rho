@@ -33,7 +33,7 @@ export const enum SectionId {
 
 export const enum ExportKind {
   Func = 0x00,
-  /** A table export (the optional externs' dispatch table, ABI v10's kind byte). */
+  /** A table export (the optional externs' `rho_optional` dispatch table's kind byte). */
   Table = 0x01,
   Memory = 0x02,
   /** A global export (the core provider's runtime globals, ABI v8's kind byte). */
@@ -121,6 +121,36 @@ export class ByteWriter {
   byte(b: number): this {
     this.ensure(1);
     this.buf[this.len++] = b;
+    return this;
+  }
+
+  /** Fixed-width little-endian u16 — the ABI prologue's fields, no LEB. */
+  u16(value: number): this {
+    this.ensure(2);
+    this.buf[this.len++] = value & 0xff;
+    this.buf[this.len++] = (value >>> 8) & 0xff;
+    return this;
+  }
+
+  /** Fixed-width little-endian u32 — the record and node frame lengths (the byte identity law). */
+  rawU32(value: number): this {
+    const v = value >>> 0;
+    this.ensure(4);
+    this.buf[this.len++] = v & 0xff;
+    this.buf[this.len++] = (v >>> 8) & 0xff;
+    this.buf[this.len++] = (v >>> 16) & 0xff;
+    this.buf[this.len++] = (v >>> 24) & 0xff;
+    return this;
+  }
+
+  /** Fixed-width little-endian u64 — the type pool's structural hashes. */
+  u64(value: bigint): this {
+    this.ensure(8);
+    let v = value & 0xffffffffffffffffn;
+    for (let i = 0; i < 8; i++) {
+      this.buf[this.len++] = Number(v & 0xffn);
+      v >>= 8n;
+    }
     return this;
   }
 

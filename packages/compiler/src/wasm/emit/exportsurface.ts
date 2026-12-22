@@ -64,7 +64,7 @@ function wasmScalarName(byte: number): string {
 }
 
 /**
- * The export name the optional externs' dispatch table carries (ABI v10):
+ * The export name the optional externs' dispatch table carries:
  * table 1 of a module whose reachable externs include an `optional` one. The
  * spec's host-extern chapter names it; a loader writes each bound pair's
  * slot after instantiation and leaves the rest null.
@@ -83,7 +83,7 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       kind: ExportKind.Memory,
       index: 0,
     },
-    // The optional externs' dispatch table (ABI v10): one nullable funcref
+    // The optional externs' dispatch table: one nullable funcref
     // slot per kept optional extern, in the declaration order the section's
     // import rows record. Exported only when the module carries optional
     // externs — a loader that binds the group writes the slots after
@@ -108,6 +108,48 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
       index: funcIndices.get("__rho_trap_leaked")!,
       sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
     },
+    // The memory statistics' specification exports (every module, beside the
+    // leak counter and its twin): the counters answer i64 (BigInt across the
+    // JS boundary), pages and the histogram i32, everything 0 before the
+    // first allocation. Section data, not a new record kind — the rows ride
+    // the export table the section already keeps.
+    {
+      name: "__rho_stats_allocs",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_allocs")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    },
+    {
+      name: "__rho_stats_frees",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_frees")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    },
+    {
+      name: "__rho_stats_live_bytes",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_live_bytes")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    },
+    {
+      name: "__rho_stats_high_water",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_high_water")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i64" } },
+    },
+    {
+      name: "__rho_stats_pages",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_pages")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+    {
+      name: "__rho_stats_hist",
+      kind: ExportKind.Func,
+      index: funcIndices.get("__rho_stats_hist")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""], result: { kind: "scalar", name: "i32" } },
+    },
+
   ];
   // The rich boundary's host-side pair, exported only when some export needs
   // them: `rho_abi_alloc` hands the host a parameter buffer, `rho_abi_free`
@@ -188,10 +230,19 @@ export function buildExportSurface(input: ExportSurfaceInput): AbiExportEntry[] 
   // spec's, not API).
   if (input.coreProvider) {
     const surfaceExport = (name: string, params: number[], results: number[]): void => {
-      // `__rho_live_objects` and its trap-law twin `__rho_trap_leaked` are
-      // already in the standard export list above (every module exports
-      // both); the surface walk skips them.
-      if (name === "__rho_live_objects" || name === "__rho_trap_leaked") return;
+      // `__rho_live_objects`, its trap-law twin `__rho_trap_leaked` and the
+      // six statistics getters are already in the standard export list above
+      // (every module exports them); the surface walk skips exactly those.
+      // The two counting helpers (`__rho_stats_alloc`/`__rho_stats_free`)
+      // are not in it — they ride the allocator's inclusion edge and a
+      // dynamic module imports them like any other non-module-shaped helper.
+      if (
+        name === "__rho_live_objects" ||
+        name === "__rho_trap_leaked" ||
+        (name.startsWith("__rho_stats_") && name !== "__rho_stats_alloc" && name !== "__rho_stats_free")
+      ) {
+        return;
+      }
       exports.push({
         name,
         kind: ExportKind.Func,

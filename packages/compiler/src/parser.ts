@@ -188,6 +188,34 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
   return { kind: "IntLitExpr", raw: tok.text, value, span: tok.span };
 }
 
+/**
+ * The reserved words the lexer carries that the grammar has no construct for
+ * yet, with the pin each is saved for. The lexer makes each word a keyword,
+ * so it cannot drift into use as an identifier before its construct lands;
+ * wherever the parser expects an identifier (a name, a type, an expression
+ * start) the word refuses with this pin — one pointed diagnostic, never the
+ * generic found-word wording, which would leave the reader guessing why a
+ * legal-looking name fails everywhere.
+ */
+const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: string; example: string }> = new Map([
+  ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
+  ["Defer", { word: "defer", pin: "a future 'defer' statement", what: "'defer' statement", example: "deferred" }],
+  ["Use", { word: "use", pin: "a future 'use' path alias", what: "'use' declaration", example: "uses" }],
+  ["Ext", { word: "ext", pin: "a future 'ext' extension impl", what: "'ext' impl form", example: "extras" }],
+  ["Async", { word: "async", pin: "a future 'async fn' declaration", what: "'async fn' form", example: "asyncTask" }],
+  ["Await", { word: "await", pin: "a future 'await' expression", what: "'await' expression", example: "awaited" }],
+]);
+
+/** The reserved-word refusal the identifier expectations share, at `span`. */
+function reservedWordMessage(pin: { word: string; pin: string }): string {
+  return `'${pin.word}' is a reserved word — reserved for ${pin.pin}`;
+}
+
+/** The reserved-word fix clause, phrased for the position the word refused in. */
+function reservedWordHelp(pin: { word: string; what: string; example: string }, renameWhat: string): string {
+  return `rename the ${renameWhat} (any other identifier is legal, for example '${pin.example}'); the ${pin.what} itself is not wired yet, so no spelling with '${pin.word}' compiles today`;
+}
+
 function parseFloatLiteralToken(tok: Token): FloatLitExpr {
   let raw = tok.text;
   let suffix: string | undefined;
@@ -368,15 +396,11 @@ class Parser {
     // refuses with the pin it is saved for — not the generic found-word
     // wording, which would leave the reader guessing why a legal-looking
     // name fails everywhere.
-    if (kind === "Ident" && got.kind === "Derive") {
-      this.error(
-        "'derive' is a reserved word — reserved for a future '#[derive]' pin",
-        got.span,
-        "E0100",
-        {
-          help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
-        },
-      );
+    if (kind === "Ident" && RESERVED_PINS.has(got.kind)) {
+      const pin = RESERVED_PINS.get(got.kind)!;
+      this.error(reservedWordMessage(pin), got.span, "E0100", {
+        help: reservedWordHelp(pin, "binding"),
+      });
       return undefined;
     }
     const gotDesc = got.kind === "Eof" ? "end of file" : `'${visibleText(got.text)}'`;
@@ -1616,11 +1640,12 @@ class Parser {
       const bad = this.peek();
       // An Invalid token was already named by the lexer's E0009 at this span;
       // the type expectation would only repeat it.
-      if (bad.kind === "Derive") {
+      if (RESERVED_PINS.has(bad.kind)) {
         // The reserved word in a type position (an impl target, an
         // annotation): the pin message, one diagnostic, no cascade.
-        this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", bad.span, "E0100", {
-          help: "rename the type (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+        const pin = RESERVED_PINS.get(bad.kind)!;
+        this.error(reservedWordMessage(pin), bad.span, "E0100", {
+          help: reservedWordHelp(pin, "type"),
         });
       } else if (bad.kind !== "Invalid") {
         this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
@@ -3301,12 +3326,13 @@ class Parser {
         // An Invalid token is a character that starts no token at all: the
         // lexer's E0009 already named it at this exact span, so a parser
         // complaint about the same character would only repeat the report.
-        if (tok.kind === "Derive") {
+        if (RESERVED_PINS.has(tok.kind)) {
           // The reserved word in expression position: the same pin message
           // every identifier expectation gives, so the word refuses with
           // its reason wherever it appears.
-          this.error("'derive' is a reserved word — reserved for a future '#[derive]' pin", tok.span, "E0100", {
-            help: "rename the binding (any other identifier is legal, for example 'derived'); the attribute '#[derive]' itself is not wired yet, so no spelling with 'derive' compiles today",
+          const pin = RESERVED_PINS.get(tok.kind)!;
+          this.error(reservedWordMessage(pin), tok.span, "E0100", {
+            help: reservedWordHelp(pin, "binding"),
           });
         } else if (tok.kind !== "Invalid") {
           this.error(`expected expression, found ${this.tokenDesc(tok)}`, tok.span);

@@ -1167,7 +1167,7 @@ return class extends Base {
       this.error(
         externRestriction(
           decl.name,
-          "collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked); pick another",
+          "collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
         ),
         decl.nameSpan,
         "E0202",
@@ -1788,7 +1788,7 @@ return class extends Base {
     }
     // The override table's unknown keys: the whole merged program's
     // constants are registered by now, so a key nothing answered names a
-    // constant the source does not declare — the W0214 warning names it,
+    // constant the source does not declare — the W0213 warning names it,
     // once per unknown key (the source never sees it, and a silent override
     // would read as applied). Sorted, so the report order is an identity
     // fact the same inputs always produce.
@@ -1796,7 +1796,7 @@ return class extends Base {
       for (const key of Object.keys(this.define).sort()) {
         if (!this.consts.has(key)) {
           this.warning(
-            `build-time override names '${key}', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override`,
+            `build-time override names '${key}', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override`,
             makeSpan(0, 0),
             DEFINE_UNKNOWN_CODE,
           );

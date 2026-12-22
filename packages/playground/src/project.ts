@@ -274,6 +274,15 @@ export function compileProjectProgram(
     path: project.main,
     resolve: projectResolver(project.files, project.std),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
+    // The embedded std layer is the compile's std dependency for the
+    // std-only gate: the unit sources' display paths are exactly
+    // `std/<stem>.rho`, so naming the root marks them for the checker —
+    // std/memory's wrappers call the mem_stats_* primitives at ungated
+    // sites, and without the root the browser compile would refuse the
+    // unit the way a user file is refused. main.rho never sits under the
+    // root, so the visitor's own file stays outside the gate, and the
+    // lints' voice options stay unset (no doc-lint eye opens here).
+    ...(project.std !== undefined && project.std.size > 0 ? { lints: { stdRoots: ["std"] } } : {}),
     ...(opts?.build !== undefined ? { build: opts.build } : {}),
   });
   const compileMs = performance.now() - compileStart;

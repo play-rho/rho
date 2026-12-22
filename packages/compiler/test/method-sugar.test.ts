@@ -673,8 +673,8 @@ describe("method sugar when the receiver call's closure carries only a warning",
    * The replay-refusal gate reads the closure's check by its ERROR delta:
    * errors push unconditionally and a replay would fire any of them a second
    * time, but every warning a closure body can emit is one-per-site (the
-   * naming and deprecation lints key their sites; the unreachable-arm lint
-   * keys its arms the same way), so a body whose only mark is a style lint
+   * naming lint keys its parameter sites; the unreachable-arm lint keys its
+   * arms the same way), so a body whose only mark is a style lint
    * replays silently. Counting warnings here refused well-typed programs —
    * `iter.map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0206
    * while `iter.sum(iter.map(xs, fn(snake_x) => snake_x * 2))` compiled.
@@ -715,36 +715,6 @@ describe("method sugar when the receiver call's closure carries only a warning",
     );
     assert.equal(value, 12);
     assert.equal(live, 0);
-  });
-
-  it("a deprecation lint inside the closure body sugars the same way", async () => {
-    // The bare spelling that fires W0202 resolves only under a std path now,
-    // so this compile is std-rooted; the replay-silence law is unchanged.
-    const result = compileProject(
-      `
-      import "std/iter";
-      fn main() -> i32 {
-        let xs: Array[i32] = [1, 2, 3];
-        // The deprecated bare spelling rides the expression body: Bytes is
-        // not generic, so the call needs no type information from its site.
-        return iter.map(xs, fn(x) => bytes_new().len() + x).sum();
-      }
-      `,
-      {
-        resolve: files({ "std/iter.rho": STD_ITER }),
-        path: "/toolchain/std/unit.rho",
-        scopes: [
-          {
-            dir: "/toolchain",
-            dependencies: [{ name: "std", root: "/toolchain/std" }],
-          },
-        ],
-      },
-    ).result;
-    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
-    const warnings = result.diagnostics.filter((d) => d.code === "W0202");
-    assert.equal(warnings.length, 1, `exactly one W0202, got ${JSON.stringify(warnings)}`);
-    assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
   });
 
   it("the same law on a NON-generic call result (the gate never read genericity)", async () => {

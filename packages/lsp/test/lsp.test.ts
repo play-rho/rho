@@ -4970,7 +4970,7 @@ describe("LSP constructor sugar completions", () => {
     assert.equal(item.insertTextFormat, 2);
     assert.equal(item.insertText, "new()$0", "the receiver is typed; the snippet spells the rest");
     assert.equal(item.detail, "Map.new() -> Map[K, V]");
-    assert.match(item.documentation as string, /map_new/, "the doc names the bare builtin it lowers to");
+    assert.match(item.documentation as string, /Create an empty map/, "the doc carries the constructor's own text");
     assert.equal(items[1]!.insertText, "new(${1:capacity})$0");
     assert.equal(
       items[1]!.detail,
@@ -5088,7 +5088,7 @@ describe("LSP constructor sugar completions", () => {
     }).result as Hover | null;
     assert.ok(hovers !== null, "the constructor's `new` hovers");
     assert.match(hovers.contents.value, /Map\.new\(\) -> Map\[K, V\]/);
-    assert.match(hovers.contents.value, /map_new/);
+    assert.match(hovers.contents.value, /Resolves to `fn Map\.new\[K, V\]\(\) -> Map\[K, V\]`/);
   });
 
   it("every form the builtins-doc table spells compiles through the real checker, arities included", () => {

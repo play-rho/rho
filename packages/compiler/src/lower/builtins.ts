@@ -316,6 +316,27 @@ return class extends Base {
         emitCall(`rho_${info.kind}`, args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
+      // The memory statistics' primitives: each lowers to the plain call of
+      // its fixed-runtime getter — the very function the module exports
+      // under its specification name, so the std surface, the host's
+      // `--mem-report` and any embedder read one counter through one body.
+      // live_objects is the leak counter's own export; the histogram's
+      // out-of-range and unreserved laws live in the getter.
+      case "mem_stats_live_objects": {
+        const args = evalArgs();
+        emitCall("__rho_live_objects", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
+      case "mem_stats_allocs":
+      case "mem_stats_frees":
+      case "mem_stats_live_bytes":
+      case "mem_stats_high_water":
+      case "mem_stats_pages":
+      case "mem_stats_hist": {
+        const args = evalArgs();
+        emitCall(`__rho_stats_${info.kind.slice("mem_stats_".length)}`, args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
       // The core route's raw bootstrap vocabulary (the checker's core-only
       // law gated the spelling). The address group lowers to the plan's raw
       // inline names — each expands into its one wasm memory instruction at

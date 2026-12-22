@@ -44,7 +44,7 @@
  *
  * The probes: per feature, one tiny module whose bytes only validate on an
  * engine that implements the proposal. A host reads the module's recorded
- * features (`readRhoAbiFeatures`), validates each probe with
+ * features (`readRhoAbi(..).features`), validates each probe with
  * `WebAssembly.validate`, and refuses the instantiation naming the missing
  * ones — before any real module bytes are compiled. `js-promise-integration`
  * has no probe yet: the proposal is import-shaped (a reserved `wasm:`
@@ -54,8 +54,6 @@
  *
  * Zero Node-only dependencies for browser compatibility.
  */
-
-import { RHO_ABI_VERSION } from "./host.js";
 
 /** The canonical feature names, in the order the `rho_abi` section records them. */
 export const WASM_FEATURES = [
@@ -196,75 +194,6 @@ export function missingWasmFeatures(features: readonly string[]): string[] {
     if (!WebAssembly.validate(probe)) missing.push(feature);
   }
   return missing;
-}
-
-/**
- * The feature names a compiled module's `rho_abi` section records, or
- * undefined when there is nothing readable: no such section, a malformed
- * walk, or a format version this reader does not implement. The section's
- * v6 layout puts the features right after the compiler version string — a
- * u32 count, then that many names — with v6's capability list following
- * (this walk returns before it, the features are all a probe needs). The
- * walk is the version-only fast path's (`readRhoAbiVersion`), hardened the
- * same way: every read is bounds-checked and the walk never throws.
- */
-export function readRhoAbiFeatures(wasm: Uint8Array): string[] | undefined {
-  let p = 8; // the fixed magic + version header
-  const u32 = (): number | undefined => {
-    let result = 0;
-    let shift = 0;
-    for (;;) {
-      if (p >= wasm.length) return undefined;
-      const byte = wasm[p++]!;
-      // + keeps the walk off int32 wrap, the fast path's own discipline.
-      result += (byte & 0x7f) * 2 ** shift;
-      shift += 7;
-      if ((byte & 0x80) === 0) return result;
-    }
-  };
-  const name = (len: number): string | undefined => {
-    if (p + len > wasm.length) return undefined;
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
-    return text;
-  };
-  while (p < wasm.length) {
-    const id = wasm[p++]!;
-    const size = u32();
-    if (size === undefined) return undefined;
-    const bodyEnd = p + size;
-    // A section body must fit inside the module and move the walk forward;
-    // anything else is a malformed binary the engine rejects on the same
-    // grounds.
-    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
-    if (id === 0) {
-      const nameLen = u32();
-      if (nameLen === undefined) return undefined;
-      if (name(nameLen) !== "rho_abi") {
-        p = bodyEnd;
-        continue;
-      }
-      const version = u32();
-      if (version === undefined) return undefined;
-      if (version !== RHO_ABI_VERSION) return undefined;
-      const compilerVersionLen = u32();
-      if (compilerVersionLen === undefined) return undefined;
-      if (name(compilerVersionLen) === undefined) return undefined;
-      const count = u32();
-      if (count === undefined) return undefined;
-      const features: string[] = [];
-      for (let i = 0; i < count; i++) {
-        const len = u32();
-        if (len === undefined) return undefined;
-        const feature = name(len);
-        if (feature === undefined) return undefined;
-        features.push(feature);
-      }
-      return features;
-    }
-    p = bodyEnd;
-  }
-  return undefined;
 }
 
 /**
