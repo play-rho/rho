@@ -410,11 +410,9 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery: the
-      // eqcmp60 merge's renumbered eq-cmp example (87-eq-cmp.rho — its old
-      // 86 collided with the greet example env89 landed) joined, and the
-      // defer landing's 88-cleanup.rho joins beside it (the card this
-      // merge heals onto the gallery with the example's real badge).
-      "docs/examples/index.html": 87,
+      // threads tier's two examples (90-parallel-filter.rho and
+      // 91-ring-pipeline.rho) join with their own group's two cards.
+      "docs/examples/index.html": 89,
       "docs/interop/index.html": 3,
     };
 
@@ -829,17 +827,18 @@ describe("built website", () => {
     // programs, plus one ?std= arrival per shipped std unit. The sweep
     // compiled every payload clean above; these totals keep it from
     // quietly asserting nothing. They move when a page's card set moves, a
-    // std unit joins or an example joins the gallery: the renumbered
-    // eq-cmp example (87-eq-cmp.rho) joins the gallery with one more card
-    // payload, process joins with its ?std= arrival, memory joins with
-    // its ?std= arrival and its unit fence beside the composite's other
-    // card growth, and std/toml joins with its ?std= arrival, its unit
-    // page's fences, the api page's writer doc examples and the gallery's
-    // 88-cleanup card — 394 unique payloads, 35 ?std= arrivals, 37
-    // multi-file arrivals (2 project cards + the 35 unit arrivals).
-    assert.equal(stdPayloads, 35, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 394, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 37, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // std unit joins or an example joins the gallery: the threads tier's
+    // two examples (90-parallel-filter.rho and 91-ring-pipeline.rho) join
+    // the gallery with their own group's two card payloads (+2), and the
+    // 394 recording had already drifted to 398 on master's tip before
+    // them (the sweep's link set moved without the pin at the last two
+    // landings); the union's std/omap unit then joined the shipped set —
+    // 39 units, its ?std= arrival and its fences riding the same sweep —
+    // so the union carries 418 unique payloads, 39 ?std= arrivals and 41
+    // multi-file arrivals (2 project cards + the 39 unit arrivals).
+    assert.equal(stdPayloads, 39, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 418, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 41, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2510,9 +2509,10 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    // The IO landing's cat/wc/grep examples joined the gallery (measures
-    // 152.03 over the union tree).
-    assert.ok(gzipKb("examples") < 154, "examples grew past its budget");
+    // The threads tier's two examples joined the gallery with their own
+    // group (the filter's and the pipeline's sources plus their encoded
+    // hrefs; measures 162.63 over the union tree).
+    assert.ok(gzipKb("examples") < 164, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2681,8 +2681,11 @@ describe("built website", () => {
     // the multi-file programs the tree opens and the Tests tab runs. Raise
     // when an example joins the gallery or a project ships; the margin
     // stays a few percent over the measurement, not byte golfing. The IO
-    // landing's cat/wc/grep trio joined the gallery (measures 73.03).
-    assert.ok(gzipKb("playground-examples") < 78, "playground-examples grew past its budget");
+    // landing's cat/wc/grep trio joined the gallery (measures 73.03), and
+    // the threads tier's two examples join beside them (the two sources'
+    // whole bytes ride the tree's data; measures 77.17 over the union
+    // tree).
+    assert.ok(gzipKb("playground-examples") < 79, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
