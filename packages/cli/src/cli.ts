@@ -7402,7 +7402,7 @@ async function runCommand(): Promise<void> {
       "package",
       args.slice(1),
       ["--profile", ...BUILD_FLAG_FLAGS, ...COMPILE_VALUE_FLAGS],
-      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --profile <name>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--profile", ...COMPILE_VALUE_FLAGS],
       false,
       true,
