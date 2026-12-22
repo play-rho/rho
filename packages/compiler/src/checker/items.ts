@@ -1597,10 +1597,32 @@ return class extends Base {
           // The freeze: the whole binding is silenced while the view lives —
           // the moved-binding law a direct view's root lives under, so the
           // returned view cannot watch its region be reallocated or replaced.
+          // The silence ends at this scope's pop, like a direct view's move
+          // (`holdSliceMoveUntil` lifts it further out when the returned view
+          // binds into an outer binding): the returned view's words die with
+          // the statement or the binding that holds them, and the outlives
+          // law refuses any binding shallower than the owner's scope.
           if (!root.moved) {
             root.moved = true;
             root.movedKind = "slice";
             root.movedBy = expr;
+            // The un-move rides the CURRENT scope's undo log when one exists
+            // (body checking); a call resolved outside any scope frame keeps
+            // the old permanent silence — there is no frame whose pop could
+            // end it.
+            const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
+            if (undoFrame !== undefined) {
+              const undo = (): void => {
+                if (!root.moved || root.movedKind !== "slice") return;
+                root.moved = false;
+                delete root.movedKind;
+                delete root.movedBy;
+                this.sliceMoveHolds.delete(root.id);
+              };
+              const createdScope = this.scope.length - 1;
+              undoFrame.push(undo);
+              this.sliceMoveHolds.set(root.id, { scope: createdScope, undo });
+            }
           }
         }
       }

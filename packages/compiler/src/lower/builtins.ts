@@ -35,6 +35,7 @@ import {
   I64_TYPE,
   STATIC_STRING_DATA_OFFSET,
   STRING_TYPE,
+  isByteType,
   printDirectHelper,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
@@ -704,10 +705,29 @@ return class extends Base {
       // receiver borrowing, loop hoisting, address strength reduction — sees
       // them through the ordinary call law. The emitter expands each site in
       // place (bounds check + one v128.load/store), so no runtime body ever
-      // ships and the hot path carries zero calls.
+      // ships and the hot path carries zero calls. Over a slice view the
+      // site's own window check (`emitSliceWindowParts`, the view's length
+      // and the window's width) precedes the UNCHECKED helper over (owner,
+      // start + i) with a borrowed receiver — the element access's own law,
+      // with the same helper names the array/Bytes surfaces share and no
+      // new runtime function: a non-heap scalar receiver temp's borrowed
+      // twin leaves both the view's words and the owner's refcount alone.
       case "simd_load": {
         const args = evalArgs();
-        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked";
+        const unchecked =
+          info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+          const byteView = isByteType(elem);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, byteView ? 16 : 4, !unchecked);
+          const func = byteView ? `rho_simd_bytes_load_${info.simdLanes}_unchecked` : `rho_simd_load_${info.simdLanes}_unchecked`;
+          const call: IrInstr =
+            dst !== undefined && dst.wasm !== "none"
+              ? { k: "call", dst: dst.index, func, args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
+              : { k: "call", func, args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
+          this.emit(call);
+          return;
+        }
         const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
         emitCall(
           over === "bytes"
@@ -722,7 +742,16 @@ return class extends Base {
       }
       case "simd_store": {
         const args = evalArgs();
-        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked";
+        const unchecked =
+          info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+          const byteView = isByteType(elem);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, byteView ? 16 : 4, !unchecked);
+          const func = byteView ? `rho_simd_bytes_store_${info.simdLanes}_unchecked` : `rho_simd_store_${info.simdLanes}_unchecked`;
+          this.emit({ k: "call", func, args: [owner.index, addr.index, args[2]!.index], borrowRecv: true, span: expr.span });
+          return;
+        }
         const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
         emitCall(
           over === "bytes"
