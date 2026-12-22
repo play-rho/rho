@@ -42,8 +42,8 @@
 ///   Result.Err(ReadErr.Missing)
 /// }
 ///
-/// fn stage() -> Result[i32, Context[ReadErr]] {
-///   read().context("reading config")?
+/// fn stage() -> Result[i32, error.Context[ReadErr]] {
+///   Result.Ok(read().context("reading config")?)
 /// }
 ///
 /// fn main() -> i32 {

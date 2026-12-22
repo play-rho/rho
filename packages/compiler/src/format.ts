@@ -446,7 +446,9 @@ export function formatConstDefault(expr: Expr): string {
     case "CharLitExpr":
       return escapeChar(expr.value);
     case "StringLitExpr":
-      return escapeString(expr.value);
+      // A raw triple-quoted literal prints as written (see formatExpr's
+      // StringLitExpr case); an ordinary literal re-escapes canonically.
+      return expr.raw ?? escapeString(expr.value);
     case "IdentExpr":
       return expr.name;
     case "PathExpr":
@@ -834,6 +836,13 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     case "CharLitExpr":
       return escapeChar(expr.value);
     case "StringLitExpr":
+      // A raw triple-quoted literal prints as written: its lines, the
+      // indentation the author chose and the `\"""` guard are the value's
+      // own spelling, and the stripped value cannot be re-encoded back into
+      // them (the same print-as-written law the interpolation and bytes
+      // literals beside it follow). An ordinary quoted literal keeps the
+      // canonical re-escape.
+      if (expr.raw !== undefined) return expr.raw;
       return escapeString(expr.value);
     case "BytesLitExpr":
       // Printed as written: the byte escapes are the canonical spelling of

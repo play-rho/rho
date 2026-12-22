@@ -27,7 +27,7 @@ commit that adds the raise site.
 
 | block | phase | covers |
 |---|---|---|
-| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
+| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
 | `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0235 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0236` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
@@ -183,11 +183,11 @@ main.rho:1:29: error[E0005]: unknown escape sequence '\q'
 
 `E0006` · lexer · string literals
 
-unterminated string literal
+unterminated string literal (quoted or raw triple-quoted)
 
-**Cause.** a `"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it
+**Cause.** a `"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it. A raw triple-quoted string `"""…"""` spans lines and reports the same code when its closing `"""` never arrives
 
-**Fix.** close the string with `"`; rho strings do not span lines
+**Fix.** close the string with `"` (a quoted literal does not span lines; for multi-line text use the raw `"""…"""` form)
 
 **Example message.**
 
@@ -435,6 +435,40 @@ fn main() -> i32 { let x = json::parse(""); 0 }
 
 ```text
 main.rho:1:32: error[E0010]: a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)
+```
+
+<a id="E0011"></a>
+
+### E0011 — raw-string-layout
+
+`E0011` · lexer · raw string literals
+
+raw string layout: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `"""` not on its own line
+
+**Cause.** a raw triple-quoted string's value is the C#/Kotlin law: the whitespace the closing `"""` line carries is the indentation stripped from every content line, so a content line with less indentation has no value to spell, a blank line whose whitespace mixes kinds with that indentation is ambiguous, a literal that spans lines must open with a blank first line, and the closing `"""` must sit on its own line
+
+**Fix.** indent every content line to at least the closing line's indentation, keep blank lines' whitespace inside (or a prefix of) it, open the multi-line form with a blank first line, and close on a fresh line
+
+**Example message.**
+
+```text
+a raw string content line carries less indentation than the closing '"""' — every content line starts with the whitespace the closing line carries
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 {
+  let s = """
+short
+    ok
+    """;
+  0
+}
+```
+
+```text
+main.rho:3:1: error[E0011]: a raw string content line carries less indentation than the closing '"""' — every content line starts with the whitespace the closing line carries
 ```
 
 <a id="E0100"></a>

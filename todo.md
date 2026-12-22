@@ -116,7 +116,7 @@ surface.
 **Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
 `rho.core` and the modules it uses, `<name>.js` (a one-function loader),
 `<name>.d.ts`, `<name>.abi.json`; the loader and the glue import their types
-from `@play-rho/runtime` (item 78); the lane `abi52p4` carries it. (5)
+from `@play-rho/runtime`'s package. (5)
 Cross-module imports — shared memory and table, type IDs through core's
 registry resolved at instantiation by the **structural content hash** of
 the type (item 125's type pool, never a compiler's mangled name), the
@@ -134,8 +134,8 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module
-(lane `stdwasm52`). `[host] wasi = "none" | "streams" | "fs" | "full"`
+rewritten together. (6) The `no_core` bootstrap module.
+`[host] wasi = "none" | "streams" | "fs" | "full"`
 names the manifest spelling over the tier recording that stands
 (`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
 `std/stream` and `std/fs`, a host binding no fs shim refusing by name at
@@ -452,24 +452,6 @@ for the 0.1.x line (documented).
 `[f64; 4096]` sums in one loop body; `println([1, 2, 3])` and a struct
 with a fixed-array field print; the types reference's "literal index"
 sentence changes.
-
-### 68. Raw triple-quoted strings
-
-**Why.** There is no raw or multiline string: embedding WAT, JSON, WGSL,
-regex or SQL in a rho program means escaping every backslash and
-quote, and the site's own examples hand-stitch them.
-
-**Change.** `"""…"""` — verbatim: no escapes decoded, a line terminator
-inside is kept, a common leading indentation is stripped (the C#/Kotlin
-law — a product choice stated in the reference), and `"""` inside is
-written `\"""` — the single exception to verbatim (so a raw string can end
-next to a quote). The lexer gains the token; the string pool, the formatter
-and the syntax highlighter treat it as one token.
-
-**Acceptance.** The lexer/formatter pins (idempotence, a `"""` inside,
-blank lines, indentation stripping); a `tests/syntax` fixture embeds a
-JSON document and a regex and reads them back byte-exact; the VS Code
-grammar and the site's highlighter color it as a string.
 
 ### 69. Path aliases and `#[cfg(target(…))]`
 
@@ -1163,27 +1145,6 @@ an app importing only a type from a `.rho` module ships no wasm fetch
 output feeds the "why is my module large" walkthrough (item 123).
 
 ## The standard library and the platform libraries
-
-### 106. The ordered map joins std; `ini`'s section index
-
-**Why.** `Map` and `Set` iterate in an order unspecified across toolchain
-versions, and every report, every export and every deterministic test
-wants sorted or insertion order — the ordered map lives in
-`@rho-libs/collections`, a dependency a std-only project must add for
-the one collection every program eventually needs. And `ini` finds
-sections and keys by linear walks — O(S²) on a config file
-(`@rho-libs/ini/ini.rho:166,178`; `lab/notes/stdalg-census.md:86-96`).
-
-**Change.** `omap` moves from `@rho-libs/collections` to std (the package
-catalog's std row grows it; the collections package keeps the rest), and
-`Map.entries()`/`keys()` gain sorted twins (`sortedEntries()`) for the
-unordered map. `ini` indexes sections in a `Map[string, …]` built at
-parse time.
-
-**Acceptance.** A std-only project imports `omap` without a dependency
-(the packages test's acceptance project gains the import); `ini`'s
-`getSection` reads in O(1) after parse (the census's timing row
-re-measured); the packages catalog test and the site's std pages move.
 
 ### 107. The platform libraries' remainder
 
@@ -1885,16 +1846,12 @@ Landed — 125 slice 1: the record grammar, the 1.0 prologue, the type
   offset.
 
 In flight (lanes)
-  52 (4) the dynamic shape (abi52p4) and (6) the bootstrap module
-  (stdwasm52)
+  73's Chrome leg — the variadic-export round-trip through
+  tools/browser-contract.test.mjs (the item's section stays until it runs)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code ·
-  125 slices 2–4
-
-Wave 1 — the production floor
-  93 overflow ·
-  113 prettier
+  125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
   52 (5–6) with link-time pruning · 79 tuples and collections ·
@@ -1908,8 +1865,8 @@ Wave 3 — the language
   58 generic methods, impl ownership, extension methods · 75 associated
   types · 62 Index and conversion · 61 the trait system · 63 inline
   collections · 64 char access · 66 slices · 67 fixed
-  arrays · 68 raw strings · 69 aliases and cfg(target) · 70 closure
-  inference · 73 variadics · 74 defer · 129 unwinding traps (after 74) ·
+  arrays · 69 aliases and cfg(target) · 70 closure
+  inference · 73 variadics · 129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
   (after 67 and 75) · 132 dynamic (after 80 and 85)
 
@@ -1920,7 +1877,7 @@ Wave 4 — performance
 
 Wave 5 — libraries, toolchain and documentation
   107 and 108 the first-release library list · 90 slices 2–3 ·
-  55 the site follows the placement · 106 omap and ini ·
+  55 the site follows the placement ·
   112 LSP surface · 116 CLI reporters · 117 packaging · 118 CI matrix ·
   119 security policy · 120 LSP degrade · 121 site ·
   123's document pass · 51 the libraries' module pages

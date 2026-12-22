@@ -71,6 +71,7 @@ fn main() -> i32 {
     secNameStart: Array.new(),
     secNameEnd: Array.new(),
     secItems: Array.new(),
+    secIndex: Map.new(),
   };
   let mut gotA = false;
   match ra {
@@ -144,6 +145,7 @@ fn main() -> i32 {
     secNameStart: Array.new(),
     secNameEnd: Array.new(),
     secItems: Array.new(),
+    secIndex: Map.new(),
   };
   let mut gotC = false;
   match rc {
