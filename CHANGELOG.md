@@ -8,6 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **path aliases and `#[cfg(target(…))]`** (item 69) — the module binding's
+  dotted spelling: `use graphics.linalg.transform as xf;` names the module
+  `import "graphics/linalg/transform"` names (the dot-separated segments
+  read as the slash path's), binding it to a file-local alias under exactly
+  the import laws — per-file name, reservation and collision checks,
+  qualified use, go-to-definition and file-local rename — with whole modules
+  only (aliases only, as imports are), the alias optional (the plain form
+  binds the path's last segment), attributes riding the declaration and
+  `pub` refused on both spellings; the driver resolves both spellings
+  through one machinery, so the ambiguity, cycle and unresolved refusals
+  name the spelling the file wrote, and the formatter prints a `use` run
+  sorted by path, aliases kept, with attributed uses as their own units. The
+  conditional-compilation grammar grows the target selection:
+  `#[cfg(target(wasm))]`, `#[cfg(target(browser))]`, `#[cfg(target(node))]`
+  and their `not` twins select by the target the manifest's new `[host]
+  target = "…"` row names (`wasm`, the plain engine target, the default when
+  the manifest names none), with the fallback law — a name whose every
+  declaration carries a target selection keeps at least one arm under the
+  build's target, or an unconditional fallback, or the build refuses by name
+  (E0239, `target-arm-coverage`, naming the arms the source spells, the
+  build's own target and the two fixes; feature cfgs keep the
+  drop-to-nothing law std/atomic's shape stands on). A build whose manifest
+  names a target records the decision — the `target-wasm`/`target-browser`/
+  `target-node` build-policy names in the `rho_abi` section's capability
+  list, the capability page's policy section documents them — so every host
+  reading the module sees which arm built; the default records nothing and
+  the build stays byte-identical to a manifest that names no target. The
+  lockstep follows the grammar: the formatter, the syntax index (the
+  `use-path-alias` and `cfg-target` programs beside their inventory rows),
+  the LSP (the dotted binding reads as a module binding for
+  go-to-definition, rename and organize-imports, and the editor's analysis
+  selects against the manifest's `[host].target`), the tree-sitter grammar
+  (a `use_declaration` rule, the attribute predicate's doubly-nested
+  `not(target(…))` shape, highlights rows) and the VS Code keyword face; the
+  linalg example project (examples/projects/linalg) aliases the three-deep
+  `stage.linalg.transform` path and carries the target arms' dual shape, and
+  tests/syntax pins both constructs through the real pipeline. The
+  claimcheck registry grows the usetgt and cfgt probe families (11 probes:
+  the three-deep alias, the plain form, a directory-module binding, the
+  file-local alias, an aliased use riding a target arm, the four targets'
+  arm selections, the fallback refusal and the fallback closure).
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range

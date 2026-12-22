@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0214 for warnings, E0239 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0240 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -148,7 +148,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0239");
+    assert.equal(documented.get("E02"), "E0240");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

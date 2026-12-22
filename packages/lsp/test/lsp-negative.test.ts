@@ -788,7 +788,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
       assert.equal(hit!.range.end.character, 'import "geom/vec";'.length);
       assert.match(hit!.message, /import 'geom\/vec' is ambiguous/);
       assert.match(hit!.message, /resolves to both/);
-      assert.match(hit!.message, /an import must resolve to exactly one module/);
+      assert.match(hit!.message, /a module binding must resolve to exactly one module/);
       assert.equal(hit!.severity, DiagnosticSeverity.Error);
     } finally {
       rmSync(dir, { recursive: true, force: true });

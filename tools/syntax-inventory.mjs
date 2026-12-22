@@ -654,6 +654,22 @@ export const SYNTAX_INVENTORY = [
     spec: ["pub", "pub fn"],
     sections: [],
   },
+  {
+    file: "use-path-alias.rho",
+    group: "modules",
+    spellings: ["use graphics.linalg.transform as xf;", "use std.json;"],
+    spec: ["dotted module binding", "use graphics.linalg.transform as xf;"],
+    readme: [],
+    sections: ["The dotted module binding"],
+  },
+  {
+    file: "cfg-target.rho",
+    group: "modules",
+    spellings: ["#[cfg(target(node))]", "#[cfg(not(target(node)))]"],
+    spec: ["conditional compilation", "cfg(target(node))", "[host] target"],
+    readme: [],
+    sections: ["Conditional compilation"],
+  },
 
   // --- printing ----------------------------------------------------------
   {

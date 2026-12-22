@@ -67,6 +67,45 @@ describe("parser: attributes", () => {
     assert.equal(bang[0]!.code, "E0100");
   });
 
+  it("parses the target forms: cfg(target(name)) and its not twin", () => {
+    const pos = firstAttr("#[cfg(target(browser))]\nfn shim() -> i32 { 1 }\n");
+    assert.equal(pos.diagnostics, 0);
+    assert.equal(pos.attr.attr, "cfg");
+    assert.equal(pos.attr.isTarget, true);
+    assert.equal(pos.attr.negated, false);
+    assert.equal(pos.attr.name, "browser");
+
+    const neg = firstAttr("#[cfg(not(target(node)))]\nfn plain() -> i32 { 2 }\n");
+    assert.equal(neg.diagnostics, 0);
+    assert.equal(neg.attr.isTarget, true);
+    assert.equal(neg.attr.negated, true);
+    assert.equal(neg.attr.name, "node");
+
+    // A feature cfg carries no isTarget bit.
+    const feat = firstAttr("#[cfg(simd)]\nfn fast() -> i32 { 3 }\n");
+    assert.equal(feat.attr.isTarget, undefined);
+    assert.equal(feat.attr.name, "simd");
+  });
+
+  it("refuses an unknown target name, naming the vocabulary", () => {
+    const { diagnostics } = parse("#[cfg(target(wasmtime))]\nfn f() -> i32 { 0 }\n");
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+    assert.match(diagnostics[0]!.message, /unknown target name 'wasmtime'/);
+    assert.match(diagnostics[0]!.message, /wasm, browser, node/);
+  });
+
+  it("refuses requires(target(..)) — the target selection is cfg's", () => {
+    const { diagnostics } = parse("#[requires(target(browser))]\nfn f() -> i32 { 0 }\n");
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+    assert.match(diagnostics[0]!.message, /a target is cfg's selection/);
+  });
+
+  it("prints the target forms back, idempotently", () => {
+    const src = "#[cfg(target(browser))]\n#[cfg(not(target(node)))]\nfn f() -> i32 {\n  0\n}\n";
+    const out = formatResult(src);
+    assert.equal(out.changed, false, JSON.stringify(out.text));
+  });
+
   it("parses a hyphenated capability name as one name", () => {
     const { attr, diagnostics } = firstAttr("#[cfg(relaxed-simd)]\nfn r() -> i32 { 1 }\n");
     assert.equal(diagnostics, 0);

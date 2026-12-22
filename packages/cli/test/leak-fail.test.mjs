@@ -178,7 +178,12 @@ describe("the leak exit check (leaks fail by default)", () => {
       assert.equal(test.stdout, "✔ src/main.test.rho\n1 passed, 0 failed\n");
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 0, build.stderr);
+      // The status-returning main's _start wrapper imports proc_exit, and
+      // the recording follows the imports (the host-surface landing's law —
+      // the seam tiers record beside the policy name), so the record reads
+      // wasi-streams first.
       assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
+        "wasi-streams",
         "allow-leaks",
       ]);
     }));
@@ -188,7 +193,11 @@ describe("the leak exit check (leaks fail by default)", () => {
       writeProject(dir, "");
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 0, build.stderr);
-      assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), []);
+      // The wrapper's proc_exit import records the streams tier; the policy
+      // list stays empty.
+      assert.deepEqual(capabilitiesOf(join(dir, "target", "leakproj", "leakproj.wasm")), [
+        "wasi-streams",
+      ]);
     }));
 
   it("a cycle through an Array fails without the key and passes with it", () =>

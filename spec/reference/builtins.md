@@ -536,6 +536,14 @@ fn len() -> i32
 
 Return the length of a string in bytes. User surface: `s.len()`.
 
+#### `byteLen`
+
+```rho
+fn byteLen() -> i32
+```
+
+Return the string's length in bytes — len() under the byte-level spelling, the bound every byte-surface read (byteAt, sliceBytes, charIndexAt) checks against. User surface: `s.byteLen()`.
+
 #### `chars`
 
 ```rho
@@ -560,21 +568,13 @@ fn charsCount() -> i32
 
 Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each. User surface: `s.charsCount()`.
 
-#### `byteLen`
-
-```rho
-fn byteLen() -> i32
-```
-
-Return the string's length in bytes — `len()` under the byte-level spelling, the bound every byte-surface read (`byteAt`, `sliceBytes`, `charIndexAt`) checks against. User surface: `s.byteLen()`.
-
 #### `byteAt`
 
 ```rho
 fn byteAt(index: i32) -> byte
 ```
 
-Return the single UTF-8 byte at byte offset `index` — the byte-level read on a string, no `intoBytes()` round trip. Out of range (negative or past the last byte) is a trap with the located out-of-range record, the same law `Bytes.get` answers under. User surface: `s.byteAt(i)`.
+Return the single UTF-8 byte at byte offset `index` — the byte-level read on a string. Out of range (negative or past the last byte) is a trap with the located out-of-range record, the same law `Bytes.get` answers under. Reading a string byte-by-byte needs no `intoBytes()` round trip. User surface: `s.byteAt(i)`.
 
 #### `sliceBytes`
 
@@ -582,7 +582,7 @@ Return the single UTF-8 byte at byte offset `index` — the byte-level read on a
 fn sliceBytes(start: i32, end: i32) -> string
 ```
 
-Copy the byte window `[start, end)` verbatim into a fresh string — the byte-level slice, validated at creation with the slice law (trap unless `0 <= start <= end <= byteLen()`, the located record naming the lower bound). The window is not checked against the character grid: it is the byte-level API, and the decode law makes any byte string readable (a stray fragment decodes as U+FFFD). A slice of an ASCII string is ASCII. User surface: `s.sliceBytes(a, b)`.
+Copy the byte window [start, end) verbatim into a fresh string — the byte-level slice. Validated at creation with the slice law (trap unless `0 <= start <= end <= byteLen()`, the located record naming the lower bound). The window is not checked against the character grid: it is the byte-level API, and the decode law makes any byte string readable (a stray fragment decodes as U+FFFD). A slice of an ASCII string is ASCII. User surface: `s.sliceBytes(a, b)`.
 
 #### `charIndexAt`
 

@@ -907,16 +907,20 @@ describe("createLanguageService receiver methods", () => {
     const stringItems = service.completions(PROGRAM, stringLine, afterDot(stringLine, "s"));
     assert.deepEqual(stringItems.map((item) => item.label), [
       "len",
+      "byteLen",
       "chars",
       "charAt",
       "charsCount",
+      "byteAt",
+      "sliceBytes",
+      "charIndexAt",
       "intoBytes",
     ]);
     assert.equal(stringItems[0]!.kind, "method");
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
-    assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
-    assert.equal(stringItems[3]!.detail, "fn charsCount() -> i32");
-    assert.equal(stringItems[4]!.detail, "fn intoBytes() -> Bytes");
+    assert.equal(stringItems[2]!.detail, "fn chars() -> Array[char]");
+    assert.equal(stringItems[4]!.detail, "fn charsCount() -> i32");
+    assert.equal(stringItems[8]!.detail, "fn intoBytes() -> Bytes");
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));

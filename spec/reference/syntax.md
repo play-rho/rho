@@ -120,7 +120,7 @@ any of the three surfaces.
 
 | construct | spellings | index program |
 | --- | --- | --- |
-| strings — concatenation, byte length, the char and byte surfaces | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
+| strings — concatenation, byte length, the char surface and the byte surface | `s.len()` `s.charsCount()` `s.charAt(i)` `s.byteAt(i)` `s.byteLen()` `s.sliceBytes(a, b)` `s.charIndexAt(b)` | `tests/syntax/strings.rho` |
 | string escapes — the control spellings inside literals | `"\x41"` `"\u{1F980}"` | `tests/syntax/string-escapes.rho` |
 | char -> string — the one heap-answer cast | `c as string` `s += c` | `tests/syntax/casts-char-string.rho` |
 | string interpolation — "${expr}" embeds a value in the string | `"${expr}"` | `tests/syntax/interpolation.rho` |
@@ -144,6 +144,8 @@ any of the three surfaces.
 | imports — a multi-file program, qualified access and cross-module sugar | `import "vector";` `import "x" as y;` | `tests/syntax/imports.rho` |
 | the std dependency — an import the host registers without a manifest | `import "std/json";` | `tests/syntax/imports-std.rho` |
 | pub — the item notation that marks a module's surface | `pub fn f()` `pub struct S` | `tests/syntax/pub.rho` |
+| use — the dotted module binding and its alias | `use graphics.linalg.transform as xf;` `use std.json;` | `tests/syntax/use-path-alias.rho` |
+| cfg target — the conditional compilation that selects by the build's target | `#[cfg(target(node))]` `#[cfg(not(target(node)))]` | `tests/syntax/cfg-target.rho` |
 
 ## Printing
 

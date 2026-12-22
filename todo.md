@@ -329,55 +329,6 @@ inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
 
-### 69. Path aliases and `#[cfg(target(…))]`
-
-**Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
-is spelled in full at every use, and conditional compilation knows
-features (`#[cfg(simd)]`, `#[cfg(threads)]`) but not targets — a program
-cannot say "wasmtime or Node: files; browser: the shim" in one source.
-
-**Change.** `use graphics.linalg.transform as xf;` binds a module path to
-an alias at file scope (aliases only, as imports are); `#[cfg(target(wasm))]`,
-`#[cfg(target(browser))]`, `#[cfg(target(node))]` and `#[cfg(not(…))]`
-select by the build's target as the manifest's `[host]` names it, with the
-law that every `cfg` arm has a fallback or the build refuses by name.
-
-**Acceptance.** An example aliases a three-deep path and the formatter and
-LSP rename respect it; a file with browser/node/wasmtime arms compiles
-under each target and the capability page shows which arm built.
-
-### 73. Variadics
-
-**Why.** `println("a", 1, 2.5)` is E0205: "println takes at most 1
-argument". Interpolation is the format string (`"n=${n} x=${x:08.3}"`,
-compile-time checked), so printf is not the need — printing several
-values, `sum(1, 2, 3)`, `maxOf(xs...)` and forwarding a tail are, and
-none can be written.
-
-**Change.** (1) `fn f(a: i32, rest: T...)` — the last parameter only,
-homogeneous `T`; the callee sees `rest: Array[T]` (owned, storable);
-`T` is inferred from the arguments and must agree. (2) At the call site,
-`f(prefix, xs...)` spreads an `Array[T]` or `Slice[T]` as the last
-argument, copying prefix and spread into one array. (3) Overload
-resolution: a fixed-arity candidate wins over a variadic one at the same
-arity; a variadic candidate matches every arity at or above its required
-count. (4) `print`, `println`, `eprint`, `eprintln` are heterogeneous
-builtins of any arity — each argument formatted through its own `Show`
-into the output buffer, operands separated by one space, `println`
-ending with a newline (the Go/Python law) — with no packing and no
-allocation. (5) Zero-alloc refinement: when the callee never stores
-`rest`, the escape pass lowers it to a `Slice[T]` over a caller frame
-temp. (6) `#[export]` of a variadic `pub fn` becomes a JS rest parameter
-(`(...rest: T[])`); the `.d.ts` says so; LSP signature help shows `...`;
-the formatter and the syntax index carry the forms.
-
-**Acceptance.** `sum(1, 2, 3)`, `maxOf(xs...)`, `f(prefix, xs...)` and
-`println("a", 1, 2.5, P { x: 1 })` are pinned with exact output
-(`a 1 2.5 P { x: 1 }`); the overload law and the heterogeneity refusal
-(`fn f(a: i32...)` called with a string) are pinned; the alloc-free
-variant's alloc-log reads zero; the exported form's `.d.ts` and glue
-round-trip through the Chrome leg.
-
 ### 76. Compile-time evaluation, opt-in
 
 **Why.** Lookup tables that are not literals (a sine table, a CRC table, a
@@ -1643,6 +1594,20 @@ Landed — 79: tuples and the heap-element collections cross the host
   frozen specification list, the section's VALUE alphabet at 0..19
   (abi 1.2), the law in spec/abi.md chapters 1, 2, 4, 5, 7 and 8.
 
+Landed — 69: path aliases and `#[cfg(target(…))]` — the module
+  binding's dotted spelling (`use stage.linalg.transform as xf;`, the
+  quoted import's twin over one resolution machinery, aliases only, the
+  plain form binding the last segment), the target selection
+  (`cfg(target(wasm))`/`cfg(target(browser))`/`cfg(target(node))` and the
+  `not` twins, the manifest's new `[host] target` row naming the build's
+  target, `wasm` the default) with the fallback law (E0239,
+  `target-arm-coverage` — a target-armed name keeps an arm under the
+  build's target or an unconditional fallback, or the build refuses by
+  name), the `target-<name>` build policies recording which arm built in
+  the `rho_abi` section (the default records nothing), the law in
+  spec/reference/modules.md's dotted-binding and conditional-compilation
+  sections.
+
 Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   (one memory.fill / memory.copy through the view's owner word, the view
   words materialized for the splice), presize's slice-len bound, the
@@ -1653,10 +1618,6 @@ Landed — 66 slice follow-ups: bulk fill and copy over slice windows
   the hatch's per-call owner drop the work exposed is fixed too
   (borrowRecv, three value pins), the A/B in
   lab/results/slice-window-ab.json.
-
-In flight (lanes)
-  73's Chrome leg — the variadic-export round-trip through
-  tools/browser-contract.test.mjs (the item's section stays until it runs)
 
 Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   124 no records, no dead comments, no compatibility code ·
@@ -1674,7 +1635,7 @@ Wave 3 — the language
   62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 69 aliases and cfg(target) · 73 variadics ·
+  collections · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)

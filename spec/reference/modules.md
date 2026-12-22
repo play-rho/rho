@@ -157,6 +157,69 @@ The law:
   multi-file projects too — the example dropdown opens them as multi-tab projects, and
   a source that declares an import compiles as a project.
 
+### The dotted module binding
+
+`use graphics.linalg.transform as xf;` is the module binding's second
+spelling — the quoted `import`'s dotted-path twin. The dot-separated segments
+read as the slash path's (`graphics.linalg.transform` names what
+`import "graphics/linalg/transform"` names), and the alias binds the module at
+file scope under exactly the same laws: a per-file name, the reservation and
+collision checks, qualified use (`xf.compose(…)`, `xf.Color.Red`), go-to-definition
+and file-local rename. A `use` binds WHOLE modules only — aliases only, as
+imports are; an item the module exports is still used qualified through the
+alias, never imported into the file's own namespace. The alias is optional:
+the plain form (`use std.json;`) binds the last segment's name, the same stem
+law the quoted import keeps. The two spellings resolve through one machinery —
+the same candidates, the same ambiguity and cycle refusals — and a diagnostic
+names a declaration in the spelling it was written in. Attributes ride the
+declaration like an import's (`#[cfg(target(node))] use std.fs as fs;`), and
+`pub` is refused on both: a module binding is an import, never an export. The
+formatter prints a run of `use` declarations sorted by path, the way it sorts
+a run of imports, each line kept in its own spelling.
+
+### Conditional compilation
+
+The build selects between variants of a name. `#[cfg(simd)]` and
+`#[cfg(not(simd))]` mark an item as one variant of its name, selected by the
+build's `[build].features` list; a use of a dropped name is the ordinary
+undefined-name error naming the variant (`the name is declared only under
+#[cfg(threads)], which this build does not select`). Stacked attributes
+conjunct: an item is selected only when every `cfg` on it selects.
+
+The same law selects by the build's **target**: `#[cfg(target(browser))]`,
+`#[cfg(target(node))]` and `#[cfg(target(wasm))]` (with the `not` twin,
+`#[cfg(not(target(browser)))]`) select by the target the manifest's
+`[host] target = "browser"` row names — `wasm`, the plain engine target, is
+the default when the manifest names none; `browser` and `node` are the JS
+hosts. One source can carry the whole shape a program offers across hosts —
+wasmtime or Node reads the file system, the browser reads the shim:
+
+```rho
+#[cfg(target(browser))]
+fn readConfig() -> i32 {
+  shimConfig()
+}
+
+#[cfg(not(target(browser)))]
+fn readConfig() -> i32 {
+  fsConfig()
+}
+```
+
+The fallback law: a name armed with target declarations keeps at least one arm
+under the build's target — an arm that selects, or an unconditional
+declaration of the name as the fallback — or the build refuses by name (E0239,
+naming the arms the source spells, the build's own target, and the two fixes).
+Feature cfgs keep the drop-to-nothing law (a build without `threads` compiles
+a wholly cfg'd-out unit to nothing); the fallback law is the target arms'
+alone, because a target group that silently compiled to nothing would leave
+every use of the name the dropped-variant error with no answer to which arm
+was missing. A build whose manifest names a target records the decision — the
+`target-<name>` build policy in the module's `rho_abi` section (the
+capability page's build-policy list documents the names) — so every host that
+reads the module sees which arm built; the default target records nothing and
+the build stays byte-identical to a manifest that names no target.
+
 ### Path dependencies
 
 Inside a project — a directory with a `rho.toml` manifest, found by walking up the way
@@ -188,7 +251,7 @@ The law:
   dependency's root; at
   each location the file module `x.rho` answers before the directory module
   `x/mod.rho`. An import **more than one** candidate could answer is a compile error
-  naming them all — an import must resolve to exactly one module.
+  naming them all — a module binding must resolve to exactly one module.
 - Each project's table routes only **its own files**: a file's owner is the deepest
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own

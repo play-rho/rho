@@ -897,7 +897,7 @@ registry disagree, so the page cannot drift from the probes.
 - `extern/roundtrip-scalars`
 - `extern/unused-import-section-empty`
 - `extern/only-reachable-imports`
-- `extern/map-param-reject`
+- `extern/map-result-reject`
 - `extern/rich-string-borrow`
 - `extern/rich-bytes-result-alloc`
 - `extern/rich-string-result-alloc`
@@ -1272,6 +1272,18 @@ registry disagree, so the page cannot drift from the probes.
 - `variadic/default-before-rest-refuse`
 - `variadic/closure-carrier-refuse`
 
+## genmethod
+
+- `genmethod/map-infer`
+- `genmethod/two-bindings-two-instances`
+- `genmethod/own-bound`
+- `genmethod/partial-impls`
+- `genmethod/one-of-two-fixed`
+- `genmethod/ext-generic-target`
+- `genmethod/ext-concrete-target`
+- `genmethod/fn-value-typed`
+- `genmethod/fn-value-through-generic`
+
 ## panic
 
 - `panic/hook-logs-kind-location`
@@ -1285,3 +1297,20 @@ registry disagree, so the page cannot drift from the probes.
 ## stderror
 
 - `stderror/context-chain-three-hops`
+
+## usetgt
+
+- `usetgt/alias-three-deep`
+- `usetgt/plain-form-binds-stem`
+- `usetgt/directory-module`
+- `usetgt/alias-file-local`
+
+## cfgt
+
+- `cfgt/node-arm-under-node`
+- `cfgt/complement-arm-under-default`
+- `cfgt/browser-arm-under-browser`
+- `cfgt/wasm-arm-under-wasm`
+- `cfgt/aliased-use-target-arm`
+- `cfgt/no-arm-refuses-by-name`
+- `cfgt/fallback-closes-the-group`

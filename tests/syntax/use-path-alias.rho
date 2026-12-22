@@ -1,0 +1,19 @@
+// title: use — the dotted module binding and its alias
+
+use modules.geom.linalg.transform as xf;
+use std.test;
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let s = test.eqI32(
+    s,
+    "a dotted path binds its alias, qualified like an import",
+    11,
+    xf.compose(5),
+  );
+  let s = test.eqI32(s, "the alias reads the module's consts", 2, xf.SCALE);
+
+  println(test.report(s));
+  test.exitCode(s)
+}
