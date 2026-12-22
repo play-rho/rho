@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the target-arm coverage family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0239` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0239` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -875,14 +875,14 @@ main.rho:1:1: error[E0211]: cannot resolve import 'nope'; tried 'nope.rho', 'nop
 
 an import resolves to more than one candidate module: several of the candidate law's locations or shapes answered
 
-**Cause.** the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and a module binding must resolve to exactly one module
+**Cause.** the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and an import must resolve to exactly one module
 
 **Fix.** disambiguate the import path so exactly one candidate answers — rename the file module or the directory, or import with the path that picks the intended one
 
 **Example message.**
 
 ```text
-import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; a module binding must resolve to exactly one module
+import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; an import must resolve to exactly one module
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -893,7 +893,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/src/geom/vec/mod.rho'; a module binding must resolve to exactly one module
+main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/src/geom/vec/mod.rho'; an import must resolve to exactly one module
 ```
 
 <a id="E0213"></a>
@@ -963,16 +963,16 @@ main.rho:4:25: error[E0214]: cannot capture a 'P' value in a closure: a value st
 
 `E0215` · type checker · fixed-array indexing
 
-a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)
+a fixed array's index the compiler can already judge, or cannot lower: an out-of-range literal (the check is a compile-time law — a literal the compiler knows the answer for never reaches a runtime trap) or a runtime index whose receiver serves neither lowering (a long local group: a group of wasm locals has no address and no compact dispatch past 16 elements — iterate with `for v in arr`, move the data under a heap object, or copy to a heap array with `arr.toArray()`; a runtime index on a short group or on a heap-object field compiles and traps instead)
 
-**Cause.** a fixed array `[T; N]` is indexed outside the compile-time law — a literal outside `0..N-1`, or an index that is not a compile-time literal, where no runtime bounds check exists to trap into
+**Cause.** a fixed array `[T; N]` is indexed by a literal outside `0..N-1` (the compile-time law), or by a runtime expression whose receiver is a longer local group — the one storage shape neither runtime path addresses
 
-**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed
+**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, move the array under a heap object (a struct field) when the index is computed at length, or copy to a heap array with `arr.toArray()`
 
 **Example message.**
 
 ```text
-fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -982,7 +982,7 @@ fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }
 ```
 
 ```text
-main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 <a id="E0216"></a>
@@ -1662,36 +1662,32 @@ main.rho:2:6: error[E0237]: an inherent impl of 'pair.Pair' must be written in t
 
 <a id="E0238"></a>
 
-### E0238 — target-arm-coverage
+### E0238 — host-surface
 
-`E0238` · project driver · target arm coverage
+`E0238` · type checker · the host surface's wasi-tier gate
 
-a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target and has no unconditional fallback — the target group compiled to nothing
+a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting
 
-**Cause.** every declaration of the name is selected by a target (`#[cfg(target(browser))]`, `#[cfg(not(target(node)))]`), and none selects under the build's own target — the manifest's `[host].target` names it — so the name has no compiled body at all; silently building an empty arm group would leave every use of the name the dropped-variant error and the program unable to say which target its build failed to serve
+**Cause.** the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written
 
-**Fix.** add an unconditional fallback declaration of the name, or an arm for the build's target (the message names both the arms the source spells and the target this build compiled for)
+**Fix.** raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)
 
 **Example message.**
 
 ```text
-no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-#[cfg(target(browser))]
-fn readConfig() -> i32 { 1 }
-
-#[cfg(target(node))]
-fn readConfig() -> i32 { 2 }
-
-fn main() -> i32 { readConfig() }
+fn main() {
+  print("hello");
+}
 ```
 
 ```text
-main.rho:2:4: error[E0238]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+main.rho:2:3: error[E0238]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
 ```
 
 <a id="E0900"></a>

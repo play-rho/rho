@@ -623,23 +623,36 @@ fn main() -> i32 {
             fixed arrays compare equal with <code>==</code> member-wise.
           </p>
           <p>
-            The checker's central rule: indexing is <code>a[i]</code> with <code>i</code> a
-            compile-time integer literal in <code>0..N</code>, on reads and writes alike. An
-            index outside that range is a type error — family E0215, the message naming the
-            length and the valid range — never a runtime trap, because there is no bounds check
-            behind the store and so nothing to recover from; a non-literal index is a type error
-            in the same family, naming the honest alternatives (<code>for v in arr</code> for
-            element iteration, <code>arr.toArray()</code> for a computed position on a heap
-            array). A fixed-array literal is today's array literal spelling under a
-            <code>[T; N]</code> expectation: the element count must equal <code>N</code> exactly,
-            and the element types unify the way array literals' do.
+            The checker's central rule: indexing is <code>a[i]</code> with <code>i</code> judged
+            at compile time when it is a literal and bounds-checked at run time when it is not,
+            on reads and writes alike. A literal outside <code>0..N</code> is a type error —
+            family E0215, the message naming the length and the valid range — a literal the
+            compiler can already judge never reaches a runtime trap. A non-literal index
+            carries the same family's check at the point of use: the length is static, so the
+            check is one compare against <code>N</code> and an out-of-range value traps (the
+            index-out-of-bounds record naming the index and the length). The lowering picks the
+            shape the receiver can carry: a group binding of at most 16 elements dispatches
+            member-wise through an IR switch over the index, the fallback arm the trap, zero
+            allocation; a receiver the compiler addresses through a heap object's field path (a
+            fixed-array field of a heap struct, at any depth, at any length) reads and writes
+            through the <code>rho_fix_getg</code>/<code>rho_fix_setg</code> helper family with
+            the compare-and-trap inside. A longer local group refuses the runtime index with a
+            pointed message naming the moves: iterate with <code>for v in arr</code>, move the
+            data under a heap object, or copy to a heap array with
+            <code>arr.toArray()</code>. A fixed-array literal is today's array literal spelling
+            under a <code>[T; N]</code> expectation: the element count must equal
+            <code>N</code> exactly, and the element types unify the way array literals' do.
           </p>
           <p>
-            Iteration is <code>for v in arr</code> (and <code>for i, v in arr</code>): the loop
-            lowers as an unrolled element sequence, copy <code>i</code> binding the loop variable
-            to element <code>i</code> and the index to the constant <code>i</code>; a
-            <code>break</code> skips every later copy, a <code>continue</code> only exits the
-            current copy's region, and destructuring the loop variable is refused.
+            Iteration is <code>for v in arr</code> (and <code>for i, v in arr</code>): the
+            iterable evaluates once and the loop lowers as ONE real body indexing by a cursor —
+            no lowering-time unrolling (<code>[f64; 4096]</code> sums in one loop body); a short
+            array rides the group temp with zero allocations, a longer one snapshots its
+            elements once into a heap buffer released at the loop's end, and
+            <code>break</code>, <code>continue</code> and labeled jumps ride the real loop's
+            machinery. Destructuring the loop variable is refused. Show is synthesized for a
+            fixed array: <code>println([1, 2, 3])</code> prints <code>[1, 2, 3]</code>, and a
+            struct holding a fixed array prints that field through the same printer.
             <code>arr.toArray()</code> is the one copying escape hatch to a heap
             <code>Array[T]</code> — one allocation, then one <code>push</code> per element in
             order; the source keeps its elements. Allowed placements mirror the value-struct
@@ -647,10 +660,12 @@ fn main() -> i32 {
             parameters, and — since the multi-value return ABI landed — function, method and
             closure returns, one flattened wasm result per element); refused with E0214:
             closure captures,
-            <code>dyn Trait</code> boxing, <code>Array</code>/<code>Map</code>/<code>Set</code>
-            elements and keys (the message names <code>toArray()</code>), enum payloads,
-            <code>Weak[T]</code>, and the export boundary. Zero heap allocations are pinned by
-            an IR scan; heap-typed elements and <code>[T; 0]</code> stay refused for the whole
+            <code>dyn Trait</code> boxing, <code>Map</code>/<code>Set</code> values (an
+            <code>Array</code> element, a <code>Set</code> element and a table key ride the
+            inline-array law and the key walk's member-wise boxing), enum payloads,
+            <code>Weak[T]</code>, and the export boundary. Zero heap allocations stay pinned by
+            an IR scan for the short-array shapes (the long loop's snapshot is the one named
+            exception); heap-typed elements and <code>[T; 0]</code> stay refused for the whole
             0.1.x line.
           </p>
 
@@ -2445,7 +2460,12 @@ fn main() -&gt; i32 {
               constant override family, E0234 the float literal fit
               family, E0235 the panic hook's registration family, E0236 the
               associated-member binding family, E0237 the impl-ownership and
-              extension-method families, E0238 the target-arm coverage
+              extension-method families, E0238 the host surface's
+              wasi-tier gate (the manifest's <code>[host] wasi</code> key
+              names the WASI preview1 tiers the build's host offers —
+              <code>none | streams | fs | full</code> — and every need
+              whose tier the setting withholds refuses at its site,
+              naming the setting), E0239 the target-arm coverage
               family), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
@@ -2634,13 +2654,13 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing), an enum payload (Option/Result included), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
                   <td>type checker</td>
                   <td>fixed-array indexing</td>
-                  <td>a fixed array indexed by anything but a compile-time integer literal in <code>0..N</code>: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names <code>for v in arr</code> and <code>arr.toArray()</code> as the carriers for iteration and computed positions) — on reads and element writes alike</td>
+                  <td>a fixed array indexed by a literal outside <code>0..N</code> (the check is a compile-time law — a literal the compiler can already judge never reaches a runtime trap) or by a runtime expression whose receiver serves neither lowering shape (a longer local group: a group of wasm locals has no address and no compact dispatch past the 16-element budget — the message names <code>for v in arr</code>, the heap-object route and <code>arr.toArray()</code>); a runtime index on a short group or on a heap-object field compiles and bounds-checks against the static length (one compare and a trap — the index-out-of-bounds record names the index and the length) — on reads and element writes alike</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0216</code></th>
@@ -2774,6 +2794,12 @@ fn main() -&gt; i32 {
                 </tr>
                 <tr>
                   <th scope="row"><code>E0238</code></th>
+                  <td>type checker</td>
+                  <td>the host surface's wasi-tier gate</td>
+                  <td>a use or declaration whose WASI tier the build's <code>[host] wasi</code> setting withholds: <code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code> and <code>readLine</code> lower to the streams tier (the <code>fd_write</code>/<code>fd_read</code> imports), a status-returning <code>main</code>'s <code>_start</code> wrapper imports <code>proc_exit</code> (the same tier), and a <code>wasi_snapshot_preview1</code> extern declaration is the import need itself — the file functions (<code>path_*</code>, the remaining <code>fd_*</code>) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (<code>none | streams | fs | full</code>, the default <code>full</code> offering every tier)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0239</code></th>
                   <td>project driver</td>
                   <td>target arm coverage</td>
                   <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>

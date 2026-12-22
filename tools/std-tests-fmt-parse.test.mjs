@@ -767,6 +767,19 @@ gatedDescribe("std/parse float", () => {
 
 // ----------------------------------------------------------------- math --
 
+// A rho float literal for any double: 17 roundtrip digits always, a
+// decimal point always (a bare integer literal would type as i32), and
+// the non-finites spelled the language's own way.
+const argOf = (x) => {
+  if (Object.is(x, -0)) return "-0.0";
+  if (Number.isNaN(x)) return "0.0 / 0.0";
+  if (x === Infinity) return "1.0 / 0.0";
+  if (x === -Infinity) return "-1.0 / 0.0";
+  let t = x.toPrecision(17);
+  if (!/[.eE]/.test(t)) t += ".0";
+  return t.replace("e+", "e");
+};
+
 const MATH_ULP_BOUNDS = {
   sqrt: 1, exp: 1, ln: 0, log10: 1, log2: 0, asin: 0, acos: 0, atan: 0,
   atan2: 0, sin: 1, cos: 1, tan: 1, pow: 3,
@@ -852,11 +865,11 @@ gatedDescribe("std/math", () => {
   });
 
   it("stays within the documented ulp bounds on a seeded grid vs the host libm", async () => {
+    const lit = (x) => x.toPrecision(17).replace("e+", "e");
     const rnd = makeRandom(20261213);
     // A rho float literal: 17 significant digits always round-trips; the
     // "e+" spelling is normalized and a decimal point is always present.
-    const lit = (x) => x.toPrecision(17).replace("e+", "e");
-    const grid1 = [];
+        const grid1 = [];
     for (let i = 0; i < 60; i++) grid1.push(lit(rnd() * 16 - 8));
     const grid2 = [];
     for (let i = 0; i < 60; i++) grid2.push(lit(rnd() * 202 - 101));
@@ -1036,6 +1049,485 @@ fn main() -> i32 {
       "4613303445314885481", // e: 0x4005BF0A8B145769
       "1078530011", // pi narrowed to f32: 0x40490FDB
     ]);
+  });
+
+  // ------------------------------------------------ the exact-op family --
+
+  // The exact JS references the family's pins are judged by: every value
+  // lives in a BigInt, every rounding is one deliberate decision, and the
+  // answers come back as bit patterns the driver prints with toBits().
+  const U64 = new BigUint64Array(new Float64Array(1).buffer);
+  const F64 = new Float64Array(U64.buffer);
+  const bitsOf = (x) => {
+    F64[0] = x;
+    return U64[0];
+  };
+  const ofBits = (b) => {
+    U64[0] = b;
+    return F64[0];
+  };
+  // Exact decode: value = sig * 2^(e - 52), sig a 53-bit integer (smaller
+  // for a subnormal, whose e is -1074); sign 0/1.
+  function decode(x) {
+    const b = bitsOf(x);
+    const sign = b >> 63n;
+    const ef = Number((b >> 52n) & 0x7FFn);
+    const frac = b & ((1n << 52n) - 1n);
+    if (ef === 0) return { sign, e: -1074, sig: frac };
+    return { sign, e: ef - 1023, sig: frac | (1n << 52n) };
+  }
+  function isqrtBig(x) {
+    if (x === 0n) return 0n;
+    let z = 1n << BigInt(Math.ceil((x.toString(2).length + 1) / 2));
+    while (true) {
+      const y = (z + x / z) >> 1n;
+      if (y >= z) break;
+      z = y;
+    }
+    while (z * z > x) z -= 1n;
+    while ((z + 1n) * (z + 1n) <= x) z += 1n;
+    return z;
+  }
+  const MODE_ZERO = 2;
+  const OVERFLOW_BOUNDARY = 0x7fefffffffffffn; // top 52 bits of the max finite
+  // The mode's bump decision on (guard, sticky) for magnitude Q, sign.
+  function bumpOf(guard, sticky, odd, sign, mode) {
+    if (mode === 0) return guard === 1n && (sticky === 1n || odd);
+    if (mode === 1) return guard === 1n;
+    if (mode === 2) return false;
+    if (mode === 3) return sign === 1n && (guard === 1n || sticky === 1n);
+    return sign === 0n && (guard === 1n || sticky === 1n);
+  }
+  // The reference's shared tail: round (Q + guard/2 + sticky) * 2^(E-52)
+  // under the mode and encode, the subnormal grid included.
+  function roundPack(sign, qIn, guard, sticky, eIn, mode) {
+    let q = qIn;
+    let e = eIn;
+    if (q > 0n) {
+      const t = q.toString(2).length - 1;
+      if (t < 52) {
+        q = q << BigInt(52 - t);
+        e -= 52 - t;
+      }
+    }
+    const boundary = (s) => (s << 63n) | 0x7fefffffffffffn;
+    if (e > 1023) {
+      if (mode === 2 || (mode === 3 && sign === 0n) || (mode === 4 && sign === 1n)) return boundary(sign);
+      return (sign << 63n) | 0x7ff0000000000000n;
+    }
+    if (e >= -1022) {
+      let bump = 0n;
+      if (q > 0n && bumpOf(guard, sticky, (q & 1n) === 1n, sign, mode)) bump = 1n;
+      const q2 = q + bump;
+      if (q2 === 1n << 53n) {
+        if (e + 1 > 1023) {
+          if (mode === 2 || (mode === 3 && sign === 0n) || (mode === 4 && sign === 1n)) return boundary(sign);
+          return (sign << 63n) | 0x7ff0000000000000n;
+        }
+        return (sign << 63n) | BigInt(e + 1 + 1023) << 52n;
+      }
+      return (sign << 63n) | BigInt(e + 1023) << 52n | (q2 & ((1n << 52n) - 1n));
+    }
+    const k = -1022 - e;
+    let j = 0n;
+    let g = 0n;
+    let st = sticky;
+    if (q > 0n && k >= 1) {
+      if (k >= 64) {
+        st = 1n;
+      } else {
+        if (k >= 2 && (q & ((1n << BigInt(k - 1)) - 1n)) !== 0n) st = 1n;
+        g = (q >> BigInt(k - 1)) & 1n;
+        j = q >> BigInt(k);
+      }
+    }
+    let bump = 0n;
+    if (bumpOf(g, st, (j & 1n) === 1n, sign, mode)) bump = 1n;
+    const j2 = j + bump;
+    if (j2 === 0n) return sign << 63n;
+    if (j2 >= 1n << 52n) return (sign << 63n) | (1n << 52n) | (j2 & ((1n << 52n) - 1n));
+    return (sign << 63n) | j2;
+  }
+  // refFma: the exact a*b + c rounded once, nearest-even.
+  function refFma(a, b, c) {
+    const da = decode(a);
+    const db = decode(b);
+    const dc = decode(c);
+    const negP = da.sign ^ db.sign;
+    const aNaN = a !== a, bNaN = b !== b, cNaN = c !== c;
+    const aInf = !aNaN && !Number.isFinite(a);
+    const bInf = !bNaN && !Number.isFinite(b);
+    const cInf = !cNaN && !Number.isFinite(c);
+    if (aNaN || bNaN || cNaN) return 0x7ff8000000000000n;
+    if (aInf || bInf) {
+      if (a === 0 || b === 0) return 0x7ff8000000000000n;
+      if (cInf && dc.sign !== negP) return 0x7ff8000000000000n;
+      return (negP << 63n) | 0x7ff0000000000000n;
+    }
+    if (cInf) return bitsOf(c);
+    if (a === 0 || b === 0) {
+      if (c === 0) {
+        if (negP === dc.sign && negP === 1n) return 1n << 63n;
+        return 0n;
+      }
+      return bitsOf(c);
+    }
+    if (c === 0) return bitsOf(a * b);
+    // exact sum: A * 2^pe + C * 2^ce, signed
+    const A = (negP === 1n ? -1n : 1n) * da.sig * db.sig;
+    const C = (dc.sign === 1n ? -1n : 1n) * dc.sig;
+    const pe = da.e + db.e - 104;
+    const ce = dc.e - 52;
+    const m = pe < ce ? pe : ce;
+    const scaled = (pe >= m ? A << BigInt(pe - m) : A >> BigInt(m - pe)) + (ce >= m ? C << BigInt(ce - m) : C >> BigInt(m - ce));
+    if (scaled === 0n) return ofBits(0n);
+    const sign = scaled < 0n ? 1n : 0n;
+    const mag = sign === 1n ? -scaled : scaled;
+    const bl = BigInt(mag.toString(2).length);
+    // roundPack's law is value = q * 2^(e - 52). The cut path hands it a
+    // pre-shifted 53-bit q, so its scale is the msb exponent; the short
+    // path hands it the raw magnitude and lets the internal normalize
+    // re-cut q, riding the whole scale on e.
+    if (bl > 53n) {
+      const sh = bl - 53n;
+      const q = mag >> sh;
+      const guard = (mag >> (sh - 1n)) & 1n;
+      const sticky = (mag & ((1n << (sh - 1n)) - 1n)) !== 0n ? 1n : 0n;
+      return roundPack(sign, q, guard, sticky, m + Number(bl) - 1, 0);
+    }
+    return roundPack(sign, mag, 0n, 0n, m + 52, 0);
+  }
+  function nextAfterAbs(x, dir) {
+    const b = bitsOf(x);
+    const inc = x >= 0 ? dir : -dir;
+    return ofBits(inc > 0 ? b + 1n : b - 1n);
+  }
+  // The normal-range quotient under a mode: the exact magnitude sits in
+  // one of f0's two halves (f0 = the hardware CR); the candidates are f0
+  // and the neighbor on that side, decided against that side's midpoint.
+  function refDivNormal(sa, sb, scale, sign, f0, mode) {
+    // Magnitudes in exact 2^-1074 grid units: sig * 2^(e - 52), every
+    // exponent non-negative, every comparison exact. Subnormals carry no
+    // implicit bit: their grid value is the fraction itself.
+    const magOf = (x) => {
+      const d = decode(x);
+      return d.e === -1074 ? d.sig : d.sig << BigInt(d.e + 1022);
+    };
+    const exactNum = sa << BigInt(Math.max(0, scale)) << 1074n;
+    const exactDen = sb << BigInt(Math.max(0, -scale));
+    const mag0 = magOf(f0);
+    const upB = nextAfterAbs(f0, 1);
+    const downB = nextAfterAbs(f0, -1);
+    const magU = magOf(upB);
+    const magD = magOf(downB);
+    const small = magU < magD ? upB : downB; // the toward-zero neighbor
+    const large = magU < magD ? downB : upB;
+    const magS = magU < magD ? magU : magD;
+    const magL = magU < magD ? magD : magU;
+    if (exactNum === mag0 * exactDen) {
+      // The quotient is exact: every mode answers it.
+      return bitsOf(f0);
+    }
+    const below = exactNum < mag0 * exactDen;
+    const tieLaw = (toward, away) => {
+      // A tie at a half-ulp cut: NearEven takes the even significand;
+      // NearAway, Zero, Floor, Ceil take by direction (toward/away from
+      // zero, Floor/Ceil by numeric direction in either sign).
+      if (mode === 0) {
+        const evenToward = (decode(toward).sig & 1n) === 0n;
+        return bitsOf(evenToward ? toward : away);
+      }
+      if (mode === 1) return bitsOf(away);
+      if (mode === 2) return bitsOf(toward);
+      if (mode === 3) return bitsOf(sign === 0n ? toward : away);
+      return bitsOf(sign === 0n ? away : toward);
+    };
+    if (below) {
+      // |v| in (small, f0): candidates small and f0.
+      const cmpS = exactNum * 2n - (mag0 + magS) * exactDen;
+      if (cmpS === 0n) return tieLaw(small, f0);
+      const nearerSmall = cmpS > 0n;
+      if (mode === 0 || mode === 1) return bitsOf(nearerSmall ? f0 : small);
+      if (mode === 2) return bitsOf(small);
+      if (mode === 3) return bitsOf(sign === 0n ? small : f0);
+      return bitsOf(sign === 0n ? f0 : small);
+    }
+    // |v| in (f0, large): candidates f0 and large.
+    const cmpL = exactNum * 2n - (mag0 + magL) * exactDen;
+    if (cmpL === 0n) return tieLaw(f0, large);
+    const nearerLarge = cmpL > 0n;
+    if (mode === 0 || mode === 1) return bitsOf(nearerLarge ? large : f0);
+    if (mode === 2) return bitsOf(f0);
+    if (mode === 3) return bitsOf(sign === 0n ? f0 : large);
+    return bitsOf(sign === 0n ? large : f0);
+  }
+  // refDivRound: the exact quotient under a mode (0..4 = NearEven..Ceil).
+  function refDivRound(a, b, mode) {
+    const da = decode(a);
+    const db = decode(b);
+    const sign = da.sign ^ db.sign;
+    const aNaN = a !== a, bNaN = b !== b;
+    const aInf = !aNaN && !Number.isFinite(a);
+    const bInf = !bNaN && !Number.isFinite(b);
+    if (aNaN || bNaN) return 0x7ff8000000000000n;
+    if (aInf && bInf) return 0x7ff8000000000000n;
+    const zero = (s) => s << 63n;
+    const inf = (s) => (s << 63n) | 0x7ff0000000000000n;
+    if (aInf) return inf(sign);
+    if (bInf || a === 0) return zero(sign);
+    if (b === 0) return inf(sign);
+    const scale = da.e - db.e;
+    const f0 = a / b;
+    if (!Number.isFinite(f0)) {
+      // Overflow past the format: the exact magnitude sits at or above
+      // max-finite's upper rounding boundary. The nearest modes answer
+      // the infinity; the directed modes saturate at the finite boundary
+      // in their own numeric direction.
+      const maxFin = (s) => (s === 0n ? 9218868437227405311n : 18442240474082181119n);
+      const infB = (s) => (s === 0n ? 9218868437227405312n : 18442240474082181120n);
+      if (mode === 0 || mode === 1) return infB(sign);
+      if (mode === 2) return maxFin(sign);
+      if (mode === 3) return sign === 0n ? maxFin(0n) : infB(1n);
+      return sign === 0n ? infB(0n) : maxFin(1n);
+    }
+    // Subnormal decodes carry e = -1074 with the raw fraction; the value
+    // law below reads sig * 2^(e - 52), so rebase them onto the normal
+    // convention (the same value, exponent shifted by 52).
+    if (da.e === -1074) da.e = -1022;
+    if (db.e === -1074) db.e = -1022;
+    if (Number.isFinite(f0) && Math.abs(f0) >= 2.2250738585072014e-308) {
+      return refDivNormal(da.sig, db.sig, scale, sign, f0, mode);
+    }
+    // grid path: |value| * 2^1074 = (sa / sb) * 2^(scale + 1074) = num/den
+    const sh = scale + 1074;
+    const num = sh >= 0 ? da.sig << BigInt(sh) : da.sig;
+    const den = sh >= 0 ? db.sig : db.sig << BigInt(-sh);
+    const j0 = num / den;
+    const rem = num % den;
+    const tie = rem * 2n === den && rem > 0n;
+    const s = sign;
+    let j = j0;
+    if (tie) {
+      if (mode === 0) j = (j0 & 1n) === 0n ? j0 : j0 + 1n;
+      else if (mode === 1) j = j0 + 1n;
+      else if (mode === 2) j = j0;
+      else if (mode === 3) j = s === 1n ? j0 + 1n : j0;
+      else j = s === 0n ? j0 + 1n : j0;
+    } else if (rem > 0n) {
+      const up = rem * 2n > den;
+      if (mode === 0 || mode === 1) j = up ? j0 + 1n : j0;
+      else if (mode === 2) j = j0;
+      else if (mode === 3) j = s === 1n ? j0 + 1n : j0;
+      else j = s === 0n ? j0 + 1n : j0;
+    }
+    if (j === 0n) return zero(s);
+    if (j >= 1n << 52n) return (s << 63n) | (1n << 52n) | (j & ((1n << 52n) - 1n));
+    return (s << 63n) | j;
+  }
+  // refSqrtRound: the exact sqrt under a mode.
+  function refSqrtRound(x, mode) {
+    if (x !== x || x < 0) return 0x7ff8000000000000n;
+    if (x === 0) return bitsOf(x);
+    if (!Number.isFinite(x)) return 0x7ff0000000000000n;
+    const d = decode(x);
+    let sig = d.sig;
+    let e = d.e;
+    if (Number(e - 52) % 2 !== 0) {
+      sig <<= 1n;
+      e -= 1;
+    }
+    const h = (e - 52) / 2;
+    const y2 = isqrtBig(sig << 54n);
+    const rem = (sig << 54n) - y2 * y2;
+    const guard = y2 & 1n;
+    const sticky = rem !== 0n ? 1n : 0n;
+    return roundPack(0n, y2 >> 1n, guard, sticky, h + 26, mode);
+  }
+  // The conversion law: round |x|'s integer part under the mode, then
+  // apply the sign per the direction; saturate exactly like the cast's
+  // trunc_sat; NaN answers 0.
+  function refConvLaw(x, mode) {
+    if (x !== x) return "0";
+    if (x >= 9223372036854775808) return "9223372036854775807";
+    if (x <= -9223372036854775808) return "-9223372036854775808";
+    const d = decode(x);
+    const neg = d.sign === 1n;
+    let intPart;
+    let fracNum;
+    let fracDen;
+    if (d.e >= 52) {
+      intPart = d.sig << BigInt(d.e - 52);
+      fracNum = 0n;
+      fracDen = 1n;
+    } else {
+      const sh = BigInt(52 - d.e);
+      intPart = d.sig >> sh;
+      fracNum = d.sig & ((1n << sh) - 1n);
+      fracDen = 1n << sh;
+    }
+    let mag = intPart;
+    if (mode === 1) {
+      // NearAway: half or beyond rounds away from zero
+      if (fracNum * 2n >= fracDen && fracNum > 0n) mag += 1n;
+    } else if (mode === 0) {
+      // NearEven: past the half, or the tie onto the even neighbor
+      const tie = fracNum * 2n === fracDen;
+      if (fracNum * 2n > fracDen || (tie && (intPart & 1n) === 1n)) mag += 1n;
+    } else if (mode === 3) {
+      // Floor: a negative value's remainder rounds away
+      if (neg && fracNum > 0n) mag += 1n;
+    } else if (mode === 4) {
+      // Ceil: a positive value's remainder rounds up
+      if (!neg && fracNum > 0n) mag += 1n;
+    }
+    // mode 2 (Zero): trunc, no bump
+    let out = neg ? -mag : mag;
+    if (out > 9223372036854775807n) out = 9223372036854775807n;
+    if (out < -9223372036854775808n) out = -9223372036854775808n;
+    return out.toString();
+  }
+
+  it("fma matches the exact reference bit for bit on corners and a seeded grid", async () => {
+    const corners = [
+      [1.0, 1.0, 0.0], [1.0, 1.0, -0.0], [-0.0, 5.0, -0.0], [-0.0, 5.0, 0.0],
+      [0.0, 0.0, 0.0], [Infinity, 1.0, 1.0], [Infinity, 1.0, -Infinity],
+      [-Infinity, 0.0, 1.0], [1.0, 2.0, NaN],
+      [1.0000000000000002, 1.0e16, -1.0e16], [0.5, 3.0, 1.0], [2.0, 3.0, 4.0],
+      [1.0000000000000002, 0.5, 0.5], // the exact tie 1 + 2^-53
+      [9.9792015476736e291, 1.0e-292, -9.9792015476736e291],
+      [1e308, 1e308, -1e308], // overflow to inf
+      [1e-308, 1e-308, 1e-320], // subnormal-frame sum
+      [5e-324, 5e-324, 5e-324],
+      [2.2250738585072014e-308, 0.5, 5e-324],
+      [1.7976931348623157e308, 2.0, -1.7976931348623157e308],
+      [-1.0000000000000002, 0.5, -0.5],
+      [3.0, 3.0, -9.0], // exact cancellation -> +0
+      [-3.0, 3.0, 9.0],
+      [12345.678, 0.001, -12.345678],
+    ];
+    const rnd = makeRandom(20261223);
+        const grid = [];
+    for (let i = 0; i < 300; i++) {
+      const mag = Math.pow(10, Math.floor(rnd() * 600) - 300);
+      grid.push([(0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1), (0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1), (0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1)]);
+    }
+    for (let i = 0; i < 200; i++) {
+      grid.push([rnd() * 4 - 2, rnd() * 4 - 2, rnd() * 4 - 2]);
+    }
+    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    const all = [...corners, ...grid];
+    for (const [a, b, c] of all) {
+      src += `  println(math.fma(${argOf(a)}, ${argOf(b)}, ${argOf(c)}).toBits());\n`;
+      expected.push(refFma(a, b, c).toString());
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "math_fma_gen.rho"));
+    const lines = out.split("\n").filter((l) => l !== "").map((l) => (BigInt(l) & ((1n << 64n) - 1n)).toString());
+    assert.equal(lines.length, expected.length, "one line per fma point");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `fma point ${i} (${JSON.stringify(all[i])}): rho ${lines[i]} vs ref ${expected[i]}`);
+    }
+  });
+
+  it("divRound matches the exact reference under all five modes, NearEven on the hardware's bits", async () => {
+    const rnd = makeRandom(20261224);
+    const modes = ["NearEven", "NearAway", "Zero", "Floor", "Ceil"];
+    const pairs = [];
+    for (let i = 0; i < 120; i++) {
+      const magA = Math.pow(10, Math.floor(rnd() * 600) - 300);
+      const magB = Math.pow(10, Math.floor(rnd() * 600) - 300);
+      pairs.push([(0.1 + rnd() * 0.9) * magA * (rnd() < 0.5 ? -1 : 1), (0.1 + rnd() * 0.9) * magB * (rnd() < 0.5 ? -1 : 1)]);
+    }
+    for (let i = 0; i < 80; i++) pairs.push([rnd() * 100 - 50, rnd() * 100 - 50]);
+    // corners: overflow, subnormal quotients, the exact grid tie, zeros
+    pairs.push([1e308, 1e-308], [-1e308, 1e-300], [5e-324, 2.0], [2e-323, 4.0], [4e-323, 2.0],
+      [0.0, 5.0], [-0.0, 5.0], [5.0, 0.0], [5.0, -0.0], [0.0, 0.0], [1e308, 1e308], [-3.0, 2.0], [7.0, -3.0]);
+    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const [a, b] of pairs) {
+      for (let mi = 0; mi < 5; mi++) {
+        src += `  println(math.divRound(${argOf(a)}, ${argOf(b)}, math.RoundMode.${modes[mi]}).toBits());\n`;
+        expected.push(refDivRound(a, b, mi).toString());
+      }
+      src += `  println(((${argOf(a)}) / (${argOf(b)})).toBits());\n`;
+      expected.push(bitsOf(a / b).toString());
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "math_divround_gen.rho"));
+    const lines = out.split("\n").filter((l) => l !== "").map((l) => (BigInt(l) & ((1n << 64n) - 1n)).toString());
+    assert.equal(lines.length, expected.length, "one line per div point");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `div point ${i} (${JSON.stringify(pairs[(i - (i % 6)) / 6])}): rho ${lines[i]} vs ref ${expected[i]}`);
+    }
+  });
+
+  it("sqrtRound matches the exact reference under all five modes, NearEven on the hardware's bits", async () => {
+    const rnd = makeRandom(20261225);
+    const modes = ["NearEven", "NearAway", "Zero", "Floor", "Ceil"];
+    const xs = [];
+    for (let i = 0; i < 100; i++) {
+      const mag = Math.pow(10, Math.floor(rnd() * 600) - 300);
+      xs.push((0.1 + rnd() * 0.9) * mag);
+    }
+    for (let i = 0; i < 60; i++) xs.push(rnd() * 100);
+    xs.push(5e-324, 2.2250738585072014e-308, 1.7976931348623157e308, 2.0, 4.0, 9.0, 1e-300, 1e300, 0.25);
+    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const x of xs) {
+      for (let mi = 0; mi < 5; mi++) {
+        src += `  println(math.sqrtRound(${argOf(x)}, math.RoundMode.${modes[mi]}).toBits());\n`;
+        expected.push(refSqrtRound(x, mi).toString());
+      }
+      src += `  println(math.sqrt(${argOf(x)}).toBits());\n`;
+      expected.push(bitsOf(Math.sqrt(x)).toString());
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "math_sqrtround_gen.rho"));
+    const lines = out.split("\n").filter((l) => l !== "").map((l) => (BigInt(l) & ((1n << 64n) - 1n)).toString());
+    assert.equal(lines.length, expected.length, "one line per sqrt point");
+    for (let i = 0; i < expected.length; i++) {
+      const row = i % 6;
+      if (row === 5 && xs[(i - row) / 6] === 1.7976931348623157e308) {
+        // The pre-existing math.sqrt carries the family's documented
+        // 1-ulp bound against the host libm and spends it exactly at
+        // maxdouble; the five sqrtRound rows above are bit-exact.
+        const got = BigInt(lines[i]);
+        const want = BigInt(expected[i]);
+        const diff = got > want ? got - want : want - got;
+        assert.ok(diff === 0n || diff === 1n, `sqrt at maxdouble exceeds the documented 1-ulp bound: ${diff}`);
+        continue;
+      }
+      assert.equal(lines[i], expected[i], `sqrt point ${i} (x=${xs[(i - (i % 6)) / 6]}, mode ${modes[i % 6 === 5 ? 5 : i % 6]}): rho ${lines[i]} vs ref ${expected[i]}`);
+    }
+  });
+
+  it("the mode conversions match the law: Zero on the cast's bits, the modes on the exact walk", async () => {
+    const rnd = makeRandom(20261226);
+        const xs = [];
+    for (let i = 0; i < 150; i++) {
+      const mag = Math.pow(10, Math.floor(rnd() * 19) - 9);
+      xs.push((0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1));
+    }
+    xs.push(2.5, -2.5, 3.5, -3.5, 0.5, -0.5, 2147483647.5, -2147483648.5, 4294967295.9,
+      9223372036854774784.0, -9223372036854775808.0, 1e300, -1e300, NaN, Infinity, -Infinity, 0.9999999999, -0.9999999999);
+    let src = 'import "../math";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const x of xs) {
+      src += `  println(math.toI64Round(${argOf(x)}, math.RoundMode.Zero));\n`;
+      src += `  println((${argOf(x)}) as i64);\n`;
+      for (const m of ["NearEven", "NearAway", "Floor", "Ceil"]) {
+        src += `  println(math.toI64Round(${argOf(x)}, math.RoundMode.${m}));\n`;
+      }
+      expected.push(refConvLaw(x, 2), refConvLaw(x, 2), refConvLaw(x, 0), refConvLaw(x, 1), refConvLaw(x, 3), refConvLaw(x, 4));
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "math_convround_gen.rho"));
+    const lines = out.split("\n").filter((l) => l !== "");
+    assert.equal(lines.length, expected.length, "one line per conversion point");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `conv point ${i}: rho ${lines[i]} vs law ${expected[i]}`);
+    }
   });
 });
 
@@ -1309,12 +1801,11 @@ gatedDescribe("std/fmt", () => {
   });
 
   it("matches Node toFixed bit-for-bit on a seeded grid including exact dyadic ties", async () => {
-    const lit = (x) => x.toPrecision(17).replace("e+", "e");
-    const grid = buildToFixedGrid(makeRandom(20261218));
+        const grid = buildToFixedGrid(makeRandom(20261218));
     let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
-      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64(${lit(x)}, s));\n`;
+      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64(${argOf(x)}, s));\n`;
       expected.push(x.toFixed(p));
     }
     src += "  0\n}\n";
@@ -1332,12 +1823,11 @@ gatedDescribe("std/fmt", () => {
   });
 
   it("fixed matches snapped toFixed on the same seeded grid (the -0 snap law)", async () => {
-    const lit = (x) => x.toPrecision(17).replace("e+", "e");
-    const grid = buildToFixedGrid(makeRandom(20261218));
+        const grid = buildToFixedGrid(makeRandom(20261218));
     let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
-      src += `  println(fmt.fixed(${lit(x)}, ${p}));\n`;
+      src += `  println(fmt.fixed(${argOf(x)}, ${p}));\n`;
       expected.push(snapToFixed(x, p));
     }
     src += "  0\n}\n";
@@ -1364,8 +1854,7 @@ gatedDescribe("std/fmt", () => {
 
   it("matches Node toExponential bit-for-bit on a seeded grid across the whole double range", async () => {
     const rnd = makeRandom(20261219);
-    const lit = (x) => x.toPrecision(17).replace("e+", "e");
-    const cases = [];
+        const cases = [];
     // Magnitude classes mirror the exponent form's interesting scale: the
     // deep-subnormal end, the small decades, around 1, the large decades,
     // subnormal integers, exact integers (ties at prec <= 15), the huge end.
@@ -1418,7 +1907,7 @@ gatedDescribe("std/fmt", () => {
     let src = 'import "../fmt";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of cases) {
-      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64Exp(${lit(x)}, s));\n`;
+      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64Exp(${argOf(x)}, s));\n`;
       expected.push(x.toExponential(p));
     }
     src += "  0\n}\n";

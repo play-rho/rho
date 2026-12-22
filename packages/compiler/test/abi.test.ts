@@ -377,19 +377,29 @@ describe("abi: readRhoAbi over a real module", () => {
   });
 
   it("records an empty capability set for a pure module (ABI v6)", () => {
-    // The scalar-only module imports nothing and carries no v128: pure,
-    // the empty list, the instantiate-from-the-empty-import-object law.
-    assert.deepEqual(abi.capabilities, []);
-    const pure = readRhoAbi(compileOk("pub fn ping(v: i64) -> i64 {\n  v\n}\n\nfn main() -> i32 {\n  0\n}\n"))!;
+    // The scalar-only module imports nothing and carries no v128. The
+    // fixture's status main carries the `_start` wrapper, whose `proc_exit`
+    // import records the streams tier (the fixed imports record their tier
+    // beside the declared externs — the module honestly says what its
+    // import section carries); a module with a unit main stays pure.
+    assert.deepEqual(abi.capabilities, ["wasi-streams"]);
+    const pure = readRhoAbi(compileOk("pub fn ping(v: i64) -> i64 {\n  v\n}\n\nfn main() {\n  let _ = ping(1);\n}\n"))!;
     assert.deepEqual(pure.capabilities, []);
     assert.deepEqual(pure.features, []);
+    // The fixed preview1 imports record their tier beside the declared
+    // externs: a status main's proc_exit makes the module a streams-tier
+    // module to every host reading the capability list, exactly as print's
+    // fd_write does (no extern declared anywhere).
+    const status = readRhoAbi(compileOk("pub fn ping(v: i64) -> i64 {\n  v\n}\n\nfn main() -> i32 {\n  0\n}\n"))!;
+    assert.deepEqual(status.capabilities, ["wasi-streams"]);
+    assert.deepEqual(status.features, []);
   });
 
   it("records the host groups the import table names into the capability set", () => {
     // The canonical order: the wasm tiers first, then the host groups.
     const c = readRhoAbi(
       compileOk(
-        'extern "rho_clock" fn monotonicMs() -> f64;\nextern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\n\nfn main() -> i32 {\n  let _t = monotonicMs();\n  let _b = secureBytesHost(4);\n  0\n}\n',
+        'extern "rho_clock" fn monotonicMs() -> f64;\nextern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\n\nfn main() {\n  let _t = monotonicMs();\n  let _b = secureBytesHost(4);\n}\n',
       ),
     )!;
     assert.deepEqual(c.capabilities, ["rho_clock", "rho_securerandom"]);
@@ -401,14 +411,14 @@ describe("abi: readRhoAbi over a real module", () => {
 
   it("records the simd tier when the code carries v128, tier first", () => {
     const s = readRhoAbi(
-      compileOk("fn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n"),
+      compileOk("fn main() {\n  let v = 1.0f32.f32x4Splat();\n  if v.f32x4ExtractLane(0) == 1.0 { }\n}\n"),
     )!;
     assert.deepEqual(s.features, ["simd"]);
     assert.deepEqual(s.capabilities, ["simd"]);
     // A stated contract joins the same list, after the used tiers.
     const stated = readRhoAbi(
       compileOk(
-        "#[requires(threads)]\nfn scheduled() -> i32 { 1 }\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  scheduled();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n",
+        "#[requires(threads)]\nfn scheduled() -> i32 { 1 }\n\nfn main() {\n  let v = 1.0f32.f32x4Splat();\n  scheduled();\n  if v.f32x4ExtractLane(0) == 1.0 { }\n}\n",
         undefined,
         { features: ["simd", "threads"] },
       ),

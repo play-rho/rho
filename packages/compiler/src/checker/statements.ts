@@ -38,6 +38,7 @@ import {
 } from "../ast.js";
 import { Span } from "../span.js";
 import {
+  FIX_INDEX_SWITCH_MAX,
   FnSignature,
   RhoType,
   StructDef,
@@ -912,27 +913,30 @@ return class extends Base {
         this.checkCompoundAssign(stmt, stmt.op, this.ctx.i32, valueType, stmt.value.span);
         return this.ctx.unit;
       }
-      // Fixed-array element write: the same E0215 literal law as the read —
-      // a compile-time integer literal in 0..N, out of range refused (there
-      // is no runtime bounds check behind the store). No `mut` needed: like
-      // every index write, the place is written in place, and for a fixed
-      // array that place is the binding's own members (or the containing
+      // Fixed-array element write: a compile-time integer literal in 0..N
+      // writes the member (the static path); an out-of-range literal is a
+      // TYPE error (E0215 — the compiler already knows the answer); a
+      // non-literal index takes the runtime paths the read law serves — the
+      // member dispatch over a group receiver (N <= 16) or the address
+      // arithmetic over a heap-object field (any N) — and anything outside
+      // 0..N-1 traps. No `mut` needed: like every index write, the place is
+      // written in place (the binding's own members or the containing
       // object's inline words) — no reference moves.
       if (isFixArray(objectType)) {
         const fa = objectType.def.fixArray!;
         const literal = this.literalIndexValue(stmt.target.index);
-        if (literal === undefined) {
+        if (literal !== undefined && (literal < 0 || literal >= fa.n)) {
           this.error(
-            `a fixed-array index must be a compile-time integer literal in 0..${fa.n - 1}: '[${typeName(fa.elem)}; ${fa.n}]' has no runtime indexing — iterate the elements with 'for v in arr', or copy to a heap array with 'arr.toArray()' when the index is computed`,
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap`,
             stmt.target.index.span,
             "E0215",
           );
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
         }
-        if (literal < 0 || literal >= fa.n) {
+        if (literal === undefined && this.fixArrayRuntimeIndexPath(stmt.target.object, fa) === undefined) {
           this.error(
-            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — there is no runtime trap to recover from`,
+            `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
             stmt.target.index.span,
             "E0215",
           );

@@ -104,19 +104,30 @@ sub-module's page; the pages' signatures and doc comments are generated
 from the package's sources as the std pages' are; the site's test pins
 the libraries' pages and their search entries.
 
-## 52. The ABI — phases 4 to 6
+## 52. The ABI — phase 5
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
 conformance leg (a), core is a package whose bytes are identical to the
 emitted runtime's, core.builtins is rho source and `std = false` is proven.
-What the spec marks *in flight* is still open: the dynamic library
-artifacts, cross-module linking, the bootstrap set and the declared host
-surface.
+What the spec marks *in flight* is still open: cross-module linking.
+(Phase 4 landed: `rho
+build --lib`'s dynamic shape — `<name>.wasm` importing `rho.core` and the
+modules it uses, `<name>.js` (a one-function loader), `<name>.d.ts`,
+`<name>.abi.json`, with the loader and the glue importing their types from
+`@play-rho/runtime`'s package — and its acceptance legs, the conformance
+test's (b) and (c), the release artifact's no-name-section law with the
+`$`-prefixed-only link-export surface, and the `.d.ts` law (no `rho_*`
+identifier, every exported type through `Type.new`).) (Phase 6 landed:
+the `[host] wasi`
+setting — `none | streams | fs | full`, the manifest spelling over the
+tier recording — with `none` making `print` a compile error naming the
+setting (E0237), the declared subset recorded in `rho_abi` with the
+fixed imports riding it, and a host binding no fs shim refusing by name
+at instantiate on `rho run`'s loader and the shared runtime loader
+alike; the bootstrap module itself is `packages/core/no_core`, landed
+whole.)
 
-**Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
-`rho.core` and the modules it uses, `<name>.js` (a one-function loader),
-`<name>.d.ts`, `<name>.abi.json`; the loader and the glue import their types
-from `@play-rho/runtime`'s package. (5)
+**Change.** (5)
 Cross-module imports — shared memory and table, type IDs through core's
 registry resolved at instantiation by the **structural content hash** of
 the type (item 125's type pool, never a compiler's mangled name), the
@@ -134,24 +145,10 @@ does not reach has its body replaced with `unreachable` (no index remap,
 no instruction decoded), every
 unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
-rewritten together. (6) The `no_core` bootstrap module.
-`[host] wasi = "none" | "streams" | "fs" | "full"`
-names the manifest spelling over the tier recording that stands
-(`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
-`std/stream` and `std/fs`, a host binding no fs shim refusing by name at
-instantiate): `none` makes `print` a compile error naming the setting.
+rewritten together.
 
-**Acceptance.** The conformance test's legs (b) and (c): a dynamic module
-loads against a core instance from plain JavaScript with no rho package on
-the page, and a module whose `coreMajor` differs, or whose required
-`coreMinor` the running core does not meet, is refused with a
-`TypeError` naming both. `[host] wasi = "none"` makes `print` a compile
-error naming the setting. The
-release artifact of a dynamic library has no name section and, besides its
-`#[export]` names, only `$`-prefixed link exports. A library's `.d.ts`
-contains no `rho_*` identifier and constructs every exported type through
-`Type.new`. A consumer that reaches two of a binary dependency's forty
-exports links a module whose other thirty-eight function bodies are
+**Acceptance.** A consumer that reaches two of a binary dependency's
+forty exports links a module whose other thirty-eight function bodies are
 replaced with `unreachable` and whose unreferenced data segments are
 gone, with outputs
 bit-identical to the all-source build; an instantiation missing from a
@@ -331,26 +328,6 @@ widening (item 99) and this item share the layout record.
 inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
-
-### 67. Fixed arrays: runtime indexing and a `Show` printer
-
-**Why.** `a[i]` with a runtime `i` is a type error on a fixed array (only
-literal indices compile), loops over one unroll completely (`[f64; 4096]`
-expands 4,096 copies of the body), and a fixed array has no printer —
-`checker/show.ts:152` says "a fixed array's printer is not a named shape;
-not wired" — so a struct holding one cannot be printed either.
-
-**Change.** A fixed array indexes by a runtime expression with a bounds
-check (the length is static, so the check is one compare and a trap);
-`for` over a fixed array by index does not unroll unless the unroll pass's
-budget says so; `Show` is synthesized for fixed arrays (the `[a, b, c]`
-form) and therefore for structs holding them. Heap elements stay refused
-for the 0.1.x line (documented).
-
-**Acceptance.** A lookup by runtime index compiles and traps in range;
-`[f64; 4096]` sums in one loop body; `println([1, 2, 3])` and a struct
-with a fixed-array field print; the types reference's "literal index"
-sentence changes.
 
 ### 69. Path aliases and `#[cfg(target(…))]`
 
@@ -830,34 +807,6 @@ on its kernel (the receiver-length kernels, the unswitch/unroll loop, the
 push-built kernel, the enum-churn kernel); every refusal that stays
 refused keeps its byte-identical pin; the compile-scaling pins hold.
 
-### 100. The numeric and optimization-level levers
-
-**Why.** No fused multiply-add (DSP's FIR/IIR and `nn` multiply-add per
-tap), no rounding-mode family outside `decimal`'s, no `--opt` levels with
-defined semantics, no time-to-first-result column in `rho bench` (the
-start-up record under `lab/results/` measured it once, by hand), vtables
-duplicated across same-layout instantiations, and the i64 constant
-division lowering has not been measured against the native `i64.div_s`.
-
-**Change.** `std/math.fma(a, b, c)` — software, correctly rounded
-(Veltkamp/Dekker split), portable; the rounding-mode family lifted from
-`decimal` into `std/math` (`div`, `sqrt` and the conversions under a
-`RoundMode`); `--opt none|size|speed` with results bit-identical across
-levels (`none` for debugging the compiler, `size` favoring the unroll and
-inline budgets down, `speed` today's release), orthogonal to the
-debug/release profile; `rho bench` records instantiate and first-call
-time per engine (time-to-first-result); vtables shared between
-instantiations with identical layout, through the type-id registry's
-deduplication (item 52(5)); the i64 strength reduction measured against
-the native division and kept only where it wins.
-
-**Acceptance.** `fma` is bit-exact against the reference on the recorded
-corners (the kernel suite's triple-implementation law); the rounding
-family's pins; the three levels' outputs are bit-identical on the corpus
-and the size report states the bytes; the bench record carries the new
-columns; the shared-vtable A/B on the instance-heavy fixture; the i64
-division record with its verdict.
-
 ### 101. The reserved tiers: `memory64`, `js-promise-integration`, wide arithmetic
 
 **Why.** Two tiers are reserved in `features.ts` with a probe and no
@@ -955,7 +904,8 @@ below a configurable size.
 it can: string-pool reachability (a data-segment walk from the live
 functions); `[unit.features]`-style switches (a unit's optional surface
 compiled in or out by feature); shared code for same-layout
-instantiations (with item 100's shared vtables); string-pool dedup; the
+instantiations (the registry's content-keyed layout interning, landed);
+string-pool dedup; the
 size analyzer — per
 function, per unit, per data block, with the chain of reasons an item
 was kept (`rho build --report=why:<symbol>`); the bundler-shakeable
@@ -1713,7 +1663,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 3–4 (the link, the spec rewrite)
 
 Wave 2 — the boundary
-  52 (5–6) with link-time pruning ·
+  52 (5) with link-time pruning ·
   80 closures, handles, extern class · 81 handles in JavaScript ·
   82 exceptions and results as values · 84 declaration polish ·
   83 async/await · 85 TS → rho · 88 the review ·
@@ -1724,15 +1674,14 @@ Wave 3 — the language
   62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 67 fixed
-  arrays · 69 aliases and cfg(target) · 73 variadics ·
+  collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
-  (after 67) · 132 dynamic (after 80 and 85)
+  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  132 dynamic (after 80 and 85)
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
-  100 numeric levers · 101 reserved tiers · 102 threads 2.5–4 ·
+  101 reserved tiers · 102 threads 2.5–4 ·
   103 real-time/atomics/queues/SIMD · 104 tree-shaking
 
 Wave 5 — libraries, toolchain and documentation

@@ -40,6 +40,42 @@ default build imports nothing at all in the `rho` namespace (the opt-in `rho.oom
 hook is the sole exception, the module
 boundary (`spec/internals/abi.md`).
 
+## The optimization levels
+
+`--opt none|size|speed` (`ProjectOptions.opt`; the default `speed`) picks
+which passes the pipeline runs. The levels decide only that — a program's
+observable result is identical at every level, and the corpus identity leg
+(`tools/opt-levels.test.mjs`) holds the law on a fourteen-program sample:
+stdout and exit bit-identical across `none`, `size` and `speed`. The level
+is orthogonal to the debug/release profile (item 53's build configuration),
+which decides what the passes emit, never which of them run.
+
+- **`speed`** — every pass, byte for byte today's release pipeline. The
+  explicit spelling compiles byte-identical to the flag's absence.
+- **`size`** — the shrink passes keep running; the code-growth passes stand
+  down (the LCG rewrite, the unswitch, the vectorizer, the counting-loop
+  2x unroll) and the inline budgets halve (`inlineFunctions`'s
+  `budgetScale`), so the module's bytes shrink or hold on the corpus leg.
+- **`none`** — only the semantically required shape: the lowering, the
+  tail-recursion rewrite (the language's constant-stack recursion law —
+  deep tail recursion must run at every level, and at `none` the loop is
+  the only shape that holds it), the deterministic RC insertion and the
+  balance verifier. The RC discipline is the memory model, not an
+  optimization, so it stays; everything else waits. This is the level a
+  compiler bug is debugged against: an IR pass's effect on the emitted
+  module reads cleanest with `rho run --opt none` beside it.
+
+The constant-divisor strength reduction rides the same measured law as the
+pass roster: the shift-plus-bias rewrite keeps only the power-of-two window
+(`lab/results/i64-div-strength.json` holds the A/B — the multiply-high
+magic path measured 1.1-2.0x slower than the native `div_s` on the built-in
+engine and a wash on wasmtime, so it is gone from the tree), and the
+anonymous heap layouts (cells, closure/dyn captures) intern by layout
+content rather than nominal names (`lab/results/vtable-share.json`), so
+same-layout instantiations share the registry row and the drop dispatch's
+branch — the sharing invisible to dispatch by construction, the nominal
+type law untouched.
+
 ### Constant folding and propagation
 
 *Landed 2026-12-18 (from the capability survey: the measured

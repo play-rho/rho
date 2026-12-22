@@ -53,7 +53,7 @@ function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreD
     : repro.simd !== undefined
       ? { simd: repro.simd }
       : {};
-  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}) };
+  const build = { ...gate, ...(repro.define !== undefined ? { define: repro.define } : {}), ...(repro.host !== undefined ? { host: repro.host } : {}) };
   const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
     return check(repro.source, {
@@ -270,13 +270,16 @@ describe("diagnostics code census", () => {
     // override family (the build-define landing's mismatch law), E0234
     // the float literal fit family (a literal that rounds to infinity, or a
     // non-zero literal that rounds to zero, refuses naming the neighbors),
-    // E0235 the panic hook's composite-only registration family, E0236
-    // the associated-member binding law (an impl binds exactly its trait's
+    // E0235 the panic hook's composite-only registration family, E0236 the
+    // associated-member binding law (an impl binds exactly its trait's
     // associated types and consts), E0237 the impl-ownership and
-    // extension-method families, and E0238 the target-arm coverage family
-    // (a name whose every declaration is target-selected keeps no arm under
-    // this build's target and no fallback); the next new family takes E0239.
-    for (let n = 200; n <= 238; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // extension-method families (the generic-methods landing), E0238
+    // the host surface's wasi-tier gate (the build's [host] wasi setting
+    // refuses every need whose tier it withholds), and E0239 the target-arm
+    // coverage family (a name whose every declaration is target-selected keeps
+    // no arm under this build's target and no fallback); the next new family
+    // takes E0240.
+    for (let n = 200; n <= 239; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0213: W0200 is the fallback
     // voice and W0201 the naming-style lint (the deprecation lint that held

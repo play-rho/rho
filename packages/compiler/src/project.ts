@@ -224,6 +224,14 @@ export interface ProjectOptions {
    */
   readOnlyCallOpt?: boolean;
   /**
+   * Internal switch for the division-by-constant strength reduction (default
+   * on): the multiply-high + shift rewrite of `x / const` and `x % const`
+   * (lower/binary.ts). Test code and the lab A/B harness pass false to keep
+   * the native division, so both sides of the i64-division record ride one
+   * compiler.
+   */
+  strengthDivRemOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and
@@ -231,6 +239,21 @@ export interface ProjectOptions {
    * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
+  /**
+   * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
+   * (the default) is today's release pipeline, byte for byte; `"size"` runs
+   * the same pipeline with the unroll passes off and the inline budgets at
+   * half; `"none"` skips every optimizing IR pass and keeps only the
+   * semantically required shape (lowering, the tail-call rewrite behind the
+   * language's constant-stack recursion law, the deterministic RC
+   * insertion, the balance verifier) — the level a compiler bug is
+   * debugged against.
+   * The levels decide only which passes run: a program's observable result
+   * is the same at every level (the corpus identity pins hold it), and the
+   * level is orthogonal to the debug/release profile (item 53's build
+   * configuration), which decides what the passes emit, not which run.
+   */
+  opt?: "none" | "size" | "speed";
   /**
    * The lint voice (see LintOptions): which modules the documentation and
    * style lints run over. `rho lint` names its per-file targets; the LSP
@@ -2559,6 +2582,11 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
     ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
+    // The host-surface gate: the build's `[host] wasi` setting (the
+    // manifest's `[host]` table, the compiler option's spelling) and the
+    // library flag (a library's main has no `_start` wrapper to refuse).
+    ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
+    ...(options.build?.library === true ? { libraryBuild: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

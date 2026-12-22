@@ -30,8 +30,8 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { BUILD_TARGETS, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
-import type { ProjectDependency } from "@play-rho/compiler";
+import { BUILD_TARGETS, isWasiSettingName, isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
+import type { ProjectDependency, WasiSetting } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
 
@@ -241,6 +241,37 @@ export interface BuildConfig {
 }
 
 /**
+ * The `[host]` section of rho.toml: the host surface the project's builds
+ * name. Two keys. `wasi`, the WASI preview1 tiers the module's host
+ * offers, spelled `"none" | "streams" | "fs" | "full"` — the compiler
+ * enforces the named surface at every need (the E0238 gate): `print` and
+ * `readLine` need the streams tier, a status-returning `main`'s `_start`
+ * wrapper imports `proc_exit` (the same tier), and std/fs's file functions
+ * need the fs tier — a need the setting withholds refuses at its site,
+ * naming the setting, and a module built under `none` instantiates from
+ * the empty import object. Absent (the whole table or the key): `"full"` —
+ * the surface every build offered before the key existed, so no build
+ * changes shape or bytes. `target`, the build target the
+ * conditional-compilation grammar's `#[cfg(target(…))]` arms select
+ * against, and the name the built module's `rho_abi` section records (the
+ * `target-<name>` build policy, so every host reading the module sees which
+ * arm of every target group compiled; the default records nothing, keeping
+ * a build that names no target byte-identical to the shape before the
+ * vocabulary existed).
+ */
+export interface HostConfig {
+  /** The WASI preview1 tiers the build's host offers (`"none" | "streams" | "fs" | "full"`; absent = `"full"`). */
+  wasi?: WasiSetting;
+  /**
+   * The build target: `"wasm"` (the plain engine target — every conforming
+   * wasm host, wasmtime its reference engine; the default), `"browser"` or
+   * `"node"` (the two JS hosts). The spelled name is exact: an unknown name
+   * is a hard manifest error naming the three the vocabulary carries.
+   */
+  target?: string;
+}
+
+/**
  * One resolved `[profiles.<name>]` table: the build configuration it spells
  * (the same shape `[build]` resolves to, defaults filled) plus the keys the
  * table explicitly spelled — a profile layers over `[build]` key by key, so
@@ -281,25 +312,6 @@ export interface WebConfig {
    * only value is `"string"`.
    */
   chars?: Record<string, string>;
-}
-
-/**
- * The `[host]` section of rho.toml, resolved: the host surface the build
- * compiles for — the build target the conditional-compilation grammar's
- * `#[cfg(target(…))]` arms select against, and the name the built module's
- * `rho_abi` section records (the `target-<name>` build policy, so every host
- * reading the module sees which arm of every target group compiled; the
- * default records nothing, keeping a build that names no target
- * byte-identical to the shape before the vocabulary existed).
- */
-export interface HostConfig {
-  /**
-   * The build target: `"wasm"` (the plain engine target — every conforming
-   * wasm host, wasmtime its reference engine; the default), `"browser"` or
-   * `"node"` (the two JS hosts). The spelled name is exact: an unknown name
-   * is a hard manifest error naming the three the vocabulary carries.
-   */
-  target?: string;
 }
 
 /**
@@ -348,19 +360,21 @@ export interface Manifest {
   /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
   web: WebConfig;
   /**
-   * The resolved `[host]` section: the host surface the build compiles for.
-   * Today one key, `target` — the build target the conditional-compilation
-   * grammar's `#[cfg(target(…))]` arms select against (`"wasm"`, the plain
-   * engine target, is the default when the table is absent or names none;
-   * `"browser"` and `"node"` are the JS hosts). Absent: `{}`.
+   * The resolved `[host]` section: the host surface the project's builds
+   * name — `wasi`, the WASI tiers the host offers (default `"full"`), and
+   * `target`, the build target the conditional-compilation grammar's
+   * `#[cfg(target(…))]` arms select against (`"wasm"`, the plain engine
+   * target, is the default when the table is absent or names none;
+   * `"browser"` and `"node"` are the JS hosts). `{}` when the table is
+   * absent — every key keeps its default.
    */
   host: HostConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
   dependencies: ManifestDependency[];
   /**
    * The `[dependencies] std = false` removal: the manifest turned the builtin
-   * std dependency OFF for this project (item 52's placement law — `std =
-   * false` removes std alone; the language's own builtins are core and stay).
+   * std dependency OFF for this project. The placement law: `std = false`
+   * removes std alone; the language's own builtins are core and stay.
    * Every host that would register the builtin std steps aside, and a std
    * import refuses with an error naming this setting. False when the table
    * carries no `std = false` — an explicit path or npm `std` entry is a
@@ -449,9 +463,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "abi" && key !== "web" && key !== "host" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "host" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[host]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[host]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -521,6 +535,53 @@ export function loadManifest(filePath: string): Manifest {
     }
   }
 
+  // The `[host]` table: the host surface the project's builds name. Two
+  // keys. `wasi` — the WASI preview1 tiers the module's host offers
+  // ("none" | "streams" | "fs" | "full"; absent = "full"): the compiler
+  // enforces the named surface at every need (a print under "none", an
+  // fs-tier declaration under "streams" refuse at their sites, naming the
+  // setting), and the module's rho_abi section records the tiers the
+  // import section carries either way — the setting names the surface, the
+  // recording states what the module itself needs. `target` — the build
+  // target the `#[cfg(target(…))]` arms select against and the name the
+  // module's `rho_abi` section records; the spelled name is exact, anything
+  // outside the compiler's target vocabulary a hard error naming the known
+  // set, the way every other key's value law is.
+  let host: HostConfig = {};
+  if (root["host"] !== undefined) {
+    const hostTable = root["host"];
+    if (typeof hostTable !== "object" || hostTable === null || Array.isArray(hostTable)) {
+      throw new ManifestError(`${disp(filePath)}: '[host]' must be a table`);
+    }
+    for (const key of Object.keys(hostTable as Record<string, TomlValue | undefined>)) {
+      const value = (hostTable as Record<string, TomlValue | undefined>)[key];
+      if (key === "wasi") {
+        if (typeof value !== "string" || !isWasiSettingName(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] wasi' must be "none", "streams", "fs" or "full", found ${typeName(value)}`,
+          );
+        }
+        host.wasi = value;
+      } else if (key === "target") {
+        if (typeof value !== "string") {
+          throw new ManifestError(
+            `${disp(filePath)}: '[host] target' must be a quoted string, found ${typeName(value)}`,
+          );
+        }
+        if (!(BUILD_TARGETS as readonly string[]).includes(value)) {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown '[host] target' '${value}' — the build targets are: ${BUILD_TARGETS.join(", ")}`,
+          );
+        }
+        host.target = value;
+      } else {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: wasi, target`,
+        );
+      }
+    }
+  }
+
   // `[profiles.<name>]` tables: named build configurations. The section is a
   // table of tables — the toml parser folds the dotted headers into one
   // nested table — and each named table parses with the same key parser the
@@ -554,39 +615,6 @@ export function loadManifest(filePath: string): Manifest {
       throw new ManifestError(`${disp(filePath)}: '[web]' must be a table`);
     }
     web = parseWebSection(filePath, rawWeb);
-  }
-
-  // The `[host]` table: the host surface the build compiles for. Today one
-  // key, `target` — the build target the `#[cfg(target(…))]` arms select
-  // against and the name the module's `rho_abi` section records. The spelled
-  // name is exact: anything outside the compiler's target vocabulary is a
-  // hard error naming the known set, the way every other key's value law is.
-  let host: HostConfig = {};
-  const rawHost = root["host"];
-  if (rawHost !== undefined) {
-    if (typeof rawHost !== "object" || rawHost === null || Array.isArray(rawHost)) {
-      throw new ManifestError(`${disp(filePath)}: '[host]' must be a table`);
-    }
-    for (const key of Object.keys(rawHost as Record<string, TomlValue | undefined>)) {
-      const value = (rawHost as Record<string, TomlValue | undefined>)[key];
-      if (key === "target") {
-        if (typeof value !== "string") {
-          throw new ManifestError(
-            `${disp(filePath)}: '[host] target' must be a quoted string, found ${typeName(value)}`,
-          );
-        }
-        if (!(BUILD_TARGETS as readonly string[]).includes(value)) {
-          throw new ManifestError(
-            `${disp(filePath)}: unknown '[host] target' '${value}' — the build targets are: ${BUILD_TARGETS.join(", ")}`,
-          );
-        }
-        host.target = value;
-      } else {
-        throw new ManifestError(
-          `${disp(filePath)}: unknown '[host]' key '${key}' — known keys: target`,
-        );
-      }
-    }
   }
 
   let dependencies: ManifestDependency[] = [];
@@ -632,9 +660,9 @@ export function loadManifest(filePath: string): Manifest {
  * rather than silently read as a directory name.
  *
  * One dependency carries a third, boolean spelling: `std = false` removes
- * the builtin std dependency alone (item 52's placement law — the language's
- * own builtins are core.builtins, which every compile carries regardless;
- * only the library goes). The value must be exactly `false`: `std = true`
+ * the builtin std dependency alone (the placement law: the language's own
+ * builtins are core.builtins, which every compile carries regardless; only
+ * the library goes). The value must be exactly `false`: `std = true`
  * refuses with the three honest spellings named (remove the entry, spell a
  * path to replace, spell false to remove). The removal is returned apart
  * from the table — it names no dependency root, so it never rides

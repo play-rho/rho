@@ -39,7 +39,6 @@ import {
   isStringType,
   masksByteResult,
   narrowLawOf,
-  signedDivMagic,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
@@ -222,14 +221,17 @@ return class extends Base {
       return;
     }
 
-    // Division / remainder by a constant divisor: the multiply-high + shift
-    // strength reduction (Hacker's Delight 10-9). Only i32/i64 left operands;
+    // Division / remainder by a constant POWER-OF-TWO divisor: the
+    // shift-plus-bias strength reduction (the measured verdict keeps only
+    // this window — the multiply-high magic path lost 1.1-2.0x to the
+    // native division on the built-in engine and is gone; see
+    // lab/results/i64-div-strength.json). Only i32/i64 left operands;
     // divisor 0 keeps the trapping runtime div and ±1 stay plain, so the
     // trap law (i32.MIN / -1 still traps) is preserved exactly.
     if ((expr.op === "/" || expr.op === "%") && dst !== undefined) {
       const lt = this.typeOf(expr.left);
       if (lt.kind === "prim" && (lt.name === "i32" || lt.name === "i64")) {
-        const d = this.constDivisorValue(expr.right, lt);
+        const d = this.strengthDivRem ? this.constDivisorValue(expr.right, lt) : undefined;
         if (d !== undefined) {
           const lhsTemp = this.evalToTemp(expr.left, "lhs");
           if (lhsTemp !== undefined) {
@@ -1056,6 +1058,15 @@ return class extends Base {
    * same window `i32.const`/`i64.const` apply. Divisor 0 keeps the runtime
    * div (it traps) and ±1 keep plain div (conservative), so every trap law —
    * including i32.MIN / -1 — is preserved unchanged.
+   *
+   * The kept window is powers of two ONLY (item 100's measured verdict):
+   * the shift-plus-bias rewrite is as fast as the native division on the
+   * built-in engine and smaller in bytes, while the multiply-high magic
+   * path measured 1.1-2.0x SLOWER than the native `div_s` on the same
+   * engine (chained and throughput kernels, min-of-11 interleaved, load
+   * 117-195 named in lab/results/i64-div-strength.json) and a wash on
+   * wasmtime — so non-power-of-two constant divisors keep the native
+   * division and the magic construction is gone from the tree.
    */
   constDivisorValue(e: Expr, lhsType: RhoType): bigint | undefined {
     if (lhsType.kind !== "prim" || (lhsType.name !== "i32" && lhsType.name !== "i64")) {
@@ -1075,17 +1086,22 @@ return class extends Base {
     const width = lhsType.name === "i64" ? 64 : 32;
     const d = BigInt.asIntN(width, negative ? -lit.value : lit.value);
     if (d === 0n || d === 1n || d === -1n) return undefined;
+    // Powers of two only (the measured verdict above): the shift path.
+    const ad = d < 0n ? -d : d;
+    if ((ad & (ad - 1n)) !== 0n) return undefined;
     return d;
   }
 
   /**
-   * Emit `lhs / d` or `lhs % d` for a constant signed divisor d (0, ±1
-   * excluded by constDivisorValue): the multiply-high + shift reduction of
-   * Hacker's Delight 10-9 / Granlund-Montgomery. Every emitted instruction is
-   * a plain scalar IR op, so the RC and operand-stack folding passes see
-   * nothing new. Signed division truncates toward zero, and the reduction is
-   * bit-identical to the runtime div/rem on every operand (differential tests
-   * pin this) including the trap corner: no divisor handled here can trap.
+   * Emit `lhs / d` or `lhs % d` for a constant signed divisor d (0, ±1 and
+   * non-powers-of-two excluded by constDivisorValue — the measured verdict
+   * keeps only the power-of-two window, item 100's
+   * lab/results/i64-div-strength.json): the shift-plus-bias rewrite. Every
+   * emitted instruction is a plain scalar IR op, so the RC and
+   * operand-stack folding passes see nothing new. Signed division truncates
+   * toward zero, and the rewrite is bit-identical to the runtime div/rem
+   * (the differential tests pin this) including the trap corner: no divisor
+   * handled here can trap.
    *
    * The remainder identity is `a % d = a - trunc(a/d) * d`; because the
    * truncated remainder carries the dividend's sign, `|trunc(a/d) * d| <=
@@ -1105,72 +1121,19 @@ return class extends Base {
       is64 ? this.emitConstI64(BigInt(v), label) : this.emitConstI32(Number(v), label);
     const negate = (v: IrLocal): IrLocal => binop("add", binop("xor", v, konst(-1n, "divNeg1")), konst(1n, "divOne"));
     const ad = d < 0n ? -d : d;
-    let q: IrLocal;
-    if ((ad & (ad - 1n)) === 0n) {
-      // Power of two: trunc(a / 2^k) is the arithmetic shift with a sign-fill
-      // rounding bias — floor semantics alone would round -2^k * |x| away
-      // from zero. Adding (2^k - 1) exactly when a is negative gives
-      // ceil(a / 2^k) = trunc(a / 2^k) for negative a, floor otherwise; no
-      // addition can overflow (|bias| <= 2^(w-1) - 1 and a >= -2^(w-1) only
-      // when k = w-1, where a + bias <= -1). A negative divisor negates the
-      // truncated quotient (safe: |trunc(a/2^k)| <= 2^(w-2)).
-      const k = ad.toString(2).length - 1;
-      const signFill = binop("shr_s", lhs, konst(w - 1, "divSF"));
-      const bias = binop("and", signFill, konst(is64 ? (1n << BigInt(k)) - 1n : (1 << k) - 1, "divBias"));
-      const biased = binop("add", lhs, bias);
-      const t = binop("shr_s", biased, konst(k, "divK"));
-      q = d > 0n ? t : negate(t);
-    } else {
-      const magic = signedDivMagic(ad, w)!;
-      const mSigned = magic.add ? magic.m - (1n << BigInt(w)) : magic.m;
-      // i64-typed ops shared by the two mulhs constructions below.
-      const b64 = (op: IrBinOp, l: IrLocal, r: IrLocal): IrLocal => {
-        const t = this.newTemp(I64_TYPE, "divH");
-        this.emit({ k: "binop", dst: t.index, op, wasm: "i64", lhs: l.index, rhs: r.index });
-        return t;
-      };
-      let q1: IrLocal;
-      if (!is64) {
-        // i32: the full signed product fits an i64 (|a| <= 2^31, |m| < 2^31),
-        // so mulhs is one i64 multiply and a 32-bit arithmetic shift.
-        const a64 = this.newTemp(I64_TYPE, "divA64");
-        this.emit({ k: "convert", dst: a64.index, src: lhs.index, from: I32_TYPE, to: I64_TYPE });
-        const hi64 = b64("shr_s", b64("mul", a64, this.emitConstI64(mSigned, "divM")), this.emitConstI64(32n, "divH32"));
-        const hi = this.newTemp(I32_TYPE, "divHi");
-        this.emit({ k: "convert", dst: hi.index, src: hi64.index, from: I64_TYPE, to: I32_TYPE });
-        // The add-indicator case: the signed multiplier is m - 2^w, and the
-        // exact value floor(m*a / 2^w) lies in [-2^(w-1), 2^(w-1)-1], so the
-        // w-bit add cannot overflow (Hacker's Delight 10-9).
-        q1 = magic.add ? binop("add", hi, lhs) : hi;
-      } else {
-        // i64: no 128-bit multiply exists, so mulhs is built from 32-bit
-        // halves (Hacker's Delight 8-2). With a = x1*2^32 + x0 and m =
-        // y1*2^32 + y0 (x1/y1 arithmetic halves, x0/y0 unsigned), every
-        // intermediate below fits a signed i64:
-        //   |x1*y0| < 2^63, |x0*y1| < 2^63, |x1*y1| < 2^62,
-        //   and the high-word sums stay strictly inside the range.
-        const mask = this.emitConstI64(0xffffffffn, "divMsk");
-        const half = this.emitConstI64(32n, "divH32");
-        const x0 = b64("and", lhs, mask);
-        const x1 = b64("shr_s", lhs, half);
-        const y0 = this.emitConstI64(mSigned & 0xffffffffn, "divY0");
-        const y1 = this.emitConstI64(mSigned >> 32n, "divY1");
-        const t = b64("add", b64("mul", x1, y0), b64("shr_u", b64("mul", x0, y0), half));
-        const m2 = b64("shr_s", t, half);
-        const u = b64("add", b64("and", t, mask), b64("mul", x0, y1));
-        const high = b64("add", b64("mul", x1, y1), m2);
-        const highSum = b64("add", high, b64("shr_s", u, half));
-        q1 = magic.add ? binop("add", highSum, lhs) : highSum;
-      }
-      // floor(m*a / 2^(w+s)); the arithmetic shift composes with the floor
-      // of the multiply-high. For a < 0 the Granlund-Montgomery estimate
-      // sits exactly one below the truncated quotient (the divisor's
-      // remainder in 2^(w+s) is nonzero — d is not a power of two here), so
-      // adding the sign indicator restores truncation exactly.
-      let qq = binop("shr_s", q1, konst(magic.s, "divS"));
-      qq = binop("add", qq, binop("shr_u", lhs, konst(w - 1, "divInd")));
-      q = d > 0n ? qq : negate(qq);
-    }
+    // trunc(a / 2^k) is the arithmetic shift with a sign-fill rounding bias
+    // — floor semantics alone would round -2^k * |x| away from zero. Adding
+    // (2^k - 1) exactly when a is negative gives ceil(a / 2^k) = trunc(a /
+    // 2^k) for negative a, floor otherwise; no addition can overflow
+    // (|bias| <= 2^(w-1) - 1 and a >= -2^(w-1) only when k = w-1, where
+    // a + bias <= -1). A negative divisor negates the truncated quotient
+    // (safe: |trunc(a/2^k)| <= 2^(w-2)).
+    const k = ad.toString(2).length - 1;
+    const signFill = binop("shr_s", lhs, konst(w - 1, "divSF"));
+    const bias = binop("and", signFill, konst(is64 ? (1n << BigInt(k)) - 1n : (1 << k) - 1, "divBias"));
+    const biased = binop("add", lhs, bias);
+    const t = binop("shr_s", biased, konst(k, "divK"));
+    const q = d > 0n ? t : negate(t);
     if (!rem) {
       if (q !== out) {
         this.emit({ k: "loadLocal", dst: out.index, src: q.index, wasm });

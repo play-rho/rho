@@ -165,9 +165,9 @@ export interface RhoEsbuildPluginOptions {
    */
   simd?: boolean;
   /**
-   * Overrides the manifest's `[link]` table (item 52's separate-wasm
-   * linking). Validated here, carried for the linking the manifest table
-   * grows; a `[link]` section today has nothing to override.
+   * Overrides the manifest's `[link]` table (the separate-wasm linking the
+   * table spells). Validated here, carried for the linking the manifest
+   * table grows; a `[link]` section today has nothing to override.
    */
   link?: { separate?: string[] };
   /**

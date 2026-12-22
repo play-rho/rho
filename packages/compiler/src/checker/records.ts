@@ -130,6 +130,11 @@ export interface BuiltinCallInfo {
     | "array_push"
     | "array_pop"
     | "array_get"
+    // The fixed array's runtime-indexed element read (the checker's law
+    // admitted the site): `path` names the lowering shape — "memory" rides
+    // the `rho_fix_getg` address family over the heap field the receiver
+    // path names, "switch" dispatches member-wise over the group receiver.
+    | "fix_get"
     | "slice_get"
     | "array_get_unchecked"
     | "array_set"
@@ -260,6 +265,13 @@ export interface BuiltinCallInfo {
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */
   typeArgs?: RhoType[];
+  /**
+   * For fix_get (the fixed array's runtime-indexed read): the lowering shape
+   * the receiver serves — "memory" (the `rho_fix_getg` address family over
+   * the heap field the receiver path names) or "switch" (the member dispatch
+   * over the group receiver).
+   */
+  fixPath?: "memory" | "switch";
   /** For weak_upgrade / map_get: the Option[T] EnumType returned. */
   optionType?: EnumType;
   /**

@@ -11,7 +11,7 @@ import {
   SliceExpr,
   TypeExpr,
 } from "../ast.js";
-import { RhoType, isFixArray, isSlice, typeName } from "../types.js";
+import { FIX_INDEX_SWITCH_MAX, RhoType, isFixArray, isSlice, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { looksLikeTypeName } from "./names.js";
@@ -28,6 +28,36 @@ return class extends Base {
     if (expr.kind !== "IntLitExpr") return undefined;
     const v = expr.value;
     return v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Number(v) : undefined;
+  }
+
+  /**
+   * The runtime-index path a fixed-array receiver can serve, or undefined
+   * when the site refuses (E0215). Two shapes carry a runtime index:
+   *
+   * - `"memory"`: the receiver is a field path rooted at a binding whose
+   *   every hop is a heap-struct field and whose final field is this fixed
+   *   array — the members live in the heap object's own bytes, so the access
+   *   addresses by arithmetic (`rho_fix_getg`/`rho_fix_setg`) at any length.
+   *   `fieldPathInfo`'s walk is the law: it refuses value-struct and
+   *   fixed-array hops, so the root cannot be a group value, and it demands
+   *   a named binding (a call result or a literal has no place).
+   * - `"switch"`: the receiver is a group of wasm locals and the length is
+   *   small enough for the member dispatch to stay compact
+   *   (FIX_INDEX_SWITCH_MAX) — the read or write is one index `switch` over
+   *   the members, the out-of-range index taking the trap fallback. The
+   *   shape needs no place at all: a call result, a literal-indexed element,
+   *   a copied-out field all dispatch the same way.
+   *
+   * Everything else — a longer local group, above all — refuses: the check
+   * names the by-index `for` loop, the heap-object route and `toArray()`.
+   */
+  fixArrayRuntimeIndexPath(
+    object: Expr,
+    fa: { elem: RhoType; n: number },
+  ): "switch" | "memory" | undefined {
+    if (this.fieldPathInfo(object) !== undefined) return "memory";
+    if (fa.n <= FIX_INDEX_SWITCH_MAX) return "switch";
+    return undefined;
   }
 
   /**
@@ -70,31 +100,48 @@ return class extends Base {
       this.maybeTypeArgsHint(expr);
       return objectType;
     }
-    // Fixed-array indexing carries the E0215 law: the index must be a
-    // compile-time integer literal in 0..N. An out-of-range literal is a
-    // TYPE error — there is no runtime bounds check to trap, so the bad
-    // spelling cannot compile at all — and a non-literal index is a type
-    // error too, naming the honest alternatives (`for v in arr` for element
-    // iteration, `toArray()`/plain Array for computed positions).
+    // Fixed-array indexing: a compile-time integer literal in 0..N reads the
+    // member directly (the static path — no check, no dispatch); an
+    // out-of-range literal is a TYPE error (there is nothing for a runtime
+    // check to do on a constant the compiler already knows); a non-literal
+    // index is the RUNTIME path — the element read dispatches on the index
+    // and anything outside 0..N-1 traps (the bounds record the site names).
+    // The runtime path needs the receiver's storage to serve it: a group of
+    // wasm locals dispatches member-wise while the length is small enough
+    // for the switch to stay compact (FIX_INDEX_SWITCH_MAX), and a
+    // memory-backed receiver (a fixed-array field of a heap object) addresses
+    // by arithmetic at any length. A long group-valued receiver refuses with
+    // the honest workarounds.
     if (isFixArray(objectType)) {
       const fa = objectType.def.fixArray!;
       const literal = this.literalIndexValue(expr.index);
-      if (literal === undefined) {
+      if (literal !== undefined) {
+        if (literal < 0 || literal >= fa.n) {
+          this.error(
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap`,
+            expr.index.span,
+            "E0215",
+          );
+          return fa.elem;
+        }
+        return fa.elem;
+      }
+      if (this.fixArrayRuntimeIndexPath(expr.object, fa) === undefined) {
         this.error(
-          `a fixed-array index must be a compile-time integer literal in 0..${fa.n - 1}: '[${typeName(fa.elem)}; ${fa.n}]' has no runtime indexing and no bounds check to trap — iterate the elements with 'for v in arr', or copy to a heap array with 'arr.toArray()' when the index is computed`,
+          `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
           expr.index.span,
           "E0215",
         );
         return fa.elem;
       }
-      if (literal < 0 || literal >= fa.n) {
-        this.error(
-          `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — there is no runtime trap to recover from`,
-          expr.index.span,
-          "E0215",
-        );
-        return fa.elem;
-      }
+      const it = this.checkExpr(expr.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.index.span, "Fixed-array index", expr.index);
+      this.indexSites.set(expr, {
+        kind: "fix_get",
+        isMethod: true,
+        typeArgs: [fa.elem],
+        fixPath: this.fixArrayRuntimeIndexPath(expr.object, fa) as "memory" | "switch",
+      });
       return fa.elem;
     }
     if (objectType.kind === "array") {

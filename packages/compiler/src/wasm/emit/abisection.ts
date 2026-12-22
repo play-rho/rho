@@ -59,6 +59,14 @@ export interface AbiSectionInput {
   exports: AbiExportEntry[];
   /** The reachable externs, in declaration order (the import table). */
   keptExterns: IrFunc[];
+  /**
+   * The FIXED preview1 imports the emitter decided on its own (print's
+   * `fd_write`, readLine's `fd_read`, a status main's `proc_exit`): their
+   * seam tiers join the capability recording beside the declared externs',
+   * so the section's capability list is the whole import section's tiers.
+   * Empty for a module with none.
+   */
+  fixedWasiImports: { module: string; name: string }[];
   /** The kept functions: their `#[requires(...)]` contracts join the recorded feature set. */
   keptFuncs: IrFunc[];
   /** Whether the emitted code carries v128 (the `simd` tier's body-inferred mark). */
@@ -104,7 +112,7 @@ export interface AbiSectionInput {
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.
@@ -399,12 +407,18 @@ export function emitAbiSection(input: AbiSectionInput): void {
   }
   const capabilities = recordedCapabilities(
     recordedFeatures,
-    keptExterns.map((fn) => {
-      const ext = fn.extern!;
-      // The tier derives from the WASM field name — the name the import
-      // section carries (preview1 binds by the plain declared name).
-      return { module: ext.module, name: ext.wasmName ?? ext.name };
-    }),
+    [
+      ...keptExterns.map((fn) => {
+        const ext = fn.extern!;
+        // The tier derives from the WASM field name — the name the import
+        // section carries (preview1 binds by the plain declared name).
+        return { module: ext.module, name: ext.wasmName ?? ext.name };
+      }),
+      // The fixed preview1 imports record their tiers too: print's
+      // `fd_write` makes the module a streams-tier module to every host
+      // reading the capability list, exactly as a declared extern would.
+      ...fixedWasiImports,
+    ],
     policies,
   );
   const capabilitiesRecord = new ByteWriter();

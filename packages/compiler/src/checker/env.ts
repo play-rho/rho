@@ -2,7 +2,7 @@
 
 import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
-import { DEFAULT_FEATURES, statedRequires } from "../capabilities.js";
+import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { Span, closestName } from "../span.js";
 import { FnSignature, RhoType, isSlice, isV128 } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -75,6 +75,39 @@ return class extends Base {
       "E0213",
       {
         help: `the [build].features list lives in rho.toml ([build] features = [${flags}]), a profile's features key, or the host's EmitOptions — the item itself stays defined under every build, so library consumers pick their tier at the build`,
+      },
+    );
+  }
+
+  /**
+   * Whether the build's `[host] wasi` setting offers `tier` — the E0238
+   * host-surface gate's one question. `hostWasi` defaults to `full`, so a
+   * build that spells nothing (no manifest key, no compiler option) offers
+   * every tier and the gate never fires.
+   */
+  wasiAllows(tier: WasiTierName): boolean {
+    return wasiSettingAllows(this.hostWasi, tier);
+  }
+
+  /**
+   * The E0238 host-surface refusal: a need whose WASI seam tier the build's
+   * `[host] wasi` setting withholds. `subject` names the refused thing as
+   * the source wrote it (`print`, `readLine`, `extern 'path_open'`),
+   * `fn` the preview1 function that carries the need, `dropClause` the
+   * full remove-it fix ("drop the call"). The message names the setting
+   * verbatim — the acceptance law — and the raise-to clause spells the
+   * smallest keys that would provide the tier.
+   */
+  refuseWasiNeed(tier: WasiTierName, fn: string, subject: string, span: Span, dropClause = "drop the use"): void {
+    if (this.wasiAllows(tier)) return;
+    const tierLabel = tier === "wasi-streams" ? "streams" : "fs";
+    const raise = tier === "wasi-streams" ? "'streams', 'fs' or 'full'" : "'fs' or 'full'";
+    this.error(
+      `${subject} needs the WASI ${tierLabel} tier ('${fn}') and this build's [host] wasi = "${this.hostWasi}" setting does not offer it — raise the key to ${raise}, or ${dropClause}`,
+      span,
+      "E0238",
+      {
+        help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2) and std/fs (the file functions)`,
       },
     );
   }

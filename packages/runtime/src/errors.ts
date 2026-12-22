@@ -109,6 +109,33 @@ export class RhoFeatureUnsupported extends Error {
 }
 
 /**
+ * Thrown by `instantiateModule` when a module's import section names
+ * preview1 fs-tier functions (`path_*` and the file `fd_*` — spec/abi.md
+ * chapter 8's two seam tiers: fd 0/1/2 are the streams tier, everything
+ * else the seam declares is the fs tier) and the caller supplied no
+ * binding for them. The refusal names the module's fs functions and the
+ * cure — bind a shim over `wasi_snapshot_preview1` (node:fs on Node, the
+ * Origin-Private File System or an in-memory map on a page) — so an
+ * fs-tier program under a host with no file system fails with its reason,
+ * never the engine's bare missing-import error. `wanted` carries the names
+ * in import order, the shape every host group's named refusal keeps.
+ */
+export class RhoFsUnavailable extends Error {
+  /** The fs-tier preview1 functions the module imports, in import order. */
+  readonly wanted: string[];
+
+  constructor(wanted: string[]) {
+    super(
+      `the module reads the file system (preview1 ${wanted.map((f) => `'${f}'`).join(", ")}) and this host binds no fs shim — ` +
+        "pass one through the `imports` option (`wasi_snapshot_preview1`, the fs tier: node:fs on Node, the Origin-Private File System or an in-memory map on a page); " +
+        "a host binding neither refuses by name, the way every host group does",
+    );
+    this.name = "RhoFsUnavailable";
+    this.wanted = wanted;
+  }
+}
+
+/**
  * The debug build's runtime error: a trap the compile instrumented (its
  * record carries the checked text and the source offset) renders as the
  * record's own words under the shadow call stack — the same rendering

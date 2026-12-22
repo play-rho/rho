@@ -36,6 +36,7 @@ import {
   TRAP_KIND_MAP_MUTATED,
 } from "../ir.js";
 import {
+  FIX_INDEX_SWITCH_MAX,
   RhoType,
   StructType,
   ValueStructMember,
@@ -48,7 +49,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { groupArrayLayout } from "../grouparray.js";
+import { fixArrayHelperName, groupArrayLayout } from "../grouparray.js";
 import {
   BOOL_TYPE,
   BYTE_TYPE,
@@ -61,6 +62,7 @@ import {
   STATIC_STRING_DATA_OFFSET,
   STR_OBJ_LEN,
   arrayElemSuffix,
+  fixArrayElementStride,
   isByteType,
   isUnitType,
   slotSuffix,
@@ -860,263 +862,187 @@ return class extends Base {
   }
 
   /**
-   * `for v in arr` over a fixed array, lowered as the unrolled element
-   * sequence. The iterable evaluates ONCE at loop entry into a group temp;
-   * then N copies of the body follow, copy i binding the loop variable to
-   * element i (one `groupGet`, member order) and the `for i, v` index
-   * binding to the constant i. Escape jumps control the copies with flags —
-   * there is no wasm loop to branch to:
-   * - plain `break` (and `break label` naming THIS loop) sets this loop's
-   *   escape flag, so every LATER copy's guard skips; the `leaveBlock` exits
-   *   the breaking copy's region.
-   * - `continue` (plain, or `continue label` naming this loop) only exits
-   *   the current copy's region — the next copy's guard still passes, which
-   *   IS the next element.
-   * - a labeled jump naming an OUTER loop sets that loop's flag (its
-   *   body-end machinery consumes it) and exits this copy the same way.
-   * Each copy guards on every flag an inside jump may have set (the loop's
-   * own flag first, then the outer labels'), so a jump abandons the
-   * remaining copies and the statements after its site alike. A body with
-   * no jumps at all emits N unguarded copies. At the sequence end this
-   * loop's flag is cleared — the unrolled loop consumes its own jump.
+   * `for v in arr` over a fixed array, lowered as the BY-INDEX loop — a real
+   * `while` whose cursor runs 0..N, one body, no unrolling at this level
+   * (the unroll pass's own budget decides upstream, and its flat-body gate
+   * refuses the dispatch-based element reads, so the loop stays one body).
+   * The iterable evaluates ONCE at loop entry, and the per-iteration element
+   * read rides the runtime index law the receiver's storage serves:
+   *
+   * - N <= 16: the group temp dispatches member-wise — one index `switch`
+   *   whose case k reads element k into the loop variable and whose
+   *   fallback (unreachable here: the cursor is 0..N-1 by construction) is
+   *   the OOB trap. Zero allocations, zero copies.
+   * - N > 16: a member dispatch per iteration would outgrow the dispatch
+   *   budget, so the loop SNAPSHOTS the array once into a heap buffer of the
+   *   array's own layout (`allocStruct`, one member-wise store pass) and
+   *   reads element i through the `rho_fix_getg` family by address. One
+   *   allocation per loop run, released when the loop ends; the elements are
+   *   all scalars, so the drop is the whole RC story.
+   *
+   * `for i, v` binds the index to the cursor itself. `break` and `continue`
+   * are the real loop's jumps (the forArray ctx machinery: the step runs on
+   * every path back to the head, `continue` included). Destructuring the
+   * loop variable is a checker refusal and never reaches here.
    */
   lowerFixArrayFor(stmt: ForStmt, srcType: StructType): void {
     const fa = srcType.def.fixArray!;
     const varType = this.check.forVarTypes.get(stmt) ?? fa.elem;
-    const iterable = stmt.iterable;
-    const seqTemp = iterable.kind === "expr" ? this.evalToTemp(iterable.expr, "forSeq") : undefined;
-    const { sites } = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt);
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
 
-    // This loop's own escape flag: allocated when any BREAK (plain, or a
-    // labeled one naming this loop) exists in the body. A continue-only body
-    // never sets one, so no flag is paid for.
-    // Flags for jumps NAMING this loop (from the body directly or through
-    // nested loops): the shared registration allocates them only when the
-    // body actually uses each kind. A direct `continue` naming this loop
-    // needs no flag (see lowerFixArrayJump), so `cont` only materializes for
-    // a jump crossing a nested loop's boundary.
-    this.registerLabelFlags(stmt, sites);
-    const myLabel = stmt.label !== undefined ? this.labelFlags.get(stmt.label) : undefined;
-    // This loop's own escape flag: myLabel.brk when a labeled break named
-    // this loop; otherwise allocated only when a PLAIN break sits in this
-    // body (outside nested loops — their breaks belong to them or carry the
-    // labels registered above).
-    const plainBreak =
-      myLabel?.brk === undefined && this.blockContainsPlainBreak(stmt.body)
-        ? this.newTemp(BOOL_TYPE, `brkFlag.${stmt.label ?? "fixarr"}`)
-        : undefined;
-    const brkFlag = myLabel?.brk ?? plainBreak;
-
-    // The outer labels' flags any inside labeled jump may set: registered by
-    // the enclosing loops before their bodies (this one) lowered.
-    const outerFlags: IrLocal[] = [];
-    for (const site of sites) {
-      if (site.target === stmt || site.target.label === undefined) continue;
-      const flags = this.labelFlags.get(site.target.label);
-      const flag = site.isContinue ? flags?.cont : flags?.brk;
-      if (flag !== undefined && !outerFlags.includes(flag)) outerFlags.push(flag);
+    // The iterable evaluates once into a group temp — the value the loop
+    // reads. The memory path snapshots it (member-wise) into the heap
+    // buffer whose layout the helper family addresses.
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (seqTemp === undefined) return;
+    const bySnapshot = fa.n > FIX_INDEX_SWITCH_MAX;
+    let snap: IrLocal | undefined;
+    if (bySnapshot) {
+      // The heap view of the array's own type: the same def, seen as a heap
+      // object (value flag off), so the pointer local takes ONE slot and
+      // rc-insert releases it — the drop's disposal walk reads the object's
+      // own type tag (every member a scalar) and frees the buffer exactly
+      // once. allocStruct copies the group member-wise into the def's own
+      // field offsets, which is the whole snapshot.
+      const heapDef = { ...srcType.def };
+      delete (heapDef as { value?: boolean }).value;
+      const heapView: RhoType = { kind: "struct", def: heapDef };
+      snap = this.newTemp(heapView, "forSnap");
+      this.emit({
+        k: "allocStruct",
+        dst: snap.index,
+        typeId: srcType.def.typeId,
+        size: srcType.def.size,
+        fields: [{ src: seqTemp.index, offset: srcType.def.fields[0]!.offset, wasm: wasmOf(fa.elem) as WasmVal }],
+        site: iterable.expr.span.start,
+      });
     }
-    const guardFlags: IrLocal[] = [
-      ...(brkFlag !== undefined ? [brkFlag] : []),
-      ...(myLabel?.cont !== undefined ? [myLabel.cont] : []),
-      ...outerFlags,
-    ];
 
-    const ctx: LoopCtx = { kind: "forFixArray", node: stmt, brkFlag, escapeFlags: guardFlags };
-    for (let i = 0; i < fa.n; i++) {
-      const copy = (): void => {
-        const copyInstrs: IrInstr[] = [];
-        this.intoList(copyInstrs, () => {
-          // Bind the loop variable from element i, like `let v = arr[i];`.
-          const loopVar = this.makeLocal(varType, stmt.name, false, false);
-          let indexLocal: IrLocal | undefined;
-          if (seqTemp !== undefined && !isUnitType(varType)) {
-            const span = valueStructFieldSpan(srcType.def, String(i));
-            if (span !== undefined && span.count > 0) {
-              // One groupGet PER MEMBER (the whole-group read law): a
-              // multi-member element (a nested array, a value struct) is
-              // copied member-wise into the element temp's own group, each
-              // instruction naming its own dstMember slot.
-              const all = valueStructMembers(srcType.def);
-              const elem = this.newTemp(varType, "forElem");
-              for (let k = 0; k < span.count; k++) {
-                const m = all[span.start + k]!;
-                this.emit({
-                  k: "groupGet",
-                  dst: elem.index,
-                  src: seqTemp.index,
-                  member: span.start + k,
-                  wasm: m.wasm,
-                  ...(span.count > 1 ? { dstMember: k } : {}),
-                });
-              }
-              this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
-            } else {
-              this.emit({ k: "declareLocal", local: loopVar.index });
+    const cursor = this.newTemp(I32_TYPE, "forIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+    const nTemp = this.newTemp(I32_TYPE, "forLen");
+    this.emit({ k: "const", dst: nTemp.index, wasm: "i32", value: fa.n });
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const lhs = this.newTemp(I32_TYPE, "forCmpL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: "i32" });
+      const rhs = this.newTemp(I32_TYPE, "forCmpR");
+      this.emit({ k: "loadLocal", dst: rhs.index, src: nTemp.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    // The body re-runs every iteration: assignments inside it are
+    // loop-carried, so devirtualization facts die before the body lowers.
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      const loopVar = this.makeLocal(varType, stmt.name, false, false);
+      if (seqTemp !== undefined && !isUnitType(varType)) {
+        const elem = this.newTemp(varType, "forElem");
+        if (bySnapshot && snap !== undefined) {
+          // The snapshot read: the borrowed twin (the buffer's reference
+          // stays with the frame across the whole loop) — the helper's own
+          // compare never trips here (the cursor is 0..N-1 by construction),
+          // and the flattened members land in the element's own group.
+          const off = this.emitConstI32(srcType.def.fields[0]!.offset, "forSnapOff");
+          const len = this.emitConstI32(fa.n, "forSnapLen");
+          const stride = this.emitConstI32(fixArrayElementStride(srcType.def), "forSnapStride");
+          if (elem.wasm !== "none") {
+            this.emit({
+              k: "call",
+              dst: elem.index,
+              func: `${fixArrayHelperName("get", this.fixArrayElemWidths(fa.elem))}_b`,
+              args: [snap.index, off.index, cursor.index, len.index, stride.index],
+              borrowRecv: true,
+              resultConv: this.f32ResultConv(fa.elem),
+              span: iterable.expr.span,
+            });
+            this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+          } else {
+            this.emit({
+              k: "call",
+              func: `${fixArrayHelperName("get", this.fixArrayElemWidths(fa.elem))}_b`,
+              args: [snap.index, off.index, cursor.index, len.index, stride.index],
+              borrowRecv: true,
+              span: iterable.expr.span,
+            });
+            this.emit({ k: "declareLocal", local: loopVar.index });
+          }
+        } else {
+          // The dispatch read: case k reads element k member-wise into the
+          // element temp; the cursor never leaves 0..N-1, so the fallback
+          // is dead but present (the trap is the dispatch's own law).
+          const all = valueStructMembers(srcType.def);
+          const cases = [];
+          for (let k = 0; k < fa.n; k++) {
+            const body: IrInstr[] = [];
+            const span = valueStructFieldSpan(srcType.def, String(k));
+            if (span !== undefined && span.count > 0 && elem.wasm !== "none") {
+              this.intoList(body, () => {
+                for (let m = 0; m < span.count; m++) {
+                  const member = all[span.start + m]!;
+                  this.emit({
+                    k: "groupGet",
+                    dst: elem.index,
+                    src: seqTemp!.index,
+                    member: span.start + m,
+                    wasm: member.wasm,
+                    ...(span.count > 1 ? { dstMember: m } : {}),
+                  });
+                }
+              });
             }
+            cases.push({ body });
+          }
+          this.emit({
+            k: "switch",
+            cond: cursor.index,
+            base: 0,
+            cases,
+            fallback: this.emitFixTrapFallback(cursor, fa.n, iterable.expr.span.start),
+          });
+          if (elem.wasm !== "none") {
+            this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
           } else {
             this.emit({ k: "declareLocal", local: loopVar.index });
           }
-          if (stmt.indexName !== undefined) {
-            indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
-            const idxVal = this.newTemp(I32_TYPE, "forIndexVal");
-            this.emit({ k: "const", dst: idxVal.index, wasm: "i32", value: i });
-            this.emit({ k: "declareLocal", local: indexLocal.index, init: idxVal.index });
-          }
-
-          this.pushScope();
-          if (stmt.destructure === undefined) {
-            this.declareInScope(stmt.name, loopVar);
-          } // a destructured fixed-array loop variable is a checker error
-          if (stmt.indexName !== undefined && indexLocal !== undefined) {
-            // THIS copy's index local — a name-based rescan would find the
-            // previous copy's local first (find returns the earliest match),
-            // and every index read would then see copy 0's constant.
-            this.declareInScope(stmt.indexName, indexLocal);
-          }
-          this.loopStack.push(ctx);
-          this.lowerStmtBlock(stmt.body);
-          this.loopStack.pop();
-          this.popScope();
-        });
-        this.emit({ k: "blockScope", body: copyInstrs });
-      };
-      if (guardFlags.length > 0) {
-        this.emitEscapeGuard(guardFlags, copy);
+        }
       } else {
-        copy();
+        this.emit({ k: "declareLocal", local: loopVar.index });
       }
-    }
+      if (stmt.indexName !== undefined) {
+        const indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+        const indexVal = this.newTemp(I32_TYPE, "forIndexVal");
+        this.emit({ k: "loadLocal", dst: indexVal.index, src: cursor.index, wasm: "i32" });
+        this.emit({ k: "declareLocal", local: indexLocal.index, init: indexVal.index });
+        this.declareInScope(stmt.indexName, indexLocal);
+      }
 
-    // The unrolled loop consumes its own escape flags: cleared, so the flags
-    // never leak past the loop they belong to. (Outer loops' flags stay set
-    // — their own body-end machinery consumes them.)
-    for (const flag of [brkFlag, myLabel?.cont]) {
-      if (flag !== undefined) {
-        this.emitIfFlagSet(flag, () => this.emitFlagClear(flag));
-      }
-    }
-  }
+      this.pushScope();
+      if (stmt.destructure === undefined) {
+        this.declareInScope(stmt.name, loopVar);
+      } // a destructured fixed-array loop variable is a checker error
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
 
-  /**
-   * Whether the block contains a PLAIN `break` outside any nested loop —
-   * the break this unrolled loop must serve with its own escape flag. A
-   * break inside a nested loop belongs to that loop (or carries a label the
-   * registration above already covered), so nested loop subtrees are
-   * skipped; closure bodies are separate functions (a break in one never
-   * targets this loop). The scan walks statement lists and every
-   * block-bearing expression (if/match bodies, nested `{ }` statements), so
-   * an allocation is never missed.
-   */
-  blockContainsPlainBreak(block: BlockExpr): boolean {
-    const found = { hit: false };
-    const visitStmt = (s: Stmt): void => {
-      if (found.hit) return;
-      if (s.kind === "BreakStmt") {
-        found.hit = true;
-        return;
-      }
-      if (s.kind === "WhileStmt" || s.kind === "ForStmt") return;
-      if (s.kind === "LetStmt") {
-        this.scanExprForPlainBreak(s.init, visitStmt, found);
-      } else if (s.kind === "AssignStmt") {
-        this.scanExprForPlainBreak(s.value, visitStmt, found);
-      } else if (s.kind === "DeferStmt") {
-        // The capture runs when the `defer` line does, so a break inside its
-        // operands breaks the loop exactly here.
-        this.scanExprForPlainBreak(
-          s.stmt.kind === "ExprStmt" ? s.stmt.expr : s.stmt.value,
-          visitStmt,
-          found,
-        );
-      } else if (s.kind === "ExprStmt") {
-        this.scanExprForPlainBreak(s.expr, visitStmt, found);
-      } else if (s.kind === "ReturnStmt" && s.value !== undefined) {
-        this.scanExprForPlainBreak(s.value, visitStmt, found);
-      }
-    };
-    this.scanBlockInto(block, visitStmt, () => {});
-    return found.hit;
-  }
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
 
-  /** The expression half of `blockContainsPlainBreak`: recurse into every
-   *  child expression; a BlockExpr's statements re-enter the statement walk;
-   *  a closure body is another function and never contributes. */
-  scanExprForPlainBreak(
-    expr: Expr,
-    visitStmt: (s: Stmt) => void,
-    found: { hit: boolean },
-  ): void {
-    if (found.hit) return;
-    switch (expr.kind) {
-      case "BlockExpr":
-        this.scanBlockInto(expr, visitStmt, (e) => this.scanExprForPlainBreak(e, visitStmt, found));
-        return;
-      case "LoopExpr":
-        // A nested loop owns every break inside it (the same law the nested
-        // loop statements skip): none of them is this unrolled loop's.
-        return;
-      case "UnaryExpr":
-        this.scanExprForPlainBreak(expr.operand, visitStmt, found);
-        return;
-      case "BinaryExpr":
-        this.scanExprForPlainBreak(expr.left, visitStmt, found);
-        this.scanExprForPlainBreak(expr.right, visitStmt, found);
-        return;
-      case "CallExpr":
-        this.scanExprForPlainBreak(expr.callee, visitStmt, found);
-        for (const a of expr.args) this.scanExprForPlainBreak(a, visitStmt, found);
-        return;
-      case "FieldExpr":
-        this.scanExprForPlainBreak(expr.object, visitStmt, found);
-        return;
-      case "IndexExpr":
-        this.scanExprForPlainBreak(expr.object, visitStmt, found);
-        this.scanExprForPlainBreak(expr.index, visitStmt, found);
-        return;
-      case "TryExpr":
-        this.scanExprForPlainBreak(expr.expr, visitStmt, found);
-        return;
-      case "CastExpr":
-        this.scanExprForPlainBreak(expr.expr, visitStmt, found);
-        return;
-      case "StructLitExpr":
-        for (const f of expr.fields) this.scanExprForPlainBreak(f.value, visitStmt, found);
-        if (expr.base !== undefined) this.scanExprForPlainBreak(expr.base, visitStmt, found);
-        return;
-      case "TupleExpr":
-      case "ArrayLitExpr":
-      case "SetLitExpr":
-        for (const e of expr.elems) this.scanExprForPlainBreak(e, visitStmt, found);
-        return;
-      case "MapLitExpr":
-        for (const entry of expr.entries) {
-          this.scanExprForPlainBreak(entry.key, visitStmt, found);
-          this.scanExprForPlainBreak(entry.value, visitStmt, found);
-        }
-        return;
-      case "InterpStringExpr":
-        for (const part of expr.parts) {
-          if (part.kind === "expr") this.scanExprForPlainBreak(part.expr, visitStmt, found);
-        }
-        return;
-      case "IfExpr":
-        this.scanExprForPlainBreak(expr.cond, visitStmt, found);
-        this.scanBlockInto(expr.thenBranch, visitStmt, (e) => this.scanExprForPlainBreak(e, visitStmt, found));
-        if (expr.elseBranch !== undefined) {
-          this.scanExprForPlainBreak(expr.elseBranch, visitStmt, found);
-        }
-        return;
-      case "MatchExpr":
-        this.scanExprForPlainBreak(expr.scrutinee, visitStmt, found);
-        for (const arm of expr.arms) {
-          if (arm.guard !== undefined) this.scanExprForPlainBreak(arm.guard, visitStmt, found);
-          this.scanExprForPlainBreak(arm.body, visitStmt, found);
-        }
-        return;
-      default:
-        return; // literals, identifiers, closures (a separate function)
-    }
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+    // The snapshot is an owned heap temp: rc-insert releases it at the
+    // enclosing block's end, one drop, exactly the schedule any allocation
+    // takes. The loop's reads ride the borrowed helper twins (`_b`, the
+    // call flagged `borrowRecv`), so no call touches the buffer's
+    // reference count.
   }
 
   /**
@@ -1612,7 +1538,6 @@ return class extends Base {
    */
   emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
-    if (ctx.kind === "forFixArray") return; // unrolled: nothing to step
     if (ctx.kind === "forZip") {
       // The shared ordinal counts YIELDED iterations (a dead-slot skip
       // continues without it), and each side advances its own private cursor:

@@ -172,3 +172,50 @@ export function parseGroupArrayHelper(
   if (widths === undefined) return undefined;
   return { kind: head, widths, unchecked };
 }
+
+/**
+ * The fixed-array access family (`rho_fix_getg<suffix>` / `rho_fix_setg<suffix>`):
+ * the runtime-indexed element read and write over a MEMORY-BACKED fixed array —
+ * the array's elements live at `obj + off + idx * stride` inside an existing
+ * object (a heap struct's inline field, or the loop snapshot's own buffer),
+ * so the helper takes the object pointer, the elements' byte offset, the
+ * index, the static length and the element stride, checks the index against
+ * the length (one unsigned compare and the OOB trap — the length is static,
+ * the check is exactly that), and moves the addressed slot's members at the
+ * layout the suffix spells. The stride rides as its own parameter because
+ * the suffix spells the ADDRESSED slot's widths — the whole element for the
+ * plain read/write, one member inside it after a member step (`.x`) — and
+ * the element stride is the receiver's own fact. The member offsets
+ * re-derive from the same `layoutFromWidths` law the group family shares, so
+ * the lowering and the emitter cannot disagree. The receiver rides the
+ * owned-call law: the caller passes a reference it owns and the body
+ * releases it with `rho_drop` — the disposal walk frees the buffer (every
+ * member is a scalar) exactly once; the `_b` twin (the loop snapshot's
+ * reads) skips the release, its caller keeping the reference.
+ */
+export type FixArrayHelperKind = "get" | "set";
+
+/**
+ * The owned call's name. The borrowed twin (`_b`) is the same body minus the
+ * receiver release — the loop-snapshot reads' shape, whose caller keeps the
+ * buffer alive across the whole loop and passes the reference as a borrowed
+ * receiver (`borrowRecv`), exactly the scalar `_b` twins' law.
+ */
+export function fixArrayHelperName(kind: FixArrayHelperKind, widths: WasmVal[]): string {
+  return `rho_fix_${kind}g` + widths.map(widthLetter).join("");
+}
+
+export function parseFixArrayHelper(
+  name: string,
+): { kind: FixArrayHelperKind; widths: WasmVal[]; borrowed: boolean } | undefined {
+  const rest0 = name.startsWith("rho_fix_") ? name.slice("rho_fix_".length) : undefined;
+  if (rest0 === undefined) return undefined;
+  const borrowed = rest0.endsWith("_b");
+  const rest = borrowed ? rest0.slice(0, -"_b".length) : rest0;
+  const kind: FixArrayHelperKind | undefined =
+    rest.startsWith("getg") ? "get" : rest.startsWith("setg") ? "set" : undefined;
+  if (kind === undefined) return undefined;
+  const widths = parseGroupArraySuffix(rest.slice(3));
+  if (widths === undefined) return undefined;
+  return { kind, widths, borrowed };
+}

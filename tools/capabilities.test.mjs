@@ -201,7 +201,11 @@ describe("capabilities: the pilot's identical-results law (graphics/image copyRo
     const baseProject = stdProject(DRIVER, { features: [] });
     assert.equal(baseProject.result.ok, true, baseProject.result.diagnostics.map((d) => d.message).join("; "));
     assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
-    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+    // The driver's status main carries the `_start` wrapper, whose
+    // proc_exit import records the streams tier (the fixed imports record
+    // their tier beside the wasm features — the [host] wasi recording
+    // law); the wasm FEATURE claim above stays the empty set.
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, ["wasi-streams"]);
     const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
     assert.ok(instance.exports.memory, "instantiated from the empty import object");
   });
@@ -285,12 +289,13 @@ describe("capabilities: the pairs' identical-results law (graphics/image addPrev
       "both arms must decode the same PNG byte-for-byte",
     );
     // The default build carries the pair's v128 arm; the no-features build
-    // records nothing.
+    // records no FEATURE — the capability list carries the wrapper's tier
+    // (the drivers' status mains; see the PNG leg's note).
     const accelProject = stdProject(UP_DRIVER);
     assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
     const baseProject = stdProject(UP_DRIVER, { features: [] });
     assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
-    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, ["wasi-streams"]);
   });
 });
 
@@ -341,7 +346,9 @@ describe("capabilities: the pairs' identical-results law (nn/nn)", () => {
       assert.deepEqual(readRhoAbi(accelProject.result.wasm).features, ["simd"]);
       const baseProject = compile({ features: [] });
       assert.deepEqual(readRhoAbi(baseProject.result.wasm).features, []);
-      assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+      // The wrapper's tier rides the capability list (the fixture's status
+      // main); the FEATURE claim above stays the empty set.
+      assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, ["wasi-streams"]);
       if (name === "nn_api.rho") {
         const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
         assert.ok(instance.exports.memory, "instantiated from the empty import object");
@@ -374,9 +381,12 @@ describe("capabilities: the empty-import-object instantiation law", () => {
         true,
         `${unit} must compile under features = []: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
       );
-      // The pure law: nothing recorded, nothing probed, nothing bound.
+      // The pure law: no wasm FEATURE recorded, nothing probed, nothing
+      // bound. (The capability list carries the wrapper's wasi-streams —
+      // the drivers' status mains — not a host-group need; the
+      // instantiateRho call below binds nothing fs and still loads.)
       assert.deepEqual(readRhoAbi(project.result.wasm).features, []);
-      assert.deepEqual(readRhoAbi(project.result.wasm).capabilities, []);
+      assert.deepEqual(readRhoAbi(project.result.wasm).capabilities, ["wasi-streams"]);
       assert.equal(project.result.diagnostics.length, 0);
       let stdout = "";
       const instance = await instantiateRho(project.result.wasm.slice(), (t) => {

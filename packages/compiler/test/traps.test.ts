@@ -1432,10 +1432,13 @@ fn main() -> i32 {
 }`;
     const release = compile(source);
     assert.ok(release.ok);
-    assert.deepEqual(readRhoAbi(release.wasm!.slice())?.capabilities, [], "the wrapping default records no policy");
+    // The status main's `_start` wrapper records the streams tier (the
+    // fixed imports record their tier beside the policies); the POLICY
+    // claim is what the opt-in adds.
+    assert.deepEqual(readRhoAbi(release.wasm!.slice())?.capabilities, ["wasi-streams"], "the wrapping default records no policy beyond the wrapper's tier");
     const opted = compile(source, { build: { overflow: "trap" } });
     assert.ok(opted.ok);
-    assert.deepEqual(readRhoAbi(opted.wasm!.slice())?.capabilities, [OVERFLOW_TRAP_POLICY]);
+    assert.deepEqual(readRhoAbi(opted.wasm!.slice())?.capabilities, ["wasi-streams", OVERFLOW_TRAP_POLICY]);
   });
 });
 

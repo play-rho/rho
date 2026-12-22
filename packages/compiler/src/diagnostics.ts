@@ -17,7 +17,6 @@
  *   a hand copy, so documentation and tooling agree by construction.
  *
  * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
- *
  * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
  *   `E0001`-`E0011` lexing, `E0100` parsing, `E02xx` type checking and the
  *   project driver, `E03xx` capabilities and features, `E04xx` reserved,
@@ -120,6 +119,12 @@ export interface DiagnosticRepro {
    * the repro's compile selects against. Absent: the default target.
    */
   target?: string;
+  /**
+   * The build's host surface for the repro's compile, spelled exactly as
+   * `EmitOptions.host` takes it (the manifest's `[host]` table). Absent: the
+   * default (`wasi = "full"` — the gate never fires).
+   */
+  host?: { wasi?: "none" | "streams" | "fs" | "full" };
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -574,12 +579,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "fixed-array indexing",
     summary:
-      "a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)",
+      "a fixed array's index the compiler can already judge, or cannot lower: an out-of-range literal (the check is a compile-time law — a literal the compiler knows the answer for never reaches a runtime trap) or a runtime index whose receiver serves neither lowering (a long local group: a group of wasm locals has no address and no compact dispatch past 16 elements — iterate with `for v in arr`, move the data under a heap object, or copy to a heap array with `arr.toArray()`; a runtime index on a short group or on a heap-object field compiles and traps instead)",
     cause:
-      "a fixed array `[T; N]` is indexed outside the compile-time law — a literal outside `0..N-1`, or an index that is not a compile-time literal, where no runtime bounds check exists to trap into",
-    fix: "index with a literal inside the declared range, iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed",
+      "a fixed array `[T; N]` is indexed by a literal outside `0..N-1` (the compile-time law), or by a runtime expression whose receiver is a longer local group — the one storage shape neither runtime path addresses",
+    fix: "index with a literal inside the declared range, iterate with `for v in arr`, move the array under a heap object (a struct field) when the index is computed at length, or copy to a heap array with `arr.toArray()`",
     example:
-      "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from",
+      "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap",
     repro: {
       source:
         "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }",
@@ -965,6 +970,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   },
   {
     code: "E0238",
+    name: "host-surface",
+    phase: "type checker",
+    family: "the host surface's wasi-tier gate",
+    summary:
+      "a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, a status-returning `main` under `none` — refused at its site, naming the setting",
+    cause:
+      "the manifest's `[host] wasi` key names the WASI preview1 tiers the module's host offers (`none | streams | fs | full`; the default `full` offers every tier), and the source reached past it: the print family and `readLine` lower to the streams tier's `fd_write`/`fd_read` imports, a status-returning `main`'s `_start` wrapper imports `proc_exit` (the same tier), and a `wasi_snapshot_preview1` extern declaration IS the import need — the file functions (`path_*`, the remaining `fd_*`) are the fs tier, declared in exactly std/fs. A build whose setting withholds the tier would emit an import the host surface does not offer, so the need refuses where it is written",
+    fix:
+      "raise the `[host] wasi` key to a spelling that offers the tier — 'streams' for the fd 0/1/2 surface, 'fs' or 'full' for the file functions — or drop the refused use (under 'none' the module instantiates from the empty import object: no print, no readLine, no status main, no preview1 declaration anywhere in its reach)",
+    example:
+      "'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = \"none\" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call",
+    repro: {
+      source: 'fn main() {\n  print("hello");\n}',
+      host: { wasi: "none" },
+    },
+  },
+  {
+    code: "E0239",
     name: "target-arm-coverage",
     phase: "project driver",
     family: "target arm coverage",
@@ -979,6 +1002,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "#[cfg(target(browser))]\nfn readConfig() -> i32 { 1 }\n\n#[cfg(target(node))]\nfn readConfig() -> i32 { 2 }\n\nfn main() -> i32 { readConfig() }",
+      target: "wasm",
     },
   },
   {
@@ -1271,8 +1295,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the target-arm coverage family) and the next checker family takes the table's next code",
-    next: "E0239",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0239 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the target-arm coverage family) and the next checker family takes the table's next code",
+    next: "E0240",
   },
   {
     prefix: "E03",

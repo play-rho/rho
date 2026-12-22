@@ -118,9 +118,10 @@ describe("diagnostics numbering law", () => {
     // override family (E0233), the float literal fit family (E0234), the
     // panic hook's registration family (E0235), the associated-member
     // binding family (E0236), the impl-ownership and extension-method
-    // families (E0237) and the target-arm coverage family (E0238 — a name
-    // whose every declaration is target-selected keeps no arm under this
-    // build's target and no fallback) — so its next family takes E0239 —
+    // families (E0237), the host surface's wasi-tier gate (E0238) and the
+    // target-arm coverage family (E0239 — a name whose every declaration is
+    // target-selected keeps no arm under this build's target and no
+    // fallback) — so its next family takes E0240 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(

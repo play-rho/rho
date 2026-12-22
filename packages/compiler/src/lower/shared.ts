@@ -26,9 +26,27 @@ import {
   RhoType,
   StructDef,
   WasmVal,
+  valueStructMembers,
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
+
+/**
+ * The byte stride between consecutive elements of a fixed array's def — the
+ * distance the `rho_fix_*g` helpers multiply the runtime index by. Uniform
+ * by construction (every field has the same type), read off the first two
+ * elements' offsets; a one-element array never multiplies a passing index by
+ * it (only index 0 survives the length check), so the whole data span is a
+ * safe stand-in there.
+ */
+export function fixArrayElementStride(def: StructDef): number {
+  const fields = def.fields;
+  if (fields.length >= 2) return fields[1]!.offset - fields[0]!.offset;
+  const members = valueStructMembers(def);
+  const last = members[members.length - 1];
+  if (last === undefined) return 4;
+  return last.offset + last.size;
+}
 
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
@@ -180,47 +198,6 @@ export function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinO
     default:
       return undefined;
   }
-}
-
-/**
- * The magic number for SIGNED truncating division by the positive constant
- * `ad` (|divisor|, 2 <= ad < 2^w) on a `w`-bit width: Granlund & Montgomery
- * ("Division by Invariant Integers using Multiplication", 1994) / Hacker's
- * Delight 10-9.
- *
- * With p = w + s and m = ceil(2^p / ad), the smallest s whose condition
- *
- *     2^p > 2^(w-1) * (ad - 1 - (2^p mod ad))
- *
- * holds gives floor(m*a / 2^p) = trunc(a/ad) - (a < 0 ? 1 : 0) for every
- * signed w-bit a. At the minimal s, m always fits in w bits; when m's top
- * bit is set (`add`), the signed multiplier is m - 2^w and the w-bit add of
- * the multiplier's product-high with `a` itself cannot overflow (the exact
- * value floor(m*a/2^w) lies in [-2^(w-1), 2^(w-1)-1]).
- */
-export interface DivMagic {
-  /** The magic multiplier (may need 2^w subtracted; see `add`). */
-  m: bigint;
-  /** The shift applied to the multiplier's product-high. */
-  s: number;
-  /** True when m >= 2^(w-1): the signed multiplier is m - 2^w plus `a`. */
-  add: boolean;
-}
-
-export function signedDivMagic(ad: bigint, w: number): DivMagic | undefined {
-  const twoPowW = 1n << BigInt(w);
-  const twoPowWMinus1 = twoPowW >> 1n;
-  for (let s = 0; s <= 2 * w; s++) {
-    const p = twoPowW << BigInt(s);
-    const e = p % ad;
-    if (p > twoPowWMinus1 * (ad - 1n - e)) {
-      const m = (p + ad - 1n) / ad; // ceil(2^(w+s)/ad)
-      return { m, s, add: m > twoPowWMinus1 };
-    }
-  }
-  // Unreachable for every 2 <= ad < 2^w (the search provably terminates by
-  // s <= w); a bail-out here keeps the plain div, which is always sound.
-  return undefined;
 }
 
 /**
@@ -397,7 +374,7 @@ export interface DeferFrame {
 }
 
 export interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString" | "forZip";
+  kind: "while" | "forRange" | "forArray" | "forTable" | "forString" | "forZip";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
@@ -420,16 +397,6 @@ export interface LoopCtx {
    * the side records.
    */
   zip?: ZipSide[] | undefined;
-  /**
-   * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
-   * `break` inside, guarding the copies after the breaking one);
-   * `escapeFlags` is the full guard list — the own flag plus every labeled
-   * flag jumps inside the body may have set (this loop's and outer loops'),
-   * all of which must skip the remaining copies. Copies whose guard list is
-   * empty emit unguarded.
-   */
-  brkFlag?: IrLocal | undefined;
-  escapeFlags?: IrLocal[] | undefined;
   /**
    * forString only: the byte step the decoder answered this iteration (1..4).
    * `emitForStep` advances the byte cursor by it, at the body end and at

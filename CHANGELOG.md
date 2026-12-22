@@ -6,7 +6,93 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **fixed arrays index by a runtime expression and print through Show** —
+  `a[i]` on a `[T; N]` compiles for any integer expression, the
+  length static so the check is one compare against `N` and an out-of-range
+  value traps (the kind-1 index-out-of-bounds record naming the index and
+  the length); the lowering picks the shape the receiver can carry — a
+  group binding of at most 16 elements (`FIX_INDEX_SWITCH_MAX`) dispatches
+  member-wise through the IR switch over the index (the fallback arm the
+  trap, zero allocation), a heap-object field path (a fixed-array field of
+  a heap struct, at any depth, at any length) reads and writes through the
+  new `rho_fix_getg`/`rho_fix_setg` helper family — object, offset, index,
+  length, stride — with the compare-and-trap inside the helper (the stride
+  an explicit argument: a `.field` step below the index narrows the
+  addressed slot while the stride stays the element's own fact; a literal
+  step above a runtime one folds into a flat index exactly), and a longer
+  local group refuses with a pointed E0215 naming `for v in arr`, the
+  heap-object route and `arr.toArray()` — while an out-of-range LITERAL
+  stays the compile-time E0215 (a literal the compiler can already judge
+  never reaches a runtime trap). Writes take the same shapes, compound
+  assignment included, the value side evaluated once before either. `for v
+  in arr` (and `for i, v`) no longer unrolls at the lowering step: the loop
+  is ONE real body indexing by a cursor — a short array (up to the dispatch
+  budget) rides the group temp with zero allocations, a longer one
+  snapshots its elements once into a heap buffer released at the loop's
+  end (`[f64; 4096]` sums in one loop body where the old lowering expanded
+  4,096 copies), and break/continue/labeled jumps ride the real loop's
+  machinery; the unroll pass's budget may still unroll a body it qualifies,
+  and the fixed-array read shapes (a switch, a helper call) are not flat
+  bodies, so a loop that reads its elements stays one body. Show is
+  synthesized for fixed arrays — the `[a, b, c]` printer, elements joined
+  by `, `, nested arrays and value-struct elements printing their own forms
+  inside — and therefore structs holding them; `println([1, 2, 3])` prints
+  and `.show()` rides the synthesized impl like any method call (heap
+  elements stay refused, so the printer's recursion terminates). Pins: the
+  compiler suite's fixed-arrays describe grows the runtime-index and Show
+  set (dispatch read and trap record, computed write, heap-field path at
+  any length, the nested flat fold and composed read, member steps above a
+  runtime index, the 4096 loop, the short zero-allocation loop, the Show
+  prints, the jump laws); the claimcheck probe
+  `fixarr/runtime-index-and-show` runs the whole surface through the real
+  pipeline; spec/reference/types.md's fixed-array chapter, the builtins
+  page, the diagnostics registry and the site spec port carry the law.
+
+- **the numeric and optimization-level levers** (item 100) — `std/math`
+  grows the exact-op family: `fma(a, b, c)` (software, correctly rounded,
+  portable — a 106-bit limb product and the addend aligned onto one exact
+  frame, every corner from signed zeros through overflow to full
+  cancellation decided on the true value), `divRound` and `sqrtRound` and
+  the `toI64Round`/`toI32Round` conversions under the new
+  `RoundMode` enum (`NearEven`, `NearAway`, `Zero`, `Floor`, `Ceil` — the
+  rounding-mode family lifted out of `decimal`; `NearEven` on the quotient
+  is the language's own `/`). The family is pinned bit-for-bit against
+  exact BigInt references (523 fma points, 213 division pairs x 5 modes
+  plus the hardware row, 169 sqrt points x 5 modes, the conversions with
+  `Zero` on the cast's bits). `--opt none|size|speed` gives the pipeline
+  defined semantics (`spec/internals/pipeline.md`): `speed` is today's
+  release byte for byte, `size` stands the growth passes down and halves
+  the inline budgets, `none` keeps only the semantically required shape
+  for debugging the compiler — a program's result is identical at every
+  level, held on a fourteen-program corpus leg. `rho bench` records
+  time-to-first-result: a per-file `startup` table (engine named,
+  `instantiate_ms` and `first_call_ms`) in the `--json` record and a
+  start-up line under each file's kernel lines.
+
 ### Changed
+
+- **the i64 constant-division strength reduction is kept only where it
+  wins** (item 100's measured verdict) — the shift-plus-bias rewrite keeps
+  the power-of-two window (it ties the native division and compiles
+  smaller); the multiply-high magic path measured 1.1-2.0x SLOWER than the
+  native `div_s` on the built-in engine and a wash on wasmtime, so every
+  non-power-of-two constant divisor now rides the plain native division
+  and the magic construction leaves the tree
+  (`lab/results/i64-div-strength.json` holds the A/B; the two const-use
+  size pins re-record with the mover named). Constant division results are
+  unchanged — the differential suite drives both paths against exact
+  references.
+- **the anonymous heap layouts intern by content** (item 100's shared
+  vtables) — the shared `let mut` cells and the closure/`dyn` capture
+  layouts key their registered type ids on the layout content (alignment,
+  size, heap-ness, weakness) instead of the value types' nominal names, so
+  a generic's same-layout instantiations share one registry row and one
+  drop-dispatch branch (the 600-instantiation fixture compiles 5.0%
+  smaller — `lab/results/vtable-share.json`). Invisible to dispatch by
+  construction: user structs and enums stay nominal, and a closure object's
+  behavior lives in the funcref slot it stores, never in the layout.
 
 - **the emitter's instruction coverage grows its first families** (item 96's
   emitter half — the SIMD-library remainder stays in the item) — every
@@ -156,6 +242,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no included helper held one: +172 on the bare module).
 
 ### Added
+- **the manifest's `[host]` table and the WASI tier gate** — the host
+  surface a build names, spelled and enforced. `[host] wasi = "none" |
+  "streams" | "fs" | "full"` (absent: `"full"`, byte-identical to the
+  shape before the key existed) says which WASI preview1 tiers the
+  module's host offers — `none` none at all (the module instantiates
+  from the empty import object), `streams` fd 0/1/2 (`fd_read`,
+  `fd_write`, `proc_exit` — what print, readLine and a status main
+  need), `fs` that plus the file functions (std/fs), `full` everything
+  the seam declares. The compiler enforces the named surface at every
+  need (E0238, the errors page's host-surface law): the print family and
+  `readLine` refuse at their call sites under `none`, a
+  status-returning `main` refuses at the entry point (its `_start`
+  wrapper imports `proc_exit`; a unit main's wrapper imports nothing and
+  compiles, a library build has no wrapper at all), and a
+  `wasi_snapshot_preview1` extern declaration refuses at the declaration
+  when its tier is withheld — the file functions under `streams`, any
+  preview1 function under `none` — each refusal naming the setting
+  verbatim and the raise-to spellings. The recording follows the
+  imports, not the setting: the section's capability list now records
+  the tiers the import section carries with the emitter's fixed imports
+  included (a print-only module records `wasi-streams` without
+  declaring any extern; a status main records it the same way; a `none`
+  build records neither tier). The named fs refusal lands in the shared
+  loader beside `rho run`'s: `@play-rho/runtime`'s `instantiateModule`
+  refuses a module whose import section names preview1 fs-tier
+  functions and an import object binding none of them with
+  `RhoFsUnavailable` — the functions and the shim cure named, on the
+  bytes, compiled-module and streamed source shapes alike — never the
+  engine's bare missing-import error.
+
 
 - **generic methods, partial impls, ext blocks and generic fns as values**
   (item 58) — the four surfaces that close the lazy-view note's walls: a
@@ -7239,6 +7355,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   functions the doc mark and this entry are the warning surface.
 
 ### Fixed
+
+- **the runtime package's `rho.abi` marker tracks the ABI pair again** —
+  the collection-kinds minor (abi 1.2) left the field at `1.1`, so the
+  plugins' build-time gate (`checkAbiWithinRuntime`, reading the field
+  through `runtimeAbiPair`) refused every fresh `rho build --lib`
+  package: the skeleton's own marker carries the compiler's `1.2`, a
+  minor "newer than the runtime's", and a vite build over an installed
+  package failed naming both pairs. The field wears `1.2` (the same pair
+  the runtime's own gate exports), the runtime suite pins the field to
+  that pair so the next minor bump cannot skip it, the vite-plugin gate
+  tests read both sides from the compiler's exported constants (the
+  newer-minor fixture rises to `1.3`), the README's example marker
+  spells `1.2`, and the installed-package vite build and the
+  package-readmes marker pin run again.
+
+- **the shared compile cache's key carries its own version** — the key
+  named the toolchain version and the ABI pair, but an output change
+  that moves neither (the object-layout moves do exactly that) served
+  stale bytes: a `.rho-cache` entry written before the string header's
+  +24 move answered a +20-layout module to the post-move glue, and the
+  plugin fixture builds decoded garbage (verified: the union's
+  `.rho-cache` entries poisoned the vite/esbuild/webpack fixture builds
+  red until the caches were cleared). The key hashes a `v` field of its
+  own — `v: 2` invalidates every pre-move entry once — and the law
+  stands in the key's comment: bump `v` whenever an output-dialect
+  change rides without a toolchain or ABI bump.
+
+- **the std package's tarball never carries a compile cache** — the
+  `files` list shipped the directory modules (`json`, `iter`, `toml`,
+  `regex`, `text`) whole, so a local compile of any of them wrote
+  `.rho-cache/` beside its `mod.rho` and `npm pack` carried the cache
+  into every tarball built on such a tree (the packaging-recipe test
+  red on master's own tip once a test run had compiled a std module).
+  The list gains `!**/.rho-cache` (npm's files negation), the versions
+  pin carries the entry, and the tarball's payload is the units, the
+  manifest, the README and the license — nothing else — again.
 
 - **A temp an allocation reads keeps its store: the emit plan's read-count
   scan missed the operand reads of `allocStruct` fields, `allocEnum`

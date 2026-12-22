@@ -85,12 +85,16 @@ describe("release metadata", () => {
                 ? // The std package ships sources at the package root (the npm
                   // layout law), not a build: the flat file units by glob, the
                   // directory units (json, iter, regex, text, toml) by name,
-                  // the README and the license beside them.
-                  ["*.rho", "json", "iter", "toml", "regex", "text", "README.md", "LICENSE"]
+                  // the README and the license beside them — and the compile
+                  // cache never ships: a local compile of a directory unit
+                  // writes `.rho-cache` beside its mod.rho, and the whole-dir
+                  // entries would carry it into every tarball without the
+                  // negation.
+                  ["*.rho", "json", "iter", "toml", "regex", "text", "README.md", "LICENSE", "!**/.rho-cache"]
               : pkg === "core"
                 ? // The core package ships its generated surface record — the
                   // runtime registry the compiler embeds — beside the docs;
-                  // no build exists to ship (item 52 phase 2).
+                  // no build exists to ship.
                   ["SURFACE.md", "README.md", "LICENSE"]
                 : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);

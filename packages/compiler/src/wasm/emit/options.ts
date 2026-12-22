@@ -1,5 +1,7 @@
 // The emitter's build options and report shapes — EmitOptions, ReportFunction and EmitReport, moved verbatim from wasm/emit.ts.
 
+import type { WasiSetting } from "../../capabilities.js";
+
 /**
  * Build-time emit options, set by the host (or the CLI from rho.toml and
  * flags) to shape the module's memory, out-of-memory reporting and feature
@@ -513,6 +515,23 @@ export interface EmitOptions {
    * existed. Unknown names are a compile error naming the known set.
    */
   target?: string;
+  /**
+   * The build's host surface, spelled as the manifest's `[host]` table
+   * (`host = { wasi: "none" }` is `[host] wasi = "none"`). Today one key:
+   * `wasi` — the WASI preview1 tiers the module's host offers, one of
+   * `none | streams | fs | full` (capabilities.ts's `WASI_SETTINGS`). The
+   * checker enforces the named surface at every need: a `print`/`readLine`
+   * call, a status-returning `main` (its `_start` wrapper imports
+   * `proc_exit`), a `wasi_snapshot_preview1` extern declaration — anything
+   * whose tier the setting withholds refuses with E0238, naming the
+   * setting, so a module built under `none` instantiates from the empty
+   * import object and a module built under `streams` never carries an fs
+   * import. The emitter's capability recording reads the same need: the
+   * section's capability list records the tiers the import section carries,
+   * fixed imports included. Absent (the default): `full`, byte-identical to
+   * the shape before the key existed.
+   */
+  host?: { wasi?: WasiSetting };
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */

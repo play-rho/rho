@@ -348,8 +348,13 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // +101 on the constant-time character access landing: rho_drop's
     // string branch (the side-index slot's raw buffer release — one
     // load-compare-branch per dying string, the free-list push beside the
-    // bytes one) rides every module's disposal walk.
-    assert.equal(wasm.length, 5590);
+    // bytes one) rides every module's disposal walk. +13 on the [host]
+    // wasi recording (5590 → 5603 on this union): the capability list
+    // records the tiers the import section carries, and this module's
+    // status main carries the `_start` wrapper's `proc_exit` — one count
+    // byte plus the 12-char `wasi-streams` name.
+    assert.equal(wasm.length, 5603);
+
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

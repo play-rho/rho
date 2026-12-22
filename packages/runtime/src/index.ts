@@ -13,6 +13,7 @@ export {
   RhoOOM,
   RhoAbiMismatch,
   RhoFeatureUnsupported,
+  RhoFsUnavailable,
   RhoRuntimeError,
 } from "./errors.js";
 export { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbiVersion, moduleAbiVersion, checkAbiVersion, type AbiIdentity } from "./gate.js";

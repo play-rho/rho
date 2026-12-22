@@ -1,14 +1,14 @@
-/// core.builtins — the builtin method surface as rho source (todo item 52,
-/// phase 3). The placement law: what the compiler emits calls to is core;
-/// what is reachable without an import is core.builtins; what needs an
-/// import is std. The method surface of Array, Map, Set, Bytes, string,
+/// core.builtins — the builtin method surface as rho source. The placement
+/// law: what the compiler emits calls to is core; what is reachable without
+/// an import is core.builtins; what needs an import is std. The method
+/// surface of Array, Map, Set, Bytes, string,
 /// Option and Result (`push`, `map`, `set`, `get`, `trim`, `split`, …) is
 /// today emitted as hand-written wasm from the compiler's runtime tables;
 /// this module carries the families a rho program CAN spell, in rho, as
 /// their reference implementations — compiled into every module (this
 /// source rides the compiler embedded, and every compile loads it), while
 /// the method dispatch keeps lowering to today's emitted bodies until the
-/// phase-6 intrinsic story lands and the dispatch flips.
+/// intrinsic story lands and the dispatch flips.
 ///
 /// THE TWO HOMES (the std/checked.rho seam, stated again): the user surface
 /// stays the builtin methods themselves — `o.map(f)`, `a.contains(v)` —
@@ -16,9 +16,9 @@
 /// is the readable answer to "what does that method compute", spelled in
 /// the language itself, with the laws in the doc comments; the std suite
 /// drives the same surface through real programs and stays the behavioral
-/// test set. Phase 3's census (spec/internals/core-builtins.md) classifies
+/// test set. The census (spec/internals/core-builtins.md) classifies
 /// every method spelling: which ones rho can express (these functions),
-/// which ones need the phase-6 intrinsics (everything that reads an object
+/// which ones need the intrinsics (everything that reads an object
 /// header, touches raw memory, or spells one wasm instruction rho has no
 /// operator for).
 ///
@@ -37,7 +37,7 @@
 /// bytes are unchanged, byte for byte. The dispatch flip (each function's
 /// call sites lowering into the matching monomorphized instance, the
 /// compiler's synthesized calls reaching past the source-level pub law) is
-/// phase 6's landing, one re-pin at a time.
+/// the intrinsic landing, one re-pin at a time.
 
 // ----------------------------------------------------------------------
 // The Option family

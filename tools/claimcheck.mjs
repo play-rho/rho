@@ -3128,6 +3128,175 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// FIXED ARRAYS, the runtime-index law: a computed index reads and writes
+// through the lowering the receiver's storage serves — the member dispatch
+// over a group (one index switch, the OOB trap its fallback) or the address
+// family over a memory-backed receiver (one compare-and-trap inside the
+// helper, then arithmetic) — the by-index `for` stays one loop body (the
+// snapshot past the dispatch budget reads by address and releases), the
+// Show printer renders the `[a, b, c]` form for a bare array and for any
+// composite holding one, and a longer local group refuses with E0215.
+{
+  const name = "fixarr/runtime-index-and-show";
+  const why = [];
+  const memSrc = [
+    "struct Kernel { taps: [f64; 40], order: i32 }",
+    "",
+    "fn main() -> i32 {",
+    "  let mut k = Kernel { taps: [0.0; 40], order: 6 };",
+    "  let mut i = 0;",
+    "  while i < 40 { k.taps[i] = (i * i) as f64; i += 1; }",
+    "  (k.taps[7] + k.taps[1]) as i32 + k.order",
+    "}",
+  ].join("\n");
+  const mem = compile(memSrc, { path: "probe-fixarr-runtime-mem.rho" });
+  if (!mem.ok) {
+    why.push("memory path compile: " + (mem.diagnostics[0] ? mem.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(mem.wasm.slice(), () => {});
+    const ret = inst.exports.main();
+    if (ret !== 50 + 6) why.push("memory-path main()=" + ret + ", want 56");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("memory path ends live, want 0");
+  }
+  // The dispatch path (read, write, compound) and the OOB trap record.
+  const dispSrc = [
+    "fn main() -> i32 {",
+    "  let mut a: [i32; 4] = [1, 2, 3, 4];",
+    "  let i = 2;",
+    "  a[i] = 30;",
+    "  a[i] += 5;",
+    "  a[i] * 10 + a[0]",
+    "}",
+  ].join("\n");
+  const disp = compile(dispSrc, { path: "probe-fixarr-runtime-dispatch.rho" });
+  if (!disp.ok || disp.rcVerify?.ok !== true) {
+    why.push("dispatch compile: " + (disp.diagnostics[0] ? disp.diagnostics[0].message : "?"));
+  } else {
+    const inst = await instantiateRho(disp.wasm.slice(), () => {});
+    const ret = inst.exports.main();
+    if (ret !== 351) why.push("dispatch main()=" + ret + ", want 351");
+    if (inst.exports.__rho_live_objects() !== 0) why.push("dispatch ends live, want 0");
+  }
+  {
+    const oob = compile("fn main() -> i32 { let a: [i32; 4] = [1, 2, 3, 4]; let i = 7; a[i] }", { path: "probe-fixarr-runtime-oob.rho" });
+    if (!oob.ok) {
+      why.push("oob compile: " + (oob.diagnostics[0] ? oob.diagnostics[0].message : "?"));
+    } else {
+      const inst = await instantiateRho(oob.wasm.slice(), () => {});
+      let trapped = false;
+      try { inst.exports.main(); } catch { trapped = true; }
+      if (!trapped) why.push("expected an out-of-range dispatch trap, ran clean");
+      const view = new DataView(inst.exports.memory.buffer);
+      const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+      const index = view.getInt32(TRAP_RECORD_ADDR + 4, true);
+      const length = view.getUint32(TRAP_RECORD_ADDR + 8, true);
+      if (kind !== 1 || index !== 7 || length !== 4) {
+        why.push("oob record kind " + kind + " index " + index + " length " + length + ", want 1/7/4");
+      }
+    }
+  }
+  // The by-index for: 4096 f64s sum in one loop body through the snapshot,
+  // the run ends leak-free; a short loop stays zero-allocation.
+  {
+    const big = compile([
+      "fn main() -> i32 {",
+      "  let a: [f64; 4096] = [1.5; 4096];",
+      "  let mut s = 0.0;",
+      "  for v in a { s += v; }",
+      "  s as i32",
+      "}",
+    ].join("\n"), { path: "probe-fixarr-runtime-loop4096.rho" });
+    if (!big.ok || big.ir === undefined) {
+      why.push("loop compile: " + (big.diagnostics[0] ? big.diagnostics[0].message : "?"));
+    } else {
+      const inst = await instantiateRho(big.wasm.slice(), () => {});
+      const ret = inst.exports.main();
+      if (ret !== 6144) why.push("4096-sum main()=" + ret + ", want 6144");
+      if (inst.exports.__rho_live_objects() !== 0) why.push("loop ends live, want 0 (the snapshot releases)");
+      let allocs = 0;
+      for (const f of big.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 1) why.push("loop allocs " + allocs + ", want 1 (the snapshot buffer alone)");
+    }
+    const small = compile([
+      "fn main() -> i32 {",
+      "  let a: [i32; 3] = [1, 2, 3];",
+      "  let mut t = 0;",
+      "  for v in a { t += v; }",
+      "  for i, v in a { t += i * 10; }",
+      "  a[0] + t",
+      "}",
+    ].join("\n"), { path: "probe-fixarr-runtime-loop3.rho" });
+    if (!small.ok || small.ir === undefined) {
+      why.push("short loop compile: " + (small.diagnostics[0] ? small.diagnostics[0].message : "?"));
+    } else {
+      const inst = await instantiateRho(small.wasm.slice(), () => {});
+      const ret = inst.exports.main();
+      if (ret !== 37) why.push("short-loop main()=" + ret + ", want 37");
+      let allocs = 0;
+      for (const f of small.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push("short loop allocs " + allocs + ", want 0 (the dispatch never allocates)");
+    }
+  }
+  // Show: the bare array's [a, b, c] form and a struct holding one; a long
+  // array prints through the snapshot read.
+  {
+    const show = compile([
+      "struct P { vals: [i32; 3], tag: i32 }",
+      "",
+      "fn main() -> i32 {",
+      "  let a: [i32; 3] = [1, 2, 3];",
+      "  println(a);",
+      "  let p = P { vals: [4, 5, 6], tag: 7 };",
+      "  println(p);",
+      "  let mut l = P { vals: [0; 3], tag: 0 };",
+      "  let mut i = 0;",
+      "  while i < 3 { l.vals[i] = i + 1; i += 1; }",
+      "  let s = l.vals.show();",
+      "  if s != \"[1, 2, 3]\" { return -1; }",
+      "  0",
+      "}",
+    ].join("\n"), { path: "probe-fixarr-runtime-show.rho" });
+    if (!show.ok) {
+      why.push("show compile: " + (show.diagnostics[0] ? show.diagnostics[0].message : "?"));
+    } else {
+      let out = "";
+      const inst = await instantiateRho(show.wasm.slice(), (t) => { out += t; });
+      const ret = inst.exports.main();
+      if (out !== "[1, 2, 3]\nP { vals: [4, 5, 6], tag: 7 }\n") why.push("show stdout " + JSON.stringify(out));
+      if (ret !== 0) why.push("show main()=" + ret + ", want 0");
+      if (inst.exports.__rho_live_objects() !== 0) why.push("show ends live, want 0");
+    }
+  }
+  // The long local group refuses with E0215, naming the receiver law.
+  {
+    const refused = compile("fn main() -> i32 { let a: [f64; 100] = [0.0; 100]; let i = 3; a[i] as i32 }", { path: "probe-fixarr-runtime-refused.rho" });
+    if (refused.ok) why.push("a 100-element local runtime index compiled, want E0215");
+    else {
+      const hit = refused.diagnostics.find((d) => d.code === "E0215");
+      if (hit === undefined) why.push("refusal carries " + refused.diagnostics[0]?.code + ", want E0215");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> runtime index reads/writes through the receiver's own lowering (dispatch or address family), the OOB record names (index, length), the 4096 loop sums in one body and releases, Show prints the [a, b, c] form, the long local group refuses E0215");
+  }
+}
+
 // SLICES: the view's no-allocation and outlives law. A slice is three
 // scalar words (owner, start, len) copied out of the source binding — no
 // heap object, no RC traffic, nothing for the leak counter to see — and it
@@ -4407,8 +4576,12 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // THE WASI SEAM'S ABI RECORD: a module whose sources declare preview1's
 // fd functions through std/stream records the `wasi-streams` tier, an
-// fs-tier program records `wasi-fs`, and a pure program records neither —
-// the capability list a host reads to refuse a tier by name.
+// fs-tier program records both tiers, and a pure program records neither
+// — the capability list a host reads to refuse a tier by name. The
+// tiers are the import section's, the fixed imports included: these
+// probes' status mains carry the `_start` wrapper's proc_exit, so each
+// also records `wasi-streams` (the [host] wasi setting's recording law);
+// the none-tier recording is pinned by the packages' own suites.
 {
   const name = "io/abi-tiers";
   const fsSrc = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
@@ -4416,9 +4589,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   const pureSrc = "fn main() -> i32 { 0 }\n";
   const why = [];
   for (const [label, src, want] of [
-    ["fs", fsSrc, ["wasi-fs"]],
+    ["fs", fsSrc, ["wasi-fs", "wasi-streams"]],
     ["stream", streamSrc, ["wasi-streams"]],
-    ["pure", pureSrc, []],
+    ["pure", pureSrc, ["wasi-streams"]],
   ]) {
     const pc = compileProject(src, {
       path: join(claimDir, "tier-probe.rho"),
@@ -4441,7 +4614,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> rho_abi records wasi-fs for an fs-tier program, wasi-streams for a stream-tier one, neither for a pure one");
+    console.log("OK  " + name + " -> rho_abi records wasi-fs + wasi-streams for an fs-tier program, wasi-streams for a stream-tier one, and the wrapper's wasi-streams for a status-main-only one (the fixed imports record their tier)");
   }
 }
 
