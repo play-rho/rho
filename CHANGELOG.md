@@ -8,6 +8,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **compile-time evaluation, opt-in (`comptime`)** — `const NAME: T =
+  comptime f(args);` evaluates a pure function at compile time and folds
+  the result into the aggregate-constant family's lowering: a heap
+  aggregate rides the static pool as one data segment, a scalar folds like
+  the constant expressions, and a callee nothing else calls tree-shakes
+  away (the comptime lookup tables cost no runtime build and no runtime
+  code). The law, every refusal E0239 naming the offending function or
+  site: the prefix wraps exactly one call and is the whole constant
+  initializer; the callee is a function this compile holds the source of —
+  an extern (a binary package's function has no source here to evaluate)
+  refuses by name — and everything it reaches stays pure (no I/O, no
+  clocks, no allocation side; the evaluator carries the pure data builtins
+  — the Array constructors and accessors, the float math and
+  classification instructions, the bit intrinsics, the checked arithmetic,
+  the float bit reinterprets, the Option/Result data methods, the
+  assertions — and refuses every other builtin by name); the evaluation
+  runs under the build's budgets, `[build.comptime] max-steps /
+  max-depth` in rho.toml (defaults 4,000,000 steps and 256 call frames,
+  stated in the reference chapter), and exceeding one refuses naming the
+  ceiling; determinism holds by construction — integer arithmetic wraps at
+  the type's width (the constant-expression law's shared helper), float
+  arithmetic runs in IEEE doubles (f32 rounds after every op, the wasm
+  semantics), and every failure the runtime would trap on (a division by
+  zero, an out-of-range index, a failed assert) refuses at compile time,
+  so a sine table built in `comptime` equals the runtime-built one bit for
+  bit. The carried surface: locals, the arithmetic and bitwise operators,
+  calls by name (plain functions, methods, generic instances, operator
+  impls), arrays, structs, tuples, enums,
+  `if`/`match`/`while`/`for` (ranges and sequences), deferred
+  declarations, and comptime arguments from the constant-expression
+  family (literals, constants declared before it, the arithmetic over
+  them); comptime constants evaluate in declaration order, so a callee
+  reads only constants declared before its own. Std's range tables are
+  the first users: std/regex's digit/word/space range tables and their
+  complements build once at compile time (six comptime constants over the
+  pure builders), and every escape read answers from the static segment
+  instead of rebuilding an Array per backslash. Docs carry the law:
+  spec/reference/modules.md's constants chapter grows the comptime family,
+  the E0239 row lands in spec/internals/diagnostics.md, docs/errors.md and
+  the site spec port (whose table heals its pre-existing E0238-row gap —
+  movers named in this entry), the keyword joins the lexer, the formatter,
+  the tree-sitter grammar (regenerated, with a lockstep drift guard), the
+  syntax index (tests/syntax/comptime-constants.rho compiles and runs the
+  construct) and `rho --explain`. The budgets ride EmitOptions.comptime,
+  the manifest's `[build.comptime]` (profiles included), and the checker
+  options — a program that writes no `comptime` never runs any of it (the
+  drain is one queue-length check, the compile-speed pins unchanged).
+
 - **fixed arrays index by a runtime expression and print through Show** —
   `a[i]` on a `[T; N]` compiles for any integer expression, the
   length static so the check is one compare against `N` and an out-of-range

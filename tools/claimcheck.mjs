@@ -4618,5 +4618,105 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+
+// COMPTIME SINE TABLE: the acceptance case — a table built through
+// std/math's pure sin at COMPILE time equals the runtime-built one bit for
+// bit, the result rides the aggregate-constant pool, and the comptime
+// callee nothing else calls tree-shakes away. The runtime comparison leg
+// rebuilds through a COPY of the builder (the comptime one never lowers).
+{
+  const name = "comptime/sine-table";
+  const src = [
+    'import "std/math";',
+    "",
+    "fn buildSine(n: i32) -> Array[f64] {",
+    "  let mut t: Array[f64] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    t.push(math.sin((i as f64) * 0.1));",
+    "    i += 1;",
+    "  }",
+    "  t",
+    "}",
+    "",
+    "const SINES: Array[f64] = comptime buildSine(64);",
+    "",
+    "fn main() -> i32 {",
+    "  let runtime = buildSine(64);",
+    "  let mut mismatches = 0;",
+    "  for i, v in runtime {",
+    "    if v != SINES[i] { mismatches += 1; }",
+    "  }",
+    "  print(\"mismatches=${mismatches} first=${SINES[1]}\");",
+    "  mismatches",
+    "}",
+  ].join("\n");
+  let report;
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-comptime.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    resolve: diskResolver(),
+    build: { onReport: (rep) => { report = rep; } },
+  });
+  const why = [];
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const inst = await instantiateRho(pc.result.wasm.slice(), (t) => { out += t; });
+    if (inst.exports.main() !== 0) why.push("main()=" + inst.exports.main() + ", want 0");
+    if (!out.includes("mismatches=0")) why.push("stdout " + JSON.stringify(out));
+    if (inst.exports.__rho_live_objects() !== 0) why.push("leaked");
+    if (report === undefined) why.push("no build report");
+    else {
+      if (!report.dropped.includes("buildSine")) why.push("the comptime callee must tree-shake away, dropped " + JSON.stringify(report.dropped));
+      if (!(report.constPoolBytes > 0)) why.push("no const pool segment");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " \u2014 " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the comptime sine table equals the runtime build bit for bit (mismatches=0), rides the const pool (" + report.constPoolBytes + " bytes), and the callee tree-shakes away");
+  }
+}
+
+// COMPTIME REFUSALS: the impure builtin, the extern (binary-package)
+// callee, and a budget exceeded each refuse with E0239 naming the reason —
+// through the real pipeline, at the site.
+{
+  const name = "comptime/refusals";
+  const cases = [
+    ["impure", 'fn boom() -> i32 {\n  print("x");\n  1\n}\nconst T: i32 = comptime boom();\nfn main() -> i32 { 0 }', "the builtin 'print'"],
+    ["extern", 'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }', "whose body the compiler does not hold"],
+    ["budget", 'fn spin(n: i32) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < n { s += i; i += 1; }\n  s\n}\nconst T: i32 = comptime spin(400);\nfn main() -> i32 { 0 }', "exceeded the step budget"],
+    ["trap", 'fn boom() -> i32 { 1 / 0 }\nconst T: i32 = comptime boom();\nfn main() -> i32 { 0 }', "divided by zero"],
+  ];
+  const why = [];
+  for (const [label, src, fragment] of cases) {
+    const opts = label === "budget"
+      ? { build: { comptime: { maxSteps: 1000 } } }
+      : {};
+    const pc = compile(src, opts);
+    if (pc.ok) {
+      why.push(label + ": compiled, want refusal");
+      continue;
+    }
+    const hit = pc.diagnostics.find((d) => d.code === "E0239" && d.message.includes(fragment));
+    if (hit === undefined) {
+      why.push(label + ": no E0239 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " \u2014 " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0239 naming the reason");
+  }
+}
+
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

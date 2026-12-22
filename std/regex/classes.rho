@@ -8,7 +8,11 @@
 // static pool objects at compile time — every escape read answers from the
 // one segment instead of rebuilding an Array per backslash (the comptime
 // law's first users). The complements chain the same way: a comptime
-// constant's argument is the constant declared before it.
+// constant's argument is the constant declared before it. The std build
+// carries no [build.comptime] raise: the six tables evaluate under the
+// compiler's default budget (4,000,000 steps / 256 call frames), by a wide
+// margin — the builders are a few dozen steps each, the complements a few
+// hundred (their loops walk the 2-4 entry tables).
 const DIGIT_RANGES: Array[CharRange] = comptime digitRanges();
 
 const DIGIT_COMPLEMENT: Array[CharRange] = comptime complementRanges(DIGIT_RANGES);

@@ -378,29 +378,6 @@ the formatter and the syntax index carry the forms.
 variant's alloc-log reads zero; the exported form's `.d.ts` and glue
 round-trip through the Chrome leg.
 
-### 76. Compile-time evaluation, opt-in
-
-**Why.** Lookup tables that are not literals (a sine table, a CRC table, a
-normalized weight vector) are built at startup; a `comptime` block would
-fold them into data segments and let a const reference a function's
-result. Third wave: a large feature (an evaluator in the compiler, a
-compile-speed cost), staged after item 75, once the constant aggregates
-the tree already carries have shown what still needs it.
-
-**Change.** `const T = comptime buildTable(256);` evaluates a pure
-function at compile time under a stated budget (steps and depth), with
-the law that a `comptime` call is pure (no externs, no I/O, no clocks) and
-refuses otherwise; the result is a data segment (an aggregate constant in
-the pool). `comptime` evaluates source the compiler holds: a function that
-lives in a binary package is never evaluated (the decisions table's
-binary law) and the call is refused by name. Std's range tables are the
-first users.
-
-**Acceptance.** A sine table built in `comptime` equals the runtime-built
-one bit for bit; an impure `comptime` call and a call into a binary
-package's function are each refused by name; the compile-time budget is
-recorded on the std build and the compile-speed pin holds.
-
 ### 130. Packed layout, zero-copy views, and the 16-bit float storage types
 
 **Why.** A struct's layout is the compiler's: a vertex, a wire header or a
@@ -1676,7 +1653,7 @@ Wave 3 — the language
   types) · 61 the trait system · 63 inline
   collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  130 packed layout (after 63) · 131 const generics ·
   132 dynamic (after 80 and 85)
 
 Wave 4 — performance
