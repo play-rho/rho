@@ -121,7 +121,7 @@ export const STD_COPY: Copy = {
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
     "std.unit.parallel":
-      "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, and the worker-id-order fold.",
+      "the threads tier's data-parallel surface over the shared region: the deterministic split, the chunk handshake, the fold's worker-id order, and the bounded SPSC ring.",
     "std.unit.parse": "string to number conversions, written in rho.",
     "std.unit.pdf":
       "PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, written in rho on top of graphics/font, graphics/geom and std/fmt.",
@@ -255,7 +255,7 @@ export const STD_COPY: Copy = {
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
     "std.unit.parallel":
-      "threads 层数据并行面，架在共享区上：确定性切分、分块握手与按 worker 序折叠。",
+      "threads 层数据并行面，架在共享区上：确定性切分、分块握手、按 worker 序的折叠与有界 SPSC 环。",
     "std.unit.parse": "字符串到数字的转换，用 rho 写成。",
     "std.unit.pdf":
       "PDF 1.4 文档写出：页面、矢量路径内容流、base-14 快速文本、嵌入轮廓的诚实文本与带 xref 的对象表，架在 graphics/font、graphics/geom 与 std/fmt 之上，用 rho 写成。",

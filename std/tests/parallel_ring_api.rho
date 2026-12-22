@@ -1,0 +1,57 @@
+// std/parallel test driver: the bounded SPSC ring at its documented
+// boundary, single-threaded — the layout laws (init, capacity, the
+// occupancy snapshot), the FIFO order across the slots' wrap, the wide
+// pattern riding as one word (f32 through toBits/fromBits), and the
+// main-side handle answering the free functions' laws. The blocking
+// paths (a push parked by a full ring, a pop parked by an empty one)
+// need the other party present, so they are the two-worker proof's
+// (tests/threads/ring-spsc.rho through the real pool), not this file's —
+// a single-threaded park here would wait forever.
+//
+// The dual-arm shape: the real driver is the #[cfg(threads)] arm (run by
+// tools/parallel.test.mjs under the tier's declaration); a default build
+// — which drops the unit whole — compiles the fallback arm, so this file
+// lints and formats under every build like the rest of the tree.
+import "../atomic";
+import "../parallel";
+
+#[cfg(not(threads))]
+fn main() -> i32 {
+  0
+}
+
+#[cfg(threads)]
+fn main() -> i32 {
+  // One ring in the program's data area, capacity 4: the 16 header bytes
+  // then four slots. A fresh layout answers length 0.
+  let ring = parallel.dataBase();
+  parallel.ringInit(ring, 4);
+  println("cap=${parallel.ringCap(ring)} len0=${parallel.ringLen(ring)}");
+  // Fill to capacity: the snapshot answers exactly 4.
+  parallel.ringPush(ring, 10);
+  parallel.ringPush(ring, 20);
+  parallel.ringPush(ring, 30);
+  parallel.ringPush(ring, 40);
+  println("full=${parallel.ringLen(ring)}");
+  // The first two pops answer in push order; the wrap push lands in the
+  // slot the second pop freed (head 4 % 4 == slot 0 is still held, so the
+  // fifth push reuses slot 1 — the oldest freed one).
+  let a = parallel.ringPop(ring);
+  let b = parallel.ringPop(ring);
+  println("fifo=${a == 10 && b == 20} len=${parallel.ringLen(ring)}");
+  parallel.ringPush(ring, 50);
+  let c = parallel.ringPop(ring);
+  let d = parallel.ringPop(ring);
+  let e = parallel.ringPop(ring);
+  println("wrap=${c == 30 && d == 40 && e == 50} empty=${parallel.ringLen(ring)}");
+  // One word carries one pattern: f32 rides as its bits, the copy
+  // kernels' law.
+  let half: f32 = 0.5;
+  parallel.ringPush(ring, half.toBits());
+  println("f32=${f32.fromBits(parallel.ringPop(ring)) == 0.5}");
+  // The main-side handle: the same laws through the address word.
+  let q = parallel.ringAt(ring);
+  q.push(7);
+  println("handle=${q.pop() == 7 && q.len() == 0 && q.capacity() == 4 && q.address() == ring}");
+  0
+}

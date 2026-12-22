@@ -1,0 +1,85 @@
+// The threads tier's SPSC proof: a producer worker and a consumer worker
+// exchange 100000 items through the bounded ring (std/parallel's ring
+// surface) under the futex handoff — the producer parks while the ring
+// holds its 64 slots, the consumer parks while it is empty, nobody
+// spins.
+//
+// Worker 0 pushes the sequence 0..N-1 in order; worker 1 pops exactly N
+// items and holds each against its own position — the FIFO law makes the
+// popped value equal the index it lands at, so any lost, doubled or
+// reordered item shows up as an out-of-order count — and accumulates the
+// exact i64 sum. Main waits on the two done flags (the store-then-notify
+// pair through signalDone/waitDone), then pins the count and the sum:
+// exactly N and N*(N-1)/2, whatever the scheduler did with the two
+// workers. tools/parallel.test.mjs runs this program through the real
+// pool and holds the printed line, several rounds.
+//
+// Layout (the program's data area, parallel.dataBase() onward): the ring
+// at +0 (16 header bytes + RING_CAP slots), then the flags block at
+// +16+RING_CAP*4 — the producer's done flag at +0, the consumer's done
+// flag at +4, the consumer's popped count (i32) at +8, its sum (i64,
+// 8-aligned) at +16, its out-of-order count (i32) at +24. The block
+// starts 8-aligned (272 is a multiple of 8), so the i64 sum needs no
+// shim.
+import "std/atomic";
+import "std/parallel";
+
+const N: i32 = 100000;
+
+const RING_CAP: i32 = 64;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let ring = parallel.dataBase();
+  let flags = ring + 16 + RING_CAP * 4;
+  if workerId == 0 {
+    // The producer: every value 0..N-1, in order, each parked out until
+    // the consumer frees a slot.
+    let mut i = 0;
+    while i < N {
+      parallel.ringPush(ring, i);
+      i += 1;
+    }
+    parallel.signalDone(flags);
+  } else if workerId == 1 {
+    // The consumer: exactly N pops, each value held against its position
+    // (a lost, doubled or reordered item breaks the count below), the sum
+    // accumulated exactly in i64.
+    let mut got = 0;
+    let mut sum: i64 = 0;
+    let mut bad = 0;
+    while got < N {
+      let v = parallel.ringPop(ring);
+      if v != got {
+        bad += 1;
+      }
+      sum += v as i64;
+      got += 1;
+    }
+    atomic.storeI32(flags + 8, got);
+    atomic.storeI64(flags + 16, sum);
+    atomic.storeI32(flags + 24, bad);
+    parallel.signalDone(flags + 4);
+  }
+  0
+}
+
+fn main() -> i32 {
+  let ring = parallel.dataBase();
+  // The layout first: a party that starts before main (the pool spawns
+  // first) parks on the capacity cell until this store-and-notify lands.
+  parallel.ringInit(ring, RING_CAP);
+  let flags = ring + 16 + RING_CAP * 4;
+  parallel.waitDone(flags);
+  parallel.waitDone(flags + 4);
+  let count = atomic.loadI32(flags + 8);
+  let sum = atomic.loadI64(flags + 16);
+  let bad = atomic.loadI32(flags + 24);
+  let nn: i64 = N as i64;
+  let want = nn * (nn - 1) / 2;
+  println("spsc=${bad == 0 && count == N && sum == want} count=${count} sum=${sum}");
+  if bad != 0 || count != N || sum != want {
+    return 1;
+  }
+  0
+}

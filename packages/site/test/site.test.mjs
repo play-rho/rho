@@ -2547,7 +2547,8 @@ describe("built website", () => {
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
     // tagline grows: memory's entry joined with the item-94 statistics
-    // landing (measures 5.63).
+    // landing, and the parallel entry's tagline grew with the SPSC ring
+    // landing (measures 6.14).
     assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2586,8 +2587,10 @@ describe("built website", () => {
       // Per-unit ceilings for the reference's heaviest payloads (tripwires,
       // not goals — a unit's chunk is its generated body plus its full
       // highlighted source; raise when the unit's docs or source grow).
-      // parallel: the threads tier's data-parallel surface (measures 12.92).
-      ["parallel", 16],
+      // parallel: the threads tier's data-parallel surface, now with the
+      // bounded SPSC ring's documented surface and source in the chunk
+      // (measures 18.50 — the ring's section joined the unit; was 12.92).
+      ["parallel", 20],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns (measures 46.68 — the directory composite's full
       // source rides the chunk since the splits).
