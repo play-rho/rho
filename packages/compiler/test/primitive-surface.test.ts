@@ -95,6 +95,7 @@ describe("std-only law: the primitives refuse outside std, naming the twin", () 
       "print",
       "println",
       "readLine",
+      "setPanicHook",
       "unreachable",
     ]);
   });

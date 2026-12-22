@@ -56,7 +56,10 @@ The allocation policy:
   type-less collection family (a collection built where nothing names its
   element type — nothing defaults silently to i32), E0233 the build-time
   constant override family (a `--set`/`[build.define]` value that does not
-  fit the constant's declared type)), and the next
+  fit the constant's declared type), E0234 the panic hook's registration
+  family (a `setPanicHook` registration in a compile that carries no core
+  route — the single-file path, whose module has no composite and therefore
+  no fire path for the trap body to dispatch)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -120,6 +123,7 @@ The allocation policy:
 | `E0231` | type checker | Map/Set key types | a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit` |
 | `E0232` | type checker | collection construction without type information | a collection is built with no type information anywhere at the site — `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new()` / `Set.new()`, an empty array literal `[]`, or an empty map literal `{}`: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type |
 | `E0233` | type checker | build-time constant overrides | a build-time constant override (`--set NAME=value`, `[build.define]`, a bundler plugin's `define`) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant `true`/`false`, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value |
+| `E0234` | type checker | the panic hook's registration surface | a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a `rho.toml` naming the files) or drop the registration |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

@@ -59,6 +59,13 @@ export interface AbiSectionInput {
    * reader's trailing-bytes refusal fires exactly as its law states.
    */
   coreVersion: { major: number; minor: number };
+  /**
+   * The panic-hook byte (v10): true when the build's reachable code
+   * registered a hook (`setPanicHook`) — the module's trap path fires the
+   * registered closure with the record's contents before the `unreachable`
+   * ends the call. False for every other build, the zero byte, the default.
+   */
+  hookPath: boolean;
 }
 
 /**
@@ -82,7 +89,7 @@ export interface AbiSectionInput {
  * by value), and a deeper shape is an internal error, not silent garbage.
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion, hookPath } = input;
   const abiPayload = new ByteWriter();
   // v7's type table rows, written after the import table below: one shape
   // record per `#[export]`-annotated struct or enum — the same composite
@@ -253,6 +260,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   const buildId =
     opts?.buildId === "module-hash" ? sha256BytesHex(out.bytes) : opts?.buildId ?? "";
   abiPayload.name(buildId);
+  // The panic-hook byte (v10), the payload's last field: 1 when the build's
+  // reachable code registered a hook — the trap path fires it before the
+  // `unreachable` — and 0 for every other build. Appended as one byte; the
+  // counter moved because the append moves the payload's end, the reading
+  // law's own refusal for an old reader.
+  abiPayload.byte(hookPath ? 1 : 0);
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);

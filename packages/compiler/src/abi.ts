@@ -371,6 +371,13 @@ export interface RhoAbi {
    * prints it (`none` for the empty string).
    */
   buildId: string;
+  /**
+   * The panic-hook byte (v10): true when the build's reachable code
+   * registered a hook — the module's trap path fires the registered closure
+   * with the record's contents before the trap ends the call. False for
+   * every other build (the zero byte, the default).
+   */
+  hookPath: boolean;
 }
 
 /**
@@ -991,9 +998,19 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     // the opaque string it is; `rho run --build-info`, the glue and the
     // capability page report it.
     const buildId = readName();
-    // The emitter ends the payload at the build identity; trailing bytes
+    // v10's panic-hook byte, the payload's last field: 1 when the build's
+    // reachable code registered a hook (`setPanicHook`) — the module's trap
+    // path fires the registered closure with the record's contents before
+    // the `unreachable` ends the call — and 0 for every other build, the
+    // default the zero-initial memory also spells. A host reads it to know
+    // the module may run rho code inside its own trap path (anything the
+    // host observes between the record write and the engine's RuntimeError
+    // — a log line, an exit — belongs to the trap).
+    const hookPath = readByte();
+    if (hookPath !== 0 && hookPath !== 1) throw new AbiOverrun();
+    // The emitter ends the payload at the hook byte; trailing bytes
     // mean the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId };
+    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion, buildId, hookPath: hookPath === 1 };
   }
 }

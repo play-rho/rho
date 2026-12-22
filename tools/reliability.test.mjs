@@ -1126,11 +1126,15 @@ function parseRhoAbi(payload) {
   }
   // ABI v8: the core version pair.
   abi.coreVersion = { major: u32(), minor: u32() };
-  // ABI v9: the build identity, the payload's last field — the build's
-  // EmitOptions.buildId ("" when the build named none). Recorded opaque
-  // here; the reader's own tests pin the field's round-trip.
+  // ABI v9: the build identity — the build's EmitOptions.buildId ("" when
+  // the build named none). Recorded opaque here; the reader's own tests pin
+  // the field's round-trip.
   abi.buildId = str();
-  assert.equal(cur.p, b.length, "the payload ends at the build identity");
+  // ABI v10: the panic-hook byte, the payload's last field.
+  const hookByte = u32();
+  assert.ok(hookByte === 0 || hookByte === 1, "the hook byte reads 0 or 1");
+  abi.hookPath = hookByte === 1;
+  assert.equal(cur.p, b.length, "the payload ends at the hook byte");
   return abi;
 }
 

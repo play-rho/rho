@@ -339,9 +339,11 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // empty name being one length byte; +86 on the trap-law composite —
     // the __rho_trap_leaked answer joins every module (its export entry,
     // name-section entry and body) and main's prologue records the live
-    // count into the fixed entry word, eight bytes): a regression that
+    // count into the fixed entry word, eight bytes; +1 when ABI v10
+    // appended the panic-hook byte, the zero byte a hook-less build
+    // records): a regression that
     // re-materializes the round-trips grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 4342);
+    assert.equal(wasm.length, 4343);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

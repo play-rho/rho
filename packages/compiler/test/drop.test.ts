@@ -516,9 +516,11 @@ describe("drop hooks: the byte-identity law", () => {
   // +86: the __rho_trap_leaked answer joins every module (its export
   // entry, name-section entry and body) and main's prologue records the
   // live count into the fixed entry word (eight bytes) — the hashes
-  // recomputed over the same sources on the trap-law composite.
+  // recomputed over the same sources on the trap-law composite. Every
+  // pin moved +1 once more when ABI v10 appended the panic-hook byte,
+  // the zero byte a hook-less build records.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 545, sha256: "3a2f5793ca0a6f9868f16f79066eb000feaaf1ae62bc736fc0c921f52984aed6" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 546, sha256: "e3cbdf4e5c7449d947060a4898d7ce5a2ef91d08e27d313f94e0383f3de05719" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -538,8 +540,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5434,
-      sha256: "66bb9e4f099e55f51beca3741ad0184c96203f817c1b90786c96d186919ffba3",
+      bytes: 5435,
+      sha256: "43e27dc3069b726c710a23028af5f9c041515f98ded00a93e63a3d4801314833",
     },
     {
       name: "weak",
@@ -553,8 +555,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 4020,
-      sha256: "8c44892cad413859d43d8619384e432d12ca879bc113b3aa09b9235a87b411a7",
+      bytes: 4021,
+      sha256: "f902f68fd10a2d592ecd85d69c53c9fd25425bfc1fe57b634f5f98fbaec2672e",
     },
     {
       name: "strings",
@@ -588,8 +590,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7597,
-      sha256: "66c32bcb6dd94ea186d420e8467fe9389db96f888afbae215c1b2e8ffd0077d0",
+      bytes: 7598,
+      sha256: "4e219bf94f36663e79da4f0b7c1e9cbf4c9247aec8ed0817947458ab920c73c1",
     },
   ];
 

@@ -133,6 +133,12 @@ export const CORE_ONLY_PRIMITIVES: ReadonlySet<string> = new Set([
   // The trap vocabulary: stage a checked-failure record with the caller's
   // kind and operands, then trap. The record's shape is the runtime's own.
   "raw_trap",
+  // The panic hook's fire path: the string object a TrapInfo field carries,
+  // built from raw record bytes, and the registered closure's dispatch. The
+  // fire function is the runtime's own rho source; the registration surface
+  // a program writes is `setPanicHook` (a builtin everywhere, not gated).
+  "raw_string_from",
+  "raw_call_hook",
   // The allocator-entry group: the RC layer's own entry points, callable
   // where the RC pass will not insert them — the bootstrap allocator's law.
   "rho_alloc",

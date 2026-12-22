@@ -147,6 +147,8 @@ function abiPayload(parts: {
   coreVersion?: { major: number; minor: number };
   /** The v9 build identity; the hand-built sections default to none. */
   buildId?: string;
+  /** The v10 panic-hook byte; the hand-built sections default to 0. */
+  hookPath?: boolean;
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -208,12 +210,14 @@ function abiPayload(parts: {
   const types = parts.types ?? [];
   u32(types.length);
   for (const t of types) out.push(...valueBytes(t));
-  // ABI v8: the core version pair; ABI v9: the build identity closes the
-  // payload (the empty name when the hand-built section names none).
+  // ABI v8: the core version pair; ABI v9: the build identity; ABI v10: the
+  // panic-hook byte closes the payload (the zero byte when the hand-built
+  // section names no registration).
   const coreVersion = parts.coreVersion ?? { major: 0, minor: 1 };
   u32(coreVersion.major);
   u32(coreVersion.minor);
   name(parts.buildId ?? "");
+  out.push(parts.hookPath === true ? 1 : 0);
   return out;
 }
 
@@ -466,6 +470,7 @@ describe("abi: absent and synthetic sections", () => {
       types: [],
       coreVersion: { major: 0, minor: 1 },
       buildId: "",
+      hookPath: false,
     });
   });
 

@@ -37,7 +37,12 @@ edition, and they are not the same number.
   defines, the module-hash digest over the module's pre-section bytes;
   empty when the build names none, the byte-identity default — chapter 2's
   "two builds of one source are byte-identical" reads the identity inputs
-  as including the overrides and the build id). Each of those
+  as including the overrides and the build id). v10 appended one flag byte
+  after the build identity — the **hook path** (`hookPath`), 1 when the
+  module's reachable code registers a panic hook (the trap path's fire
+  variant is present and the section names it, chapter 3's trap-record
+  chapter), 0 for the plain shape every hook-less module has always
+  emitted. Each of those
   moves was additive — every existing field kept its place and meaning —
   yet each still moved the counter, because the append moves the payload's
   end and the reading law (chapter 2) has an old reader refuse rather than
@@ -103,8 +108,8 @@ LEB128 (sign-extended); an **f32**/**f64** is four/eight IEEE-754 bytes; a
 is one byte; a **bool** is one byte, 0 or 1.
 
 ```text
-section    = version compilerVersion features capabilities exports imports types coreVersion buildId
-version    = u32                        ; the module format version (9)
+section    = version compilerVersion features capabilities exports imports types coreVersion buildId hookPath
+version    = u32                        ; the module format version (10)
 compilerVersion = name                  ; "" when the producer recorded none
 features   = u32:n name^n               ; the wasm feature tiers, canonical order
 capabilities = u32:n name^n             ; tiers first, then host groups,
@@ -121,6 +126,7 @@ types      = u32:n typeValue^n          ; the #[export]-annotated types (v7)
 typeValue  = structVALUE | enumVALUE    ; only the two composite kinds
 coreVersion = u32:major u32:minor       ; the core identity pair (v8)
 buildId    = name                       ; the build identity (v9), "" when none
+hookPath   = bool                       ; the registered trap hook (v10), 0 when none
 ```
 
 The export list mirrors the wasm export section's order; the import list is
@@ -168,9 +174,18 @@ construction). A build that names none records the empty name — the
 byte-identity default, and the reason `--build-id`'s grammar spells
 `none` first. The glue reports the field on its module object
 (`buildId`), `abi.json` repeats it under `abi.buildId`, and `rho run
---build-info` prints it (`none` for the empty string). The payload ends at
-the build identity; trailing bytes mean the section is not the one this
-grammar defines, and a conforming reader refuses it.
+--build-info` prints it (`none` for the empty string).
+
+**The hook path** (v10) closes the payload: one bool — 1 when the module's
+reachable code registers a panic hook (`setPanicHook`), 0 for the plain
+trap path every hook-less module has always emitted. The byte is the
+host's answer to "does this module's exit carry a registered hook's
+status" without parsing code: a debugging host that wants to offer the
+trap's location report reads the byte alongside the trap record (chapter
+3), and a registration outside the reachable code records the zero byte —
+the reachability walk roots the fire path from reachable bodies alone.
+The payload ends at the hook byte; trailing bytes mean the section is not
+the one this grammar defines, and a conforming reader refuses it.
 
 **A VALUE** is one kind byte plus the kind's own payload. The kind byte is
 the same number chapter 7's allocator takes as its `kind` argument.
@@ -247,13 +262,14 @@ runtime's, fixed and documented so a host can read the state it describes:
 | 1084..1736 | the interpolation spec formatters' working area |
 | 2048..2056 | raw hash-table key staging |
 | 2056..2088 | direct print staging (one line's digits or UTF-8 bytes) |
+| 2096..2104 | the panic hook: the registered closure's object pointer (2096), the re-entry flag (2100 — 1 while the hook's own call is in flight) |
+| 2112..2128 | alloc-log state: table base, capacity, live count, tombstone count |
 | 2560..2568 | stdin queue state: unconsumed byte count (2560), end-of-input flag (2564) |
 | 2688..3712 | the stdin queue's byte buffer (1024 bytes) |
 | 3712..3840 | free-list head table: one LIFO head word per size class, 32 classes |
 | 3840..3864 | the trap record (below) |
 | 3864..3876 | drop-stack state: base address (0 = never reserved), live count, capacity |
 | 3876..3888 | shadow-stack state (debug builds only): base, live count, capacity |
-| 3892..3904 | alloc-log state: table base, capacity, live count, tombstone count |
 | 3904..4096 | the source name: u32 byte count, then the entry source path's UTF-8 bytes (capacity 188; no path reads 0) |
 
 Above 4096 sits the static data — the string literal pool first, then the
@@ -336,6 +352,30 @@ capacity), each entry 12 bytes: the CALLER function's name pointer and
 byte length, then the call site's source offset. Every IR-level call pushes
 before anything that can trap; every return path pops; a trap unwinds
 without popping, so the frames in flight survive for the host.
+
+**The panic hook.** At 2096 sits the registered hook's closure pointer —
+0 = none, the state a fresh module's zero memory spells — and at 2100 the
+re-entry flag. A module whose reachable code calls `setPanicHook` emits
+the trap path's fire variant: after the record write and before the
+`unreachable`, the path raises the flag, calls the core route's
+`panicHookFire` (the fire function the runtime's core builtins module
+defines — the registration surface a program writes is `setPanicHook`, a
+builtin everywhere), and lowers the flag. The fire function reads the
+record and the shadow stack, builds a `TrapInfo { kind, msg, file,
+offset, frames }` — `frames` innermost first, empty in a release build —
+and hands it to the registered closure through the runtime's dispatch
+helper. The hook may log, flush, or end the run itself through
+`std/process.exit` (its code is the exit the host sees); a trap inside the
+hook meets the raised flag and the run ends at once — no recursion, the
+record left holding the trap that started it all, exactly one hook call
+per trap. The armed closure is the runtime's own state: it leaves the
+live-object count the way the allocator's own tables do, so a program
+that registers a hook and ends clean reports no leak, and a displaced
+registration re-enters the count before its ordinary drop, keeping the
+counter exact however many times the slot is re-armed. A module whose
+reachable code never registers emits the plain trap path — the bytes are
+the shape every hook-less module has always carried — and the section's
+`hookPath` byte (chapter 2) answers which shape the module is.
 
 **The frame budget.** With the stack-budget check on (the default), every
 function prologue charges its frame — its own slots and peak operand-stack

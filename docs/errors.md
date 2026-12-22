@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0234` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the panic hook's composite-only registration) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0235` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1502,6 +1502,37 @@ fn main() -> i32 { RELEASE }
 
 ```text
 main.rho:1:7: error[E0233]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0233); spell a value the declared type accepts, or drop the override
+```
+
+<a id="E0234"></a>
+
+### E0234 — panic-hook-composite-only
+
+`E0234` · type checker · the panic hook's registration surface
+
+a `setPanicHook` registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch
+
+**Cause.** the registration is a core slot: the trap body's variant dispatches `panicHookFire`, the runtime's own rho source that builds the `TrapInfo` and calls the registered closure — and that function only exists where the compile loads the composite's core route (every project build; never the single-file path)
+
+**Fix.** move the sources into a project (a `rho.toml` naming the files) — every project build carries the core route and the registration resolves — or drop the registration
+
+**Example message.**
+
+```text
+`setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 {
+  setPanicHook(fn(t: TrapInfo) { let _ = t.kind; });
+  0
+}
+```
+
+```text
+main.rho:2:3: error[E0234]: `setPanicHook` resolves in a project build — the hook's fire path rides the composite's core route; move the sources into a project (a rho.toml naming the files) or drop the registration
 ```
 
 <a id="E0900"></a>

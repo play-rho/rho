@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, RhoExit, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, readRhoAbi, readTraceStack, replayContextMaker, replayDeviceMaker, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoClockGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, run} from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
@@ -450,6 +450,113 @@ for (const [name, src, wantOut, wantRet] of P) {
         green++;
         console.log("OK  " + name + " -> " + pret);
       }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // PANIC-HOOK probe: the trap hook's law through the real project pipeline
+  // ("PANIC-HOOK <source>" — the fire path rides the composite's core route,
+  // so a lone file cannot arm one). The hook runs before the exit, so a
+  // trapping main() never returns: the probe judges the hook's captured
+  // stdout (wantRet.template, with ${FILE} the compile path and ${OFFSET}
+  // the trap record's own offset word), the exit the hook chose
+  // (wantRet.exit — std/process.exit's code riding RhoExit), the trap
+  // record's final kind (wantRet.record, read after the throw), and — for
+  // the non-trapping shapes — the ABI section's hookPath byte
+  // (wantRet.hookPath) beside the ordinary return/stdout/leak checks
+  // (wantRet.ret / wantRet.out). wantRet.debug compiles with the shadow
+  // stack on, the frames' home.
+  if (src.startsWith("PANIC-HOOK ")) {
+    const source = src.slice("PANIC-HOOK ".length);
+    const path = join(claimDir, "panic-hook-src.rho");
+    const pc = compileProject(source, {
+      path,
+      scopes: [{ dir: claimDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+      ...(wantRet.debug ? { build: { debug: true } } : {}),
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    const abi = readRhoAbi(pc.result.wasm);
+    if (wantRet.hookPath !== undefined && abi.hookPath !== wantRet.hookPath) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — ABI hookPath " + abi.hookPath + ", want " + wantRet.hookPath);
+      continue;
+    }
+    if (wantRet.ret !== undefined) {
+      try {
+        let pout = "";
+        const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+        const pret = pinst.exports.main();
+        const plive = pinst.exports.__rho_live_objects();
+        if (!typeEq(pret, wantRet.ret) || pout !== (wantRet.out ?? "") || plive !== 0) {
+          red++; reds.push(name);
+          console.log("RED " + name + " — main()=" + pret + " want " + wantRet.ret + ", stdout=" + JSON.stringify(pout) + ", live=" + plive);
+        } else {
+          green++;
+          console.log("OK  " + name + " -> " + pret + " (hookPath " + abi.hookPath + ")");
+        }
+      } catch (e) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+      }
+      continue;
+    }
+    try {
+      let pout = "";
+      const procGroup = rhoProcessGroupFor(pc.result.wasm);
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
+        procGroup !== undefined ? { imports: procGroup } : undefined);
+      let trapped = false;
+      let exitCode;
+      try {
+        pinst.exports.main();
+      } catch (err) {
+        if (err instanceof RhoExit) {
+          exitCode = err.code;
+        } else {
+          trapped = true;
+        }
+      }
+      if (exitCode === undefined && !trapped) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — ran clean, want the hook's run to end");
+        continue;
+      }
+      if (wantRet.exit !== undefined && exitCode !== wantRet.exit) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — exit " + exitCode + ", want " + wantRet.exit);
+        continue;
+      }
+      const view = new DataView(pinst.exports.memory.buffer);
+      const expected = wantRet.template
+        .replace("${FILE}", path)
+        .replace("${OFFSET}", String(view.getUint32(TRAP_RECORD_ADDR + 12, true)));
+      if (pout !== expected) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(expected));
+        continue;
+      }
+      if (wantRet.record !== undefined) {
+        const kind = view.getUint32(TRAP_RECORD_ADDR, true);
+        if (kind !== wantRet.record) {
+          red++; reds.push(name);
+          console.log("RED " + name + " — record kind " + kind + ", want " + wantRet.record);
+          continue;
+        }
+      }
+      green++;
+      console.log("OK  " + name + " — " + JSON.stringify(pout) + (exitCode !== undefined ? " exit " + exitCode : " trapped"));
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));

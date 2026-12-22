@@ -13,6 +13,7 @@ import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWa
 import { RHO_ABI_VERSION } from "../../host.js";
 import { CORE_GLOBAL_NAMES, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { rootHookFamilies } from "./hooksroot.js";
 import { AbiExportEntry, ExportSig, emitAbiSection } from "./abisection.js";
 import { TypeTable, encodeLocals } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
@@ -20,7 +21,7 @@ import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, 
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setHookEmit, setHookFireName, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSharedRegionEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
@@ -352,7 +353,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // kind. The chain follows parents to a root. First-discovery makes the
   // chain deterministic (the walk's worklist order is deterministic), even
   // where several callers could vouch for one function.
-  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" }>();
+  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" | "panic hook" }>();
   const mainRoot = libraryBuild ? undefined : allFuncs.get("main");
   if (mainRoot !== undefined) {
     reachable.add("main");
@@ -410,55 +411,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     const next = reachWorklist.pop()!;
     scanReachability(next.body, next.name);
   }
-  // Drop hooks: a struct carrying an `impl Drop` has its `drop` method
-  // dispatched by the runtime disposal walk — `rho_drop` calls it the moment
-  // the struct's strong count reaches zero — never by an IR `call`, so the
-  // ordinary edges above cannot vouch for it. Any reachable function that can
-  // construct the struct (an `allocStruct` of its type tag) can bring an
-  // object to that death, so the construction sites root the hook exactly
-  // like a call edge, and the walk resumes: the hook body's own calls join
-  // the reachable set, and its runtime-helper calls join `called` below with
-  // every other kept function's. A struct built only in dead code keeps its
-  // hook out of the module, like any other dead function.
-  const dropHookByTag = new Map<number, IrFunc>();
-  for (const s of module.structs) {
-    if (s.dropFunc === undefined) continue;
-    const hook = allFuncs.get(s.dropFunc);
-    if (hook !== undefined) dropHookByTag.set(s.typeId, hook);
-  }
-  if (dropHookByTag.size > 0) {
-    const constructed = new Set<number>();
-    const scanConstructs = (instrs: IrInstr[]): void => {
-      const stack: IrInstr[][] = [instrs];
-      while (stack.length > 0) {
-        for (const instr of stack.pop()!) {
-          if (instr.k === "allocStruct") {
-            constructed.add(instr.typeId);
-          } else if (instr.k === "if") {
-            stack.push(instr.else, instr.then);
-          } else if (instr.k === "while") {
-            stack.push(instr.body, instr.condInstrs);
-          } else if (instr.k === "blockScope") {
-            stack.push(instr.body);
-          }
-        }
-      }
-    };
-    for (const fn of module.funcs) {
-      if (fn.extern === undefined && reachable.has(fn.name)) scanConstructs(fn.body);
-    }
-    for (const [tag, hook] of dropHookByTag) {
-      if (constructed.has(tag) && !reachable.has(hook.name)) {
-        reachable.add(hook.name);
-        keptVia.set(hook.name, { parent: undefined, how: "drop hook" });
-        reachWorklist.push(hook);
-      }
-    }
-    while (reachWorklist.length > 0) {
-      const next = reachWorklist.pop()!;
-      scanReachability(next.body, next.name);
-    }
-  }
+  // The two hook families the IR walk cannot reach — the disposal walk's
+  // drop hooks (constructed-objects root them) and the panic hook's fire
+  // path (a reachable registration roots it) — root here, and the walk
+  // resumes over each rooted body's own edges.
+  const panicHookSite = rootHookFamilies({
+    module,
+    reachable,
+    keptVia,
+    reachWorklist,
+    allFuncs,
+    scanReachability,
+    onFireName: setHookFireName,
+  });
   // The `#[export]`-annotated structs' own hooks: a host-built object (the
   // glue constructs it through `rho_abi_alloc_obj` from the type table's
   // shape) is released by `rho_abi_free`, whose disposal walk dispatches the
@@ -781,6 +746,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       called.add("__rho_trap");
     }
   }
+  // The panic hook's emit mark (the reach walk rooted `panicHookFire` when a
+  // registration existed): the variant trap body, the fire path and the
+  // export prologues' flag reset all read it. A module without a
+  // registration emits today's trap body, byte for byte.
+  setHookEmit(panicHookSite);
   // The n-ary concat helpers allocate their result and consume their pieces,
   // both through fixed runtime calls.
   const concatArityWanted = new Map<string, InterpPieceKind[]>();
@@ -1365,6 +1335,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the disposal walk — on a drop hook. Any other target past the span names
   // a user function the runtime has no business calling, so it means an
   // inclusion edge was missed and the module would be broken.
+  // The panic hook's fire path: the variant trap body dispatches the rooted
+  // rho function — an IR body, not a runtime helper — so its index joins the
+  // exemption set beside the drop hooks (empty without a registration).
+  const panicHookTargets = new Set<number>();
+  if (hookEmit) {
+    const fireIdx = funcIndices.get(hookFireName);
+    if (fireIdx === undefined) {
+      throw new Error("internal: the panic hook's fire path was rooted but never indexed");
+    }
+    panicHookTargets.add(fireIdx);
+  }
   const runtimeNames: string[] = [
     ...definedFixed.map((ord) => runtimeDefs[ord]![0]),
     ...(dynamicCore ? [] : usedWide.map((h) => h.name)),
@@ -1377,7 +1358,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (let i = 0; i < runtimeCount; i++) {
     for (const target of scanBodyCalls(bodies[i]!)) {
       const ord = target - importedFuncs;
-      if (ord >= runtimeCount && !dropHookTargets.has(target)) {
+      if (ord >= runtimeCount && !dropHookTargets.has(target) && !panicHookTargets.has(target)) {
         throw new Error(
           `internal: runtime helper '${runtimeNames[i]}' calls '${ord >= 0 && ord < runtimeDefs.length ? runtimeDefs[ord]![0] : `#${target}`}', which is not included`,
         );
@@ -1947,6 +1928,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ...(opts !== undefined ? { opts } : {}),
     exportedTypes,
     coreVersion,
+    hookPath: panicHookSite,
   });
 
   // The report leaves last, over finished bytes: every number in it was

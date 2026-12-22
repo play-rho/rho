@@ -78,6 +78,14 @@ fn unreachable(message: string) -> unit
 
 Mark a branch no input can reach; the run ends with the assertion trap record carrying the message if it ever executes.
 
+### `setPanicHook`
+
+```rho
+fn setPanicHook(hook: fn(TrapInfo)) -> unit
+```
+
+Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves only in a project build — the hook's fire path rides the composite's core route, and a lone file's compile refuses with the move-to-a-project voice (E0234). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's `hookPath` flag records which shape the module carries.
+
 ## Types
 
 ### `i32`
@@ -999,6 +1007,10 @@ fn upgrade() -> Option[T]
 ```
 
 Return `Some(value)` when the weak reference is still alive, `None` otherwise. User surface: `w.upgrade()`.
+
+### `TrapInfo`
+
+What a registered panic hook receives on every trap: `kind` (the trap record's kind word), `msg` (the rendered message, empty where the kind carries none), `file` (the entry source path), `offset` (the failing site's byte offset), and `frames` (a debug build's shadow-stack frames, innermost first; empty in a release build). Built by the runtime's fire path from the trap record and the shadow stack; handed to the hook `setPanicHook` registered.
 
 ## Traits
 

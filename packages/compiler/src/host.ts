@@ -92,9 +92,14 @@ import { TRAP_RECORD_ADDR } from "./ir.js";
  * spells (a literal, the content digest, or the module-hash digest; the
  * empty string when the build names none, the byte-identity default) — the
  * identity field `rho run --build-info` prints, the generated glue reports
- * and the capability page shows.
+ * and the capability page shows. 10 appended the PANIC-HOOK BYTE — one
+ * bool after the build identity, 1 when the build's reachable code
+ * registered a hook (`setPanicHook`): the module's trap path fires the
+ * registered closure with the record's contents before the `unreachable`
+ * ends the call, and the byte is how a host knows the module may run rho
+ * code inside its own trap path. Every other build records 0.
  */
-export const RHO_ABI_VERSION = 9;
+export const RHO_ABI_VERSION = 10;
 
 
 /**
