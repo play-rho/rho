@@ -91,11 +91,13 @@ describe("emit: demand-driven runtime", () => {
     // slot hash grew its eight-byte rounds and the disposal walk gained the
     // control-array push (5755 measured; 4906 before that), again for the
     // trap law (the leak answer's export entry, name entry and body, plus
-    // main's eight-byte entry-word recording), and again when the memory
+    // main's eight-byte entry-word recording), again when the memory
     // statistics' helpers and getters joined the runtime a map-and-drop
-    // module pulls.
+    // module pulls, and +42 more for the rho_abi record grammar's
+    // reshaping (the 8-byte prologue plus the length-framed records) —
+    // 7031 measured on that composite.
     assert.ok(bodyCount(wasm) < 30, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 7000, `map module is ${wasm.length} bytes`);
+    assert.ok(wasm.length < 7100, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

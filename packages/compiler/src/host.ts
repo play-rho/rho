@@ -19,82 +19,19 @@
  * a callback and the input bytes come from one.
  */
 
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR, readRhoAbi } from "./abi.js";
 import { typedExternImports } from "./typedexterns.js";
-import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./features.js";
+import { missingWasmFeatures, wasmFeatureProbe } from "./features.js";
 import { TRAP_RECORD_ADDR } from "./ir.js";
 
 /**
- * The `rho_abi` custom section's format version — the constant an ABI
- * consumer checks first, so a mismatched glue and module fail loudly instead
- * of corrupting memory. Bump when the section's layout or the export
- * signature alphabet changes INCOMPATIBLY after a release (nothing is
- * published that an earlier-versioned module could meet: the numbering was
- * reset from the pre-release development history — whose versions 1..5
- * exist only in this repository's git history — to 1 before the first
- * publish, and no migration shims exist or are needed). Version 1 recorded
- * boundary value KINDS only (one kind byte per parameter/result: scalar,
- * string, bytes, array-byte, plus the composite kinds
- * struct/enum/option/result, each spelling its own shape). Version 2
- * extends every fn signature (exports and the import
- * table alike) with each parameter's SOURCE NAME, one string per parameter
- * after its VALUE: the rho source's parameter identifier (empty when the
- * producer has none, say a hand-built section), so generated declarations
- * and glue spell `count(n: i32)` instead of a positional `arg0` — see
- * `RhoAbiExport.paramNames`/`RhoAbiImport.paramNames`. A reader that only
- * implements an earlier version refuses a later section loudly rather than
- * guessing, and a v2 reader refuses a v1 section the same way (an old
- * module carries no names to recover; its declarations cannot be spelled).
- * The section also
- * records the module's IMPORT surface — one entry per reachable `extern`
- * declaration (module name, field name, the same VALUE-plus-name encoding per
- * parameter and result) after the export table, so a binding generator can
- * type the host functions a module expects; rich extern values ride the
- * same kinds and the same pointer/ownership law the rich exports do
- * (parameters borrowed, results allocated through the module's own
- * `rho_abi_alloc` — see wasm/abiwrappers.ts). This lives in the host module
- * on purpose: the version is the host-side contract, and keeping the host
- * free of the emitter lets a page import the barrel without dragging the
- * compiler's runtime names in.
- *
- * Version history: 1 the original kind set; 2 added the per-parameter source
- * names; 3 records the Option/Result payload slot offsets (the packed enum
- * variant tag makes the slot width-dependent: +12 for a 4-byte inner, +16 for
- * an 8-byte one — recorded, never recomputed, per the section's own law); 4
- * records an EXPORT parameter's trailing default — a has-default byte per
- * parameter and, when set, the folded constant VALUE (a scalar or a string),
- * so the generated glue fills an omitted JS argument with the same constant
- * the rho source's call sites evaluate; 5 records the module's WASM FEATURE
- * set — a u32 count and that many names, right after the compiler version
- * string and before the export table — the optional wasm tiers the module's
- * code needs (baseline is the default and records nothing; std/simd code
- * records `simd`; a build declaring a reserved tier records it), so every
- * host probes the features with `WebAssembly.validate` over tiny probe
- * modules BEFORE instantiating and refuses naming the missing ones (see
- * features.ts); 6 records the module's CAPABILITY set right after the
- * feature list — a u32 count and that many names: the feature list's wasm
- * tiers plus the built-in host groups (`rho_clock`, `rho_canvas`,
- * `rho_webaudio`, `rho_serial`, `rho_webcodecs`, `rho_webgl`, `rho_webgpu`,
- * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_env`, `rho_debug`)
- * among the import table's namespaces, in canonical order — the one
- * self-describing "what does this module need" list the capability page and
- * `rho doc --capabilities` read (see capabilities.ts). The import table
- * stays unchanged: an extern refuses defaults, so an imported signature
- * never carries one. 7 appended the exported-type table after the import
- * table (the `#[export]` law's shape records). 8 appended the CORE HASH —
- * the core surface's identity, one hex string after the exported-type
- * table — and widened the export-kind byte with 3 (global): the
- * core-provider build exports the runtime globals and the identity hash,
- * and the section mirrors the wasm export section, globals included. Both
- * moves kept every existing field in place (additive appends) and both
- * moved the counter, because an old reader's law refuses trailing bytes
- * rather than stepping over them. 9 appended the BUILD IDENTITY — one
- * string after the core version pair, the `EmitOptions.buildId` the build
- * spells (a literal, the content digest, or the module-hash digest; the
- * empty string when the build names none, the byte-identity default) — the
- * identity field `rho run --build-info` prints, the generated glue reports
- * and the capability page shows.
+ * The ABI version constants this host implements — `RHO_ABI_MAJOR`/
+ * `RHO_ABI_MINOR`, the `abiMajor.abiMinor` pair the section's prologue
+ * carries — live in abi.ts beside the one reader that checks them: one
+ * reader, one place the numbering is named. The loader imports them from
+ * there; the pre-grammar integer counter and its per-version layout
+ * history are gone with the positional layout they numbered.
  */
-export const RHO_ABI_VERSION = 9;
 
 
 /**
@@ -466,21 +403,24 @@ export function wasiImports(
 }
 
 /**
- * Thrown by `instantiateRho` when the module's `rho_abi` custom section
- * names a format version other than the one this host implements. The
- * version guards the whole binary contract — trap-record layout, heap
- * header shape, export signatures — so a mismatched pair must refuse to
- * load instead of reading a future module's memory wrong.
+ * Thrown by `instantiateRho` when the module's `rho_abi` prologue names an
+ * `abiMajor` other than the one this host implements — the one refusal the
+ * versioning law has (an `abiMinor` addition never refuses; its unknown
+ * clear-bit records simply skip). The major guards the whole binary
+ * contract — prologue, record grammar, kind meanings — so a mismatched
+ * pair must refuse to load, naming both numbers, instead of reading a
+ * future module's memory wrong.
  */
 export class RhoAbiMismatch extends Error {
-  /** The version the module was built with. */
-  readonly moduleVersion: number;
-  /** The version this host implements. */
-  readonly hostVersion: number;
+  /** The abiMajor.abiMinor pair the module was built with. */
+  readonly moduleVersion: { major: number; minor: number };
+  /** The abiMajor.abiMinor pair this host implements. */
+  readonly hostVersion: { major: number; minor: number };
 
-  constructor(moduleVersion: number, hostVersion: number) {
+  constructor(moduleVersion: { major: number; minor: number }, hostVersion: { major: number; minor: number }) {
     super(
-      `module needs rho ABI version ${moduleVersion}, this host implements ${hostVersion} — recompile the module`,
+      `module needs rho ABI ${moduleVersion.major}.${moduleVersion.minor}, this host implements ` +
+        `${hostVersion.major}.${hostVersion.minor} — recompile the module`,
     );
     this.name = "RhoAbiMismatch";
     this.moduleVersion = moduleVersion;
@@ -547,65 +487,6 @@ export class RhoFeatureUnsupported extends Error {
     this.name = "RhoFeatureUnsupported";
     this.missing = missing;
   }
-}
-
-/**
- * The `rho_abi` format version a compiled module carries, or undefined when
- * the bytes hold no such section (a module from another producer, or a
- * hand-trimmed one), or when a section header does not fit the module (a
- * truncated or hostile walk: the checks are the same discipline the full
- * reader in abi.ts applies, because a section header is untrusted input — a
- * walk that trusted a claimed name length or section size could be driven
- * past the module's end to build an arbitrary-length string, a host crash
- * from a few bytes of module). The version check applies only when the
- * section is present. Walks the section headers (id 0 custom sections,
- * LEB128 sizes) without any dependency on the emitter.
- */
-export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
-  let p = 8; // the fixed magic + version header
-  const u32 = (): number => {
-    let result = 0;
-    let shift = 0;
-    for (;;) {
-      if (p >= wasm.length) return NaN; // truncated LEB: malformed walk
-      const byte = wasm[p++]!;
-      result += (byte & 0x7f) * 2 ** shift; // + keeps the walk off int32 wrap
-      shift += 7;
-      if ((byte & 0x80) === 0) return result;
-    }
-  };
-  const name = (len: number): string => {
-    if (p + len > wasm.length) return ""; // claimed length past the module: malformed
-    let text = "";
-    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
-    return text;
-  };
-  while (p < wasm.length) {
-    const id = wasm[p++]!;
-    const size = u32();
-    if (Number.isNaN(size)) return undefined;
-    const bodyEnd = p + size;
-    // A section body must fit inside the module and move the walk forward;
-    // anything else is a malformed binary (this also rules out a hostile
-    // negative size rewinding the cursor). The engine rejects the module on
-    // the same grounds, so refusing here only saves it the work.
-    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
-    if (id === 0) {
-      const nameLen = u32();
-      if (Number.isNaN(nameLen)) return undefined;
-      const nameStart = p;
-      if (name(nameLen) === "rho_abi") {
-        const version = u32();
-        // A section too short to hold the version is malformed metadata, not
-        // a readable version: report no section (the engine's own view of
-        // such a module is a validation error either way).
-        return Number.isNaN(version) ? undefined : version;
-      }
-      p = nameStart + nameLen;
-    }
-    p = bodyEnd;
-  }
-  return undefined;
 }
 
 /**
@@ -895,23 +776,38 @@ export async function instantiateRho(
   const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(wasm)
     ? new Uint8Array(wasm.buffer as ArrayBuffer, wasm.byteOffset, wasm.byteLength)
     : new Uint8Array(wasm);
-  const abi = readRhoAbiVersion(bytes);
-  if (abi !== undefined && abi !== RHO_ABI_VERSION) {
-    throw new RhoAbiMismatch(abi, RHO_ABI_VERSION);
+  // The one reader walks the section (the prologue's identity pair, the
+  // feature list, everything else the loader and the probes need); the
+  // refusal reason tells a section-less module (another producer's, or a
+  // hand-trimmed one — the coarse fallback applies) from a refused one.
+  let refusal: string | undefined;
+  let modulePair: { major: number; minor: number } | undefined;
+  const abi = readRhoAbi(bytes, {
+    refuse: (reason) => (refusal = reason),
+    onPrologue: (abiVersion) => (modulePair = abiVersion),
+  });
+  if (refusal !== undefined) {
+    if (abi !== undefined) throw new Error("unreachable: a refusal always refuses the section");
+    if (refusal.startsWith("the module carries no rho_abi section")) {
+      // Section-less: the coarse fallback below decides.
+    } else if (refusal.startsWith("module needs rho ABI")) {
+      throw new RhoAbiMismatch(modulePair!, { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR });
+    } else {
+      throw new Error(`this module's rho_abi section is unreadable: ${refusal} — recompile the module`);
+    }
   }
   // Feature probing before any instantiate work: a module whose `rho_abi`
   // section records the wasm features its code needs is checked tier by
   // tier — `WebAssembly.validate` over one tiny probe module per recorded
   // feature — and a feature the engine cannot prove refuses the
   // instantiation BY NAME (RhoFeatureUnsupported) instead of the engine's
-  // bare CompileError. A section-less module (another producer, or a
-  // hand-trimmed one) keeps the coarse fallback: a module the engine cannot
-  // validate on a v128-less engine is a SIMD module, refused as such; a
-  // valid module proceeds and any genuine validation failure then surfaces
-  // from instantiate itself with its own precise message.
-  const features = readRhoAbiFeatures(bytes);
-  if (features !== undefined) {
-    const missing = missingWasmFeatures(features);
+  // bare CompileError. A section-less module keeps the coarse fallback: a
+  // module the engine cannot validate on a v128-less engine is a SIMD
+  // module, refused as such; a valid module proceeds and any genuine
+  // validation failure then surfaces from instantiate itself with its own
+  // precise message.
+  if (abi !== undefined) {
+    const missing = missingWasmFeatures(abi.features);
     if (missing.length > 0) throw new RhoFeatureUnsupported(missing);
   } else if (!WebAssembly.validate(bytes) && !simdSupported()) {
     throw new RhoSimdUnsupported();

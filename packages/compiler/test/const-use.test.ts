@@ -229,14 +229,12 @@ describe("const-at-use: the measured size pin", () => {
     // +9 on the OOM-site landing (4642 → 4651), the same law the set-fill
     // probe's note carries: the universal site argument rides every
     // rho_alloc call, and the push/get bodies this module pulls carry the
-    // extra constant. +86 on the trap-law composite: the __rho_trap_leaked
-    // answer joins every module (its export entry, name-section entry and
-    // body) and main's prologue records the live count into the fixed
-    // entry word (eight bytes). Then the memory statistics' two counting
-    // helpers and six getters joined the fixed runtime this
-    // allocating-and-dropping module pulls, plus the count call in
-    // rho_alloc's tail and the recycle sites' calls.
-    assert.equal(wasm.length, 5672);
+    // extra constant.
+    // +42 on the record grammar's reshaping; +87 more on the trap-law
+    // composite (the OOM-site comment above names the pin's earlier movers,
+    // and the trap law's own entry is the same shape every module carries)
+    //; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
+    assert.equal(wasm.length, 5713);
   });
 });
 
@@ -518,12 +516,9 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    // +86 on the trap-law composite: the __rho_trap_leaked answer joins
-    // every module (its export entry, name-section entry and body) and
-    // main's prologue records the live count into the fixed entry word
-    // (eight bytes); the six statistics getters ride beside it in every
-    // module.
-    assert.equal(wasm.length, 5348);
+    // +42 on the record grammar's reshaping, +87 more on the trap-law
+    // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
+    assert.equal(wasm.length, 5389);
   });
 });
 

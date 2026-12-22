@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import {
   compile,
   instantiateRho,
-  readRhoAbiFeatures,
   TRACE_STACK_COUNT,
   TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
+  readRhoAbi,
 } from "../src/index.js";
 
 /**
@@ -172,13 +172,13 @@ const TIER = ["simd", "tail-call"];
 describe("the tail-call tier's codegen", () => {
   it("the off build keeps the depth wall: the disqualified cycle traps at the stack budget and records no tier", async () => {
     const bytes = compileOk(disqCycle(6), BASE);
-    assert.deepEqual(readRhoAbiFeatures(bytes), [], "a no-feature build records nothing");
+    assert.deepEqual(readRhoAbi(bytes)!.features, [], "a no-feature build records nothing");
     await runTrapped(disqCycle(1_000_000), BASE);
   });
 
   it("the declared tier turns the disqualified cycle into a constant-depth chain", async () => {
     const bytes = compileOk(disqCycle(6), TIER);
-    assert.deepEqual(readRhoAbiFeatures(bytes), ["tail-call"], "a fired site records the tier");
+    assert.deepEqual(readRhoAbi(bytes)!.features, ["tail-call"], "a fired site records the tier");
     const deep = await runMain(disqCycle(2_000_000), TIER);
     assert.equal(deep.exit, 1, "2,000,000 alternating tail calls complete (2,000,000 is even)");
   });
@@ -194,7 +194,7 @@ describe("the tail-call tier's codegen", () => {
 
   it("a heap result crosses every tail frame and is released exactly once", async () => {
     const bytes = compileOk(heapChain(6), TIER);
-    assert.deepEqual(readRhoAbiFeatures(bytes), ["tail-call"]);
+    assert.deepEqual(readRhoAbi(bytes)!.features, ["tail-call"]);
     const off = await runMain(heapChain(200), BASE);
     const on = await runMain(heapChain(200), TIER);
     assert.equal(off.exit, on.exit, "same heap answer on both sides of the gate");
@@ -204,7 +204,7 @@ describe("the tail-call tier's codegen", () => {
 
   it("a unit-returning disqualified cycle reaches constant depth too", async () => {
     const bytes = compileOk(disqUnitCycle(6), TIER);
-    assert.deepEqual(readRhoAbiFeatures(bytes), ["tail-call"], "unit tail calls fire (no result widths to match)");
+    assert.deepEqual(readRhoAbi(bytes)!.features, ["tail-call"], "unit tail calls fire (no result widths to match)");
     const deep = await runMain(disqUnitCycle(2_000_000), TIER);
     assert.equal(deep.exit, 1);
     await runTrapped(disqUnitCycle(1_000_000), BASE);
@@ -218,13 +218,13 @@ fn main() -> i32 { (h(1) + h(2)) as i32 }
 `,
       TIER,
     );
-    assert.deepEqual(readRhoAbiFeatures(bytes), [], "the tier records only when a return_call byte went out");
+    assert.deepEqual(readRhoAbi(bytes)!.features, [], "the tier records only when a return_call byte went out");
   });
 
   it("fn-value tail dispatches keep the depth wall on both sides of the gate", async () => {
     const off = compileOk(fnValueCycle(6), BASE);
     const on = compileOk(fnValueCycle(6), TIER);
-    assert.deepEqual(readRhoAbiFeatures(on), ["tail-call"], "the statically-known fnref thunks' own direct tail pairs fire");
+    assert.deepEqual(readRhoAbi(on)!.features, ["tail-call"], "the statically-known fnref thunks' own direct tail pairs fire");
     assert.ok(!Buffer.from(off).equals(Buffer.from(on)), "the dispatch sites themselves differ from the off build");
     // The dispatch edges stay plain (the let-bound value's own release sits
     // between the dispatch and the return), so the cycle still burns frames
@@ -244,7 +244,7 @@ fn main() -> i32 { (h(1) + h(2)) as i32 }
     const on = await runMain(qualifiedCycle(1_000_000), TIER);
     assert.equal(off.exit, on.exit, "same answer at depth under both builds");
     const bytes = compileOk(qualifiedCycle(6), TIER);
-    assert.deepEqual(readRhoAbiFeatures(bytes), [], "the trampoline's shapes belong to the loop rewrite, not the tier");
+    assert.deepEqual(readRhoAbi(bytes)!.features, [], "the trampoline's shapes belong to the loop rewrite, not the tier");
   });
 
   it("the debug build's shadow call stack stays exact through the tail chain", async () => {

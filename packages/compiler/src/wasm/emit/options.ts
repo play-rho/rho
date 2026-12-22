@@ -97,10 +97,32 @@ export interface EmitOptions {
    */
   moduleName?: string;
   /**
-   * The compiler's version, written into the `rho_abi` custom section next
-   * to the ABI version and the export signatures.
+   * The compiler's version, written into the `rho_abi` custom section's
+   * identity record next to the ABI version and the export signatures.
    */
   compilerVersion?: string;
+  /**
+   * The build identity recorded into the identity record beside the
+   * compiler version. Three spellings:
+   *
+   * - a literal string: recorded verbatim (`--build-id=v2.3.1` or a git
+   *   hash) — the value the glue reports and the capability page shows;
+   * - `"content"`: the compiler digests the compile's own inputs — the
+   *   composite source plus each `define` entry in sorted-key order — with
+   *   SHA-256, so builds of the same content share the identifier and any
+   *   changed input (source or override) changes it;
+   * - `"module-hash"`: the emitter digests every byte the module carries
+   *   BEFORE the `rho_abi` section — the digest cannot include the section
+   *   that records it (no self-describing fixed point), so it is defined as
+   *   the hash of the plain module's other sections, and two builds of the
+   *   same inputs hash the same bytes and record the same identifier.
+   *
+   * Unset (the default, the byte-identity law): the section records the
+   * empty string and nothing else moves — `rho run --build-info` prints
+   * `none`. The `content` and `module-hash` spellings are reserved words in
+   * the CLI's `--build-id` grammar; any other spelling is a literal.
+   */
+  buildId?: string;
   /**
    * The stack-byte budget the emitted check enforces, or `false` to emit no
    * check at all. Default 524288 (512 KiB) — the smallest native wasm stack
@@ -462,28 +484,6 @@ export interface EmitOptions {
    * byte-identical. Absent: every constant keeps its source initializer.
    */
   define?: Record<string, string>;
-  /**
-   * The build identity recorded into the module's `rho_abi` section (ABI
-   * v9's trailing string, empty when unset). Three spellings:
-   *
-   * - a literal string: recorded verbatim (`--build-id=v2.3.1` or a git
-   *   hash) — the value the glue reports and the capability page shows;
-   * - `"content"`: the compiler digests the compile's own inputs — the
-   *   composite source plus each `define` entry in sorted-key order — with
-   *   SHA-256, so builds of the same content share the identifier and any
-   *   changed input (source or override) changes it;
-   * - `"module-hash"`: the emitter digests every byte the module carries
-   *   BEFORE the `rho_abi` section — the digest cannot include the section
-   *   that records it (no self-describing fixed point), so it is defined as
-   *   the hash of the plain module's other sections, and two builds of the
-   *   same inputs hash the same bytes and record the same identifier.
-   *
-   * Unset (the default, the byte-identity law): the section records the
-   * empty string and nothing else moves — `rho run --build-info` prints
-   * `none`. The `content` and `module-hash` spellings are reserved words in
-   * the CLI's `--build-id` grammar; any other spelling is a literal.
-   */
-  buildId?: string;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */
