@@ -408,6 +408,17 @@ return class extends Base {
         this.lowerClosureCreation(expr, dst);
         return;
 
+      case "ComptimeExpr":
+        // The comptime prefix never lowers: a constant whose evaluation
+        // succeeded carries its folded value (the mention path reads
+        // `cnst.value` and never the initializer), and a refused
+        // evaluation already failed the compile with E0239. This case
+        // exists so an error-recovery walk (a value-less def whose
+        // mentions lower defensively) evaluates the wrapped call as the
+        // ordinary runtime call it types as.
+        this.evalExpr((expr as { expr: Expr }).expr, dst);
+        return;
+
       case "ErrorExpr":
         return;
     }

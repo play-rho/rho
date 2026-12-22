@@ -519,6 +519,16 @@ export interface EmitOptions {
    * the shape before the key existed.
    */
   host?: { wasi?: WasiSetting };
+  /**
+   * The comptime evaluation's budgets (`[build.comptime]` in rho.toml): the
+   * ceilings one `const NAME: T = comptime f(args);` evaluation may spend —
+   * `maxSteps` over the evaluator's statement/expression steps and
+   * `maxDepth` over its call frames. The checker enforces them where the
+   * evaluation runs; exceeding either refuses with E0239 naming the budget
+   * and the raise. Absent: the defaults the checker states (4,000,000
+   * steps, 256 frames) — the std range tables build well inside them.
+   */
+  comptime?: { maxSteps?: number; maxDepth?: number };
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */

@@ -877,6 +877,12 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       // argument of a call's argument list, which prints as one comma
       // entry).
       return `${formatExpr(ctx, expr.expr, level)}...`;
+    case "ComptimeExpr":
+      // The compile-time prefix prints tight against its operand — the
+      // postfix call completes inside the prefix's own text, so the whole
+      // form round-trips through the parser (the operator-operand law the
+      // unary forms follow).
+      return `comptime ${formatExpr(ctx, expr.expr, level)}`;
     case "PathExpr":
       return expr.segments.join(".");
     case "UnaryExpr": {

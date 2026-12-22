@@ -982,6 +982,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0239",
+    name: "comptime-eval",
+    phase: "type checker",
+    family: "the comptime evaluation law",
+    summary:
+      "a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)",
+    cause:
+      "the comptime prefix evaluates a pure function at compile time under a stated budget: the callee is a function this compile holds the source of, everything it reaches stays inside that world (no externs — the binary-package law — no I/O, no clocks), its arguments are the constant-expression family (literals, constants declared before it, the arithmetic over them), its computation runs on the language's pure data and control flow (locals, arrays, structs, tuples, enums, if/match/while/for, and the carried pure builtins), and every failure the runtime would trap on refuses instead — a constant has no runtime to trap in. Comptime constants evaluate in declaration order, so a callee reads only constants declared before its own",
+    fix:
+      "spell the callee as a plain function whose body this compile carries, keep its computation pure and inside the budgets (raise [build.comptime] max-steps or max-depth when the computation is genuinely large), pass only compile-time argument values, and replace the constructs the evaluator does not carry (closures, fn values, slices, `?`, maps and sets, string templates, variadic gathers) with the carried spellings; a call whose body is an extern or a binary package's function cannot evaluate — compute the value in source, or keep the call at runtime",
+    example:
+      "comptime evaluation of 'T' called 'boom', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0239); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets",
+    repro: {
+      source:
+        'extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }',
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1271,8 +1289,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0238 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate) and the next checker family takes the table's next code",
-    next: "E0239",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0239 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family, E0234 the float literal fit family, E0235 the panic hook's composite-only registration, E0236 the associated-member binding law, E0237 the impl-ownership and extension-method families, E0238 the host surface's wasi-tier gate, E0239 the comptime evaluation law) and the next checker family takes the table's next code",
+    next: "E0240",
   },
   {
     prefix: "E03",

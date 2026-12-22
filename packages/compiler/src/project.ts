@@ -2473,6 +2473,9 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // library flag (a library's main has no `_start` wrapper to refuse).
     ...(options.build?.host?.wasi !== undefined ? { hostWasi: options.build.host.wasi } : {}),
     ...(options.build?.library === true ? { libraryBuild: true } : {}),
+    // The comptime budgets: the build's `[build.comptime]` ceilings, handed
+    // to the checker whose drain runs the evaluations.
+    ...(options.build?.comptime !== undefined ? { comptime: options.build.comptime } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),

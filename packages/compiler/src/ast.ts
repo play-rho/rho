@@ -893,6 +893,7 @@ export type Expr =
   | LoopExpr
   | ClosureExpr
   | SpreadExpr
+  | ComptimeExpr
   | ErrorExpr;
 
 /**
@@ -907,6 +908,26 @@ export type Expr =
  */
 export interface SpreadExpr {
   kind: "SpreadExpr";
+  expr: Expr;
+  span: Span;
+}
+
+/**
+ * The opt-in compile-time evaluation prefix: `const T: T2 = comptime f(args);`.
+ * The parser accepts `comptime` before any prefix expression; the checker
+ * confines the form — a ComptimeExpr is legal ONLY as a whole top-level
+ * constant's initializer, and the expression it wraps must be one call — so
+ * `comptime` everywhere else refuses with the pointed spelling (E0239). The
+ * wrapped call evaluates at compile time under the build's stated budgets
+ * (steps and depth): the callee must be a function whose body the compiler
+ * holds and whose evaluation stays pure (no externs, no I/O, no clocks), and
+ * the result becomes the constant's compile-time value — a heap aggregate in
+ * the static pool, a scalar the folded family carries — exactly the shapes
+ * the aggregate-constant law already serves.
+ */
+export interface ComptimeExpr {
+  kind: "ComptimeExpr";
+  /** The wrapped expression: the checker accepts exactly one call here. */
   expr: Expr;
   span: Span;
 }
