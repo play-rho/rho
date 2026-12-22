@@ -21,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin } from "../dist/index.js";
 import { checkAbiWithinRuntime, rhoAbiPairOf } from "@play-rho/cli/embed";
+import { RHO_ABI_MAJOR, RHO_ABI_MINOR } from "@play-rho/compiler";
 import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -290,10 +291,14 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
   it("an installed package whose marker minor is newer than the runtime's fails the vite build naming both pairs", async () => {
     const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-    // The lib build's own marker spells the pair.
-    assert.equal(pkg.rho.abi, "1.1", `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
+    // The lib build's own marker spells the toolchain's pair (the same
+    // constants the compiler emits, imported here so the fixture cannot
+    // drift from the build).
+    const own = `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`;
+    assert.equal(pkg.rho.abi, own, `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
     const saved = pkg.rho.abi;
-    pkg.rho.abi = "1.2";
+    pkg.rho.abi = `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR + 1}`;
+    const newer = pkg.rho.abi;
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abinewer-"));
     try {
@@ -311,8 +316,8 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 1\.2/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.1/);
+          assert.match(message, new RegExp(`built for rho ABI ${newer.replace(/\./g, "\\.")}`), `both numbers named:\n${message}`);
+          assert.match(message, new RegExp(`provides ABI ${own.replace(/\./g, "\\.")}`));
           assert.match(message, /Rebuild the package/);
           return true;
         },
@@ -346,7 +351,7 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /built for rho ABI 0\.9/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 1\.1/);
+          assert.match(message, new RegExp(`provides ABI ${RHO_ABI_MAJOR}\\.${RHO_ABI_MINOR}`));
           assert.match(message, /major differs/);
           return true;
         },

@@ -104,19 +104,22 @@ sub-module's page; the pages' signatures and doc comments are generated
 from the package's sources as the std pages' are; the site's test pins
 the libraries' pages and their search entries.
 
-## 52. The ABI — phases 4 to 6
+## 52. The ABI — phases 5 and 6
 
 **Why.** The ABI is a specification (`spec/abi.md`, rho-abi-1) with its
 conformance leg (a), core is a package whose bytes are identical to the
 emitted runtime's, core.builtins is rho source and `std = false` is proven.
-What the spec marks *in flight* is still open: the dynamic library
-artifacts, cross-module linking, the bootstrap set and the declared host
-surface.
+What the spec marks *in flight* is still open: cross-module linking, the
+bootstrap set and the declared host surface. (Phase 4 landed: `rho
+build --lib`'s dynamic shape — `<name>.wasm` importing `rho.core` and the
+modules it uses, `<name>.js` (a one-function loader), `<name>.d.ts`,
+`<name>.abi.json`, with the loader and the glue importing their types from
+`@play-rho/runtime`'s package — and its acceptance legs, the conformance
+test's (b) and (c), the release artifact's no-name-section law with the
+`$`-prefixed-only link-export surface, and the `.d.ts` law (no `rho_*`
+identifier, every exported type through `Type.new`).)
 
-**Change.** (4) `rho build --lib`'s dynamic shape — `<name>.wasm` importing
-`rho.core` and the modules it uses, `<name>.js` (a one-function loader),
-`<name>.d.ts`, `<name>.abi.json`; the loader and the glue import their types
-from `@play-rho/runtime`'s package. (5)
+**Change.** (5)
 Cross-module imports — shared memory and table, type IDs through core's
 registry resolved at instantiation by the **structural content hash** of
 the type (item 125's type pool, never a compiler's mangled name), the
@@ -141,17 +144,9 @@ names the manifest spelling over the tier recording that stands
 `std/stream` and `std/fs`, a host binding no fs shim refusing by name at
 instantiate): `none` makes `print` a compile error naming the setting.
 
-**Acceptance.** The conformance test's legs (b) and (c): a dynamic module
-loads against a core instance from plain JavaScript with no rho package on
-the page, and a module whose `coreMajor` differs, or whose required
-`coreMinor` the running core does not meet, is refused with a
-`TypeError` naming both. `[host] wasi = "none"` makes `print` a compile
-error naming the setting. The
-release artifact of a dynamic library has no name section and, besides its
-`#[export]` names, only `$`-prefixed link exports. A library's `.d.ts`
-contains no `rho_*` identifier and constructs every exported type through
-`Type.new`. A consumer that reaches two of a binary dependency's forty
-exports links a module whose other thirty-eight function bodies are
+**Acceptance.** `[host] wasi = "none"` makes `print` a compile error
+naming the setting. A consumer that reaches two of a binary dependency's
+forty exports links a module whose other thirty-eight function bodies are
 replaced with `unreachable` and whose unreferenced data segments are
 gone, with outputs
 bit-identical to the all-source build; an instantiation missing from a

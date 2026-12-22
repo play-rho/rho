@@ -7175,6 +7175,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the runtime package's `rho.abi` marker tracks the ABI pair again** —
+  the collection-kinds minor (abi 1.2) left the field at `1.1`, so the
+  plugins' build-time gate (`checkAbiWithinRuntime`, reading the field
+  through `runtimeAbiPair`) refused every fresh `rho build --lib`
+  package: the skeleton's own marker carries the compiler's `1.2`, a
+  minor "newer than the runtime's", and a vite build over an installed
+  package failed naming both pairs. The field wears `1.2` (the same pair
+  the runtime's own gate exports), the runtime suite pins the field to
+  that pair so the next minor bump cannot skip it, the vite-plugin gate
+  tests read both sides from the compiler's exported constants (the
+  newer-minor fixture rises to `1.3`), the README's example marker
+  spells `1.2`, and the installed-package vite build and the
+  package-readmes marker pin run again.
+
 - **A temp an allocation reads keeps its store: the emit plan's read-count
   scan missed the operand reads of `allocStruct` fields, `allocEnum`
   payloads and `allocClosure` captures** — the plan's fold laws judge a
