@@ -1065,6 +1065,54 @@
     ]
    },
    "note": "the indexed-element read's retained-window elision (the arena probe's adjacent lever, lab/notes/arena.md fact 4): the census kernels are the probe's own lab/arena/today-structs.rho and reuse-structs.rho, whose 4x64x1000 indexed field reads are 256k get-internal retains + 256k/257k releases per run on the off side and zero retains (the frame's own array release the only drops) on the promoted side; stdout byte-identical across sides and rounds on every run; the off build is asserted to carry zero IR dups, so no other pass's traffic rides the delta"
+  },
+  {
+   "record": "scheduling-probe.json",
+   "kind": "absolute",
+   "harness": "lab/sched/run.mjs",
+   "engines": "rho on V8 (12 interleaved rounds, each module's round sample the min of 5 runs, order rotated per round, calibration kernel read per round) plus an optional wasmtime CLI leg (min-of-3 whole-process spawns per round) — the record also holds the Liftoff-locked companion scheduling-probe-liftoff.json (node --no-wasm-tier-up, same recipe)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/sched/run.mjs",
+     "--wasmtime",
+     "6",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/scheduling-probe.json",
+    "headlines": [
+     "walls.base.floor_ms",
+     "ratios.sched-d8.median_ratio",
+     "ratios.sched-d16.median_ratio",
+     "verdict"
+    ]
+   },
+   "note": "todo 97's mandated hand-scheduled fir probe (lab/notes/fir-scheduling-probe.md): the tap stream's 32 unrolled groups are reordered at depths 2/4/8/16/31 — each tap's two element loads move D groups ahead of their mul/add consumers, acc chain order untouched, checksum bit-identical (the committed golden) asserted on every run; verdict NO-GO (every depth holds ratio 1.000 on V8 default and Liftoff-locked; wasmtime shows no sustained win and its deep parkings regress from the +12-bytes-per-moved-pair parking traffic); the item closed on this record"
+  },
+  {
+   "record": "scheduling-probe-liftoff.json",
+   "kind": "absolute",
+   "harness": "lab/sched/run.mjs",
+   "engines": "rho on V8 with tier-up disabled (node --no-wasm-tier-up — the baseline tier locked for the whole run; same interleaved rounds, min-of-5 samples, per-round calibration)",
+   "retake": {
+    "command": [
+     "node",
+     "--no-wasm-tier-up",
+     "lab/sched/run.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/scheduling-probe-liftoff.json",
+    "headlines": [
+     "walls.base.floor_ms",
+     "ratios.sched-d8.median_ratio",
+     "verdict"
+    ]
+   },
+   "note": "the Liftoff-locked companion of scheduling-probe.json — the item's own named tier (V8's baseline scheduling what the emitter writes) held for the whole run instead of only the pre-OSR window; same verdict NO-GO, every depth at ratio 1.000 with d16's parking overhead visible at +7%"
   }
  ]
 }
