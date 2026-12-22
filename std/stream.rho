@@ -1,8 +1,6 @@
-/// stream — the fd 0/1/2 host seam (item 90's streams tier) and the three
-/// standard streams as `std/io` sources and sinks: `stdin()` a buffered
-/// `Reader` over fd 0, `stdout()` the fd 1 sink, `stderr()` the fd 2 sink
-/// (unbuffered per call — a stderr write reaches the host immediately, and
-/// `eprintln`'s own bytes interleave with it in call order). The WASI
+/// stream — the fd 0/1/2 host seam (the manifest's `streams` wasi tier):
+/// `stdin()` a buffered `Reader` over fd 0, `stdout()` and `stderr()` the
+/// fd 1 and fd 2 sinks. The WASI
 /// preview1 `fd_read`/`fd_write` functions are declared HERE and nowhere
 /// else (the fs-tier file functions live in std/fs); a program whose
 /// readers are all buffered and whose output is all `print` declares no

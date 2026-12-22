@@ -549,7 +549,7 @@ export class RhoFsUnavailable extends Error {
   constructor(wanted: string[]) {
     super(
       `the module reads the file system (preview1 ${wanted.map((f) => `'${f}'`).join(", ")}) and this host binds no fs shim — ` +
-        "pass one through the `imports` option (`wasi_snapshot_preview1`, the item-90 fs tier: node:fs on Node, the Origin-Private File System or an in-memory map on a page); " +
+        "pass one through the `imports` option (`wasi_snapshot_preview1`, the fs tier: node:fs on Node, the Origin-Private File System or an in-memory map on a page); " +
         "a host binding neither refuses by name, the way every host group does",
     );
     this.name = "RhoFsUnavailable";

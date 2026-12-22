@@ -1,8 +1,6 @@
-/// fs — the file-system host seam (item 90's fs tier) and the file API over
-/// it: `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one
-/// descriptor), `open` and the one-call helpers (`readFile`, `readText`,
-/// `writeFile`, `appendFile`, `stat`, `exists`, `remove`, `mkdir`,
-/// `mkdirAll`, `listDir`, `rename`). Paths are relative to the host's root
+/// fs — the file-system host seam (the manifest's `fs` wasi tier): `File`
+/// (a `Reader`, `Writer`, `Closer` and `Seek` over one descriptor), `open`
+/// and the one-call helpers. Paths are relative to the host's root
 /// — wasmtime's preopen, the process's working directory, the page's root —
 /// discovered through preview1's prestat dance (the first preopen is the
 /// root; none, and every path call answers `BadFd`).
@@ -52,6 +50,8 @@
 /// Deterministic behavior: as deterministic as the host's file system;
 /// every refusal is an `IoError`, nothing traps.
 ///
+
+// The traits' file answer: every function here speaks std/io's shapes.
 import "io";
 import "std/stream";
 
@@ -275,8 +275,8 @@ fn openRaw(path: string, opts: OpenOpts, mut scratch: Bytes) -> i32 {
     raw_bytes_ptr(bytes),
     bytes.len(),
     oflags,
-    base as i64,
-    inheriting as i64,
+    base,
+    inheriting,
     fdflags,
     raw_bytes_ptr(scratch),
   );
@@ -301,8 +301,8 @@ fn openDirRaw(path: string, mut scratch: Bytes) -> i32 {
     raw_bytes_ptr(bytes),
     bytes.len(),
     2,
-    base as i64,
-    base as i64,
+    base,
+    base,
     0,
     raw_bytes_ptr(scratch),
   );
@@ -343,6 +343,7 @@ pub struct File {
   fill: i32,
   pos: i32,
   eof: bool,
+  closed: bool,
 }
 
 /// Open `path` under the host's root. The modes compose through `OpenOpts`
@@ -356,7 +357,7 @@ pub fn open(path: string, opts: OpenOpts) -> Result[File, io.IoError] {
   if fd < 0 {
     return Result.Err(io.ofErrno(-fd));
   }
-  Result.Ok(File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false })
+  Result.Ok(File { fd, scratch, stage: io.buffer(4096), fill: 0, pos: 0, eof: false, closed: false })
 }
 
 /// Open `path` for reading — `open(path, fs.readOpts())`.
@@ -379,6 +380,9 @@ pub fn openAppend(path: string) -> Result[File, io.IoError] {
 /// fills it, the cursor serves slices, the host's clean end answers `0`.
 impl io.Reader for File {
   fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
     if self.pos >= self.fill {
       if self.eof {
         return Result.Ok(0);
@@ -410,6 +414,9 @@ impl io.Reader for File {
 /// width; `flush` pushes the tail down.
 impl io.Writer for File {
   fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
     let n = stream.fdWrite(self.fd, buf, buf.len(), self.scratch);
     if n < 0 {
       return Result.Err(io.ofErrno(-n));
@@ -426,6 +433,9 @@ impl io.Closer for File {
     if err != 0 {
       return Result.Err(io.ofErrno(err));
     }
+    // The handle is dead: every later read, write and seek on it refuses
+    // BadFd (the staged tail included — nothing serves past the close).
+    self.closed = true;
     Result.Ok(())
   }
 }
@@ -434,6 +444,9 @@ impl io.Closer for File {
 /// `Current` from the cursor, `End` from the size the last stat knew.
 impl io.Seek for File {
   fn seek(mut self, pos: i64) -> Result[i64, io.IoError] {
+    if self.closed {
+      return Result.Err(io.IoError.BadFd);
+    }
     // The new offset lands in the scratch's first eight bytes (lo, hi);
     // whence 0 is the file's start. A dropped stage cursor rides along:
     // the seek invalidates what the buffer staged.
@@ -444,8 +457,9 @@ impl io.Seek for File {
     if err != 0 {
       return Result.Err(io.ofErrno(err));
     }
-    let at = raw_bytes_ptr(self.scratch);
-    Result.Ok(raw_load64(at) + (raw_load64(at + 4) as i64 << 32))
+    Result.Ok(
+      raw_load64(raw_bytes_ptr(self.scratch)) + (raw_load64(raw_bytes_ptr(self.scratch) + 4) << 32),
+    )
   }
 }
 
@@ -511,25 +525,25 @@ impl File {
     if err != 0 {
       return Result.Err(io.ofErrno(err));
     }
-    let at = raw_bytes_ptr(self.scratch);
-    Result.Ok(statAt(at))
+    Result.Ok(statAt(raw_bytes_ptr(self.scratch)))
   }
 }
 
 // The filestat struct's reader: the layout's offsets are the spec's own
-// (size at +24, filetype at +16, the three timestamps at +32/+40/+48).
+// (dev u64@0, ino u64@8, filetype u8@16, nlink u64@24, size u64@32, the
+// three timestamps at +40/+48/+56 — the bytes wasmtime writes).
 fn statAt(at: i32) -> FileStat {
   FileStat {
-    size: word64(at + 24),
+    size: word64(at + 32),
     kind: kindOf(raw_load8(at + 16)),
-    accessedNs: word64(at + 32),
-    modifiedNs: word64(at + 40),
-    createdNs: word64(at + 48),
+    accessedNs: word64(at + 40),
+    modifiedNs: word64(at + 48),
+    createdNs: word64(at + 56),
   }
 }
 
 fn word64(at: i32) -> i64 {
-  raw_load64(at) + (raw_load64(at + 4) as i64 << 32)
+  raw_load64(at) + (raw_load64(at + 4) << 32)
 }
 
 /// The path's stat, following symlinks (`flags` 0), through the root.
@@ -602,8 +616,10 @@ pub fn mkdirAll(path: string) -> Result[unit, io.IoError] {
 }
 
 /// The names in the directory at `path`, each with its file kind, in the
-/// order the host answers. The host's entries arrive packed (cookie u64,
-/// name length u64, type byte, name bytes); `.` and `..` never pass.
+/// order the host answers. The host's entries arrive as preview1's dirent
+/// records — d_next u64@0, d_ino u64@8, d_namlen u32@16, d_type u8@20,
+/// three bytes of tail padding, the name at 24, the stride 24 + namLen,
+/// the exact bytes wasmtime writes; `.` and `..` never pass.
 pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
   let scratch = io.buffer(16);
   let fd = openDirRaw(path, scratch);
@@ -623,17 +639,16 @@ pub fn listDir(path: string) -> Result[Array[DirEntry], io.IoError] {
     if used == 0 {
       break;
     }
-    let at = raw_bytes_ptr(buf);
     let mut i = 0;
     while i < used {
-      let nameLen = word64(at + i + 8) as i32;
-      let kind = kindOf(raw_load8(at + i + 16));
-      let name = string.fromBytesLossy(sliceOf(buf, i + 17, nameLen));
+      let nameLen = raw_load32(raw_bytes_ptr(buf) + i + 16);
+      let kind = kindOf(raw_load8(raw_bytes_ptr(buf) + i + 20));
+      let name = string.fromBytesLossy(sliceOf(buf, i + 24, nameLen));
       if name != "." && name != ".." {
         out.push(DirEntry { name, kind });
       }
-      cookie = word64(at + i) + 1;
-      i += 17 + nameLen;
+      cookie = word64(raw_bytes_ptr(buf) + i) + 1;
+      i += 24 + nameLen;
     }
   }
   fd_close(fd);

@@ -59,7 +59,7 @@ fn readLineCountEx18() -> i32 {
 
 // The end is an Option: at end of input the first call answers None (the
 // example's own run), and a Some("") is the empty line — the two were one
-// string before item 90 split them.
+// string before the trait seam split them.
 fn readLineNoneEx18() -> bool {
   match readLine() {
     Option.None => true,

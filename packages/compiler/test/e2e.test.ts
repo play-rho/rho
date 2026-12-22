@@ -1360,14 +1360,14 @@ describe("readLine (stdin)", () => {
     return { value, printed, liveObjects };
   }
 
-  it("serves the lines of one chunk, then empty strings at end of input", async () => {
+  it("serves the lines of one chunk, then None at end of input", async () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alpha\nbeta\ngamma\n"),
       `fn main() -> i32 {
-        if readLine() == "alpha" { 1 } else { 0 }
-          + if readLine() == "beta" { 10 } else { 0 }
-          + if readLine() == "gamma" { 100 } else { 0 }
-          + if readLine() == "" { 1000 } else { 0 }
+        if readLine() == Option.Some("alpha") { 1 } else { 0 }
+          + if readLine() == Option.Some("beta") { 10 } else { 0 }
+          + if readLine() == Option.Some("gamma") { 100 } else { 0 }
+          + if readLine() == Option.None { 1000 } else { 0 }
       }
     `,
     );
@@ -1379,8 +1379,8 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alp", "ha\nbe", "ta\n"),
       `fn main() -> i32 {
-        if readLine() == "alpha" { 1 } else { 0 }
-          + if readLine() == "beta" { 10 } else { 0 }
+        if readLine() == Option.Some("alpha") { 1 } else { 0 }
+          + if readLine() == Option.Some("beta") { 10 } else { 0 }
       }
     `,
     );
@@ -1392,8 +1392,8 @@ describe("readLine (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("one\r\ntwo\r\n"),
       `fn main() -> i32 {
-        if readLine() == "one" { 1 } else { 0 }
-          + if readLine() == "two" { 10 } else { 0 }
+        if readLine() == Option.Some("one") { 1 } else { 0 }
+          + if readLine() == Option.Some("two") { 10 } else { 0 }
       }
     `,
     );
@@ -1401,7 +1401,7 @@ describe("readLine (stdin)", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("returns the trailing line without a newline at end of input, then empty strings", async () => {
+  it("returns the trailing line without a newline at end of input, then None", async () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("end"),
       `fn main() -> i32 {
@@ -1409,7 +1409,7 @@ describe("readLine (stdin)", () => {
         let b = readLine();
         let c = readLine();
         let d = readLine();
-        if a == "end" && b.len() == 0 && c.len() == 0 && d.len() == 0 { 1 } else { 0 }
+        if a == Option.Some("end") && b == Option.None && c == Option.None && d == Option.None { 1 } else { 0 }
       }
     `,
     );
@@ -1423,11 +1423,12 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let line = readLine();
         let tail = readLine();
-        if line.len() == 3000 && tail == "tail" { 1 } else { 0 }
+        (match line { Option.Some(s) => if s.len() == 3000 { 1 } else { 0 }, Option.None => 0 })
+          + (if tail == Option.Some("tail") { 1 } else { 0 })
       }
     `,
     );
-    assert.equal(value, 1);
+    assert.equal(value, 2);
     assert.equal(liveObjects, 0);
   });
 
@@ -1439,20 +1440,20 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let a = readLine();
         let b = readLine();
-        if a.len() == 1023 && b == "b" { 1 } else { 0 }
+        (match a { Option.Some(s) => if s.len() == 1023 { 1 } else { 0 }, Option.None => 0 })
+          + (if b == Option.Some("b") { 1 } else { 0 })
       }
     `,
     );
-    assert.equal(value, 1);
+    assert.equal(value, 2);
     assert.equal(liveObjects, 0);
   });
 
-  it("an empty stdin gives an empty string that is a real heap object", async () => {
+  it("an empty stdin answers None and allocates no string", async () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource(),
       `fn main() -> i32 {
-        let s = readLine();
-        if s == "" { 5 } else { 0 }
+        match readLine() { Option.None => 5, Option.Some(_) => 0 }
       }
     `,
     );
@@ -1465,7 +1466,7 @@ describe("readLine (stdin)", () => {
       byteSource("hello\n"),
       `fn main() -> i32 {
         let line = readLine();
-        print(line);
+        print(match line { Option.Some(s) => s, Option.None => "" });
         print("!");
         0
       }
@@ -1482,7 +1483,9 @@ describe("readLine (stdin)", () => {
     const quiet = compile("fn main() -> i32 { 0 }");
     const printing = compile(`fn main() -> i32 { print("x"); 0 }`);
     const reading = compile("fn main() -> i32 { readLine(); 0 }");
-    const both = compile(`fn main() -> i32 { let line = readLine(); print(line); line.len() }`);
+    const both = compile(
+      'fn main() -> i32 { let line = readLine(); print(match line { Option.Some(s) => s, Option.None => "" }); 0 }',
+    );
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map((i) => i.name),
       ["proc_exit"],
@@ -1521,14 +1524,14 @@ describe("readLine (stdin)", () => {
       ["rho.oom", "wasi_snapshot_preview1.proc_exit"],
     );
 
-    // And the both module runs: the line is printed and its length returned.
+    // And the both module runs: the line is printed, main returns 0.
     let printed = "";
     const instance = await instantiateRho(
       both.wasm!.slice(),
       (text) => (printed += text),
       byteSource("abc\n"),
     );
-    assert.equal((instance.exports["main"] as () => unknown)(), 3);
+    assert.equal((instance.exports["main"] as () => unknown)(), 0);
     assert.equal(printed, "abc");
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
@@ -3247,7 +3250,9 @@ describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", ()
   // as three U+FFFD. Raw bytes reach the runtime decoder through readLine.
   const encoder = new TextEncoder();
   async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
-    const result = compile(`fn main() -> i32 {\n  let line = readLine();\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`);
+    const result = compile(
+      `fn main() -> i32 {\n  let line = match readLine() { Option.Some(t) => t, Option.None => "" };\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`,
+    );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     let idx = 0;
     let printed = "";

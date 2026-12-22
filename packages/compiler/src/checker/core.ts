@@ -789,7 +789,7 @@ export class Checker {
   /**
    * The composite-source ranges of the WASI seam units — std/stream and
    * std/fs, the two files whose sources declare preview1's `fd_*` and
-   * `path_*` functions (the item-90 host surface). The core-only law's
+   * `path_*` functions (the WASI seam's host surface). The core-only law's
    * guard extends here: the raw load/store vocabulary and the seam's
    * address primitive (`raw_bytes_ptr`) resolve at a seam site too, so the
    * two units can compose iovecs and result cells over the scratch buffers

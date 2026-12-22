@@ -445,11 +445,11 @@ fn main() -> i32 {
   return n;
 }
 fn main() -> i32 {
-  let a = readLine();
+  let a = match readLine() { Option.Some(s) => s, Option.None => "" };
   let n1 = probe(a);
-  let b = readLine();
+  let b = match readLine() { Option.Some(s) => s, Option.None => "" };
   let n2 = probe(b);
-  let c = readLine();
+  let c = match readLine() { Option.Some(s) => s, Option.None => "" };
   let n3 = probe(c);
   return n1 * 1000000 + n2 * 100 + n3;
 }

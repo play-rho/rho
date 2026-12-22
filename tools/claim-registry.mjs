@@ -27,6 +27,7 @@ import { refusals } from "./claims/refusals.mjs";
 import { optimizer } from "./claims/optimizer.mjs";
 import { instance } from "./claims/instance.mjs";
 import { stdUnits } from "./claims/std-units.mjs";
+import { stdIo } from "./claims/std-io.mjs";
 import { debug } from "./claims/debug.mjs";
 import { stdExtras } from "./claims/std-extras.mjs";
 import { stdSerial } from "./claims/std-serial.mjs";
@@ -87,6 +88,7 @@ export const P = [
   ...optimizer,
   ...instance,
   ...stdUnits,
+  ...stdIo,
   ...debug,
   ...stdExtras,
   ...stdSerial,

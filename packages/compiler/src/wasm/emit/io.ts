@@ -384,7 +384,7 @@ export function emitRhoPrintCharBody(): Uint8Array {
  * Emit `rho_read_line(optTypeId, optSize) -> i32`: one line of standard
  * input as Some of a string — its trailing newline (and a `\r` of a CRLF
  * pair) stripped — or None exactly at end-of-file. The two were one empty
- * string before; the Option is what tells them apart (item 90's law).
+ * string before; the Option is what tells them apart.
  *
  * The line is served from the stdin queue, which earlier calls and the host's
  * `fd_read` refills have filled. Bytes are appended until a `\n` appears or

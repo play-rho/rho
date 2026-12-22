@@ -13,7 +13,7 @@
  * the boundary raw in both directions, and a read source is only consulted
  * when the module asks for input (so a producer may keep the pipe open).
  *
- * THE FS TIER (item 90's host surface): with a `root` directory, this shim
+ * THE FS TIER (the manifest's fs wasi tier): with a `root` directory, this shim
  * also binds preview1's `path_*` and remaining `fd_*` functions over
  * `node:fs` — fd 3 is the preopen root (the prestat dance answers it), fd
  * 4+ are the files `path_open` creates, and stat/rename/remove/mkdir/
@@ -60,25 +60,22 @@ const STDIN_FD = 0;
 const STDIO = new Set([1, 2]);
 /** WASI errno: bad file descriptor. */
 const EBADF = 8;
-/** WASI errno: no such file or directory. */
-const ENOENT = 38;
+/** WASI errno: file exists. */
+const EEXIST = 20;
 /** WASI errno: is a directory. */
-const EISDIR = 26;
+const EISDIR = 31;
+/** WASI errno: no such file or directory. */
+const ENOENT = 44;
 /** WASI errno: not a directory. */
-const ENOTDIR = 48;
+const ENOTDIR = 54;
 /** WASI errno: directory not empty. */
-const ENOTEMPTY = 49;
+const ENOTEMPTY = 55;
 /** WASI errno: invalid argument. */
-const EINVAL = 23;
-/**
- * WASI errno this shim answers for node's EEXIST. preview1's errno set has
- * no EEXIST (creation exclusivity is the open oflags' own business), so the
- * shim answers the number wasi-libc's ENXIO slot carries for it — the
- * number `std/fs` maps onto `IoError.Exists`. A wasmtime parity pin for
- * create-new refusals is the follow-up that would re-derive this number
- * from the reference engine.
- */
-const EEXIST_SHIM = 54;
+const EINVAL = 28;
+/** WASI errno: I/O error (the mapping unmapped node codes fall through to). */
+const EIO = 29;
+/** WASI errno: permission denied. */
+const EPERM = 63;
 
 /** One entry of the shim's descriptor table: a file, or the preopen root. */
 interface FsEntry {
@@ -88,11 +85,20 @@ interface FsEntry {
   dir?: string;
   /** The file's position, maintained by the shim's reads and writes. */
   pos?: number;
+  /** An append-mode descriptor: every write lands at the end, whatever
+   * the shim's cursor holds (preview1's fdflags_append law). */
+  append?: boolean;
   /** The directory's entries, read on the first readdir and reused. */
   entries?: { name: string; type: number }[];
 }
 
-/** The WASI filestat record's shape: 64 bytes, little-endian fields. */
+/**
+ * The preview1 filestat record: 64 bytes, little-endian — dev u64@0, ino
+ * u64@8, filetype u8@16, nlink u64@24, size u64@32, atim/mtim/ctim u64 at
+ * 40/48/56. The exact layout the spec names and wasmtime writes (a private
+ * shape would run under Node and diverge under the reference engine — the
+ * parity the sweep pins).
+ */
 function writeStat(view: DataView, buf: number, st: { size: number; mtimeMs: number; atimeMs: number; ctimeMs: number; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }): void {
   const u64 = (at: number, v: number): void => {
     view.setUint32(buf + at, v >>> 0, true);
@@ -101,36 +107,49 @@ function writeStat(view: DataView, buf: number, st: { size: number; mtimeMs: num
   u64(0, 0); // dev
   u64(8, 0); // ino
   view.setUint8(buf + 16, st.isDirectory() ? 2 : st.isFile() ? 1 : st.isSymbolicLink() ? 3 : 0);
-  view.setUint32(buf + 20, 1, true); // nlink
-  u64(24, st.size);
-  u64(32, Math.floor(st.atimeMs * 1e6));
-  u64(40, Math.floor(st.mtimeMs * 1e6));
-  u64(48, Math.floor(st.ctimeMs * 1e6));
+  u64(24, 1); // nlink
+  u64(32, st.size);
+  u64(40, Math.floor(st.atimeMs * 1e6));
+  u64(48, Math.floor(st.mtimeMs * 1e6));
+  u64(56, Math.floor(st.ctimeMs * 1e6));
 }
 
-/** The node error's WASI errno, the mapping the fs-tier functions share. */
+/**
+ * The node error's WASI errno, the mapping the fs-tier functions share.
+ * The numbers are preview1's own (the enum wasmtime writes: EACCES 2,
+ * EBADF 8, EEXIST 20, EISDIR 31, ENOENT 44, ENOTDIR 54, ENOTEMPTY 55,
+ * EINVAL 28, EIO 29, EPERM 63) — the same refusal the same filesystem
+ * state produces under the reference engine answers the same number.
+ */
 function errnoOf(e: NodeJS.ErrnoException): number {
   switch (e.code) {
     case "ENOENT": return ENOENT;
-    case "EEXIST": return EEXIST_SHIM;
+    case "EEXIST": return EEXIST;
     case "EISDIR": return EISDIR;
     case "ENOTDIR": return ENOTDIR;
     case "ENOTEMPTY": return ENOTEMPTY;
     case "EINVAL": return EINVAL;
-    case "EACCES":
-    case "EPERM": return 2; // EACCES
-    default: return 24; // EIO
+    // A descriptor whose open mode refuses the call (a write of a
+    // read-only file, a read of a write-only one): wasmtime's native
+    // preview1 answers BADF for the same rights violation, so the shim
+    // names the same number and std/fs maps it onto `IoError.BadFd`.
+    case "EBADF": return EBADF;
+    case "EACCES": return 2;
+    case "EPERM": return EPERM;
+    default: return EIO;
   }
 }
 
 /**
  * The byte-mode import object for a rho module, plus the hook that tells it
- * where the module's memory is. `read` is optional: without it the module
- * gets no `fd_read` import to bind, so a module that reads input cannot
- * instantiate — pass a source (an end-of-input source is `() => null`)
- * whenever the program may call `readLine()`. A chunk the source returns may
- * reference memory the source reuses on its next call: the shim copies bytes
- * out and asks for more only after the previous chunk is fully consumed.
+ * where the module's memory is. `read` is the stdin source: `fd_read` is
+ * bound either way — an fs program's file reads cross the same import —
+ * and a run with `read` left undefined answers every stdin read with the
+ * clean end of input. Pass a source (an end-of-input source is
+ * `() => null`) whenever the program may call `readLine()`. A chunk the
+ * source returns may reference memory the source reuses on its next call:
+ * the shim copies bytes out and asks for more only after the previous
+ * chunk is fully consumed.
  */
 export function wasiByteImports(
   writeBytes: ByteWrite,
@@ -235,11 +254,21 @@ export function wasiByteImports(
     },
   };
 
-  if (read !== undefined) {
+  {
     wasi.fd_read = (fd: number, iovs: number, iovsLen: number, nread: number): number => {
       if (fd !== STDIN_FD) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      if (read === undefined) {
+        // No stdin source: the clean end of input, the same 0 an exhausted
+        // source answers — a program reading stdin without a source sees
+        // the empty input, never a refusal. The result cell is checked
+        // like the iovec spans below, before any write.
+        const size = memory.buffer.byteLength;
+        if (nread < 0 || nread + 4 > size) return EBADF;
+        view.setUint32(nread, 0, true);
+        return 0;
+      }
       // The iovec law fd_write applies, enforced before ANY byte moves: the
       // table and the result pointer are checked below, and then a pre-pass
       // walks EVERY span before the first pull. A lie in a later entry must
@@ -339,7 +368,11 @@ export function wasiByteImports(
       } else if (whence === 1) {
         pos = (e.pos ?? 0) + Number(offset);
       } else if (whence === 2) {
-        pos = fstatSync(e.fd).size + Number(offset);
+        try {
+          pos = fstatSync(e.fd).size + Number(offset);
+        } catch (err) {
+          return errnoOf(err as NodeJS.ErrnoException);
+        }
       } else {
         return EINVAL;
       }
@@ -418,7 +451,7 @@ export function wasiByteImports(
       }
       const { view } = refreshViews();
       view.setUint32(openedFd, nextFd, true);
-      table.set(nextFd, { fd: nfd, dir: target });
+      table.set(nextFd, { fd: nfd, dir: target, append: flags === "a" });
       nextFd += 1;
       return 0;
     };
@@ -503,27 +536,43 @@ export function wasiByteImports(
       if (e === undefined || e.dir === undefined || memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
       if (e.entries === undefined) {
-        e.entries = readdirSync(e.dir, { withFileTypes: true }).map((d) => ({
-          name: d.name,
-          // node's dirent type numbers land on preview1's own (1 file,
-          // 2 directory, 3 link; 0 unknown).
-          type: d.isFile() ? 1 : d.isDirectory() ? 2 : d.isSymbolicLink() ? 3 : 0,
-        }));
+        // A descriptor that names no directory (a file's fd, a removed
+        // one) refuses with the mapped errno — the same law the other
+        // path calls keep: the host answers the number, the node error
+        // never escapes into the module.
+        try {
+          e.entries = readdirSync(e.dir, { withFileTypes: true }).map((d) => ({
+            name: d.name,
+            // node's dirent type numbers land on preview1's own (1 file,
+            // 2 directory, 3 link; 0 unknown).
+            type: d.isFile() ? 1 : d.isDirectory() ? 2 : d.isSymbolicLink() ? 3 : 0,
+          }));
+        } catch (err) {
+          return errnoOf(err as NodeJS.ErrnoException);
+        }
       }
       let used = 0;
       let index = Number(cookie);
       while (index < e.entries.length) {
         const ent = e.entries[index]!;
         const nameBytes = new TextEncoder().encode(ent.name);
-        const need = 17 + nameBytes.length;
+        // The preview1 dirent record as the reference engine writes it:
+        // d_next u64@0, d_ino u64@8, d_namlen u32@16, d_type u8@20, three
+        // zero bytes of tail padding, the name's bytes at 24 — stride
+        // 24 + namlen (pinned byte-for-byte against wasmtime 40's
+        // fd_readdir; the cookie is the next entry's index, the way
+        // wasi-libc drives its readdir loop).
+        const need = 24 + nameBytes.length;
         if (used + need > bufLen) break;
         const recordNext = BigInt(index + 1);
         view.setUint32(buf + used, Number(recordNext & 0xffffffffn), true);
         view.setUint32(buf + used + 4, Number(recordNext >> 32n) & 0xffffffff, true);
-        view.setUint32(buf + used + 8, nameBytes.length, true);
+        view.setUint32(buf + used + 8, 0, true); // d_ino: the shim's records carry none
         view.setUint32(buf + used + 12, 0, true);
-        view.setUint8(buf + used + 16, ent.type);
-        bytes.set(nameBytes, buf + used + 17);
+        view.setUint32(buf + used + 16, nameBytes.length, true);
+        view.setUint8(buf + used + 20, ent.type);
+        view.setUint32(buf + used + 21, 0, true); // the header's tail padding
+        bytes.set(nameBytes, buf + used + 24);
         used += need;
         index += 1;
       }
@@ -549,10 +598,17 @@ export function wasiByteImports(
           const len = view.getUint32(iovs + i * 8 + 4, true);
           if (ptr + len > bytes.length) return EBADF;
           let moved = 0;
-          while (moved < len) {
-            const got = readSync(e.fd, bytes, ptr + moved, len - moved, (e.pos ?? 0) + moved);
-            if (got === 0) break;
-            moved += got;
+          try {
+            while (moved < len) {
+              const got = readSync(e.fd, bytes, ptr + moved, len - moved, (e.pos ?? 0) + moved);
+              if (got === 0) break;
+              moved += got;
+            }
+          } catch (err) {
+            // A read of a write-only descriptor (the mode the open spelled)
+            // refuses with the mapped errno — the host answers the number,
+            // the node error never escapes into the module.
+            return errnoOf(err as NodeJS.ErrnoException);
           }
           e.pos = (e.pos ?? 0) + moved;
           total += moved;
@@ -580,10 +636,24 @@ export function wasiByteImports(
         const len = view.getUint32(iovs + i * 8 + 4, true);
         if (ptr + len > bytes.length) return EBADF;
         let moved = 0;
-        while (moved < len) {
-          moved += writeSync(e.fd, bytes, ptr + moved, len - moved, (e.pos ?? 0) + moved);
+        try {
+          while (moved < len) {
+            // An append-mode descriptor writes at the end whatever the
+            // cursor holds (node's O_APPEND does the law); a plain one at
+            // the shim's own position.
+            const at = e.append === true ? undefined : (e.pos ?? 0) + moved;
+            moved += writeSync(e.fd, bytes, ptr + moved, len - moved, at);
+          }
+        } catch (err) {
+          // A write of a read-only descriptor (the mode the open spelled)
+          // refuses with the mapped errno — the host answers the number,
+          // the node error never escapes into the module (the same law
+          // wasmtime's native preview1 keeps).
+          return errnoOf(err as NodeJS.ErrnoException);
         }
-        e.pos = (e.pos ?? 0) + moved;
+        if (e.append !== true) {
+          e.pos = (e.pos ?? 0) + moved;
+        }
         total += moved;
       }
       view.setUint32(nwritten, total, true);

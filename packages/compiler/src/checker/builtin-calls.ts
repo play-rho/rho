@@ -514,7 +514,7 @@ return class extends Base {
     // and the seam's address primitive) resolves at a site inside the core
     // route — the runtime's own rho source — or at a WASI-seam site: the
     // two std units whose sources declare preview1's fd and path functions
-    // (std/stream and std/fs; the item-90 host surface). Everywhere else
+    // (std/stream and std/fs; the seam units). Everywhere else
     // there is no user-surface twin to name: these are implementer
     // primitives, the vocabulary the bootstrap core and the seam units are
     // spelled over, and the refusal is the plain unknown-name voice with
@@ -1315,7 +1315,7 @@ return class extends Base {
           return { kind: "error" };
         }
         // The end is an Option: None exactly at end-of-file, Some("") an
-        // empty line — the two were one string before (item 90's law), and
+        // empty line — the two were one string before the Option shape, and
         // a caller that only ever compared against "" now matches.
         const optType = this.ctx.getOrCreateOption(this.ctx.string);
         this.builtinCalls.set(expr, { kind: "read_line", isMethod: false, optionType: optType });

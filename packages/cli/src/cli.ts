@@ -4470,12 +4470,7 @@ async function runCommand(): Promise<void> {
       scopes = compilerScopes(manifest);
       root = { path: checkPath, source: readSource(checkPath) };
     } else {
-      // One display spelling everywhere: the absolute file, like the
-      // manifest branch and the directory walks — a scope dir spelled
-      // differently from the root display would prefix-match nothing, and
-      // mixed spellings of the same dependency root would load one unit
-      // twice under two names.
-      checkPath = resolve(process.cwd(), input).split(sep).join("/");
+      checkPath = input;
       // The read comes first, so a missing file reports the plain read error
       // whether or not a manifest sits above it.
       const source = readSource(input);

@@ -6,9 +6,11 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import zlib from "node:zlib";
 import { dirname, join } from "node:path";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
 import {
   compileProject,
   instantiateRho,
@@ -817,6 +819,114 @@ fn main() -> i32 {
     assert.equal(hostInstance.exports.__rho_live_objects(), 0, "the stream walk must end leak-free");
     assert.equal(seen.out, ["got first", "got second", "total 11", ""].join("\n"));
     assert.equal(seen.err, "");
+  });
+});
+
+// -------------------------------------------------------------------- fs --
+//
+// std/fs: the file seam over the CLI's own preview1 shim (wasiByteImports
+// with a `root`): the round trip, the File as a Reader feeding the generic
+// free functions and as a Seek, the append law, the metadata helpers, and
+// every positioned refusal — NotFound, IsDir, BadFd, NotDir — with the
+// position the payload carries. The seeded root is a fresh temp dir,
+// removed whatever the verdict.
+
+gatedDescribe("std/fs", () => {
+  it("round-trips a file, feeds a File to readLines, seeks, appends, stats, lists, renames, removes — and pins every positioned refusal", async () => {
+    const source = readFileSync(join(testsDir, "fs_api.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(testsDir, "fs_api.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    const fsDir = mkdtempSync(join(tmpdir(), "rho-std-fs-"));
+    const out = { text: "" };
+    let instance;
+    let ret;
+    try {
+      const decoder = new TextDecoder();
+      const fsHost = wasiByteImports((chunk, fd) => {
+        if (fd === 1) out.text += decoder.decode(chunk);
+      }, undefined, { root: fsDir });
+      instance = await instantiateRho(
+        project.result.wasm.slice(),
+        (chunk, fd) => {
+          if (fd === 1) out.text += chunk;
+        },
+        undefined,
+        { imports: fsHost.imports },
+      );
+      fsHost.attach(instance);
+      ret = instance.exports.main();
+    } finally {
+      rmSync(fsDir, { recursive: true, force: true });
+    }
+    assert.equal(ret, 0, `main() must answer 0 (stdout:\n${out.text})`);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the fs walk must end leak-free");
+    // One element per println payload (the two multi-line readText values
+    // carry their own inner newlines); joined, the exact stdout bytes.
+    assert.equal(
+      out.text,
+      [
+        "w=17",
+        "t=17:alpha\nbeta\ngamma\n",
+        "b=17:97,10",
+        "ls=3:alpha:beta:gamma",
+        "seek=6",
+        "mid=beta",
+        "closed",
+        "after-read=bad file descriptor@0",
+        "after-write=bad file descriptor@0",
+        "after-seek=bad file descriptor@0",
+        "a=5",
+        "t2=22:alpha\nbeta\ngamma\ntail\n",
+        "st=22:22",
+        "ex=true ex2=false",
+        "mkdir ok",
+        "mkdirAll ok",
+        "ld=3 dir=true deep=true notes=true",
+        "mv ok",
+        "ex3=true ex4=false",
+        "ref1=not found@0",
+        "ref2=not found@0",
+        "ref3=is a directory@0",
+        "ref4=not a directory@0",
+        "rm ok",
+        "ex5=false",
+        "ref5=not found@0",
+      ].join("\n") + "\n",
+    );
+  });
+
+  it("a module importing the fs tier with no shim bound refuses by name at instantiate", async () => {
+    // The named-refusal law: the module's import section names preview1's
+    // fs-tier functions and the caller binds none — instantiateRho refuses
+    // with RhoFsUnavailable naming the functions and the cure, before the
+    // engine ever sees the missing import.
+    const source = 'import "std/fs";\n\nfn main() -> i32 {\n  if fs.exists("x") { 1 } else { 0 }\n}\n';
+    const project = compileProject(source, {
+      path: join(testsDir, "fs_refusal_gen.rho"),
+      scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    let threw = null;
+    try {
+      await instantiateRho(project.result.wasm.slice(), () => {}, () => null);
+    } catch (err) {
+      threw = err;
+    }
+    assert.ok(threw !== null, "the instantiate must refuse");
+    assert.equal(threw.name, "RhoFsUnavailable", `the refusal names the tier: ${threw?.message ?? threw}`);
+    assert.ok(threw.wanted.includes("path_filestat_get"), "the refusal names the module's fs functions");
+    assert.match(threw.message, /binds no fs shim/);
+    assert.match(threw.message, /wasi_snapshot_preview1/);
   });
 });
 

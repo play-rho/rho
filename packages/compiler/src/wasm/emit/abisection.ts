@@ -159,7 +159,12 @@ export function emitAbiSection(input: AbiSectionInput): void {
   if (opts?.overflow === "trap") policies.push(OVERFLOW_TRAP_POLICY);
   const capabilities = recordedCapabilities(
     recordedFeatures,
-    keptExterns.map((fn) => fn.extern!.module),
+    keptExterns.map((fn) => {
+      const ext = fn.extern!;
+      // The tier derives from the WASM field name — the name the import
+      // section carries (preview1 binds by the plain declared name).
+      return { module: ext.module, name: ext.wasmName ?? ext.name };
+    }),
     policies,
   );
   abiPayload.u32(capabilities.length);

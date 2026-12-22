@@ -8,6 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the IO traits and the host seams** — std grows the surfaces a program
+  reads and writes through. `std/io` is the trait layer, pure rho:
+  `Reader`, `Writer`, `Closer` and `Seek` (`mut self` methods through
+  bounds and `dyn` objects alike), the positioned `IoError` they answer
+  (`NotFound`, `Access`, `Exists(pos)`, `NotDir`, `IsDir(pos)`, `Io(pos)`,
+  `WouldBlock`, `BadFd`, `Other(errno)`, read with `errMsg`/`errPos`
+  without a `match`; a refused call moves nothing and nothing traps), the
+  free functions generic over them (`readLine` — the clean end is
+  `Ok(None)`, never confused with an empty line — `readLines`, `readAll`,
+  `copy`, `writeAll`) and the adapters (`bufReader`, `bufWriter`,
+  `bytesReader`, `bytesWriter`, `limitReader`, `countingReader`,
+  `multiWriter`, `discard`). The host surface is WASI preview1, declared
+  `extern "wasi_snapshot_preview1"` in exactly two std units and nowhere
+  else: `std/stream` (fd 0/1/2 — `stdin()` a buffered `Reader`,
+  `stdout()` and `stderr()` the sinks) and `std/fs` (`File`, a
+  `Reader`/`Writer`/`Closer`/`Seek` over one descriptor; `open` and the
+  one-call helpers `readFile`, `readText` (UTF-8 validated), `writeFile`,
+  `appendFile`, `stat`, `exists`, `remove`, `mkdir`, `mkdirAll`,
+  `listDir`, `rename` — paths relative to the host's root). The compiler's
+  `rho_abi` section records the two tiers (`wasi-streams`, `wasi-fs`) a
+  module's imports carry, and a host binding no fs shim refuses the module
+  by name at instantiate (`RhoFsUnavailable`, naming the functions and the
+  cure) instead of a bare missing-import trap; the checker's seam law
+  resolves the raw address vocabulary only at the two seam units. Hosts
+  bind the same functions: wasmtime natively (the preopen is the root),
+  `rho run` over the process's stdio and working directory, `rho test` in
+  a temporary directory it removes, the CLI's `node:fs` byte shim for
+  embedded and test hosts. The builtin `readLine()` answers
+  `Option[string]` now — `None` is end-of-file, `Some("")` the empty line
+  — and `binary/io`'s cursor objects read through any `std/io` `Reader`
+  (`overReader`). The std suite pins the whole surface: the trait laws
+  over the in-memory adapters, the standard doors through the host shim,
+  and the file seam's round trips, seeks, appends, metadata, listing and
+  every positioned refusal over a seeded root (the acceptance's `cat`,
+  `wc` and `grep` are examples 87–89, byte-identical under `rho run` and
+  wasmtime — the engine-parity sweep binds the fs tier on both legs, a
+  seeded temp root each, and its fast subset pins the three tools and the
+  std/fs driver under both engines; the shim answers preview1's own errno
+  numbers and the spec's filestat and dirent record layouts, so the same
+  filesystem state names the same number under every host).
+
 - **the synthesized `Clone` — the deep copy** — `x.clone()` answers a value
   that shares no heap object with `x` (assignment stays the retain). The
   compiler synthesizes the copy on demand for every type whose members

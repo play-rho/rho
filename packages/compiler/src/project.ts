@@ -721,7 +721,6 @@ function loadModule(
   }
 
   const name = internalNameFor(state, stem);
-  if (process.env.RHO_DEBUG_LOAD !== undefined) console.error(`[load] ${name} <- ${entryPath}`);
   state.usedNames.add(name);
   const scope: ModuleScope = {
     name,
@@ -2387,7 +2386,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     }
   }
   // The WASI seam's reach: the two std files whose sources declare
-  // preview1's fd and path functions (item 90's host surface). The
+  // preview1's fd and path functions (the WASI seam's host surface). The
   // checker resolves the raw bootstrap vocabulary at these sites too, so
   // the seam units compose iovecs and result cells over their own scratch
   // buffers. Only those two names, only under a std root: a user file of

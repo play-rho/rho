@@ -284,10 +284,7 @@ pub fn overReader(mut r: dyn traits.Reader) -> Reader {
   overFill(fn(m: i32) -> Bytes {
     let want = if m < 1 { 1 } else { if m > 4096 { 4096 } else { m } };
     let one = traits.buffer(want);
-    let n = match r.read(one) {
-      Result.Ok(n) => n,
-      Result.Err(_) => 0,
-    };
+    let n = r.read(one).unwrapOr(0);
     if n == 0 {
       Bytes.new()
     } else {

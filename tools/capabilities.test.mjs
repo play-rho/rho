@@ -535,11 +535,11 @@ describe("capabilities: the playground marking's content law", () => {
 
   it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
-    // console and crypto units — and item 90's two WASI seam units, whose
+    // console and crypto units — and the two WASI seam units, whose
     // preview1 shims no page host answers yet — are exactly the ones the
     // browser playground refuses at instantiate, and the badge names the
     // group the refusal names. `std/io` itself went pure with the trait
-    // seam (item 90): its programs run here against the in-memory
+    // seam: its programs run here against the in-memory
     // adapters. The serial unit moved to @rho-libs/web (item 55's
     // catalog), whose modules the playground serves none of — the
     // cannot-resolve diagnostic names the package instead. The simd rows

@@ -4,7 +4,7 @@
 /// is PURE: no `extern` declaration, no host group — the host-facing
 /// surfaces live one layer down, in std/stream (the fd 0/1/2 seam) and
 /// std/fs (the file system), whose sources and sinks implement these traits
-/// over preview1's functions (item 90's four layers). A virtual or in-memory
+/// over preview1's functions. A virtual or in-memory
 /// file system is a host shim of those functions, never a language change.
 ///
 /// THE TRAITS. `read(buf)` fills the caller's buffer and answers the byte
@@ -59,6 +59,8 @@
 /// Deterministic behavior: every adapter is a pure function of its bytes
 /// and the calls made on it; no input traps.
 ///
+
+// The trait layer: pure rho over no host surface of its own.
 import "bytesio";
 
 // ------------------------------------------------------------- errors --
@@ -122,10 +124,10 @@ pub fn errPos(e: IoError) -> i32 {
 }
 
 /// The host errno's IoError, the mapping the seam units share. The numbers
-/// are WASI preview1's (EACCES 2, EAGAIN 6, EBADF 8, EIO 24, EISDIR 26,
-/// ENOENT 38, ENOTDIR 48); every other errno — the file-exists refusal
-/// among them, which preview1 spells only through its create-new oflags —
-/// lands as `Other`.
+/// are WASI preview1's own (the enum wasmtime writes: EACCES 2, EAGAIN 6,
+/// EBADF 8, EEXIST 20, EINVAL 28, EIO 29, EISDIR 31, ENOENT 44, ENOTDIR
+/// 54, ENOTEMPTY 55, EPERM 63, ENOTCAPABLE 76); every other errno lands
+/// as `Other`, its payload the errno itself.
 pub fn ofErrno(e: i32) -> IoError {
   if e == 2 {
     return IoError.Access;
@@ -136,13 +138,19 @@ pub fn ofErrno(e: i32) -> IoError {
   if e == 8 {
     return IoError.BadFd;
   }
-  if e == 26 {
+  if e == 20 {
+    return IoError.Exists(0);
+  }
+  if e == 29 {
+    return IoError.Io(0);
+  }
+  if e == 31 {
     return IoError.IsDir(0);
   }
-  if e == 38 {
+  if e == 44 {
     return IoError.NotFound;
   }
-  if e == 48 {
+  if e == 54 {
     return IoError.NotDir;
   }
   IoError.Other(e)
@@ -599,12 +607,12 @@ impl Reader for LimitReader {
       Result.Ok(n) => n,
       Result.Err(e) => return Result.Err(e),
     };
-    if n as i64 > self.left {
+    if n > self.left {
       let take = self.left as i32;
       self.left = 0;
       Result.Ok(take)
     } else {
-      self.left -= n as i64;
+      self.left -= n;
       Result.Ok(n)
     }
   }
@@ -637,7 +645,7 @@ impl Reader for CountingReader {
       Result.Ok(n) => n,
       Result.Err(e) => return Result.Err(e),
     };
-    self.n += n as i64;
+    self.n += n;
     Result.Ok(n)
   }
 }

@@ -90,7 +90,7 @@ export function isHostGroupName(name: string): name is HostGroupName {
 }
 
 /**
- * The WASI seam tiers (item 90's host surface): the capability names a
+ * The WASI seam tiers (the host surface): the capability names a
  * module's `wasi_snapshot_preview1` externs declare, by preview1's own
  * function names — `fd_read`/`fd_write` (fd 0/1/2, what print and
  * readLine need) are the streams tier, every other preview1 function the
@@ -421,25 +421,38 @@ export function inferSourceCapabilities(
 /**
  * The `rho_abi` section's capability list for a build: the wasm tiers the
  * module needs (used, declared or stated — `features`, already canonical)
- * unioned with the KNOWN host groups among the import table's namespaces,
- * in canonical order (tiers first, then host groups), then any build-policy
- * names the build states (`policies` — the opt-outs a manifest spelled,
- * already validated). A baseline module with no externs records an empty
- * list — pure. Unknown namespaces ride the import table, never this list:
- * the list is the canonical vocabulary only.
+ * unioned with the KNOWN host groups among the import table's namespaces
+ * and the WASI seam tiers among the preview1 import functions' own names
+ * (`fd_read`/`fd_write` through std/stream are the `wasi-streams` tier,
+ * the path and file functions through std/fs the `wasi-fs` tier), in
+ * canonical order (wasm tiers, then host groups, then the seam tiers),
+ * then any build-policy names the build states (`policies` — the opt-outs
+ * a manifest spelled, already validated). A baseline module with no
+ * externs records an empty list — pure. Unknown namespaces ride the
+ * import table, never this list: the list is the canonical vocabulary
+ * only.
  */
 export function recordedCapabilities(
   features: readonly string[],
-  externNamespaces: readonly string[],
+  externs: readonly string[] | readonly { module: string; name: string }[],
   policies: readonly string[] = [],
 ): string[] {
   const set = new Set<string>(features);
-  for (const ns of externNamespaces) {
-    if (isHostGroupName(ns)) set.add(ns);
+  for (const entry of externs) {
+    if (typeof entry === "string") {
+      if (isHostGroupName(entry)) set.add(entry);
+      continue;
+    }
+    if (isHostGroupName(entry.module)) set.add(entry.module);
+    if (entry.module === "wasi_snapshot_preview1") {
+      const tier = wasiTierForFunction(entry.name);
+      if (tier !== undefined) set.add(tier);
+    }
   }
   const tiers = WASM_FEATURES.filter((f) => set.has(f));
   const groups = HOST_GROUP_NAMES.filter((g) => set.has(g));
-  return [...tiers, ...groups, ...policies];
+  const seamTiers = WASI_TIERS.filter((t) => set.has(t));
+  return [...tiers, ...groups, ...seamTiers, ...policies];
 }
 
 /** True for a name in the capability vocabulary (a wasm tier or a host group). */

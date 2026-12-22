@@ -85,7 +85,7 @@ async function instantiate(wasm, externs = undefined, file = undefined) {
     assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
     groups[ns] = { ...(groups[ns] ?? {}), ...table };
   }
-  // The fs seam (item 90): a program whose wasm declares the preview1 file
+  // The fs seam: a program whose wasm declares the preview1 file
   // functions runs against the CLI's own fs host over a fresh temp dir,
   // seeded with the input.txt the file tools read, removed when the run
   // ends — the same shim `rho run` binds, rooted where the program works.

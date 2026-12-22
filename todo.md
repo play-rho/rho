@@ -137,17 +137,17 @@ unreferenced data segment is dropped whole, from the per-function callee
 and segment lists the section carries — and module and section are
 rewritten together. (6) The `no_core` bootstrap module
 (lane `stdwasm52`). `[host] wasi = "none" | "streams" | "fs" | "full"`
-lands with item 90's host surface: `none` makes `print` a compile error
-naming the setting, `fs` records preview1's path and fd functions in
-`rho_abi`, and the glue refuses it in a browser by name where no
-file-system shim was given.
+names the manifest spelling over the tier recording that stands
+(`wasi-streams`/`wasi-fs` in `rho_abi`, preview1 declared in exactly
+`std/stream` and `std/fs`, a host binding no fs shim refusing by name at
+instantiate): `none` makes `print` a compile error naming the setting.
 
 **Acceptance.** The conformance test's legs (b) and (c): a dynamic module
 loads against a core instance from plain JavaScript with no rho package on
 the page, and a module whose `coreMajor` differs, or whose required
 `coreMinor` the running core does not meet, is refused with a
 `TypeError` naming both. `[host] wasi = "none"` makes `print` a compile
-error naming the setting; `"fs"` records the subset in `rho_abi`. The
+error naming the setting. The
 release artifact of a dynamic library has no name section and, besides its
 `#[export]` names, only `$`-prefixed link exports. A library's `.d.ts`
 contains no `rho_*` identifier and constructs every exported type through
@@ -186,77 +186,40 @@ unchanged.
 
 ## Runtime and system services
 
-### 90. IO traits and the host seams
+### 90. The seams' browser faces and the network layer (slices b–c)
 
-**Why.** std has no Reader/Writer to program against: `binary/io`'s pure
-reader is a pull closure, `bytesio`'s cursor is a position the caller
-carries, `std/io` is the one `rho_stream` adapter, `readLine()` cannot
-tell an empty line from end-of-file, and there is no file, no stream and
-no way to write `cat`. Every host — the browser forwarding to `console`, a
-virtual or in-memory file system, a network file system, a socket later —
-needs the same seam.
+**Why.** The traits (`std/io`), the two seam units (`std/stream`,
+`std/fs`) and the static hosts' bindings — wasmtime's native preview1,
+the CLI's `node:fs` shim, the wasmtime preopen, the named refusal where a
+host binds no shim — leave the browser without a door: the playground
+binds no stdio shim and no file system (a `stream.stdin()` or `std/fs`
+program cannot run there), no page has an Origin-Private File System shim
+to bind, `sleep` has no door (`poll_oneoff` is undeclared), and a socket
+has no reader or writer to program against.
 
-**Change.** Four layers, bottom up, landed in three slices: (a) the
-traits, `std/stream` and `std/fs` under wasmtime and Node; (b) the
-browser's stdio and the playground's in-memory file system; (c) the
-Origin-Private File System shim.
-1. *The host surface.* WASI preview1's `fd_*` and `path_*` functions,
-   declared `extern "wasi_snapshot_preview1"` in exactly two std units:
-   `std/stream` (fd 0/1/2 — item 52's `streams` tier, what `print` and
-   `readLine` need today) and `std/fs` (the `fs` tier). Hosts bind them:
-   wasmtime natively, Node through a shim over `node:fs`, the browser
-   through shims — stdio to the console, files to the Origin-Private File
-   System, an in-memory file system in the playground — and the glue
-   refuses the `fs` tier by name where no shim was given. A virtual,
-   in-memory or network file system is a shim
-   of these functions and nothing else; the language does not move.
-2. *The traits*, in `std/io` (pure rho, no extern):
-   `trait Reader { fn read(mut self, mut buf: Bytes) -> Result[i32, IoError]; }`
-   (fills `buf`, answers the byte count, `0` at end), `trait Writer { fn
-   write(mut self, buf: Bytes) -> Result[i32, IoError]; }` (answers the
-   bytes taken), `trait Closer { fn close(mut self) -> Result[unit, IoError]; }`,
-   `trait Seek { fn seek(mut self, pos: i64) -> Result[i64, IoError]; }`,
-   and the free functions generic over them: `readLine(r)` (the clean end
-   is `Ok(None)`, never confused with an empty line), `readLines(r)`,
-   `readAll(r, max)`, `copy(dst, src, max)`, `writeAll(w, buf)`, and the
-   adapters `bufReader`, `bufWriter`, `bytesReader`, `bytesWriter`,
-   `limitReader`, `countingReader`, `multiWriter`, `discard`. `IoError`
-   follows the serial binding's positioned shape — `NotFound`,
-   `Access`, `Exists(pos)`, `NotDir`, `IsDir(pos)`, `Io(pos)`, `WouldBlock`,
-   `BadFd`, `Other(errno)` with `errMsg`/`errPos` — a refused call moves
-   nothing and no function on the module traps. The traits need `mut self`
-   through a trait bound and a `dyn`, which the tree's borrowed-receiver
-   surface carries, and `buf` is `mut` because the callee writes it in
-   place (the mut-parameter law of the types reference).
-3. *The sources and sinks.* `std/stream`: `stdin() -> Reader` (buffered),
-   `stdout() -> Writer` (buffered, flushed at exit and before every
-   `stderr` write), `stderr() -> Writer` (unbuffered); `readLine()` stays a
-   builtin but answers `Option[string]` — `None` is end-of-file. `std/fs`:
-   `File` (a `Reader`, `Writer`, `Closer` and `Seek` over one fd),
-   `open(path, OpenOpts) -> Result[File, IoError]`, `readFile(path, max)
-   -> Result[Bytes, IoError]`, `readText(path) -> Result[string, IoError]`
-   (UTF-8 validated), `writeFile(path, Bytes) -> Result[i32, IoError]`
-   (the count the host reports), `appendFile`, `stat`, `exists`,
-   `remove`, `mkdir(all)`, `listDir(path) -> Result[Array[DirEntry], IoError]`,
-   `rename`, `canonicalPath`; paths are relative to the host's root
-   (wasmtime's preopen, the process's working directory, the page's root).
-   Every read loop assembles into `Bytes`, never into a string by `+`.
-   `std/clock` gains `sleep(ms)` under the `full` tier (it needs
-   `poll_oneoff`); a browser, which cannot block its thread, refuses it by
-   name and points at item 83's `await`.
-4. *Later, the same traits.* `std/net` (sockets) implements `Reader` and
-   `Writer` over a `rho_net` group or the preview2 component target
-   (backlog); the trait layer is the seam and does not change.
+**Change.** The standing seam's remaining faces, bottom up:
+1. *The page shims.* The browser's stdio (input through the page's input
+   door, output to the console) and the playground's in-memory file
+   system are shims of the same preview1 functions the CLI's shim serves:
+   the runtime package carries them beside its text shim, the playground's
+   run path binds them, and `fs.canonicalPath` lands here (the page roots
+   need the resolved spelling).
+2. *The OPFS shim.* Files to the Origin-Private File System: a page binds
+   one shim and the fs tier runs against it — `File`, the one-call
+   helpers and the refusals behave as under any other host.
+3. *`sleep` and `std/net`.* `std/clock` gains `sleep(ms)` under the
+   `full` tier (it needs `poll_oneoff`); a browser, which cannot block
+   its thread, refuses it by name and points at item 83's `await`.
+   `std/net` (sockets) implements `Reader` and `Writer` over a `rho_net`
+   group or the preview2 component target (backlog); the trait layer is
+   the seam and does not change.
 
-**Acceptance.** rho-written `cat`, `wc` and `grep` compile once and print
-byte-identical output under wasmtime (native WASI), Node (the shim) and the
-playground (the in-memory shim); a browser page writes and reads a file
-through the OPFS shim, and a build whose host binds no `fs` shim refuses
-by name at instantiate; `bytesReader` and a `File` both feed
-`io.readLines`; `readLine()` answers `None` exactly at end-of-file and
-`Some("")` for an empty line; every `IoError` refusal is pinned with its
-position; `rho test` runs the file tests in a temporary directory it
-removes.
+**Acceptance.** rho-written `cat`, `wc` and `grep` print byte-identical
+output in the playground (the in-memory shim) as under wasmtime and Node;
+a browser page writes and reads a file through the OPFS shim, and a page
+host binding no fs shim still refuses by name; `sleep` answers no earlier
+than its floor, and a browser refusal names `await`; a socket's reader
+feeds `io.readLines`.
 
 ### 94. The SPSC ring buffer and memory statistics
 
@@ -2144,7 +2107,7 @@ Wave 0 — the cleanup pass and the laws (after the in-flight lanes merge)
   125 slices 2–4
 
 Wave 1 — the production floor
-  90 slice 1 · 93 overflow · 94 memory statistics ·
+  93 overflow · 94 memory statistics ·
   113 prettier ·
   114 bundler plugins with the ABI check
 

@@ -182,7 +182,7 @@ async function runDocBlock(file, block) {
         },
       }
     : null;
-  // The WASI seam (item 90): a doc block whose unit names the preview1
+  // The WASI seam: a doc block whose unit names the preview1
   // functions runs against the CLI's own fs host over a fresh temp dir —
   // the same shim `rho run` binds, rooted where the block's writes land,
   // removed when the block ends.

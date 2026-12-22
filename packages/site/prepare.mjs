@@ -225,9 +225,10 @@ function libUnitPath(imported) {
   return [pkg, mod];
 }
 
-/** The import paths a rho source declares, in order. */
+/** The import paths a rho source declares, in order — aliased spellings
+ * (`import "std/io" as traits;`) carry the same path. */
 function importsOf(source) {
-  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1]);
+  return [...source.matchAll(/^\s*import\s+"([^"]+)"(?:\s+as\s+[\w.]+)?;\s*$/gm)].map((match) => match[1]);
 }
 
 const examples = new Map(
