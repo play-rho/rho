@@ -97,8 +97,8 @@
  *
  * A `rho build --lib` package is consumed the same way, compile-free: when
  * an import resolves into a package whose package.json carries the lib
- * build's `rho` marker (`{ "module": "./<name>.wasm", "abi": { "major":
- * N, "minor": M } }`), the plugin serves that package's PREBUILT wasm
+ * build's `rho` marker (`{ "module": "./<name>.wasm", "abi":
+ * "major.minor" }`), the plugin serves that package's PREBUILT wasm
  * through the same glue machinery — one validated method per export, dev
  * URL asset or build asset — instead of letting the bundler chew on the
  * glue loader's Node/fetch branch. The build-time ABI gate reads the
@@ -1361,7 +1361,7 @@ interface LoadContext {
         if (pair === undefined) {
           throw new RhoCompileError(
             `the installed package '${moduleName}' carries no rho.abi version pair in its package.json — ` +
-              `the lib build's marker ("rho": { "abi": { "major": N, "minor": M }, "module": … }) names the ABI ` +
+              `the lib build's marker ("rho": { "abi": "major.minor", "module": … }) names the ABI ` +
               `the package was built for; reinstall the package`,
           );
         }

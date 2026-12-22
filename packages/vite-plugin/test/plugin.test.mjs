@@ -18,7 +18,7 @@ import { describe, it } from "node:test";
 import { createServer as createHttpServer } from "node:http";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
@@ -210,6 +210,46 @@ describe("@play-rho/vite-plugin", () => {
       0,
       `tsc rejected the app:\n${typecheck.stdout}\n${typecheck.stderr}`,
     );
+  });
+
+  it("a fresh checkout type-checks before the first build touches a .rho import", async () => {
+    // The buildStart declaration pass is the acceptance leg: a checkout
+    // with NO generated declarations type-checks the moment a dev server
+    // (or a build) starts — before anything imports, compiles or serves a
+    // .rho file. `rho dts --project` is the same pass for CI.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-fresh-"));
+    try {
+      for (const name of readdirSync(FIXTURE)) {
+        const file = join(FIXTURE, name);
+        if (statSync(file).isFile() && (name.endsWith(".rho") || name.endsWith(".ts") || name.endsWith(".json"))) {
+          cpSync(file, join(dir, name));
+        }
+      }
+      assert.ok(existsSync(join(dir, "app.rho.d.ts")), "the fixture carries generated declarations");
+      rmSync(join(dir, "app.rho.d.ts"));
+      rmSync(join(dir, "lib.rho.d.ts"));
+      // The dev server's buildStart runs the declaration pass; nothing
+      // loads, imports or serves any module.
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin({ externs: "./rho-env.ts" })],
+        server: { middlewareMode: true, hmr: false },
+      });
+      await server.close();
+      const appDts = readFileSync(join(dir, "app.rho.d.ts"), "utf8");
+      assert.ok(appDts.includes("export declare const half:"), "the pass wrote the root's declarations");
+      assert.ok(existsSync(join(dir, "lib.rho.d.ts")), "the pass wrote the imported unit's declarations");
+      // And the editor's answer, before any build: tsc accepts the app.
+      const typecheck = spawnSync(process.execPath, [TSC, "-p", dir], { encoding: "utf8" });
+      assert.equal(
+        typecheck.status,
+        0,
+        `tsc rejected the fresh checkout:\n${typecheck.stdout}\n${typecheck.stderr}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 
   it("the define option carries build-time constants into the module, NODE_ENV-keyed values included", async () => {

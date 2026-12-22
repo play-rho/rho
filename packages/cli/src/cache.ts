@@ -1,12 +1,13 @@
 /**
  * The shared compile cache: `.rho-cache/` beside a project's `rho.toml`
  * (or beside a standalone `.rho` file), keyed on the compile's identity
- * inputs — the root source's hash, the manifest's hash, the host's mode
- * and the resolved emit options (debug, features, define, the memory
- * shape — everything the emitter reads), and the std-removal setting —
- * with the whole import closure validated by content. Every host that
- * compiles a `.rho` file rides it: the CLI's build, the register, and
- * the vite/esbuild/webpack plugins.
+ * inputs — the toolchain version and the compiler's ABI pair (the
+ * compiled bytes' dialect), the root source's hash, the manifest's hash,
+ * the host's mode and the resolved emit options (debug, features, define,
+ * the memory shape — everything the emitter reads), and the std-removal
+ * setting — with the whole import closure validated by content. Every
+ * host that compiles a `.rho` file rides it: the CLI's build, the
+ * register, and the vite/esbuild/webpack plugins.
  *
  * A cache entry stores the compiled wasm plus the compile's input list —
  * every module file the project loaded, in load order, each with its
@@ -40,7 +41,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 
-import { CORE_BUILTINS_ENTRY, VERSION } from "@play-rho/compiler";
+import { CORE_BUILTINS_ENTRY, RHO_ABI_MAJOR, RHO_ABI_MINOR, VERSION } from "@play-rho/compiler";
 import type { EmitOptions, ProjectModuleInfo } from "@play-rho/compiler";
 
 /** The cache directory's name, created beside a manifest or a source file. */
@@ -239,18 +240,21 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
 }
 
 /**
- * The cache key for one compile: the toolchain version, the root source's
- * hash, the manifest's hash, the mode string, the resolved emit options
- * and the std setting, hashed over their stable JSON. The root file's own
- * directory rides the key — two same-named files in different
- * directories resolving imports differently must not thrash one shared
- * entry.
+ * The cache key for one compile: the toolchain version and the compiler's
+ * ABI pair (an output-dialect change — the section's grammar moved — must
+ * invalidate every entry even while the npm version stands still), the
+ * root source's hash, the manifest's hash, the mode string, the resolved
+ * emit options and the std setting, hashed over their stable JSON. The
+ * root file's own directory rides the key — two same-named files in
+ * different directories resolving imports differently must not thrash one
+ * shared entry.
  */
 function cacheKey(options: RhoCachedCompileOptions): string {
   return sha256(
     stableStringify({
       v: 1,
       toolchain: VERSION,
+      abi: `${RHO_ABI_MAJOR}.${RHO_ABI_MINOR}`,
       dir: path.dirname(options.file).split(path.sep).join("/"),
       source: sha256(options.source),
       manifest: options.manifestPath === null || options.manifestText === null ? null : sha256(options.manifestText),

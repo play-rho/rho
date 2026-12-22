@@ -487,12 +487,18 @@ export interface RhoAbiPair {
 }
 
 /**
- * Parse a package marker's `rho.abi` field into its pair: the object shape
- * the toolchain writes (`{ "major": N, "minor": M }`), or a bare number —
- * an older marker's single format version, read as `N.0`. Anything else is
- * undefined: the caller refuses naming the field, never guesses.
+ * Parse a package marker's `rho.abi` field into its pair: the string shape
+ * the lib build writes (`"major.minor"`), the object shape (`{ "major": N,
+ * "minor": M }`), or a bare number — an older marker's single format
+ * version, read as `N.0`. Anything else is undefined: the caller refuses
+ * naming the field, never guesses.
  */
 export function rhoAbiPairOf(field: unknown): RhoAbiPair | undefined {
+  if (typeof field === "string") {
+    const match = /^(\d+)\.(\d+)$/.exec(field);
+    if (match !== null) return { major: Number(match[1]), minor: Number(match[2]) };
+    return undefined;
+  }
   if (typeof field === "number" && Number.isInteger(field) && field >= 0) {
     return { major: field, minor: 0 };
   }
@@ -526,7 +532,7 @@ export function runtimeAbiPair(): RhoAbiPair {
   if (pair === undefined) {
     throw new RhoEmbedError(
       `${displayPathOf(pkgJson)} carries no rho.abi version pair — the runtime package's ` +
-        `"rho": { "abi": { "major": N, "minor": M } } field names the ABI this build serves; reinstall @play-rho/runtime`,
+        `"rho": { "abi": "major.minor" } field names the ABI this build serves; reinstall @play-rho/runtime`,
     );
   }
   cachedRuntimeAbiPair = pair;

@@ -250,17 +250,22 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
   });
 
   it("the pair check refuses a foreign major and a newer minor, naming both pairs and the fix", () => {
-    assert.deepEqual(rhoAbiPairOf({ major: 9, minor: 0 }), { major: 9, minor: 0 });
-    // The old single-number marker spelling reads as major.minor-zero.
+    // The marker spellings the field may carry: the lib build's string, the
+    // object shape, and an old marker's bare number (read as N.0 — and the
+    // gate then refuses it, because the pre-grammar counter's majors are
+    // not this grammar's).
+    assert.deepEqual(rhoAbiPairOf("1.0"), { major: 1, minor: 0 });
+    assert.deepEqual(rhoAbiPairOf({ major: 1, minor: 2 }), { major: 1, minor: 2 });
     assert.deepEqual(rhoAbiPairOf(9), { major: 9, minor: 0 });
-    assert.equal(rhoAbiPairOf("9"), undefined);
+    assert.equal(rhoAbiPairOf("1"), undefined);
+    assert.equal(rhoAbiPairOf("one.dot"), undefined);
     // A different major refuses either way.
     assert.throws(
-      () => checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 8, minor: 9 }, "the package module"),
+      () => checkAbiWithinRuntime({ major: 2, minor: 0 }, { major: 1, minor: 9 }, "the package module"),
       (err) => {
         const message = err instanceof Error ? err.message : String(err);
-        assert.match(message, /built for rho ABI 9\.0/);
-        assert.match(message, /@play-rho\/runtime provides ABI 8\.9/);
+        assert.match(message, /built for rho ABI 2\.0/);
+        assert.match(message, /@play-rho\/runtime provides ABI 1\.9/);
         assert.match(message, /Rebuild the package/);
         return true;
       },
@@ -268,27 +273,27 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
     // A newer minor refuses; an older or equal minor loads (the check is
     // stricter than the reader's law, and the reader never refuses a minor).
     assert.throws(
-      () => checkAbiWithinRuntime({ major: 9, minor: 1 }, { major: 9, minor: 0 }, "the package module"),
+      () => checkAbiWithinRuntime({ major: 1, minor: 1 }, { major: 1, minor: 0 }, "the package module"),
       (err) => {
         const message = err instanceof Error ? err.message : String(err);
-        assert.match(message, /built for rho ABI 9\.1/);
+        assert.match(message, /built for rho ABI 1\.1/);
         assert.match(message, /ABI minor is newer/);
-        assert.match(message, /9\.0/);
-        assert.match(message, /update @play-rho\/runtime to at least 9\.1/);
+        assert.match(message, /1\.0/);
+        assert.match(message, /update @play-rho\/runtime to at least 1\.1/);
         return true;
       },
     );
-    checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 9, minor: 0 }, "the package module");
-    checkAbiWithinRuntime({ major: 9, minor: 0 }, { major: 9, minor: 4 }, "the package module");
+    checkAbiWithinRuntime({ major: 1, minor: 0 }, { major: 1, minor: 0 }, "the package module");
+    checkAbiWithinRuntime({ major: 1, minor: 0 }, { major: 1, minor: 4 }, "the package module");
   });
 
   it("an installed package whose marker minor is newer than the runtime's fails the vite build naming both pairs", async () => {
     const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     // The lib build's own marker spells the pair.
-    assert.deepEqual(pkg.rho.abi, { major: 9, minor: 0 }, `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
+    assert.equal(pkg.rho.abi, "1.0", `the lib build writes the pair: ${JSON.stringify(pkg.rho)}`);
     const saved = pkg.rho.abi;
-    pkg.rho.abi = { major: 9, minor: 1 };
+    pkg.rho.abi = "1.1";
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abinewer-"));
     try {
@@ -306,8 +311,8 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 9\.1/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 9\.0/);
+          assert.match(message, /built for rho ABI 1\.1/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 1\.0/);
           assert.match(message, /Rebuild the package/);
           return true;
         },
@@ -322,7 +327,7 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
     const pkgPath = join(gateApp, "node_modules", "geomlib", "package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     const saved = pkg.rho.abi;
-    pkg.rho.abi = { major: 8, minor: 0 };
+    pkg.rho.abi = "0.9";
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
     const outDir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-abimajor-"));
     try {
@@ -340,8 +345,8 @@ describe("@play-rho/vite-plugin: the build-time ABI gate", () => {
         }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /built for rho ABI 8\.0/, `both numbers named:\n${message}`);
-          assert.match(message, /provides ABI 9\.0/);
+          assert.match(message, /built for rho ABI 0\.9/, `both numbers named:\n${message}`);
+          assert.match(message, /provides ABI 1\.0/);
           assert.match(message, /major differs/);
           return true;
         },
