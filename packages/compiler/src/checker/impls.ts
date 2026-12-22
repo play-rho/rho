@@ -364,6 +364,10 @@ return class extends Base {
 
       const paramNames = new Set<string>();
       const params: FnSignature["params"] = [];
+      // A method dispatches on its receiver's type through one fixed
+      // signature; the variadic parameter is the free function's trailing
+      // shape only.
+      this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0206");
       for (const param of method.params) {
         if (paramNames.has(param.name)) {
           this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);

@@ -30,6 +30,10 @@ return class extends Base {
    */
   checkClosureExpr(expr: ClosureExpr, expected?: RhoType): RhoType {
     if (expr.light !== undefined) return this.checkLightClosure(expr, expected);
+    // A closure's type is a first-class fn type — a fixed parameter list.
+    // The variadic parameter is the direct-call law's, so a closure never
+    // carries one.
+    this.refuseVariadicCarrier(expr.params, "a closure", expr.span);
     const seenParams = new Set<string>();
     const params: FnSignature["params"] = [];
     for (const param of expr.params) {

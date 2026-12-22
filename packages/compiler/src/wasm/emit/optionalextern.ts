@@ -244,7 +244,10 @@ export function assembleExternImports(
     const { params, results } = paramBytesOf(fn);
     imports.push({
       module: ext.module,
-      name: ext.name,
+      // The wasm field: the plain declared name when the qualification pass
+      // prefixed the rho name (preview1 binds by the fixed vocabulary),
+      // otherwise the name as declared.
+      name: ext.wasmName ?? ext.name,
       typeIndex: intern.intern(params, results),
     });
     funcIndices.set(fn.name, importCount() - 1);

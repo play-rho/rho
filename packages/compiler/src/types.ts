@@ -1711,12 +1711,46 @@ export interface FnParamSig {
   defaultValue?: ParamDefault;
 }
 
+/**
+ * A signature's variadic shape: the trailing rest parameter (`rest: T...`),
+ * the element type every gathered argument carries, and — once the callee's
+ * whole body is known — whether the zero-alloc refinement applies. The
+ * signature's parameter row at `paramIndex` carries the CALLEE's view:
+ * `Array[elem]` (owned, storable) in the ordinary form, `Slice[elem]` under
+ * the refinement (a borrowing view over the caller's storage). The marker is
+ * what every surface that spells the signature reads — resolution, the LSP's
+ * labels, the boundary — so none of them re-derives the shape from the
+ * parameter's type.
+ */
+export interface VariadicSig {
+  /** The rest parameter's index; always `params.length - 1`. */
+  paramIndex: number;
+  /** The element type every gathered argument carries (homogeneous). */
+  elem: RhoType;
+  /**
+   * True when the callee's body never stores the rest parameter (it only
+   * reads its length, its elements, and walks it): the lowering passes a
+   * `Slice[elem]` view over the caller's storage and the callee's reads ride
+   * the view — a spread-only call site builds nothing at all (the allocation
+   * law's refined form). An export never refines: the host packs a real
+   * array and the callee owns it.
+   */
+  refined?: boolean;
+}
+
 export interface FnSignature {
   name: string;
   nameSpan: Span;
   params: FnParamSig[];
   returnType: RhoType;
   declSpan: Span;
+  /**
+   * Present when the signature is a variadic function's: the trailing rest
+   * parameter and its element type (see `VariadicSig`). The parameter row at
+   * `paramIndex` holds the callee's own view of the parameter — `Array[elem]`
+   * ordinarily, `Slice[elem]` when `refined` is set.
+   */
+  variadic?: VariadicSig;
   /**
    * True for a root-module function that is one of the compiled module's
    * exports: under the default mode (no `#[export]` anywhere) every top-level
@@ -1781,7 +1815,16 @@ export interface FnSignature {
    * with different signatures. The function has no body: the host provides
    * one at instantiation, and call sites compile to the wasm import.
    */
-  extern?: { module: string; name: string; ordinal: number; optional?: boolean };
+  extern?: {
+    module: string;
+    name: string;
+    /** The wasm import's field name (the plain declared name) when the
+     * qualification pass prefixed the rho name — preview1's namespace binds
+     * by the fixed vocabulary, never the qualified spelling. */
+    wasmName?: string;
+    ordinal: number;
+    optional?: boolean;
+  };
   /**
    * The wasm tiers the declaration's own `#[requires(...)]` contract states
    * (capabilities.ts carries the vocabulary). Set ONLY where the signature

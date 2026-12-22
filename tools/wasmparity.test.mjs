@@ -79,6 +79,16 @@ const SUBSET = [
   "examples/74-fixed-arrays.rho",
   "examples/76-loop-consts.rho",
   "examples/80-show-trait.rho",
+  // The file tools (item 90's acceptance): the fs tier's import set — the
+  // sweep binds a seeded temp root on both legs, and the same compiled
+  // module must print byte-identical bytes under wasmtime's native preview1
+  // and the Node shim.
+  "examples/87-cat.rho",
+  "examples/88-wc.rho",
+  "examples/89-grep.rho",
+  // The std/fs driver: the whole file seam — round trip, seek, append,
+  // listDir's dirent walk, every positioned refusal — under both engines.
+  "std/tests/fs_api.rho",
   // examples/projects/: the manifest-built pipeline — one entry and the
   // project's own in-code suite, compiled through the manifest exactly the
   // way `rho run`/`rho test` build them.

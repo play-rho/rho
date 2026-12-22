@@ -116,7 +116,7 @@ function boundaryFixtures() {
   return [
     boundaryOf("pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n", "a library (no main)"),
     boundaryOf(
-      `fn main() -> i32 {\n  println("hi");\n  let line = readLine();\n  println("\${line.len()}");\n  0\n}\n`,
+      `fn main() -> i32 {\n  println("hi");\n  let line = match readLine() { Option.Some(l) => l, Option.None => "" };\n  println("\${line.len()}");\n  0\n}\n`,
       "a program that prints, reads and exits with a status",
     ),
     boundaryOf(

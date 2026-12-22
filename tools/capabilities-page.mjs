@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HOST_GROUP_NAMES,
+  WASI_TIERS,
   inferSourceCapabilities,
   parse,
   SIMD_SURFACE_METHOD_NAMES,
@@ -152,10 +153,10 @@ export function libUnitRows(lib) {
  */
 function matrixSection(rows) {
   const tierColumns = [...WASM_FEATURES];
-  const groupColumns = [...HOST_GROUP_NAMES];
+  const groupColumns = [...HOST_GROUP_NAMES, ...WASI_TIERS];
   const lines = [];
   lines.push(
-    `| Unit | pure | ${tierColumns.concat(groupColumns.map(hostGroupLabel)).join(" | ")} |`,
+    `| Unit | pure | ${tierColumns.concat(groupColumns.map((g) => (g.startsWith("wasi-") ? g : hostGroupLabel(g)))).join(" | ")} |`,
   );
   lines.push(
     `| --- | --- | ${tierColumns.concat(groupColumns).map(() => ":---:").join(" | ")} |`,
@@ -230,6 +231,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   );
   lines.push(
     "- The host groups (`clock`, `canvas`, `audio`, `serial`, `webcodecs`, `webgl`, `webgpu`, `crypto`, `console`, `stream`, `env`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The host-bound units — std's system services and the @rho-libs modules that name a group — say which; every other unit reads none.",
+    "- The WASI seam tiers (`wasi-streams`, `wasi-fs`) are preview1's two function sets declared in exactly two std units — fd 0/1/2 (`fd_read`, `fd_write`) in std/stream, the `path_*` file functions and the remaining `fd_*` in std/fs — the host surface the manifest's `[host] wasi` tiers name. Hosts bind them per tier: wasmtime natively (a preopen is the fs tier's root), `rho run` over the process's stdio and working directory, the browser shims per page. A host binding neither function of the fs tier refuses the module at instantiate with `RhoFsUnavailable` — the named refusal names the module's fs functions and the cure (bind a shim over `wasi_snapshot_preview1`) — so an fs-tier program under a host with no file system fails with its reason, never a bare missing-import trap.",
   );
   lines.push(
     "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are graphics/image's row copies (`copyRow16`, `addPrevRow16`) and nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
@@ -239,7 +241,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("");
   lines.push("The section's capability list also carries the *build-policy names* —");
   lines.push("not needs but decisions stated about the build itself, appended after");
-  lines.push("the host groups. Three exist today:");
+  lines.push("the host groups. Four exist today:");
   lines.push("");
   lines.push("- `allow-leaks` — the build opted out of the hosts' exit-time");
   lines.push("  live-objects check (`[build] allow-leaks = true`); a conforming host");
@@ -248,18 +250,27 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push('  overflow checks on (`[build] overflow = "trap"`); the record is what');
   lines.push("  the bench records read.");
   lines.push("- `optional-externs` — the module carries at least one kept");
-  lines.push("  `extern \"ns\" optional fn ...;` (the protocol, spec/abi.md chapter 8): it");
+  lines.push('  `extern "ns" optional fn ...;` (the protocol, spec/abi.md chapter 8): it');
   lines.push("  instantiates on a host that binds none of the group, dispatches a");
   lines.push("  bound pair through the module's exported `rho_optional` funcref");
   lines.push("  table, and a call to an unbound slot traps with a record naming the");
   lines.push("  extern — the program's own `externBound(ns, name)` probe takes the");
   lines.push("  rho fallback instead. A host reading the capability list knows the");
   lines.push("  module tolerates the group's absence before it instantiates.");
+  lines.push('- `canonical-flat` — the manifest spelled `[abi] canonical = "flat"`');
+  lines.push("  (the boundary wire, spec/abi.md chapter 5): every flat-eligible");
+  lines.push("  composite crossing an export's signature rides the flat wire — one");
+  lines.push("  wasm value per slot — with the module's own door validating tags,");
+  lines.push("  ranges and rich parameters' spans in wasm before the body runs. The");
+  lines.push("  export rows still describe the shapes; this name is what says the");
+  lines.push("  wire is their flat expansion. A host that does not implement the");
+  lines.push("  flat wire refuses a module carrying the name — calling the flat");
+  lines.push("  wire with the heap convention corrupts the crossing.");
   lines.push("");
   lines.push("The first two are the manifest's decisions; the third rides the");
-  lines.push("source's own `optional` spelling on an extern declaration. The");
-  lines.push("section records all three so every host that runs the module sees");
-  lines.push("them.");
+  lines.push("source's own `optional` spelling on an extern declaration; the");
+  lines.push("fourth is the manifest's `[abi]` table. The section records all");
+  lines.push("four so every host that runs the module sees them.");
   lines.push("");
   lines.push("## The engines");
   lines.push("");

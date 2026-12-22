@@ -224,6 +224,20 @@ export interface BuildConfig {
    * line. The key shapes no emitted byte beyond the recorded name.
    */
   allowLeaks?: boolean;
+  /**
+   * The boundary's wire form, spelled by the `[abi] canonical` key
+   * (`rho.toml`'s own boundary table): "flat" puts the canonical-flat
+   * thunk door in front of every root-module export whose signature
+   * carries a flat-eligible composite — a flat scalar struct and a boxed
+   * enum's scalar slots cross as multi-value wasm (at most 16 slots;
+   * beyond, the pointer form), the thunk validating variant tags, narrow
+   * scalars' ranges and rich parameters' spans IN WASM (the kind-13
+   * "invalid boundary span" record) before the body runs, and the module
+   * records the `canonical-flat` policy so a host without the name
+   * refuses it. "off" (the default, and the table's absence) emits the
+   * heap form byte-for-byte.
+   */
+  canonical?: "off" | "flat";
 }
 
 /**
@@ -408,9 +422,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "web" && key !== "dependencies" && key !== "profiles") {
+    if (key !== "package" && key !== "build" && key !== "abi" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[abi]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -450,6 +464,34 @@ export function loadManifest(filePath: string): Manifest {
       throw new ManifestError(`${disp(filePath)}: '[build]' must be a table`);
     }
     build = parseBuildSection(filePath, rawBuild);
+  }
+
+  // The `[abi]` table: the boundary's own knobs (the build keys shape the
+  // module's code; these shape its WIRE). Today one key: `canonical`, the
+  // composite crossings' form — "off" (the default, the heap form) or
+  // "flat" (the multi-value wire with the wasm-side thunk door validating
+  // tags, ranges and spans; the module records the `canonical-flat`
+  // policy so an older host refuses it naming the setting).
+  if (root["abi"] !== undefined) {
+    const abi = root["abi"];
+    if (typeof abi !== "object" || abi === null || Array.isArray(abi)) {
+      throw new ManifestError(`${disp(filePath)}: '[abi]' must be a table`);
+    }
+    for (const key of Object.keys(abi as Record<string, TomlValue | undefined>)) {
+      const value = (abi as Record<string, TomlValue | undefined>)[key];
+      if (key === "canonical") {
+        if (value !== "flat" && value !== "off") {
+          throw new ManifestError(
+            `${disp(filePath)}: '[abi] canonical' must be "off" or "flat", found ${typeName(value)}`,
+          );
+        }
+        if (value === "flat") build.canonical = "flat";
+      } else {
+        throw new ManifestError(
+          `${disp(filePath)}: unknown '[abi]' key '${key}' — known keys: canonical`,
+        );
+      }
+    }
   }
 
   // `[profiles.<name>]` tables: named build configurations. The section is a

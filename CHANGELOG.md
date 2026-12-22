@@ -97,7 +97,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   blob, owned heap reference, borrow (externs and the future rho↔rho link
   only) — with the boundary's four reading laws (check before allocate,
   tag checks, span checks, the view refreshed once per allocation), and
-  the "invalid boundary span" trap kind is number 12: the deterministic
+  the "invalid boundary span" trap kind is number 13 (renumbered in the
+  union with the optional-externs landing, whose unbound-extern record
+  took 12): the deterministic
   refusal the flat boundary's wasm-side checks will report (the JS path
   already throws it — the walk's `checkSpan` refuses a length past the
   memory's end naming the numbers, the composite reads and the import
@@ -110,6 +112,147 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/parallel — the bounded SPSC ring** — the threads tier's queue over
+  the shared region: one producer, one consumer, raw i32 words through two
+  monotonic counters (head, the items ever pushed; tail, the items ever
+  popped) and `cap` slots at the layout `ringInit` writes
+  (`base + 16 + (i % cap) * 4`; a capacity below 1 clamps to 1, so every
+  law stays total). The futex patterns carry both blocking directions,
+  each keeping both of its laws: the handoff — a crossing stores its
+  value or counter first and notifies second, so no wake loses its event —
+  and the generation counter — a party parks on the counter value its
+  blocking decision read, never on a fresh load, because parking on a
+  value read after the decision can wait out the very pop that answered it
+  and deadlock both parties (the counters are the generations; the stress
+  rounds caught exactly that shape in the first cut, and the fix is the
+  law now stated in the unit header and both functions' docs). `ringPush`
+  parks a full producer on the tail cell, `ringPop` parks an empty
+  consumer on the head cell, `ringLen` answers a tail-then-head occupancy
+  snapshot, `ringCap` the stored capacity, a party started before the
+  program's main (the pool spawns first) parks on the capacity cell until
+  `ringInit`'s store-and-notify lands, and `SpscRing`/`ringAt` carry the
+  main-side handle twin whose methods fold to the free functions — the
+  parties call the free functions, the worker law. The acceptance is the
+  100k exchange: worker 0 pushes 0..99999 through a 64-slot ring, worker 1
+  pops all 100000 holding each value against its position (any lost,
+  doubled or reordered item breaks the out-of-order count), and main pins
+  count=100000 with the exact i64 sum 4999950000 after both done flags —
+  `rho run --workers 2` through the real pool, one hundred stress rounds
+  and the suite's five green with the run's own exit law carrying the leak
+  check (workers cannot allocate; main allocates nothing but the printed
+  lines). The ring driver (`std/tests/parallel_ring_api.rho`,
+  tools/parallel.test.mjs) pins the fast paths single-threaded and
+  leak-free, the unit's tagline grows the ring with the site's parallel
+  tagline (English and Chinese) moving in step, and the ring completes the
+  item the heap statistics started: the todo carries no SPSC entry.
+- **the canonical-flat boundary — `[abi] canonical = "flat"`** (item 125
+  slice 2, second chunk) — the manifest's `[abi]` table gains `canonical`,
+  spelled `"off"` (the default, byte-identical builds) or `"flat"`; an
+  unknown key or value refuses at the manifest naming the key and the two
+  spellings. Under `flat`, every root-module export whose signature
+  carries a flat-eligible composite crosses on the FLAT wire: a struct
+  one wasm value per field in declaration order, a boxed enum the i32
+  tag word plus one value per payload slot of the widest variant's
+  layout — within a sixteen-slot budget, every slot a boundary scalar
+  (the integer/float rows at their wasm widths, bool and char as i32
+  words), an enum's payloads POSITIONALLY UNIFORM (slot j the same
+  scalar type in every variant that carries one, so one layout serves
+  all), and a flat result always answering the widest arity (a
+  payload-less variant reads zero slots). Everything else keeps the
+  pointer wire: an `#[export]`-annotated type (class handles cross by
+  pointer), an Option or a Result (their all-scalar spellings are inline
+  enums the boundary refuses outright, and the boundary-legal ones carry
+  a heap or composite payload), a composite with a rich or nested field,
+  and anything past the budget. The build records the fourth
+  build-policy name `canonical-flat` in the section's capability list —
+  the export rows still describe the SHAPES (the same heap-form records,
+  the generated declarations and the JS API unchanged), the policy row
+  is what says the WIRE is their flat expansion, and a host that does
+  not implement it refuses a module carrying the name rather than call
+  the flat wire with the heap convention. THE DOOR: the build sets a
+  thunk in front of each flattened body — the module's first wasm-side
+  kind-13 emitter — validating the flat slots IN WASM before the first
+  byte moves (the tag against the declared variant count, a narrow
+  scalar against its range with the range's top or floor the refused
+  bound, a char against the surrogate holes, every rich parameter
+  span-checked header-then-payload with the span's start and the refused
+  length in the record), writing the boundary declaration's site into the
+  offset cell, then constructing the heap object the body reads and
+  unpacking the object the body returns into the flat slots. A
+  generated-glue host never sees these traps — the glue validates the
+  same shapes on its side and a wrong call refuses as a `TypeError`
+  naming the export and the parameter without crossing (the trap record
+  stays clean, the heap stays empty) — while a raw host that skips the
+  checks meets the kind-13 record instead of a silently corrupted read:
+  the checks are the module's own law now, not the glue's courtesy. The
+  glue marshals the flat wire both directions (the struct's slots from
+  the plain object's fields, the enum through a per-export helper taking
+  the variant name or the tagged object to tag plus slots, the flat
+  result read back into the same JS shapes), and the default build
+  generates the heap-form glue untouched. spec/abi.md carries the law
+  (chapter 5's "The flat boundary" and "The flat door" beside the
+  composite law, chapter 2's policy list naming all four build policies,
+  the kind-13 row already spelled), docs/capabilities.md re-renders the
+  fourth policy, and the pins hold: the default ("off") build stays
+  byte-identical to the pre-flag builds on flat-shaped sources (the
+  drop suite's byte pins re-verified from real builds), the flat build
+  genuinely differs. Tests: the compiler suite grows canonical.test.ts
+  (11 checks — the wire both directions, the byte-identity leg, the
+  policy row with deep-equal export rows, the boxed-enum slots, the
+  kind-13 tag/range/signed/char traps with the record's cells read, the
+  span door over a live string, a wild pointer and a corrupt length, and
+  the two eligibility keeps), the cli suite grows flat-glue.test.mjs
+  (5 checks — the round trips through the generated glue with the
+  instance left clean, the JS-side refusal that never crosses, the
+  declarations' unchanged shape spellings, the default heap-form glue,
+  the manifest refusals), and the standing suites re-pin (traps, abi,
+  traplaw, e2e, export-attribute, capabilities, drop's byte pins, the
+  conformance file). The union's riders fixed in this landing:
+  std/wasm's rho-side reader and the hand-built wasm_api fixture now
+  spell the import row's trailing optional cell the optional-externs
+  landing added (the row ends 0 for the ordinary import, 1 plus the
+  `rho_optional` slot for an optional one; the rho decode refused every
+  section carrying an import, and AbiImport carries `optionalSlot` —
+  the replay leg pinned it, the load-skipped union re-run had hidden
+  the gap), and the charter's preamble counts thirteen kinds now (the
+  preambles test's count words with it).
+- **variadic functions — a trailing rest parameter, the spread call, the
+  heterogeneous print family** (item 73) — `fn f(a: i32, rest: T...)`
+  gathers the call's remaining arguments into one array the callee owns
+  (`rest: Array[T]`, every array surface working on it), the element type
+  homogeneous and inferred from the gathered arguments (a bare name that
+  names no visible type introduces the function's own parameter; a
+  disagreement refuses naming both types, an empty tail is an empty rest
+  for a concrete element and the cannot-infer valve for an inferred one).
+  The call site spreads an `Array[T]` or a `Slice[T]` as its last argument
+  (`f(prefix, xs...)`), the source read never consumed, prefix and spread
+  gathered into one array in written order; a spread with an argument after
+  it, a parameter after the rest, and a spread to a non-variadic callee are
+  pointed syntax/checked refusals, and closures, externs, trait
+  requirements and defaults refuse the carrier. Overload resolution reads
+  arity windows: the fixed member wins at its own arity, a variadic member
+  matches every count at or above its required prefix, the tail ranking
+  against the rest's element. `print`/`println`/`eprint`/`eprintln` are
+  heterogeneous builtins of any arity — each argument through its own law,
+  one space between operands, `println` newline-terminated, nothing packed
+  and nothing allocated (the exact bytes pinned at `println("a", 1, 2.5,
+  P { x: 1 })` writing `a 1 2.5 P { x: 1 }`). The zero-alloc refinement:
+  a callee that never stores `rest` receives a `Slice[T]` view over the
+  caller's storage, so a spread-only call site files zero allocations (the
+  alloc-log's two-hundred-call run reads one build — the source literal's
+  own — against the storing form's 201). The boundary: `#[export]` of a
+  variadic `pub fn` records the gathered array as its last row (the
+  grammar's optional variadic-exports record, kind 12 (the panic hook's
+  flag record took 11), written only when non-empty with a clear
+  must-understand bit), the raw declarations keep
+  that row for direct hosts, and the glue spells the JS rest parameter
+  (`...rest: T[]`), validating each element; an inferred element refuses at
+  the boundary and an export never refines. The editor surfaces carry the
+  source shape (signature help's `rest: i32...` with the gathered tail
+  naming the rest slot, hover and the formatters spelling the element),
+  the syntax index carries `tests/syntax/variadics.rho`, and the
+  claimcheck registry grows the variadics probes beside the zero-alloc
+  refinement's custom pass.
 - **the bundler tools point at the `.rho` line, remember their compiles, and
   hot-swap a running program** — every host's refusal now carries the
   structured position beside the message: esbuild's `errors[].location`,
@@ -197,6 +340,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `?` hops the error took. The site's debugging page shows the hook in
   en and zh, the ABI conformance suite reads the new record through the
   spec-only parser, and claimcheck carries the hook and chain probes.
+
+- **the IO traits and the host seams** — std grows the surfaces a program
+  reads and writes through. `std/io` is the trait layer, pure rho:
+  `Reader`, `Writer`, `Closer` and `Seek` (`mut self` methods through
+  bounds and `dyn` objects alike), the positioned `IoError` they answer
+  (`NotFound`, `Access`, `Exists(pos)`, `NotDir`, `IsDir(pos)`, `Io(pos)`,
+  `WouldBlock`, `BadFd`, `Other(errno)`, read with `errMsg`/`errPos`
+  without a `match`; a refused call moves nothing and nothing traps), the
+  free functions generic over them (`readLine` — the clean end is
+  `Ok(None)`, never confused with an empty line — `readLines`, `readAll`,
+  `copy`, `writeAll`) and the adapters (`bufReader`, `bufWriter`,
+  `bytesReader`, `bytesWriter`, `limitReader`, `countingReader`,
+  `multiWriter`, `discard`). The host surface is WASI preview1, declared
+  `extern "wasi_snapshot_preview1"` in exactly two std units and nowhere
+  else: `std/stream` (fd 0/1/2 — `stdin()` a buffered `Reader`,
+  `stdout()` and `stderr()` the sinks) and `std/fs` (`File`, a
+  `Reader`/`Writer`/`Closer`/`Seek` over one descriptor; `open` and the
+  one-call helpers `readFile`, `readText` (UTF-8 validated), `writeFile`,
+  `appendFile`, `stat`, `exists`, `remove`, `mkdir`, `mkdirAll`,
+  `listDir`, `rename` — paths relative to the host's root). The compiler's
+  `rho_abi` section records the two tiers (`wasi-streams`, `wasi-fs`) a
+  module's imports carry, and a host binding no fs shim refuses the module
+  by name at instantiate (`RhoFsUnavailable`, naming the functions and the
+  cure) instead of a bare missing-import trap; the checker's seam law
+  resolves the raw address vocabulary only at the two seam units. Hosts
+  bind the same functions: wasmtime natively (the preopen is the root),
+  `rho run` over the process's stdio and working directory, `rho test` in
+  a temporary directory it removes, the CLI's `node:fs` byte shim for
+  embedded and test hosts. The builtin `readLine()` answers
+  `Option[string]` now — `None` is end-of-file, `Some("")` the empty line
+  — and `binary/io`'s cursor objects read through any `std/io` `Reader`
+  (`overReader`). The std suite pins the whole surface: the trait laws
+  over the in-memory adapters, the standard doors through the host shim,
+  and the file seam's round trips, seeks, appends, metadata, listing and
+  every positioned refusal over a seeded root (the acceptance's `cat`,
+  `wc` and `grep` are examples 87–89, byte-identical under `rho run` and
+  wasmtime — the engine-parity sweep binds the fs tier on both legs, a
+  seeded temp root each, and its fast subset pins the three tools and the
+  std/fs driver under both engines; the shim answers preview1's own errno
+  numbers and the spec's filestat and dirent record layouts, so the same
+  filesystem state names the same number under every host).
 
 - **`defer` — the block's deferred actions** — `defer <call>;` and `defer
   <assignment>;` register an action the enclosing block replays at every
@@ -4299,7 +4483,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   so a 64 KiB `+=`-grown string fills its 128 KiB block exactly instead of
   straddling into a 256 KiB one (the growth probe measures 13 → 7 peak
   pages); the fine band keeps its doubling byte-for-byte, the ASCII flag
-  and the exact-class reuse law are untouched.
+  and the exact-class reuse law are untouched. The A/B record
+  (`lab/results/strgrow.json`) re-measures the restored doubling law against
+  the landed one through the real pipeline: the survey's 32 KiB chain drops
+  6 → 2 peak pages (its final block 128 KiB → the request's own 64 KiB
+  class), the boundary sweep's every endpoint lands the after-law block on
+  the request's own class where the doubling law's is 2x, `std/text`'s join
+  and repeat sites ride the same ladder shape (26 → 14 and 23 → 12 pages at
+  240 KB), and the bytes/array chains, the JSON encode kernel and the
+  exact-size footprint population hold identical.
 - **bool-parameter exports are callable from the playground** — the panel
   rendered a checkbox but parsed HTML's "on" as the value, so every bool-arg
   call refused; the checkbox state now feeds the call and a toggle washes a

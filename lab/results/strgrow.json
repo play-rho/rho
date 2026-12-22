@@ -1,0 +1,316 @@
+{
+ "record": "strgrow A/B: the string += growth law \u2014 the grow-to-class cap law (each owned growth fills the allocator class the request lands in) measured against the restored doubling law it replaced",
+ "date": "2026-12-23",
+ "lever": "ONE growth law for strings and bytes: above the fine band (requests over 256 B) an owned string growth rounds the fresh capacity UP to fill the size class the allocation was going to be rounded into anyway (classSize(idx) - 20, one class per growth step); below it the fine band doubles with a straddle capped at 7 bytes; bytes and arrays double with class-exact power-of-two requests (cap, cap*stride \u2014 no rounding to straddle into). The doubled cap the old law stored straddled the class ladder: the first pow2-band rung stored cap 512 in a 1024 B block, and every octave after that stored 2*capOld in the class 2*capOld block, so a chain ending anywhere in the octave above a cap rung paid one MORE ladder rung than the bytes needed \u2014 the survey's 32769 B chain paid the 131072 B block for 65536 B of need",
+ "provenance": "the class-fill law landed in the tree in commit 926b2200 (compiler: string growth lands on its allocator class above the fine band; six white-box tests + the mem/str-grow-to-class-64k PAGECAP guard); its A/B record is THIS file \u2014 the before side is the pre-926b2200 doubling law restored verbatim in a scratch build of the same tree (scratch emitGrowToClassCap body = the removed bytes of 926b2200's diff), so both sides are one compiler differing only in the two concat growth bodies, measured in one session on one machine",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "model": "Apple M4 Pro",
+  "load_1m": 49.5,
+  "load_note": "parallel agent lanes share this machine; pages are deterministic (allocation shape) and are the claims, walls are interleaved best-of-7 sanity only"
+ },
+ "method": "each kernel compiled and run through both compilers in one process, sides interleaved per round; every run asserts leak-freedom (__rho_live_objects() == 0) and identical return values; pages = memory.buffer.byteLength delta around main(), asserted deterministic across a second pass; the boundary sweep reads the final block's class byte-exactly through the free lists (FREE_HEADS at 3712, the white-box route of packages/compiler/test/str-grow-to-class.test.ts) because the page channel quantizes sub-MB chains; the std kernels compile through the builtin std dependency route (the std sources compile into the module, so the growth law rides inside std/text's own join and repeat loops)",
+ "kernels": {
+  "survey-str-append-32k": {
+   "before": {
+    "pages": 6,
+    "deltaBytes": 393216
+   },
+   "after": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "ret": 32769
+  },
+  "probe16-str-append-64k": {
+   "before": {
+    "pages": 12,
+    "deltaBytes": 786432
+   },
+   "after": {
+    "pages": 6,
+    "deltaBytes": 393216
+   },
+   "ret": 0
+  },
+  "prealloc-twin-32k": {
+   "before": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "after": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "ret": 32769
+  },
+  "text-join-240k": {
+   "before": {
+    "pages": 26,
+    "deltaBytes": 1703936,
+    "msBest": 0.34
+   },
+   "after": {
+    "pages": 14,
+    "deltaBytes": 917504,
+    "msBest": 0.3
+   },
+   "ret": 239998,
+   "ms_ratio_after_over_before": 0.882
+  },
+  "text-repeat-240k": {
+   "before": {
+    "pages": 23,
+    "deltaBytes": 1507328,
+    "msBest": 0.2
+   },
+   "after": {
+    "pages": 12,
+    "deltaBytes": 786432,
+    "msBest": 0.21
+   },
+   "ret": 240000,
+   "ms_ratio_after_over_before": 1.05
+  },
+  "fmt-report-40k": {
+   "before": {
+    "pages": 6,
+    "deltaBytes": 393216,
+    "msBest": 0.15
+   },
+   "after": {
+    "pages": 2,
+    "deltaBytes": 131072,
+    "msBest": 0.15
+   },
+   "ret": 51761,
+   "ms_ratio_after_over_before": 1.0
+  },
+  "json-encode-4k": {
+   "before": {
+    "pages": 544,
+    "deltaBytes": 35651584,
+    "msBest": 76.5
+   },
+   "after": {
+    "pages": 544,
+    "deltaBytes": 35651584,
+    "msBest": 79.54
+   },
+   "ret": 226671,
+   "ms_ratio_after_over_before": 1.04
+  }
+ },
+ "boundary_sweep": {
+  "note": "chains ending one byte past each DOUBLING cap rung (the before law reallocates exactly there): the before law's final block is 2x the request's own class every time; the after law's final block IS the request's own class \u2014 the class's own overshoot. Endpoints one past a CLASS top instead land both laws on the same rungs (the doubling ladder's block sizes equal the fill ladder's, staggered one octave later) \u2014 that is why the survey's x12 shows at 32769 (one past the 32768 cap rung) and not at 32749",
+  "endpoints": {
+   "chain-past-257": {
+    "totalBytes": 257,
+    "requestBytes": 277,
+    "idealClassBytes": 512,
+    "before": {
+     "finalBlockBytes": 1024,
+     "pages": 0
+    },
+    "after": {
+     "finalBlockBytes": 512,
+     "pages": 0
+    }
+   },
+   "chain-past-513": {
+    "totalBytes": 513,
+    "requestBytes": 533,
+    "idealClassBytes": 1024,
+    "before": {
+     "finalBlockBytes": 2048,
+     "pages": 0
+    },
+    "after": {
+     "finalBlockBytes": 1024,
+     "pages": 0
+    }
+   },
+   "chain-past-1025": {
+    "totalBytes": 1025,
+    "requestBytes": 1045,
+    "idealClassBytes": 2048,
+    "before": {
+     "finalBlockBytes": 4096,
+     "pages": 0
+    },
+    "after": {
+     "finalBlockBytes": 2048,
+     "pages": 0
+    }
+   },
+   "chain-past-2049": {
+    "totalBytes": 2049,
+    "requestBytes": 2069,
+    "idealClassBytes": 4096,
+    "before": {
+     "finalBlockBytes": 8192,
+     "pages": 0
+    },
+    "after": {
+     "finalBlockBytes": 4096,
+     "pages": 0
+    }
+   },
+   "chain-past-4097": {
+    "totalBytes": 4097,
+    "requestBytes": 4117,
+    "idealClassBytes": 8192,
+    "before": {
+     "finalBlockBytes": 16384,
+     "pages": 0
+    },
+    "after": {
+     "finalBlockBytes": 8192,
+     "pages": 0
+    }
+   },
+   "chain-past-8193": {
+    "totalBytes": 8193,
+    "requestBytes": 8213,
+    "idealClassBytes": 16384,
+    "before": {
+     "finalBlockBytes": 32768,
+     "pages": 2
+    },
+    "after": {
+     "finalBlockBytes": 16384,
+     "pages": 0
+    }
+   },
+   "chain-past-16385": {
+    "totalBytes": 16385,
+    "requestBytes": 16405,
+    "idealClassBytes": 32768,
+    "before": {
+     "finalBlockBytes": 65536,
+     "pages": 2
+    },
+    "after": {
+     "finalBlockBytes": 32768,
+     "pages": 2
+    }
+   },
+   "chain-past-32769": {
+    "totalBytes": 32769,
+    "requestBytes": 32789,
+    "idealClassBytes": 65536,
+    "before": {
+     "finalBlockBytes": 131072,
+     "pages": 6
+    },
+    "after": {
+     "finalBlockBytes": 65536,
+     "pages": 2
+    }
+   },
+   "chain-past-65537": {
+    "totalBytes": 65537,
+    "requestBytes": 65557,
+    "idealClassBytes": 131072,
+    "before": {
+     "finalBlockBytes": 262144,
+     "pages": 12
+    },
+    "after": {
+     "finalBlockBytes": 131072,
+     "pages": 6
+    }
+   },
+   "chain-past-131073": {
+    "totalBytes": 131073,
+    "requestBytes": 131093,
+    "idealClassBytes": 262144,
+    "before": {
+     "finalBlockBytes": 524288,
+     "pages": 23
+    },
+    "after": {
+     "finalBlockBytes": 262144,
+     "pages": 12
+    }
+   }
+  }
+ },
+ "no_regression": {
+  "note": "the acceptance's no-regression kernels: strjoin (text.join) and fmt ride the SAME string growth law, so they improve by the same ladder shape (26->14 and 6->2 pages) instead of standing still; the legs that must not move hold identical: the JSON encode kernel (its Bytes accumulator doubles class-exact and the toJson tree dominates, 544p both sides), the bytes and array chains (class-exact pow2 doubling, never touched), the exact-size footprint population, and the preallocated twin (the chain's after side sits level with it at the page channel \u2014 2p \u2014 one transient class rung above the exact allocation, named in ideal_note)",
+  "bytes-push-64k": {
+   "before": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "after": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "identical": true
+  },
+  "arr-push-64k": {
+   "before": {
+    "pages": 12,
+    "deltaBytes": 786432
+   },
+   "after": {
+    "pages": 12,
+    "deltaBytes": 786432
+   },
+   "identical": true
+  },
+  "arr-push-65537": {
+   "before": {
+    "pages": 23,
+    "deltaBytes": 1507328
+   },
+   "after": {
+    "pages": 23,
+    "deltaBytes": 1507328
+   },
+   "identical": true
+  },
+  "json-encode-4k": {
+   "before": {
+    "pages": 544,
+    "deltaBytes": 35651584
+   },
+   "after": {
+    "pages": 544,
+    "deltaBytes": 35651584
+   },
+   "identical": true
+  },
+  "live-str21-100k": {
+   "before": {
+    "pages": 112,
+    "deltaBytes": 7340032
+   },
+   "after": {
+    "pages": 112,
+    "deltaBytes": 7340032
+   },
+   "identical": true
+  },
+  "prealloc-twin-32k": {
+   "before": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "after": {
+    "pages": 2,
+    "deltaBytes": 131072
+   },
+   "identical": true
+  }
+ },
+ "escape_rcborrow": "unchanged: this record's lane moves no compiler code (the law already landed in 926b2200), the escape-prize/escape-proto/escape-stack and rcborrow/rcidx-ab records' levers are untouched, and this build's claimcheck escape/rcborrow filters run GREEN=39 and GREEN=29, RED=0 \u2014 the allocation COUNTS never moved (the fill law reallocs once per class crossing, the same count the doubling law reallocs; only the block sizes moved, which is what the sweep pins)",
+ "guards": {
+  "mem/str-grow-to-class-64k": "PAGECAP cap 7 pages: green on this build (peak 7 pages absolute; the before law lands 13)",
+  "str-grow-to-class.test.ts": "22/22 \u2014 the six white-box tests re-derive the ENTIRE heap state from the class ladder at the boundary set",
+  "alloc-log + mem-stats + mem-report pins": "22/22 compiler-side, 4/4 cli mem-report pins"
+ },
+ "ideal_note": "the survey table's ideal for the 32769 chain is 0.5 page (one final string); the class table's own floor for a 32789 B request is the 65536 class (1.0 page), and the measured 2.0-page peak is that final block plus the previous rung (32768 B) alive during the copy plus page rounding \u2014 every block exactly a class size, no straddle multiplier left. The x12-to-x4 drop is the ladder rung the doubling law paid for nothing"
+}

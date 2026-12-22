@@ -304,7 +304,7 @@ describe("naming lint W0201: clean code stays silent", () => {
         if nan.isFinite() { total += 1; }
         if one.isNormal() { total += 10; }
         let line = readLine();
-        total += line.len();
+        total += (match line { Option.Some(s) => s.len(), Option.None => 0 });
         return total;
       }
     `;

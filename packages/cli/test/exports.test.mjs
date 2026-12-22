@@ -256,6 +256,25 @@ describe("cli: generateGlueDeclarations", () => {
     assert.deepEqual(glue.skipped, []);
   });
 
+  it("a variadic export's glue spells the JS rest parameter beside the fixed prefix", () => {
+    // #[export] of a variadic pub fn: the boundary records the gathered
+    // array (ABI v10's list), and the generated wrapper gathers the tail
+    // into a JS rest parameter, validating each element; the declarations
+    // spell `...rest` with the elements' row. The raw flavor keeps the
+    // gathered-array row (the compiler's variadics test pins that side).
+    const wasm = compileOk(
+      "#[export]\npub fn total(a: i32, rest: i32...) -> i32 {\n" +
+      "  let mut acc = a;\n  for v in rest {\n    acc += v;\n  }\n  acc\n}\n" +
+      "fn main() -> i32 { 0 }\n",
+    );
+    const glue = generateGlue(wasm, [], { moduleName: "demo" });
+    assert.ok(glue, "the glue generates");
+    assert.ok(glue.js.includes("const total = (arg0, ...arg1) =>"), "the wrapper spells the JS rest");
+    assert.ok(glue.dts.includes("total(a: number, ...rest: number[] | Int32Array): number;"), "the declarations spell the rest");
+    const decls = generateGlueDeclarations(walkDeclarableMethods(wasm, []), { moduleName: "demo" });
+    assert.ok(decls.text.includes("total(a: number, ...rest: number[] | Int32Array): number;"), "the declarations-only flavor spells the rest");
+  });
+
   it("the glue's oom hook throws the runtime's RhoOOM over the hook's two facts; a debug carry also renders the location", () => {
     // The rho.oom hook import receives (bytes, site) — the same two facts
     // the trap-mode record carries — and the glue throws the runtime's

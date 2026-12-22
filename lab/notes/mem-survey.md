@@ -52,7 +52,7 @@ the real pipeline:
 | Array push to 65537 (just past a doubling boundary) | 23 | 8 | x2.87 | fine (worst-case boundary) |
 | Bytes push chain 64k | 2 | 1 | x2.0 | fine (matches the pinned 13-vs-6 claim at 200k) |
 | `Bytes.new(65536)` prealloc | 2 | 1 | x2.0 | fine |
-| String `+=` chain to 32769 B | 6 | 0.5 | **x12** | **lever**: cap doubles to 65536, then the class rounds `align8(20 + 65536)` up to 131072 — pow2-class x cap-doubling gives a 2x block for every power-of-two-ish string |
+| String `+=` chain to 32769 B | 6 | 0.5 | **x12** | **lever, landed**: the row above is the doubling law it measured — cap doubles to 65536, then the class rounds `align8(20 + 65536)` up to 131072 (pow2-class x cap-doubling gives a 2x block for every power-of-two-ish string). The landed grow-to-class law fills the class instead (one class per growth step; the fine band and 32 MiB+ keep doubling): re-measured through the real pipeline against the restored doubling law, the same chain drops 6 → 2 peak pages and its final block 131072 → 65536 B, the request's own class — `lab/results/strgrow.json` carries the A/B, the boundary sweep and the strjoin/fmt/JSON-encode no-regression legs |
 | Map[i32,i32] grown to 10k | 12 | 4 | x3.00 (slot chain 512 KB bump for 256 KB live) | fine (doubling cost; hash tables are pow2-exact, no rounding waste) |
 | Map[i32,i64] 10k | 23 | 6 | x3.83 | fine |
 | Set[i32] 10k | 12 | 4 | x3.00 | fine |

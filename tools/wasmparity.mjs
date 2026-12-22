@@ -84,54 +84,107 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const STD_DIR = join(ROOT, "std");
 
 /**
+ * The bytes an fs-tier program's `input.txt` carries — the same seed
+ * `tools/examples.test.mjs` writes for the file tools (cat, wc, grep), so
+ * both harnesses judge identical work.
+ */
+export const EXAMPLE_FS_INPUT = "rho is a WebAssembly-first programming language.\nplain text below.\n";
+
+/**
+ * Whether the module's preview1 imports reach past the streams tier: any
+ * `wasi_snapshot_preview1` function besides fd_read/fd_write (stdio) and
+ * proc_exit (the exit relay every module imports) is the fs tier (std/fs's
+ * path and file functions — the tier `rho run --wasmtime` preopens a root
+ * for and the in-process shim binds a root for, each seeded the same way).
+ */
+export function importsFsTier(mod) {
+  const names = new Set(
+    WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.module === "wasi_snapshot_preview1" && imp.kind === "function")
+      .map((imp) => imp.name),
+  );
+  for (const base of ["fd_read", "fd_write", "proc_exit"]) names.delete(base);
+  return names.size > 0;
+}
+
+/**
  * The engine leg `rho run` runs on, mirrored in-process: the CLI's
  * byte-exact WASI shim, stdin at end-of-input (an empty pipe), the built-in
  * clock group bound beside the shims exactly as `rho run` merges it, and
- * `main()` called directly. A run ends when `main` returns (status = the
- * low byte of its result), when the host's `_start`-style exit relay fires
- * (`RhoExit`), or when the module traps (`WebAssembly.RuntimeError` — the
- * failure class the wasmtime leg compares against). Exported so the fast
- * leg's boundary pins can quote each engine's raw answer.
+ * `main()` called directly. An fs-tier module's import set binds a shim
+ * over a fresh temp root seeded with `input.txt` (removed when the leg
+ * ends) — the same root `rho run` passes the shim for a std/fs program. A
+ * run ends when `main` returns (status = the low byte of its result), when
+ * the host's `_start`-style exit relay fires (`RhoExit`), or when the
+ * module traps (`WebAssembly.RuntimeError` — the failure class the
+ * wasmtime leg compares against). Exported so the fast leg's boundary pins
+ * can quote each engine's raw answer.
  */
 export { nodeLeg };
 async function nodeLeg(wasm) {
   const stdout = [];
   const stderr = [];
-  const host = wasiByteImports(
-    (bytes, fd) => {
-      (fd === 2 ? stderr : stdout).push(bytes);
-    },
-    // End-of-input source: the same empty stdin the wasmtime leg sees.
-    () => null,
-  );
-  const imports = { ...rhoClockImports(), ...host.imports };
-  const { instance } = await WebAssembly.instantiate(wasm.slice(), imports);
-  host.attach(instance);
-  const liveExport = instance.exports["__rho_live_objects"];
-  const live = typeof liveExport === "function" ? liveExport() : undefined;
-  const main = instance.exports["main"];
-  if (typeof main !== "function") {
-    return { ended: "no-main", status: 1, stdout: concat(stdout), stderr: concat(stderr), live };
+  let fsDir = null;
+  if (importsFsTier(new WebAssembly.Module(wasm))) {
+    fsDir = mkdtempSync(join(tmpdir(), "rho-wasmparity-fs-"));
+    writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
   }
-  let ret;
   try {
-    ret = main();
-  } catch (err) {
-    const ended = err instanceof WebAssembly.RuntimeError ? "trap" : "error";
-    return {
-      ended,
-      status: 1,
-      error: String(err.message ?? err).slice(0, 200),
-      stdout: concat(stdout),
-      stderr: concat(stderr),
-      live,
-    };
+    const host = wasiByteImports(
+      (bytes, fd) => {
+        (fd === 2 ? stderr : stdout).push(bytes);
+      },
+      // End-of-input source: the same empty stdin the wasmtime leg sees.
+      () => null,
+      fsDir === null ? undefined : { root: fsDir },
+    );
+    const imports = { ...rhoClockImports(), ...host.imports };
+    let instance;
+    try {
+      ({ instance } = await WebAssembly.instantiate(wasm.slice(), imports));
+    } catch (err) {
+      // A module whose import set no bound shim serves (a tier or group the
+      // leg cannot bind) is a named failure of THIS leg — never a dead
+      // sweep: the verdict machinery below compares the two engines'
+      // failures, and a crash here would kill the whole run instead.
+      return {
+        ended: "error",
+        status: 1,
+        error: String(err.message ?? err).slice(0, 200),
+        stdout: concat(stdout),
+        stderr: concat(stderr),
+        live: undefined,
+      };
+    }
+    host.attach(instance);
+    const liveExport = instance.exports["__rho_live_objects"];
+    const live = typeof liveExport === "function" ? liveExport() : undefined;
+    const main = instance.exports["main"];
+    if (typeof main !== "function") {
+      return { ended: "no-main", status: 1, stdout: concat(stdout), stderr: concat(stderr), live };
+    }
+    let ret;
+    try {
+      ret = main();
+    } catch (err) {
+      const ended = err instanceof WebAssembly.RuntimeError ? "trap" : "error";
+      return {
+        ended,
+        status: 1,
+        error: String(err.message ?? err).slice(0, 200),
+        stdout: concat(stdout),
+        stderr: concat(stderr),
+        live,
+      };
+    }
+    // The status relay: i32 and i64 results truncated to the low byte, the
+    // way `_start` hands them to `proc_exit`; 0 for a unit main.
+    const status =
+      typeof ret === "number" ? ret & 255 : typeof ret === "bigint" ? Number(ret & 255n) : 0;
+    return { ended: "returned", status, stdout: concat(stdout), stderr: concat(stderr), live };
+  } finally {
+    if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
   }
-  // The status relay: i32 and i64 results truncated to the low byte, the
-  // way `_start` hands them to `proc_exit`; 0 for a unit main.
-  const status =
-    typeof ret === "number" ? ret & 255 : typeof ret === "bigint" ? Number(ret & 255n) : 0;
-  return { ended: "returned", status, stdout: concat(stdout), stderr: concat(stderr), live };
 }
 
 /** `rho run --wasmtime`'s engine, mirrored: `wasmtime run` on the module bytes. Exported for the fast leg's boundary pins. */
@@ -139,11 +192,24 @@ export { wasmtimeLeg };
 function wasmtimeLeg(wasm, bin) {
   const dir = mkdtempSync(join(tmpdir(), "rho-wasmparity-"));
   const wasmPath = join(dir, "module.wasm");
+  // An fs-tier module preopens a root of its own — the same law the CLI's
+  // runWithWasmtime keeps (`--dir` on the root the paths resolve against) —
+  // seeded with the same input.txt the in-process leg writes. The root is
+  // a SECOND temp dir, the module file never inside it: the program's
+  // listDir and friends must see exactly the files both legs seed, never
+  // the module binary the wasmtime leg happens to carry.
+  let spawnArgs = ["run"];
+  let fsDir = null;
+  if (importsFsTier(new WebAssembly.Module(wasm))) {
+    fsDir = mkdtempSync(join(tmpdir(), "rho-wasmparity-fs-"));
+    writeFileSync(join(fsDir, "input.txt"), EXAMPLE_FS_INPUT, "utf8");
+    spawnArgs = ["run", "--dir", fsDir];
+  }
   try {
     writeFileSync(wasmPath, wasm);
     // No linker flags, stdin ignored (end-of-input), both output streams
     // captured — the contract packages/cli's runWithWasmtime documents.
-    const proc = spawnSync(bin, ["run", wasmPath], {
+    const proc = spawnSync(bin, [...spawnArgs, wasmPath], {
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 256 * 1024 * 1024,
     });
@@ -153,6 +219,7 @@ function wasmtimeLeg(wasm, bin) {
     return { spawnError: null, status: proc.status ?? 1, stdout: proc.stdout ?? Buffer.alloc(0), stderr: proc.stderr ?? Buffer.alloc(0) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    if (fsDir !== null) rmSync(fsDir, { recursive: true, force: true });
   }
 }
 
@@ -526,15 +593,18 @@ export function collectCorpus() {
   const stdTestsDir = join(ROOT, "std", "tests");
   for (const name of readdirSync(stdTestsDir).sort()) {
     if (name.endsWith(".rho")) {
-      // The std drivers import their units dependency-routed (std/json), so
-      // the compile needs only the disk resolver — the shape claimcheck's
-      // PROJECT probes use.
+      // The std drivers import their units dependency-routed (std/json) —
+      // and the seam drivers (fs_api) climb relatively ("../fs"), which the
+      // raw-vocabulary law resolves only inside the std root's own scope —
+      // so the compile carries the repo dependency table, the shape the
+      // std-tests-io leg and claimcheck's PROJECT probes use.
       const file = join(stdTestsDir, name);
       programs.push({
         label: `std/tests/${name}`,
         compile() {
           const compiled = compileProject(readFileSync(file, "utf8"), {
             path: file,
+            scopes: builtinStdScope(stdTestsDir),
             resolve: diskResolver(),
           });
           return {

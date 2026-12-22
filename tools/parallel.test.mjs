@@ -140,3 +140,58 @@ describe("std/parallel: the deterministic data-parallel proofs", () => {
     }
   });
 });
+
+// --------------------------------------------------- the SPSC ring API --
+
+describe("std/parallel: the bounded SPSC ring at its documented boundary", () => {
+  it("answers the ring driver's pinned lines, single-threaded and leak-free", async () => {
+    // std/tests/parallel_ring_api.rho: the fast paths only — the layout
+    // laws, the FIFO order across the slots' wrap, one wide pattern
+    // riding as one word, the main-side handle. The blocking paths need
+    // the other party present; the two-worker proof below drives those.
+    const entry = join(stdDir, "tests", "parallel_ring_api.rho");
+    const project = compile(readFileSync(entry, "utf8"), entry, { features: ["threads"] });
+    assert.equal(project.result.ok, true, `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`);
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    const stdout = { text: "" };
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    });
+    instance.exports.main();
+    assert.equal(instance.exports.__rho_live_objects(), 0, "__rho_live_objects() must be 0 after main()");
+    assert.equal(stdout.text, [
+      "cap=4 len0=0",
+      "full=4",
+      "fifo=true len=2",
+      "wrap=true empty=0",
+      "f32=true",
+      "handle=true",
+      "",
+    ].join("\n"));
+  });
+});
+
+// ------------------------------------------------- the SPSC ring proof --
+
+describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
+  it("producer and consumer exchange 100k items exactly through the parked handoff (rho run --workers 2)", () => {
+    // tests/threads/ring-spsc.rho: worker 0 pushes 0..99999 in order
+    // through a 64-slot ring, worker 1 pops exactly 100000 items holding
+    // each against its position (any lost, doubled or reordered item
+    // breaks the out-of-order count), and main pins the count and the
+    // exact i64 sum — 100000 and 4999950000 — after both done flags
+    // answer. The run's own exit law carries the leak check (main
+    // allocates nothing but the printed lines; the workers cannot
+    // allocate at all), and the status is 0 only when every worker
+    // exited clean. Five rounds: the blocking handoff parks and wakes
+    // tens of thousands of times per run, so a flaky verdict says so.
+    for (let round = 0; round < 5; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "ring-spsc.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("spsc=true count=100000 sum=4999950000"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});

@@ -233,8 +233,11 @@ describe("const-at-use: the measured size pin", () => {
     // +42 on the record grammar's reshaping; +87 more on the trap-law
     // composite (the OOM-site comment above names the pin's earlier movers,
     // and the trap law's own entry is the same shape every module carries)
-    //; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    assert.equal(wasm.length, 5879); // +166 over the statistics composite: the rho_trap export entry, its sig row, name-section entry and body — the pair-i32 type row this module's table already carried, re-encoded one byte narrower (master's abi125s2 mover, re-recorded on the union)
+    // +166 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // export joins every module at ordinal 95 (its export entry, its
+    // name-section entry and body, and the entry-clear prologue stores
+    // main and _start carry).
+    assert.equal(wasm.length, 5879);
   });
 });
 
@@ -518,7 +521,9 @@ describe("set-value reposition: the measured size pin", () => {
     `);
     // +42 on the record grammar's reshaping, +87 more on the trap-law
     // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    assert.equal(wasm.length, 5555); // +166: the rho_trap export surface, as above (master's abi125s2 mover, re-recorded on the union)
+    // +166 on item 125 slice 2 chunk 1's `rho_trap` (the same shape the
+    // luma pin's note names).
+    assert.equal(wasm.length, 5555);
   });
 });
 

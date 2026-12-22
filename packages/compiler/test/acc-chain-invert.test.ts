@@ -341,7 +341,11 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // plus the length-framed records), +87 more on the trap-law composite
     // (the __rho_trap_leaked export entry, its name-section entry and body,
     // and main's live-count store); then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
-    assert.equal(wasm.length, 5489); // +172 over the statistics composite: the rho_trap export entry, its sig row, name-section entry, body and the pair-i32 type row (master's abi125s2 mover, re-recorded on the union — the pin master's own tip builds)
+    // +172 on item 125 slice 2 chunk 1's `rho_trap`: the specification
+    // export joins every module at ordinal 95 (its export entry, its
+    // name-section entry and body, and the entry-clear prologue stores
+    // main and _start carry).
+    assert.equal(wasm.length, 5489);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {
