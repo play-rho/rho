@@ -444,6 +444,9 @@ module.exports = grammar({
         optional("mut"),
         field("name", choice("self", $.identifier)),
         optional(seq(":", field("type", $._type_expression))),
+        // A variadic's trailing rest: `rest: T...` — the three dots ride the
+        // parameter they gather into, always last when spelled.
+        optional("..."),
         optional(seq("=", field("default", $._expression))),
       ),
 
@@ -827,7 +830,20 @@ module.exports = grammar({
     unit_expression: ($) => "()",
 
     arguments: ($) =>
-      seq("(", optionalCommaSepTrailing1(field("argument", $._expression)), ")"),
+      seq(
+        "(",
+        optionalCommaSepTrailing1(
+          choice(
+            field("argument", $._expression),
+            // The variadic spread: `f(prefix, xs...)` — the trailing array
+            // spreads as the call's last argument.
+            $.spread_argument,
+          ),
+        ),
+        ")",
+      ),
+
+    spread_argument: ($) => seq(field("argument", $._expression), "..."),
 
     array_literal: ($) =>
       seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),
