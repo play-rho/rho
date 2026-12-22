@@ -1,4 +1,4 @@
-// title: std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort
+// title: std docs: collections — arrays, bitset, deque, iter, pqueue, sort — and std/omap
 //
 // The std doc-comment examples, held for real. The doc fences in std/*.rho
 // describe usage in prose; this suite (and its siblings under tests/std-docs)
@@ -10,12 +10,13 @@
 
 import "collections/bitset";
 import "collections/deque";
-import "collections/omap";
 import "collections/pqueue";
 import "std/arrays";
 import "std/iter";
+import "std/omap";
 import "std/sort";
 import "std/test";
+import "std/text";
 
 // The doc examples' space-joined display for Array[i32], as their own
 // fenced helpers spell it.
@@ -34,6 +35,12 @@ fn joinI32(xs: Array[i32]) -> string {
 
 fn lessInt(a: i32, b: i32) -> bool {
   a < b
+}
+
+// String keys order by code point (std/text's compare), the doc fences'
+// own comparator spelling.
+fn lessStr(a: string, b: string) -> bool {
+  text.compare(a, b) < 0
 }
 
 // The doc examples' comparators, spelled as named functions exactly where
@@ -495,6 +502,33 @@ fn exOmapAt() -> string {
   out
 }
 
+// The unordered map's sorted reads, the doc fences' own programs: the
+// builtin table inserted out of order answers the keys — and the pairs —
+// under the ordering given.
+fn exOmapSortedKeys() -> string {
+  let mut out = "";
+  let mut m: Map[i32, string] = Map.new();
+  m.set(7, "g");
+  m.set(2, "b");
+  m.set(5, "e");
+  for k in omap.sortedKeys(m, lessInt) {
+    out += "${k}\n";
+  }
+  out
+}
+
+fn exOmapSortedEntries() -> string {
+  let mut out = "";
+  let mut m: Map[string, i32] = Map.new();
+  m.set("pear", 3);
+  m.set("fig", 1);
+  m.set("kiwi", 2);
+  for (k, v) in omap.sortedEntries(m, lessStr) {
+    out += "${k} ${v}\n";
+  }
+  out
+}
+
 fn exPqueueNew() -> string {
   let mut out = "";
   let h = pqueue.new(lessInt);
@@ -632,6 +666,8 @@ fn main() -> i32 {
   let s = check(s, "omap.omapHas", "true false\n", exOmapHas());
   let s = check(s, "omap.omapGetOr", "3 1\n-1\n", exOmapGetOr());
   let s = check(s, "omap.omapAt", "5 e\n7 g\ntrue\n", exOmapAt());
+  let s = check(s, "omap.sortedKeys", "2\n5\n7\n", exOmapSortedKeys());
+  let s = check(s, "omap.sortedEntries", "fig 1\nkiwi 2\npear 3\n", exOmapSortedEntries());
   let s = check(s, "omap.omapRemove", "1\nnone\n", exOmapRemove());
   let s = check(s, "pqueue.new", "0\ntrue\n", exPqueueNew());
   let s = check(s, "pqueue.peek", "2\nempty\n", exPqueuePeek());

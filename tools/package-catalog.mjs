@@ -4,7 +4,7 @@
  * live on disk, and the dependency table every compile of a repo-side
  * driver registers (the builtin `std` over the repo's std/ tree, plus the
  * @rho-libs packages over their own roots, keyed by the dependency name
- * their imports spell — `collections/omap`, `binary/inflate`,
+ * their imports spell — `collections/deque`, `binary/inflate`,
  * `graphics/image`).
  *
  * The catalog is the item 55 law in data form: every unit lives in exactly
@@ -36,7 +36,7 @@ export function libRoot(pkg) {
  * Everything depends on std implicitly; graphics alone adds binary.
  */
 export const LIBRARIES = [
-  { pkg: "collections", modules: ["omap", "deque", "pqueue", "bitset", "lru"], depends: [] },
+  { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
   { pkg: "binary", modules: ["io", "codec", "inflate"], depends: [] },
   { pkg: "crypto", modules: ["crypto"], depends: [] },
   { pkg: "decimal", modules: ["decimal"], depends: [] },

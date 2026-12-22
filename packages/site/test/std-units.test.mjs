@@ -320,7 +320,9 @@ describe("closeStdUnits", () => {
   });
 
   it("matches by prefix in either direction, best distance first", () => {
-    assert.deepEqual(closeStdUnits("std/js"), ["std/json"]);
+    // "js" sits at distance 1 from two units since fs joined std (the IO
+    // landing): the tie answers in the list's own order, fs first.
+    assert.deepEqual(closeStdUnits("std/js"), ["std/fs", "std/json"]);
     assert.ok(closeStdUnits("std/jsonx").includes("std/json"));
     // Two candidates at the same distance arrive in the list's own order.
     const close = closeStdUnits("std/txt");

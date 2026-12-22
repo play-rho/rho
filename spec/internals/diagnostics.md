@@ -26,7 +26,7 @@ anchor to every published diagnostic as the code's "more information" link.
 
 The allocation policy:
 
-- Codes are grouped by phase into blocks: `E0001`–`E0010` lexing, `E0100` parsing,
+- Codes are grouped by phase into blocks: `E0001`–`E0011` lexing, `E0100` parsing,
   `E02xx` type checking and the project driver, `E03xx` capabilities and features
   (a use under a build without the capability — reserved, nothing allocated yet),
   `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
@@ -98,6 +98,7 @@ The allocation policy:
 | `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
 | `E0009` | lexer | unknown characters | a character that starts no token |
 | `E0010` | lexer | path separators | a double-colon path separator spelled in source — `.` is the one separator, and the pointed error names the dot fix |
+| `E0011` | lexer | raw string layout | the `"""…"""` literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing `"""` not on its own line |
 | `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
 | `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
 | `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |

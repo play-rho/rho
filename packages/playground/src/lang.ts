@@ -845,7 +845,11 @@ function requestInProse(
     if (offset > comment.start && offset <= comment.end) return true;
   }
   const token = findTokenAtOffset(doc.tokens, doc.text, offset);
-  if (token === undefined || token.kind !== "StringLit") return false;
+  if (token === undefined) return false;
+  // A raw triple-quoted string carries no interpolation: the whole token is
+  // its own literal text.
+  if (token.kind === "RawStringLit") return true;
+  if (token.kind !== "StringLit") return false;
   for (const piece of splitInterpolation(token.text)) {
     const start = token.span.start + piece.start;
     if (piece.kind === "expr" && offset >= start && offset <= start + piece.text.length) {
