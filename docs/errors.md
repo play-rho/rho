@@ -963,16 +963,16 @@ main.rho:4:25: error[E0214]: cannot capture a 'P' value in a closure: a value st
 
 `E0215` · type checker · fixed-array indexing
 
-a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)
+a fixed array's index the compiler can already judge, or cannot lower: an out-of-range literal (the check is a compile-time law — a literal the compiler knows the answer for never reaches a runtime trap) or a runtime index whose receiver serves neither lowering (a long local group: a group of wasm locals has no address and no compact dispatch past 16 elements — iterate with `for v in arr`, move the data under a heap object, or copy to a heap array with `arr.toArray()`; a runtime index on a short group or on a heap-object field compiles and traps instead)
 
-**Cause.** a fixed array `[T; N]` is indexed outside the compile-time law — a literal outside `0..N-1`, or an index that is not a compile-time literal, where no runtime bounds check exists to trap into
+**Cause.** a fixed array `[T; N]` is indexed by a literal outside `0..N-1` (the compile-time law), or by a runtime expression whose receiver is a longer local group — the one storage shape neither runtime path addresses
 
-**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed
+**Fix.** index with a literal inside the declared range, iterate with `for v in arr`, move the array under a heap object (a struct field) when the index is computed at length, or copy to a heap array with `arr.toArray()`
 
 **Example message.**
 
 ```text
-fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -982,7 +982,7 @@ fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }
 ```
 
 ```text
-main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from
+main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 <a id="E0216"></a>

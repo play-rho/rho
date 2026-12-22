@@ -329,26 +329,6 @@ inside an array round-trips; a closure capturing an inline enum compiles
 and the E0223/E0214 refusals turn into acceptance fixtures; the ABI
 layout record names the element layout.
 
-### 67. Fixed arrays: runtime indexing and a `Show` printer
-
-**Why.** `a[i]` with a runtime `i` is a type error on a fixed array (only
-literal indices compile), loops over one unroll completely (`[f64; 4096]`
-expands 4,096 copies of the body), and a fixed array has no printer —
-`checker/show.ts:152` says "a fixed array's printer is not a named shape;
-not wired" — so a struct holding one cannot be printed either.
-
-**Change.** A fixed array indexes by a runtime expression with a bounds
-check (the length is static, so the check is one compare and a trap);
-`for` over a fixed array by index does not unroll unless the unroll pass's
-budget says so; `Show` is synthesized for fixed arrays (the `[a, b, c]`
-form) and therefore for structs holding them. Heap elements stay refused
-for the 0.1.x line (documented).
-
-**Acceptance.** A lookup by runtime index compiles and traps in range;
-`[f64; 4096]` sums in one loop body; `println([1, 2, 3])` and a struct
-with a fixed-array field print; the types reference's "literal index"
-sentence changes.
-
 ### 69. Path aliases and `#[cfg(target(…))]`
 
 **Why.** A long qualified path (`graphics.linalg.transform.compose(…)`)
@@ -1694,11 +1674,10 @@ Wave 3 — the language
   62 Index and
   conversion (its `Index` names its element through the landed associated
   types) · 61 the trait system · 63 inline
-  collections · 67 fixed
-  arrays · 69 aliases and cfg(target) · 73 variadics ·
+  collections · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
-  76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
-  (after 67) · 132 dynamic (after 80 and 85)
+  76 comptime · 130 packed layout (after 63) · 131 const generics ·
+  132 dynamic (after 80 and 85)
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·

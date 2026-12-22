@@ -236,13 +236,17 @@ return class extends Base {
         this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
         return { kind: "array", elem: fa.elem };
       }
+      if (methodName === "show" && expr.args.length === 0) {
+        // The Show mixin owns the resolution; register like a method call.
+        return this.fixArrayShowCall(recvType, expr, callee);
+      }
       if (methodName === "clone" && expr.args.length === 0) {
         if (this.refuseFixArrayClone(typeName(recvType), typeName(fa.elem), callee.fieldSpan, expr.args)) {
           return { kind: "error" };
         }
       }
       this.error(
-        `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's only method is 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]'); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
+        `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's methods are 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]') and 'show()' (the '[a, b, c]' printer); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
         callee.fieldSpan,
         "E0206",
       );

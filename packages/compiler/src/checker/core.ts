@@ -1519,6 +1519,7 @@ export interface Checker {
   resolveShow(type: RhoType, span: Span): ShowCallSite | undefined;
   canShow(type: RhoType, visiting: Set<string>): boolean;
   ensureShowDefault(type: RhoType, span: Span): FnSignature | undefined;
+  fixArrayShowCall(recvType: RhoType, expr: CallExpr, callee: FieldExpr): RhoType;
   ensureMainErrShow(): void;
   showSelfParam(type: RhoType): Param;
   typeExprFor(type: RhoType): TypeExpr;
@@ -1684,6 +1685,7 @@ export interface Checker {
     expected: RhoType | undefined,
   ): RhoType;
   literalIndexValue(expr: Expr): number | undefined;
+  fixArrayRuntimeIndexPath(object: Expr, fa: { elem: RhoType; n: number }): "switch" | "memory" | undefined;
   checkIndexExpr(expr: IndexExpr): RhoType;
   maybeTypeArgsHint(expr: IndexExpr): void;
   checkSliceExpr(expr: SliceExpr): RhoType;
