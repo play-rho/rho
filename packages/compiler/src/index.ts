@@ -388,6 +388,8 @@ function compileChecked(
     build?: EmitOptions;
     /** The optimization level (see ProjectOptions.opt); the default is "speed". */
     opt?: "none" | "size" | "speed";
+    /** The division-by-constant strength reduction's switch (default on). */
+    strengthDivRemOpt?: boolean;
     /** The root source, for the Result-main Err site suffix (see lowerModule). */
     source?: string;
   } | undefined,
@@ -419,6 +421,7 @@ function compileChecked(
     // lowering bakes every literal address with it; the emitter segments and
     // lays out the heap with the same number).
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
+    ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });

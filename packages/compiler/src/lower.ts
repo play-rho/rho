@@ -162,6 +162,8 @@ export function lowerModule(
     coverage?: boolean;
     /** The release build's overflow-check opt-in (`EmitOptions.overflow`). */
     overflow?: "wrap" | "trap";
+    /** The division-by-constant strength reduction's switch (default on). */
+    strengthDivRem?: boolean;
     source?: string;
     path?: string;
     poolBase?: number;
@@ -187,6 +189,10 @@ export function lowerModule(
     // stamps the source-level i32/i64 arithmetic sites exactly as a debug
     // build does, with no other debug instrument joining.
     opts?.overflow === "trap",
+    // The division-by-constant strength reduction's switch (default on; the
+    // off value is the lab A/B harness's side of the i64-division record —
+    // one compiler, both sides).
+    opts?.strengthDivRem !== false,
   );
   const funcs: IrFunc[] = [];
 

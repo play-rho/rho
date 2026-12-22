@@ -157,6 +157,12 @@ export class Lowerer {
    * `IrModule.coverage`.
    */
   readonly coverageSites: { start: number; end: number }[] = [];
+  /**
+   * The division-by-constant strength reduction's switch (see the
+   * constructor's parameter for the law). Read by the two lowering sites
+   * that would otherwise rewrite `x / const` and `x % const`.
+   */
+  readonly strengthDivRem: boolean;
 
   /**
    * The IR name of the function currently lowering (the sig's mangled name
@@ -337,10 +343,20 @@ export class Lowerer {
      * debug build does, with no other debug instrument joining.
      */
     overflowTraps = false,
+    /**
+     * The division-by-constant strength reduction's internal switch (default
+     * on): the multiply-high + shift rewrite of `x / const` and `x % const`
+     * (lower/binary.ts). The off value exists for the lab A/B harness, so
+     * both sides of the i64-division record ride one compiler — the item's
+     * law: the reduction is kept only where it wins against the native
+     * division.
+     */
+    strengthDivRem = true,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
     this.overflowTraps = overflowTraps;
+    this.strengthDivRem = strengthDivRem;
     this.debugFull = debugFull;
     this.covOn = coverage;
     this.poolBase = poolBase;

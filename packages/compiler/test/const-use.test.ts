@@ -237,7 +237,13 @@ describe("const-at-use: the measured size pin", () => {
     // export joins every module at ordinal 95 (its export entry, its
     // name-section entry and body, and the entry-clear prologue stores
     // main and _start carry).
-    assert.equal(wasm.length, 5879);
+    // -9 on item 100's division-verdict landing (5879 → 5870): the
+    // multiply-high constant-divisor reduction kept only its power-of-two
+    // window (it measured 1.1-2.0x slower than the native division; see
+    // lab/results/i64-div-strength.json), so this probe's non-power-of-two
+    // constant divisors ride the plain `div_s` — one instruction where the
+    // magic sequence had ten.
+    assert.equal(wasm.length, 5870);
   });
 });
 
@@ -523,7 +529,10 @@ describe("set-value reposition: the measured size pin", () => {
     // composite; then the memory statistics' two counting helpers and six getters joined the fixed runtime this module pulls, with the count call in rho_alloc's tail and the recycle sites' calls riding along.
     // +166 on item 125 slice 2 chunk 1's `rho_trap` (the same shape the
     // luma pin's note names).
-    assert.equal(wasm.length, 5555);
+    // -6 on item 100's division-verdict landing (5555 → 5549), the same
+    // mover as the luma pin above: the probe's non-power-of-two constant
+    // divisors ride the plain `div_s` since the magic reduction's removal.
+    assert.equal(wasm.length, 5549);
   });
 });
 

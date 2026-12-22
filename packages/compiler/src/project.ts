@@ -221,6 +221,14 @@ export interface ProjectOptions {
    */
   readOnlyCallOpt?: boolean;
   /**
+   * Internal switch for the division-by-constant strength reduction (default
+   * on): the multiply-high + shift rewrite of `x / const` and `x % const`
+   * (lower/binary.ts). Test code and the lab A/B harness pass false to keep
+   * the native division, so both sides of the i64-division record ride one
+   * compiler.
+   */
+  strengthDivRemOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and
