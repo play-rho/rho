@@ -478,24 +478,6 @@ the formatter and the syntax index carry the forms.
 variant's alloc-log reads zero; the exported form's `.d.ts` and glue
 round-trip through the Chrome leg.
 
-### 75. Associated types and constants
-
-**Why.** `std/iter`'s `Lazy[T, U]` carries two parameters because a trait
-cannot name its element type; a trait cannot offer a constant its impls
-set (`trait Buf { const CAP: i32; }`). Second wave, after items 58, 60
-and 61; item 62's `Index` names its element through it.
-
-**Change.** `trait Iter { type Item; fn next(mut self) -> Option[Item]; }`
-— an associated type, bound in the impl (`type Item = i32;`), usable as
-`T.Item` where `T: Iter`, and an associated `const` with the same binding
-law; generic bounds may constrain the associated type (`T: Iter<Item =
-i32>`).
-
-**Acceptance.** `std/iter`'s lazy view is rewritten over an associated
-`Item` with its driver's output unchanged; an associated const feeds an
-array length; the LSP renames through the projection; the errors page
-pins the unbound-type refusal.
-
 ### 76. Compile-time evaluation, opt-in
 
 **Why.** Lookup tables that are not literals (a sine table, a CRC table, a
@@ -1816,13 +1798,14 @@ Wave 2 — the boundary
   collection kinds serve it; after 81 settles the handles)
 
 Wave 3 — the language
-  58 generic methods, impl ownership, extension methods · 75 associated
-  types · 62 Index and conversion · 61 the trait system · 63 inline
+  58 generic methods, impl ownership, extension methods · 62 Index and
+  conversion (its `Index` names its element through the landed associated
+  types) · 61 the trait system · 63 inline
   collections · 64 char access · 67 fixed
   arrays · 69 aliases and cfg(target) · 73 variadics ·
   129 unwinding traps (after 74) ·
   76 comptime · 130 packed layout (after 63 and 67) · 131 const generics
-  (after 67 and 75) · 132 dynamic (after 80 and 85)
+  (after 67) · 132 dynamic (after 80 and 85)
 
 Wave 4 — performance
   96's SIMD-families remainder · 97 scheduling · 98 devirt · 99 widenings ·
