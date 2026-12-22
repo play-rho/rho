@@ -1065,7 +1065,7 @@ key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
 that plus the file functions; `full` everything the seam declares —
 today the fs set, the spelling naming the whole surface so a future
 tier lands without a new word. The compiler enforces the named surface
-at every need (E0237): `print`/`println`/`eprint`/`eprintln` and
+at every need (E0238): `print`/`println`/`eprint`/`eprintln` and
 `readLine` refuse at their call sites under `none` (their emitted
 `fd_write`/`fd_read`), a status-returning `main` refuses at the entry
 point under `none` (its `_start` wrapper imports `proc_exit`; a unit

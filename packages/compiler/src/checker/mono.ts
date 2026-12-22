@@ -1203,7 +1203,7 @@ return class extends Base {
    */
   collectExternSignature(decl: ExternDecl, ordinal: number): void {
     if (decl.optional === true) this.optionalExternsDeclared = true;
-    // The host-surface gate (E0237): a preview1 declaration IS the import
+    // The host-surface gate (E0238): a preview1 declaration IS the import
     // need — the declared function rides the module's import section when
     // reachable — so a declaration whose seam tier the build's `[host]
     // wasi` setting withholds refuses here, naming the setting. The tier
@@ -1666,7 +1666,7 @@ return class extends Base {
             }
           }
         }
-        // The host-surface gate (E0237): a status-returning main's `_start`
+        // The host-surface gate (E0238): a status-returning main's `_start`
         // wrapper calls WASI's proc_exit (a unit main's wrapper returns to
         // the engine and imports nothing), so a PROGRAM build whose
         // `[host] wasi` setting withholds the streams tier refuses at the

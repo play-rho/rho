@@ -510,7 +510,7 @@ export interface EmitOptions {
    * checker enforces the named surface at every need: a `print`/`readLine`
    * call, a status-returning `main` (its `_start` wrapper imports
    * `proc_exit`), a `wasi_snapshot_preview1` extern declaration — anything
-   * whose tier the setting withholds refuses with E0237, naming the
+   * whose tier the setting withholds refuses with E0238, naming the
    * setting, so a module built under `none` instantiates from the empty
    * import object and a module built under `streams` never carries an fs
    * import. The emitter's capability recording reads the same need: the

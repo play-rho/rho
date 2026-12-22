@@ -57,7 +57,7 @@
  * The WASI seam rides the same law from the manifest side: the `[host]
  * wasi` setting (`none | streams | fs | full` — see `WASI_SETTINGS` below)
  * names the tiers the build's host surface offers, and the checker refuses
- * every need that outruns it (E0237): a `print` under `none`, an fs-tier
+ * every need that outruns it (E0238): a `print` under `none`, an fs-tier
  * declaration under `streams`.
  *
  * Zero imports of the checker (the driver imports this, not the reverse) and

@@ -165,7 +165,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `fd_write`, `proc_exit` — what print, readLine and a status main
   need), `fs` that plus the file functions (std/fs), `full` everything
   the seam declares. The compiler enforces the named surface at every
-  need (E0237, the errors page's host-surface law): the print family and
+  need (E0238, the errors page's host-surface law): the print family and
   `readLine` refuse at their call sites under `none`, a
   status-returning `main` refuses at the entry point (its `_start`
   wrapper imports `proc_exit`; a unit main's wrapper imports nothing and

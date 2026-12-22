@@ -157,7 +157,7 @@ export function checkModule(
     cfgDropped?: ReadonlyMap<string, string>;
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
-    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0237 host-surface gate. */
+    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0238 host-surface gate. */
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;

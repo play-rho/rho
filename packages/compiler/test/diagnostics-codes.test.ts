@@ -272,7 +272,7 @@ describe("diagnostics code census", () => {
     // non-zero literal that rounds to zero, refuses naming the neighbors),
     // E0235 the panic hook's composite-only registration family, E0236 the
     // associated-member binding law (an impl binds exactly its trait's
-    // associated types and consts), and E0237 the host surface's wasi-tier
+    // associated types and consts), and E0238 the host surface's wasi-tier
     // gate (the build's [host] wasi setting refuses every need whose tier
     // it withholds); the next new family takes E0238.
     for (let n = 200; n <= 237; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);

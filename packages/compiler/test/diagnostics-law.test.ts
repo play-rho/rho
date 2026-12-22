@@ -118,7 +118,7 @@ describe("diagnostics numbering law", () => {
     // override family (E0233), the float literal fit family (E0234), the
     // panic hook's registration family (E0235), the associated-member
     // binding family (E0236) and the host surface's wasi-tier gate
-    // (E0237) — so its next family
+    // (E0238) — so its next family
     // takes E0238 —
     // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.

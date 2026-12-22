@@ -806,7 +806,7 @@ export class Checker {
 
   /**
    * The build's `[host] wasi` setting (EmitOptions.host.wasi, the manifest's
-   * `[host]` table; absent = `full`). The E0237 host-surface gate reads it:
+   * `[host]` table; absent = `full`). The E0238 host-surface gate reads it:
    * a need whose WASI seam tier the setting withholds — a `print` under
    * `none`, an fs-tier extern declaration under `streams`, a
    * status-returning `main`'s `proc_exit` under `none` — refuses at its

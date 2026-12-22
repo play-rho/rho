@@ -80,7 +80,7 @@ return class extends Base {
   }
 
   /**
-   * Whether the build's `[host] wasi` setting offers `tier` — the E0237
+   * Whether the build's `[host] wasi` setting offers `tier` — the E0238
    * host-surface gate's one question. `hostWasi` defaults to `full`, so a
    * build that spells nothing (no manifest key, no compiler option) offers
    * every tier and the gate never fires.
@@ -90,7 +90,7 @@ return class extends Base {
   }
 
   /**
-   * The E0237 host-surface refusal: a need whose WASI seam tier the build's
+   * The E0238 host-surface refusal: a need whose WASI seam tier the build's
    * `[host] wasi` setting withholds. `subject` names the refused thing as
    * the source wrote it (`print`, `readLine`, `extern 'path_open'`),
    * `fn` the preview1 function that carries the need, `dropClause` the
@@ -105,7 +105,7 @@ return class extends Base {
     this.error(
       `${subject} needs the WASI ${tierLabel} tier ('${fn}') and this build's [host] wasi = "${this.hostWasi}" setting does not offer it — raise the key to ${raise}, or ${dropClause}`,
       span,
-      "E0237",
+      "E0238",
       {
         help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2) and std/fs (the file functions)`,
       },

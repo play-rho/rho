@@ -8,7 +8,7 @@
  * - `print`/`println`/`eprint`/`eprintln` and `readLine` lower to the
  *   streams tier's `fd_write`/`fd_read` imports — a build whose setting
  *   withholds the streams tier refuses at the call, naming the setting
- *   (E0237, the acceptance law);
+ *   (E0238, the acceptance law);
  * - a status-returning `main`'s `_start` wrapper imports `proc_exit` (the
  *   same tier) — a program build under `none` refuses at the entry point;
  *   a unit main's wrapper imports nothing and compiles; a library build has
@@ -71,9 +71,9 @@ function checkProjectHost(
   }).result;
 }
 
-/** The E0237 diagnostics a check produced, messages only. */
+/** The E0238 diagnostics a check produced, messages only. */
 function wasiErrors(diagnostics: Array<{ code?: string; message: string }>): string[] {
-  return diagnostics.filter((d) => d.code === "E0237").map((d) => d.message);
+  return diagnostics.filter((d) => d.code === "E0238").map((d) => d.message);
 }
 
 describe("the [host] wasi setting: the compile gate", () => {

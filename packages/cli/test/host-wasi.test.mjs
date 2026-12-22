@@ -72,7 +72,7 @@ describe("the manifest's [host] table", () => {
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 1, build.stderr);
       const output = build.stdout + build.stderr;
-      assert.match(output, /E0237/);
+      assert.match(output, /E0238/);
       assert.match(
         output,
         /'print' needs the WASI streams tier \('fd_write'\) and this build's \[host\] wasi = "none" setting does not offer it/,
@@ -115,7 +115,7 @@ describe("the manifest's [host] table", () => {
       const fsBuild = rhoIn(dir, "build");
       assert.equal(fsBuild.status, 1, fsBuild.stderr);
       const output = fsBuild.stdout + fsBuild.stderr;
-      assert.match(output, /E0237/);
+      assert.match(output, /E0238/);
       assert.match(output, /needs the WASI fs tier \('path_open'\)/);
       assert.match(output, /\[host\] wasi = "streams"/);
       assert.match(output, /raise the key to 'fs' or 'full', or drop the declaration/);

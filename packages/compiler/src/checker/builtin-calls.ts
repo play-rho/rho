@@ -1351,7 +1351,7 @@ return class extends Base {
       case "println":
       case "eprint":
       case "eprintln": {
-        // The host-surface gate (E0237): the whole family lowers to the
+        // The host-surface gate (E0238): the whole family lowers to the
         // emitted `rho_print*` helpers over the `fd_write` import, so a
         // build whose `[host] wasi` setting withholds the streams tier
         // refuses at the call, naming the setting.
@@ -1401,7 +1401,7 @@ return class extends Base {
         return this.ctx.unit;
       }
       case "readLine": {
-        // The host-surface gate (E0237): readLine lowers to the emitted
+        // The host-surface gate (E0238): readLine lowers to the emitted
         // reader over the `fd_read` import — the streams tier.
         this.refuseWasiNeed("wasi-streams", "fd_read", "'readLine'", expr.span, "drop the call");
         if (expr.args.length !== 0) {
