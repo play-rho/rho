@@ -247,11 +247,13 @@ function lenAt(instance, ptr) {
   return new DataView(instance.exports.memory.buffer).getUint32(ptr + 12, true);
 }
 
-/** Read a string object the module handed over (payload inline at +20). */
+/** Read a string object the module handed over (payload inline at +24 — the
+ * side-index slot at +20 is the constant-time character access's own, item
+ * 64's layout move). */
 function readString(instance, ptr) {
   const len = lenAt(instance, ptr);
   const text = new TextDecoder().decode(
-    new Uint8Array(instance.exports.memory.buffer, ptr + 20, len),
+    new Uint8Array(instance.exports.memory.buffer, ptr + 24, len),
   );
   instance.exports.rho_abi_free(ptr); // the result leaves host-owned: free exactly once
   return text;
@@ -261,7 +263,7 @@ function readString(instance, ptr) {
 function allocString(instance, text) {
   const bytes = new TextEncoder().encode(text);
   const ptr = instance.exports.rho_abi_alloc(bytes.length, 1); // kind 1: string
-  new Uint8Array(instance.exports.memory.buffer, ptr + 20, bytes.length).set(bytes);
+  new Uint8Array(instance.exports.memory.buffer, ptr + 24, bytes.length).set(bytes);
   return ptr;
 }
 
@@ -290,7 +292,7 @@ function readSlot(instance, ptr, slot) {
     const inner = view.getUint32(ptr + slot.offset, true);
     const len = lenAt(instance, inner);
     const text = new TextDecoder().decode(
-      new Uint8Array(instance.exports.memory.buffer, inner + 20, len),
+      new Uint8Array(instance.exports.memory.buffer, inner + 24, len),
     );
     return text;
   }

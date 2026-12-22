@@ -89,13 +89,8 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-    // override family (E0233), the float literal fit family (E0234), the
-    // panic hook's registration family (E0235), the associated-member
-    // binding family (E0236), the impl-ownership and extension-method
-    // families (E0237), and the link slices' three families (E0238 the
-    // binary dependency link, E0239 the [lib.instantiate] instantiation
-    // lists, E0240 the link door boundary) — so its next family
-    // takes E0241 —    // The first free slot of a block IS its documented next code; the pin
+  it("each open block's documented next code is its first free slot: W0214 for warnings, E0241 for the checker", () => {
+    // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
     // The compiler's warning rows run through W0201 (the naming lint; the
@@ -120,7 +115,14 @@ describe("diagnostics numbering law", () => {
     // family (E0229), closure inference (E0230), the Map/Set key-type law
     // (E0231), the type-less collection construction family (E0232 —
     // nothing defaults silently to i32) and the build-time constant
-    assert.equal(documented.get("E02"), "E0241");    // and the reserved E03xx/E04xx blocks
+    // override family (E0233), the float literal fit family (E0234), the
+    // panic hook's registration family (E0235), the associated-member
+    // binding family (E0236), the impl-ownership and extension-method
+    // families (E0237), and the link slices' three families (E0238 the
+    // binary dependency link, E0239 the [lib.instantiate] instantiation
+    // lists, E0240 the link door boundary) — so its next family
+    // takes E0241 —
+    // and the reserved E03xx/E04xx blocks
     // take none until a design opens them.
     const documented = new Map(
       DIAGNOSTIC_BLOCKS.filter((b) => b.next !== undefined).map((b) => [b.prefix, b.next!]),
@@ -146,7 +148,8 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0214");
-    assert.equal(documented.get("E02"), "E0241");  });
+    assert.equal(documented.get("E02"), "E0241");
+  });
 
   it("a family owns exactly one code, and stays inside one block", () => {
     const byCode = new Map<string, string>();
